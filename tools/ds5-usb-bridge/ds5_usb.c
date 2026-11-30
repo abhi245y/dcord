@@ -438,50 +438,79 @@ static int run_usb(void)
              g.config.mic_volume, g.config.headphone_volume, g.config.speaker_volume,
              g.config.headphone_gain_q15, g.config.speaker_gain_q15);
     fd = scan(0);
-    if (fd < 0 || discover(fd, formats, &hid, hid_ep))
+    if (fd < 0) {
+        log_line("no DualSense found on /dev/ugen*");
         goto cleanup;
+    }
+    if (discover(fd, formats, &hid, hid_ep)) {
+        log_line("discover failed: unexpected descriptor layout (errno %d)", errno);
+        goto cleanup;
+    }
+    log_line("descriptor: mic iface %d ep %02x, speaker iface %d ep %02x, audio control iface %d, "
+             "HID iface %d ep in %02x out %02x",
+             formats[0].interface_index, formats[0].endpoint, formats[1].interface_index, formats[1].endpoint,
+             formats[0].control_index, hid, hid_ep[0], hid_ep[1]);
 #ifdef DS5_USB_RESTORE_CONFIG
     if (ioctl(fd, USB_GET_CONFIG, &saved_config) || saved_config < 0 || saved_config >= 255)
         goto cleanup;
 #endif
     for (unsigned n = 0; n < 2; n++) {
         old[n] = (struct usb_alt_interface){.uai_interface_index = formats[n].interface_index};
-        if (ioctl(fd, USB_GET_ALTINTERFACE, &old[n]))
+        if (ioctl(fd, USB_GET_ALTINTERFACE, &old[n])) {
+            log_line("USB_GET_ALTINTERFACE iface %d failed errno %d", formats[n].interface_index, errno);
             goto cleanup;
+        }
     }
     atomic_store(&handback_verified, 0);
     detaching = 1; // from here a failure may leave the pad detached (or find it so after a crash)
     if (formats[0].control_index != 255) {
         int parent = formats[0].control_index;
         int active = ioctl(fd, USB_IFACE_DRIVER_ACTIVE, &parent);
-        if (active && errno != ENXIO)
+        if (active && errno != ENXIO) {
+            log_line("USB_IFACE_DRIVER_ACTIVE iface %d failed errno %d", parent, errno);
             goto cleanup;
+        }
         if (!active) {
-            if (ioctl(fd, USB_IFACE_DRIVER_DETACH, &parent))
+            if (ioctl(fd, USB_IFACE_DRIVER_DETACH, &parent)) {
+                log_line("detach audio control iface %d failed errno %d", parent, errno);
                 goto cleanup;
+            }
+            log_line("detached audio control iface %d", parent);
             detached = 1;
         }
     }
     for (unsigned n = 0; n < 2; n++) {
         int iface = formats[n].interface_index;
-        if (ioctl(fd, USB_IFACE_DRIVER_DETACH, &iface))
+        if (ioctl(fd, USB_IFACE_DRIVER_DETACH, &iface)) {
+            log_line("detach audio iface %d failed errno %d", iface, errno);
             goto cleanup;
+        }
+        log_line("detached audio iface %d", iface);
         detached = 1;
     }
-    if (!g.config.audio_only && ioctl(fd, USB_IFACE_DRIVER_DETACH, &hid))
+    if (!g.config.audio_only && ioctl(fd, USB_IFACE_DRIVER_DETACH, &hid)) {
+        log_line("detach HID iface %d failed errno %d", hid, errno);
         goto cleanup;
+    }
+    if (!g.config.audio_only)
+        log_line("detached HID iface %d", hid);
     if (!g.config.audio_only)
         atomic_store(&rescue_fd, fd); // audio-only: re-enumerating would drop the buttons too
     for (unsigned n = 0; n < 2; n++) {
         struct usb_alt_interface alt = {.uai_interface_index = formats[n].interface_index,
                                         .uai_alt_index = formats[n].alt_index};
-        if (ioctl(fd, USB_SET_ALTINTERFACE, &alt))
+        if (ioctl(fd, USB_SET_ALTINTERFACE, &alt)) {
+            log_line("USB_SET_ALTINTERFACE iface %u alt %u failed errno %d", (unsigned)alt.uai_interface_index,
+                     (unsigned)alt.uai_alt_index, errno);
             goto cleanup;
+        }
         changed++;
     }
     struct usb_fs_init init = {.pEndpoints = g.eps, .ep_index_max = SLOTS};
-    if (ioctl(fd, USB_FS_INIT, &init))
+    if (ioctl(fd, USB_FS_INIT, &init)) {
+        log_line("USB_FS_INIT failed errno %d", errno);
         goto cleanup;
+    }
     initialized = 1;
     const unsigned slots = g.config.audio_only ? HID_IN : SLOTS;
     for (unsigned slot = 0; slot < slots; slot++) {

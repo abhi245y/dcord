@@ -1527,6 +1527,7 @@ void Client::poll_voice()
             Prefs &prefs = snapshot_.prefs;
             prefs.golive_quality = clamp_num(num(p, "golive_quality", 0.0), 0, 0, 3);
             prefs.golive_method = clamp_num(num(p, "golive_method", 0.0), 0, 0, 1);
+            prefs.golive_keep_pad = num(p, "golive_keep_pad", 1.0) != 0.0;
             prefs.golive_bitrate = clamp_num(num(p, "golive_bitrate", 0.0), 0, 0, 19);
             prefs.mic_gain = clamp_num(num(p, "mic_gain", 5.0), 5, 0, 10);
             prefs.mic_sensitivity = clamp_num(num(p, "mic_sensitivity", 5.0), 5, 0, 10);

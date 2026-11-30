@@ -379,6 +379,7 @@ struct Prefs
 {
     int golive_quality = 0; // 0 720p30, 1 720p60, 2 1080p30, 3 1080p60
     int golive_method = 0; // 0 hardware encoder (default), 1 Remote Play (legacy)
+    bool golive_keep_pad = true; // Go Live without taking the USB controller
     int golive_bitrate = 0; // 0 recommended for the quality, n: n + 1 Mbit/s
     int mic_gain = 5;       // 0..10, 5 = as captured
     int mic_sensitivity = 5; // 0..10, higher picks up quieter speech
@@ -412,6 +413,8 @@ struct Prefs
     {
         if (key == "golive_quality")
             golive_quality = value;
+        else if (key == "golive_keep_pad")
+            golive_keep_pad = value != 0;
         else if (key == "golive_method")
             golive_method = value;
         else if (key == "golive_bitrate")

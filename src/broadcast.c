@@ -243,8 +243,9 @@ static const char *rp_controller(void)
 #include "voice_audio.h"
 
 static ChiakiSession session;
-static _Atomic int connected, quit, ds5_done, live;
+static _Atomic int connected, quit, ds5_done, live, pin_request;
 static unsigned frames, audio_frames, keyframes;
+static char quit_reason[96]; // chiaki's words for why the session ended
 
 static void rp_log(ChiakiLogLevel level, const char *msg, void *user)
 {
@@ -259,10 +260,15 @@ static void event_cb(ChiakiEvent *e, void *user)
     if (e->type == CHIAKI_EVENT_CONNECTED)
         connected = 1;
     else if (e->type == CHIAKI_EVENT_QUIT) {
-        LOG("broadcast: Remote Play ended (%s)", chiaki_quit_reason_string(e->quit.reason));
+        const char *r = chiaki_quit_reason_string(e->quit.reason);
+        LOG("broadcast: Remote Play ended (%s)", r);
+        snprintf(quit_reason, sizeof quit_reason, "%s", r ? r : "unknown");
         quit = 1;
-    } else if (e->type == CHIAKI_EVENT_LOGIN_PIN_REQUEST)
+    } else if (e->type == CHIAKI_EVENT_LOGIN_PIN_REQUEST) {
+        LOG("broadcast: Remote Play asked for a login PIN (pairing expired)");
+        pin_request = 1;
         quit = 1;
+    }
 }
 
 // One Annex-B access unit. Its first frame carries only SPS and PPS (types 7, 8).
@@ -468,7 +474,8 @@ static const char *run(void)
     for (int i = 0; i < 8; i++)
         info.psn_account_id[i] = (uint8_t)(id >> (8 * i));
 
-    connected = quit = ds5_done = 0;
+    connected = quit = ds5_done = pin_request = 0;
+    quit_reason[0] = 0;
     frames = audio_frames = keyframes = 0;
     if (chiaki_session_init(&session, &info, &log) != CHIAKI_ERR_SUCCESS)
         return "Remote Play could not start.";
@@ -491,13 +498,27 @@ static const char *run(void)
         why = "Remote Play could not start.";
     for (int i = 0; !why && !connected && !quit && want && i < 200; i++) // 20 s
         usleep(100000);
-    if (!why && !connected)
-        why = quit ? "Remote Play refused the session." : want ? "Remote Play did not answer." : NULL;
+    static char detail[160]; // why points here until the next run
+    if (!why && !connected) {
+        if (pin_request)
+            why = "Go Live pairing expired: pair again in Settings > Voice & audio";
+        else if (quit) {
+            snprintf(detail, sizeof detail, "Remote Play refused the session (%s).",
+                     quit_reason[0] ? quit_reason : "unknown");
+            why = detail;
+        } else
+            why = want ? "Remote Play did not answer (20 s)." : NULL;
+        if (why)
+            LOG("broadcast: not connected: %s", why);
+    }
 
     pthread_t usb;
     int usb_running = 0;
     if (!why && connected) {
-        if (mine && want) { // not when Go Live was stopped (or the core quit) meanwhile
+        if (mine && want && prefs_get("golive_keep_pad")) {
+            // The owner asked to keep playing on the console: do not take the USB DualSense.
+            LOG("broadcast: Remote Play connected; golive_keep_pad is on, the controller stays on the console");
+        } else if (mine && want) { // not when Go Live was stopped (or the core quit) meanwhile
             LOG("broadcast: Remote Play connected, taking the controller");
             usb_running = pthread_create(&usb, NULL, usb_main, NULL) == 0;
             if (!usb_running)
@@ -519,8 +540,14 @@ static const char *run(void)
         pthread_mutex_unlock(&live_lock);
         if (usb_running && ds5_done && want && !quit)
             why = "Plug the controller in by USB to broadcast.";
-        else if (quit && want)
-            why = "Remote Play ended.";
+        else if (quit && want) {
+            if (pin_request)
+                why = "Go Live pairing expired: pair again in Settings > Voice & audio";
+            else {
+                snprintf(detail, sizeof detail, "Remote Play ended (%s).", quit_reason[0] ? quit_reason : "unknown");
+                why = detail;
+            }
+        }
     }
     if (usb_running) {
         // The hand-back runs on the USB thread; a wedged ioctl must not keep the pad (and

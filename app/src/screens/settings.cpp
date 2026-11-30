@@ -220,6 +220,9 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row("Stream quality", "From the next Go Live on. Above 720p · 30 fps may need Nitro.",
                        "golive_quality", kQualities, s.prefs.golive_quality),
             bitrate_row(s.prefs.golive_quality, s.prefs.golive_bitrate),
+            toggle_row("Go Live: keep controller on console (no pad takeover)",
+                       "On leaves your DualSense on the PS5; Go Live then has no controller or mic of its own.",
+                       "golive_keep_pad", s.prefs.golive_keep_pad),
         };
         return rows;
     }
