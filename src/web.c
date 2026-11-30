@@ -7,7 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
-#include <stdatomic.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -29,11 +28,6 @@
 #include "controller_voice.h"
 #include "broadcast.h"
 #include "prefs.h"
-#include "usb_headset.h"
-#include "build_config.h"
-#include "headset.h"
-#include "game_audio.h"
-#include "overlay.h"
 #include "rp_pair.h"
 #include "stream.h"
 #include "browser_auth.h"
@@ -43,14 +37,7 @@
 #endif
 
 
-static atomic_int quitting;
-
-int web_begin_quit(void)
-{
-    return !atomic_exchange(&quitting, 1);
-}
-
-static void reply_raw(int c, const char *status, const char *type, const void *body, size_t len)
+static void reply(int c, const char *status, const char *type, const void *body, size_t len)
 {
     char head[256];
     int n = snprintf(head, sizeof head,
@@ -65,29 +52,6 @@ static void reply_raw(int c, const char *status, const char *type, const void *b
         p += w;
         len -= (size_t)w;
     }
-}
-
-static void reply(int c, const char *status, const char *type, const void *body, size_t len)
-{
-    // This also covers replies from requests already in flight when quit began.
-    if (atomic_load(&quitting)) {
-        static const char marker[] = "{\"quitting\":true}";
-        reply_raw(c, "503 Service Unavailable", "application/json", marker, sizeof marker - 1);
-        return;
-    }
-    reply_raw(c, status, type, body, len);
-}
-
-static int acknowledge_quit(int c)
-{
-    // Publish before acknowledging: the next app can start as soon as this reply
-    // reaches it. The listener stays bound until teardown releases all resources.
-    if (!web_begin_quit()) {
-        reply(c, "503 Service Unavailable", "application/json", "", 0);
-        return 0;
-    }
-    reply_raw(c, "200 OK", "application/json", "{\"ok\":true}", 11);
-    return 1; // only the winner may run core_quit
 }
 
 // Snowflake check: IDs go into Discord API paths, so digits only.
@@ -129,7 +93,7 @@ static http_response rest(const char *method, const char *path, const char *json
     http_response res = http_request(method, path, json, token);
     const double wait = ratelimit_retry_after(&res, 5.0);
     if (wait > 0) {
-        LOG("rate limited on %s %.*s, retrying in %.2f s", method, (int)strcspn(path, "?#"), path, wait);
+        LOG("rate limited on %s %s, retrying in %.2f s", method, path, wait);
         free(res.body);
         usleep((useconds_t)(wait * 1e6) + 50000);
         res = http_request(method, path, json, token);
@@ -161,7 +125,6 @@ static void api_messages(int c, const char *query)
     }
     if (query_get(query, "guild", guild, sizeof guild) == 0 && is_id(guild))
         gateway_subscribe(guild);
-    overlay_note_channel(channel); // the in-game overlay's Chat tab follows the app
     if (query_get(query, "before", before, sizeof before) == 0 && is_id(before))
         snprintf(path, sizeof path, "/channels/%s/messages?limit=50&before=%s", channel, before);
     else
@@ -266,12 +229,24 @@ static void api_send(int c, const char *body)
         reply(c, "400 Bad Request", "text/plain", "message", 7);
         return;
     }
+    cJSON *out = cJSON_CreateObject();
+    cJSON_AddStringToObject(out, "mobile_network_type", "unknown");
+    cJSON_AddStringToObject(out, "content", content);
+    if (nonce && is_id(nonce))
+        cJSON_AddStringToObject(out, "nonce", nonce);
+    cJSON_AddFalseToObject(out, "tts");
+    cJSON_AddNumberToObject(out, "flags", 0);
+    if (sticker && is_id(sticker))
+        cJSON_AddItemToArray(cJSON_AddArrayToObject(out, "sticker_ids"), cJSON_CreateString(sticker));
     const char *reply_to = cJSON_GetStringValue(cJSON_GetObjectItem(in, "reply_to"));
-    char *json = chat_message_json(channel, content, nonce && is_id(nonce) ? nonce : NULL,
-                                   sticker && is_id(sticker) ? sticker : NULL,
-                                   reply_to && is_id(reply_to) ? reply_to : NULL),
-         path[64];
+    if (reply_to && is_id(reply_to)) {
+        cJSON *ref = cJSON_AddObjectToObject(out, "message_reference");
+        cJSON_AddStringToObject(ref, "channel_id", channel);
+        cJSON_AddStringToObject(ref, "message_id", reply_to);
+    }
+    char *json = cJSON_PrintUnformatted(out), path[64];
     snprintf(path, sizeof path, "/channels/%s/messages", channel);
+    cJSON_Delete(out);
     cJSON_Delete(in);
     reply_rest(c, rest("POST", path, json));
     free(json);
@@ -538,19 +513,25 @@ static void api_voice_output(int c, const char *body)
         refuse(c, "400 Bad Request", "tv must be true or false.");
 }
 
-// Go Live on or off: {"on": true|false} (broadcast.h). Remote Play also needs USB + pairing.
+// Go Live on or off: {"on": true|false} (broadcast.h). Needs the call and a USB controller.
 static void api_voice_broadcast(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     cJSON *on = cJSON_GetObjectItem(in, "on");
     int ok = cJSON_IsBool(on), start = cJSON_IsTrue(on);
     cJSON_Delete(in);
-    const char *why = "";
     if (!ok)
         refuse(c, "400 Bad Request", "on must be true or false.");
-    else if (stream_golive(start, &why) != 0)
-        refuse(c, "409 Conflict", why);
-    else
+    else if (!start) {
+        stream_stop();
+        bc_stop();
+        reply_ok(c);
+    } else if (bc_start() != 0)
+        refuse(c, "409 Conflict", bc_error());
+    else if (stream_start() != 0) {
+        bc_stop();
+        refuse(c, "409 Conflict", stream_error());
+    } else
         reply_ok(c);
 }
 
@@ -583,37 +564,13 @@ static void api_remoteplay(int c, const char *path, const char *body)
         refuse(c, "400 Bad Request", strcmp(path, "/api/remoteplay/pair") == 0 ? rp_pair_error() : "No such pairing.");
 }
 
-// The Bluetooth headset (headset.h): power {"on": true}, scan, connect and forget
-// {"addr": "AA:BB:CC:DD:EE:FF"}, disconnect. The radio thread acts on them in order.
-static void api_bt(int c, const char *path, const char *body)
-{
-    cJSON *in = cJSON_Parse(body ? body : "");
-    const char *addr = cJSON_GetStringValue(cJSON_GetObjectItem(in, "addr"));
-    int r = -1;
-    if (strcmp(path, "/api/bt/power") == 0)
-        r = hs_power(cJSON_IsTrue(cJSON_GetObjectItem(in, "on")));
-    else if (strcmp(path, "/api/bt/scan") == 0)
-        r = hs_scan();
-    else if (strcmp(path, "/api/bt/connect") == 0)
-        r = hs_connect(addr);
-    else if (strcmp(path, "/api/bt/disconnect") == 0)
-        r = hs_disconnect();
-    else if (strcmp(path, "/api/bt/forget") == 0)
-        r = hs_forget(addr);
-    cJSON_Delete(in);
-    if (r == 0)
-        reply_ok(c);
-    else
-        refuse(c, "400 Bad Request", "Bluetooth is not available.");
-}
-
 // The console-side settings (prefs.h): {"golive_quality": 2, ...}, any of them.
 static void api_prefs(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     int ok = cJSON_IsObject(in) && in->child;
     for (cJSON *k = in ? in->child : NULL; ok && k; k = k->next)
-        ok = cJSON_IsNumber(k) && k->valuedouble == k->valueint && prefs_set(k->string, k->valueint) == 0;
+        ok = cJSON_IsNumber(k) && prefs_set(k->string, k->valueint) == 0;
     cJSON_Delete(in);
     if (ok)
         reply_ok(c);
@@ -629,24 +586,8 @@ static char *voice_json(void)
     free(s);
     if (!o)
         return NULL;
-    vau_route_status speaker, microphone;
-    vau_routes(&speaker, &microphone);
-    const char *owner = speaker.effective;
-    cJSON_AddStringToObject(o, "effective_owner", owner);
-    const vau_route_status *routes[] = {&speaker, &microphone};
-    const char *names[] = {"speaker", "microphone"};
-    for (int i = 0; i < 2; ++i) {
-        cJSON *route = cJSON_AddObjectToObject(o, names[i]);
-        cJSON_AddNumberToObject(route, "choice", routes[i]->choice);
-        cJSON_AddStringToObject(route, "effective", routes[i]->effective);
-        cJSON_AddBoolToObject(route, "fallback", routes[i]->fallback);
-    }
     cJSON_AddStringToObject(o, "controller", cv_state());
-    cJSON_AddBoolToObject(o, "controller_available", cv_available());
-    // Legacy output remains a projection of the effective speaker route.
-    cJSON_AddStringToObject(o, "output", !strcmp(owner, "remote_play") || !strcmp(owner, "controller")
-                                           ? "controller" : !strcmp(owner, "usb_headset") ? "usb_headset"
-                                           : !strcmp(owner, "bluetooth") ? "bluetooth" : "tv");
+    cJSON_AddStringToObject(o, "output", cv_tv() ? "tv" : "controller");
     // One state for the app: the picture (broadcast.c) and Discord's side (stream.c).
     const char *b = bc_state(), *st = stream_state();
     int failed = strcmp(st, "error") == 0 || strcmp(b, "error") == 0;
@@ -682,46 +623,11 @@ static char *voice_json(void)
     }
     snprintf(id, sizeof id, "%08x", (unsigned)used);
     cJSON_AddStringToObject(bc, "use", used >= 0 ? id : "");
-    // The wireless capture needs no pairing: the app asks for one only when Remote Play would run.
-    cJSON_AddBoolToObject(bc, "paired", used >= 0 || !bc_needs_pairing());
-    cJSON_AddStringToObject(bc, "backend", bc_needs_pairing() ? "remote_play" : "wireless");
+    cJSON_AddBoolToObject(bc, "paired", used >= 0);
     cJSON_AddStringToObject(bc, "pair_state", rp_pair_state());
     cJSON_AddStringToObject(bc, "pair_error", rp_pair_error());
     cJSON_AddStringToObject(bc, "controller", bc_controller());
     cJSON_AddItemToObject(o, "prefs", prefs_json());
-    cJSON_AddItemToObject(o, "bt", hs_state_json());
-    cJSON *usb = cJSON_AddArrayToObject(o, "usb_devices");
-    size_t capacity = usb_headset_devices(NULL, 0);
-    usb_headset_device *devices = capacity ? calloc(capacity, sizeof *devices) : NULL;
-    if (devices) {
-        size_t count = usb_headset_devices(devices, capacity);
-        for (size_t i = 0; i < count && i < capacity; i++) {
-            cJSON *d = cJSON_CreateObject();
-            cJSON_AddNumberToObject(d, "vid", devices[i].vid);
-            cJSON_AddNumberToObject(d, "pid", devices[i].pid);
-            cJSON_AddStringToObject(d, "name", devices[i].name);
-            cJSON_AddBoolToObject(d, "play", devices[i].can_play);
-            cJSON_AddBoolToObject(d, "record", devices[i].can_record);
-            cJSON_AddBoolToObject(d, "ps5", devices[i].kernel_driver_attached);
-            cJSON_AddBoolToObject(d, "active", devices[i].active);
-            cJSON_AddBoolToObject(d, "active_out", devices[i].active_out);
-            cJSON_AddBoolToObject(d, "active_in", devices[i].active_in);
-            cJSON_AddStringToObject(d, "reason", devices[i].reason);
-            cJSON_AddItemToArray(usb, d);
-        }
-        free(devices);
-    }
-    cJSON *overlay = cJSON_AddObjectToObject(o, "overlay");
-    cJSON_AddStringToObject(overlay, "state", overlay_state());
-    vau_relay_status relay;
-    vau_relay_snapshot(&relay);
-    cJSON_AddBoolToObject(overlay, "relay", relay.connected);
-    if (relay.result) {
-        cJSON *pick = cJSON_AddObjectToObject(overlay, "pick");
-        cJSON_AddNumberToObject(pick, "seq", relay.seq);
-        cJSON_AddStringToObject(pick, "dir", relay.input ? "input" : "output");
-        cJSON_AddStringToObject(pick, "result", relay.result);
-    }
     s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
@@ -829,10 +735,6 @@ static void handle(int c, int local)
         *query++ = 0;
     const char *path = target;
     int get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
-    if (atomic_load(&quitting)) {
-        reply(c, "503 Service Unavailable", "application/json", "", 0);
-        return; // no new API work during teardown
-    }
     // A page in the console's own browser connects from 127.x too. Browsers always
     // send Host, so a name other than ours is DNS rebinding. The custom header makes
     // a cross-origin request need a preflight, which this server never grants. The key
@@ -853,14 +755,10 @@ static void handle(int c, int local)
     }
     if (local && header_line(req, body, "\r\nX-Discord-Native: 1\r\n") && key_header_ok(req, body)) {
         app_seen = time(NULL);
-        log_app_activity();
         app_front = !header_line(req, body, "\r\nX-App-Front: 0\r\n");
     }
-    // A development core (CORE_LAN) also takes the headset's calls and the settings from the
-    // LAN, with the key, for tests from a PC.
     if (!local && strncmp(path, "/api/", 5) == 0 && strcmp(path, "/api/state") != 0 &&
-        strcmp(path, "/api/quit") != 0 &&
-        !(CORE_LAN && (strncmp(path, "/api/bt", 7) == 0 || strcmp(path, "/api/prefs") == 0))) {
+        strcmp(path, "/api/quit") != 0) {
         reply(c, "403 Forbidden", "text/plain", "local only", 10);
         return;
     }
@@ -869,10 +767,6 @@ static void handle(int c, int local)
         core_key_keep(); // the app polls this first; a reinstall may have taken its key file
         const int keyed = key_header_ok(req, body);
         reply_json(c, status_json(keyed, keyed ? update_json() : NULL));
-        char audio_ready[8];
-        if (local && query_get(query, "audio_ready", audio_ready, sizeof audio_ready) == 0 &&
-            strcmp(audio_ready, "1") == 0)
-            ga_tv_app_ready(); // ensure_core's earlier probe carries no readiness flag
     } else if (post && strcmp(path, "/api/browser-login") == 0) {
         if (browser_auth_request() == 0)
             reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
@@ -910,16 +804,6 @@ static void handle(int c, int local)
         api_dm(c, body);
     } else if (get && strcmp(path, "/api/voice") == 0) {
         reply_json(c, voice_json());
-    } else if (post && strcmp(path, "/api/voice/relay_pick") == 0) { // before the /api/voice/ prefix
-        cJSON *json = cJSON_Parse(body);
-        const cJSON *dir = cJSON_GetObjectItemCaseSensitive(json, "dir");
-        if (!cJSON_IsString(dir) || (strcmp(dir->valuestring, "output") && strcmp(dir->valuestring, "input")))
-            refuse(c, "400 Bad Request", "Expected dir output or input.");
-        else if (vau_relay_pick(strcmp(dir->valuestring, "input") == 0) != 0)
-            refuse(c, "409 Conflict", "A relay pick is pending.");
-        else
-            reply_ok(c);
-        cJSON_Delete(json);
     } else if (post && strncmp(path, "/api/voice/", 11) == 0 && signed_in(c)) {
         if (strcmp(path, "/api/voice/join") == 0)
             api_voice_join(c, body);
@@ -942,19 +826,6 @@ static void handle(int c, int local)
         api_remoteplay(c, path, body);
     } else if (get && strcmp(path, "/api/sticker-packs") == 0) {
         api_sticker_packs(c);
-    } else if (get && strcmp(path, "/api/bt") == 0) {
-        {
-        cJSON *bt = hs_state_json();
-        reply_json(c, cJSON_PrintUnformatted(bt));
-        cJSON_Delete(bt);
-    }
-    } else if (post && strcmp(path, "/api/overlay/reload") == 0) {
-        if (overlay_reload() == 0)
-            reply_ok(c);
-        else
-            refuse(c, "409 Conflict", "The overlay is off, or reloading already.");
-    } else if (post && strncmp(path, "/api/bt/", 8) == 0) {
-        api_bt(c, path, body);
     } else if (post && strcmp(path, "/api/prefs") == 0) {
         api_prefs(c, body);
     } else if (post && strcmp(path, "/api/reconnect") == 0) {
@@ -969,8 +840,9 @@ static void handle(int c, int local)
             reply(c, "200 OK", "application/json", "{\"ok\":true}", 11);
         } else if (core_sign_out() != 0) {
             refuse(c, "502 Bad Gateway", "Could not reach Discord to sign out. Try again.");
-        } else if (acknowledge_quit(c)) {
+        } else {
             status_state("signing_out"); // not "ready" while the calls end: the app would go back
+            reply(c, "200 OK", "application/json", "{\"ok\":true}", 11);
             close(c);
             core_quit(1);
         }
@@ -1002,11 +874,10 @@ static void handle(int c, int local)
         else
             reply(c, "409 Conflict", "application/json", "{\"ok\":false}", 12);
     } else if (post && strcmp(path, "/api/quit") == 0) {
-        if (acknowledge_quit(c)) {
-            LOG("quit requested");
-            close(c);
-            core_quit(0);
-        }
+        reply(c, "200 OK", "application/json", "{\"ok\":true}", 11);
+        LOG("quit requested");
+        close(c);
+        core_quit(0);
     } else {
         reply(c, "404 Not Found", "text/plain", "not found", 9);
     }
