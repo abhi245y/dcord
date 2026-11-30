@@ -101,19 +101,8 @@ Snapshot sample_snapshot()
     s.voice.muted = false;
     s.voice.ping_ms = 42;
     s.voice.secure = true;
-    // Two console users for legacy Remote Play pairing.
-    s.voice.backend = "wireless";
-    s.voice.paired = true; // the default hardware encoder needs no pairing
-    s.voice.controller_available = true;
-    s.voice.usb_devices = {{0x1234, 0x5678, "USB headset", true, true, false, false, ""},
-                           {0x1234, 0x5679, "USB microphone", false, true, false, false, ""}};
-    s.prefs.usb_headset_vid = 0x1234;
-    s.prefs.usb_headset_pid = 0x5678;
+    // Two console users: the one on screen, and a second one for Go Live over Bluetooth.
     s.voice.replug = "replug"; // the tour shows the question before Go Live
-    s.overlay_state = "running";
-    s.prefs.overlay = true;
-    s.bt = {true, true, "idle", "", "TP-Link Bluetooth USB Adapter"};
-    s.bt.devices = {{"68:A5:93:00:00:01", "AirPods Pro", true}};
     s.voice.rp_users = {{"10000000", "Ana", true, false, true, "", 0}, {"10000001", "Guest", true, false, false, "", 0}};
     s.voice.since_ms = kNow - 42 * kMinute;
     s.voice.speaking = {"mira", "theo"};
@@ -351,36 +340,6 @@ void apply_sample(Snapshot &s, const Request &r)
     if (r.kind == Request::Kind::set_pref)
     {
         s.prefs.set(r.content, r.value);
-        if (r.content == "golive_method" && s.voice.broadcast != "live" && s.voice.broadcast != "starting")
-        {
-            s.voice.backend = s.prefs.golive_method == 1 ? "remote_play" : "wireless";
-            s.voice.paired = s.prefs.golive_method != 1 || !s.voice.rp_use.empty();
-        }
-        if (r.content == "overlay")
-            s.overlay_state = r.value ? "running" : "off";
-        return;
-    }
-    if (r.kind == Request::Kind::overlay_reload)
-    {
-        s.overlay_state = "running";
-        return;
-    }
-    if (r.kind == Request::Kind::bt) // ponytail: instant, no search wait
-    {
-        Bluetooth &b = s.bt;
-        if (r.content == "power")
-            b.enabled = b.on = r.on, b.state = r.on ? "idle" : "off";
-        else if (r.content == "scan" && b.devices.size() < 2)
-            b.devices.push_back({"00:1B:66:00:00:02", "Headphones", false});
-        else if (r.content == "connect")
-            for (Bluetooth::Device &d : b.devices)
-                if (d.addr == r.user_id)
-                    d.paired = true, b.name = d.name, b.addr = d.addr, b.state = "connected",
-                    b.route = d.name == "AirPods Pro" ? "airpods" : "a2dp", b.delay_ms = 150;
-        if (r.content == "disconnect" || r.content == "forget")
-            b.name.clear(), b.addr.clear(), b.route.clear(), b.state = "idle";
-        if (r.content == "forget")
-            std::erase_if(b.devices, [&](const Bluetooth::Device &d) { return d.addr == r.user_id; });
         return;
     }
     if (r.kind == Request::Kind::sign_out || r.kind == Request::Kind::quit)
@@ -405,7 +364,7 @@ void apply_sample(Snapshot &s, const Request &r)
                 if (!u.paired && s.voice.rp_use == u.id)
                     s.voice.rp_use.clear();
             }
-        s.voice.paired = s.prefs.golive_method != 1 || !s.voice.rp_use.empty();
+        s.voice.paired = !s.voice.rp_use.empty();
         s.voice.pair_state = r.kind == Request::Kind::remoteplay_pair ? "paired" : "idle";
         for (const RemotePlayUser &u : s.voice.rp_users)
             if (u.id == s.voice.rp_use)
@@ -452,29 +411,7 @@ void sample_picture(Snapshot &s, const std::string &picture)
         const std::string tail = std::string("-") + step;
         return picture.size() >= tail.size() && picture.compare(picture.size() - tail.size(), tail.size(), tail) == 0;
     };
-    if (is("settings-headset-scanning"))
-        s.bt.state = "scanning";
-    else if (is("settings-headset-found"))
-        s.bt.state = "idle";
-    else if (is("settings-headset-connecting"))
-    {
-        s.bt.connecting_addr = s.bt.addr;
-        s.bt.addr.clear();
-        s.bt.name.clear();
-        s.bt.state = "connecting";
-    }
-    else if (is("settings-headset-dialog-connected"))
-    {
-        for (const auto &device : s.bt.devices)
-            if (device.addr == s.bt.connecting_addr) {
-                s.bt.addr = device.addr;
-                s.bt.name = device.name;
-                break;
-            }
-        s.bt.connecting_addr.clear();
-        s.bt.state = "connected";
-    }
-    else if (is("voice-incoming")) // Theo rings us, from the DM, while we are in no call
+    if (is("voice-incoming")) // Theo rings us, from the DM, while we are in no call
     {
         s.voice = Voice{};
         s.calls = {Call{"dm-theo", "theo", {"me"}}};
