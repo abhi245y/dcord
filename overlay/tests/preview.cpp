@@ -1,0 +1,260 @@
+// Preview real authored help when present; isolated host checkouts use test prose.
+#if !__has_include("../../src/settings_help.h")
+#endif
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The overlay's layout on a PC: runs the Discord UI (discord_app.inc) through a recording
+// Builder for each scenario and writes every widget, back to front, to <dir>/<scenario>.txt.
+// overlay/tools/preview.py draws them with the real art and font:
+//   build/preview <dir> && python3 tools/preview.py <dir>
+#include "../src/app/overlay_ui.hpp"
+#include "../src/app/overlay_buttons.hpp"
+#ifdef OVERLAY_APP_LAB
+#include <cstdint>
+#include <sys/stat.h>
+static char lab_host_dir[160]="build/lab-preview-out/lab";
+static std::uint64_t lab_host_ms=100000;
+#define PILL_LAB_HOST
+#define PILL_LAB_DIR lab_host_dir
+#define PILL_LAB_LOG "build/lab-preview-worker.log"
+#define PILL_LAB_NOW_MS() lab_host_ms
+#include "../src/app/pill_lab.inc"
+#else
+static char pill_host_dir[160]="build/preview-out/pill";
+#define LIVE_PILL_HOST
+#define LIVE_PILL_DIR pill_host_dir
+#include "../src/app/discord_app.inc"
+#endif
+#include <cstdio>
+#include <cstring>
+
+namespace {
+struct Widget {
+    char kind='p';
+    bool visible=true;
+    oui::Rect r{};
+    char path[200]="", text[700]="";
+    oui::Color tint{1,1,1,1}, ink{1,1,1,1};
+    float size=20;int weight=0,align=0,valign=0;
+};
+Widget widgets[224];
+int used=0;
+
+void* add(char kind,const oui::Rect* r,const char* s){
+    if(used>=224)return nullptr;
+    Widget& w=widgets[used++];
+    w.kind=kind;w.r=*r;
+    std::snprintf(kind=='i'?w.path:w.text,kind=='i'?200:700,"%s",s?s:"");
+    return &w;
+}
+void* add_panel(void*,const oui::Rect* r,const oui::Color* c){
+    auto* w=static_cast<Widget*>(add('p',r,nullptr));if(w)w->tint=*c;return w;}
+void* add_label(void*,void*,const oui::Rect* r,const char* t){return add('l',r,t);}
+void* add_image(void*,const oui::Rect* r,const char* p){return add('i',r,p);}
+bool set_text(void*,void* w,const char* t){std::snprintf(static_cast<Widget*>(w)->text,700,"%s",t);return true;}
+bool set_visible(void*,void* w,bool on){if(w)static_cast<Widget*>(w)->visible=on;return true;}
+bool set_color(void*,void* w,const oui::Color* c){static_cast<Widget*>(w)->tint=*c;return true;}
+bool set_image(void*,void* w,const char* p){std::snprintf(static_cast<Widget*>(w)->path,200,"%s",p);return true;}
+bool set_tint(void*,void* w,const oui::Color* c){static_cast<Widget*>(w)->tint=*c;return true;}
+bool set_style(void*,void* w,float size,int weight,const oui::Color* c,int align){
+    Widget* x=static_cast<Widget*>(w);x->size=size;x->weight=weight;x->ink=*c;x->align=align;return true;}
+bool set_rect(void*,void* w,const oui::Rect* r){static_cast<Widget*>(w)->r=*r;return true;}
+bool set_capture(void*,bool){return true;}
+bool send(void*,const char*){return true;}
+bool send_text(void*,const char*,const char*){return true;}
+bool set_hold(void*,int){return true;}
+bool set_valign(void*,void* w,int v){if(w)static_cast<Widget*>(w)->valign=v;return true;}
+std::uint32_t fake_held=0;
+std::uint64_t fake_now=100000;
+std::uint32_t configured_mask=0x100;
+bool recorder_active=false;
+bool set_open(void*,int mode,std::uint32_t combo){configured_mask=oui::open_buttons(mode,combo);return true;}
+bool set_recording(void*,bool on){recorder_active=on;return true;}
+std::uint32_t held_buttons(void*){return fake_held;}
+std::uint64_t clock_ms(void*){return fake_now;}
+float sw(void*){return 1920;}
+float sh(void*){return 1080;}
+const oui::Builder::Vt vt{add_panel,add_label,set_text,set_visible,set_color,sw,sh,set_capture,send,
+                          add_image,set_image,set_tint,set_style,set_rect,set_hold,send_text,nullptr,set_valign,set_open,set_recording,held_buttons,clock_ms};
+
+void dump(const char* dir,const char* name){
+    char path[300];std::snprintf(path,sizeof path,"%s/%s.txt",dir,name);
+    FILE* f=std::fopen(path,"w");if(!f)return;
+    for(int i=0;i<used;i++){
+        const Widget& w=widgets[i];
+        if(!w.visible)continue;
+        char escaped[1400];unsigned n=0;
+        for(const char* p=w.text;*p&&n+2<sizeof escaped;++p){
+            if(*p=='\n'){escaped[n++]='\\';escaped[n++]='n';}else escaped[n++]=*p;
+        }
+        escaped[n]=0;
+        std::fprintf(f,"%c\t%.1f\t%.1f\t%.1f\t%.1f\t%s\t%.3f,%.3f,%.3f,%.3f\t%.1f\t%d\t%.3f,%.3f,%.3f,%.3f\t%d\t%s\t%d\n",
+            w.kind,w.r.x,w.r.y,w.r.w,w.r.h,w.path,w.tint.r,w.tint.g,w.tint.b,w.tint.a,w.size,w.weight,
+            w.ink.r,w.ink.g,w.ink.b,w.ink.a,w.align,escaped,w.valign);}
+    std::fclose(f);
+}
+
+#ifndef OVERLAY_APP_LAB
+const char* kSet="0.5.5.1.0.3.1.1.1.0.0.1.1";
+#endif
+}
+
+#ifndef PILL_LAB_TEST
+int main(int argc,char** argv){
+    const char* dir=argc>1?argv[1]:".";
+#ifdef OVERLAY_APP_LAB
+    if(std::snprintf(lab_host_dir,sizeof lab_host_dir,"%s/lab",dir)>=int(sizeof lab_host_dir))return 1;
+    (void)mkdir(dir,0700);(void)mkdir(lab_host_dir,0700);
+#else
+    if(std::snprintf(pill_host_dir,sizeof pill_host_dir,"%s/pill",dir)>=int(sizeof pill_host_dir))return 1;
+    (void)mkdir(dir,0700);(void)mkdir(pill_host_dir,0700);
+#endif
+    using namespace oui::app;
+    oui::Builder b{&vt,nullptr};
+    reset();used=0;
+    if(!build(b))return 1;
+#ifdef OVERLAY_APP_LAB
+    // These snapshots exercise the actual app, not a second layout implementation.
+    auto snapshot=[&](const char* name){
+        lab_host_ms+=200;on_tick(1,b);on_tick(2,b);on_tick(3,b);
+        lab_host_ms+=200;on_tick(4,b);
+        // The app retires its previous PNG after swapping. Preserve each snapshot's art.
+        auto* image=static_cast<Widget*>(background);
+        char archived[200];std::snprintf(archived,sizeof archived,"%s/%s-pill.png",dir,name);
+        FILE* src=std::fopen(image->path,"rb");FILE* dst=std::fopen(archived,"wb");
+        if(!src||!dst){if(src)std::fclose(src);if(dst)std::fclose(dst);return false;}
+        unsigned char buf[4096];std::size_t n=0;bool ok=true;
+        while((n=std::fread(buf,1,sizeof buf,src))>0)if(std::fwrite(buf,1,n,dst)!=n){ok=false;break;}
+        ok=ok&&!std::ferror(src);std::fclose(src);if(std::fclose(dst)!=0)ok=false;
+        if(!ok)return false;
+        char prior[200];std::snprintf(prior,sizeof prior,"%s",image->path);
+        std::snprintf(image->path,sizeof image->path,"%s",archived);dump(dir,name);
+        std::snprintf(image->path,sizeof image->path,"%s",prior);return true;
+    };
+    pill_lab::preset(0);render(b);if(!snapshot("lab-original-editor"))return 1;
+    on_pad(kSquare,0,0,b);if(!snapshot("lab-original-alone"))return 1;
+    on_pad(kTriangle,0,0,b);if(!snapshot("lab-notch-alone"))return 1;
+    on_pad(kSquare,0,0,b);if(!snapshot("lab-notch-editor"))return 1;
+    for(int c=0;c<4;c++){
+        pill_lab::preset(1);pill_lab::set(pill_lab::Corner,float(c));render(b);
+        char name[40];std::snprintf(name,sizeof name,"lab-notch-corner-%d",c);
+        if(!snapshot(name))return 1;
+    }
+    for(int c=0;c<4;c++){
+        pill_lab::preset(2);pill_lab::set(pill_lab::Corner,float(c));editor_visible=false;render(b);
+        char name[40];std::snprintf(name,sizeof name,"lab-tuned-corner-%d",c);
+        if(!snapshot(name))return 1;
+    }
+    editor_visible=true;
+    pill_lab::preset(0);pill_lab::set(pill_lab::LongTime,1);pill_lab::set(pill_lab::Viewers,128);
+    pill_lab::set(pill_lab::Muted,1);render(b);if(!snapshot("lab-long-muted"))return 1;
+#else
+    char line[1024];
+    auto feed=[&](const char* people,const char* live="",const char* set=kSet,char me='o',int viewers=3,int glance=1){
+        std::snprintf(line,sizeof line,"3|c|%c|%d|%s|%d|Raid Night|42:10|720p \xc2\xb7 30 fps|%s|2~68:A5~68:A5^AirPods Pro;00:1B^Buds|%s",
+            me,glance,live,live[0]?viewers:0,set,people);
+        std::strcat(line,"|4660.22136;in:0:0.0.0~Automatic (TV / Controller),1.0.0~TV / Controller,3.0.0~AirPods Pro,4.4660.22136~USB microphone;out:0:0.0.0~Automatic (Headphone Zone x ddHiFi DAC),1.0.0~TV / Controller,3.0.0~AirPods Pro,4.4660.22136~USB headset");
+        on_text(line,b);};
+    const char* four="11~11_ab~Mira~t,12~~Theo~-,13~13_cd~Ana~m,14~~Kenji~d";
+
+    feed("11~11_ab~Mira~t,12~~Kenji~t");dump(dir,"card-two");
+    feed("11~11_ab~Mira~t","18:42");dump(dir,"card-live");
+    const char* two="11~11_ab~Mira~t,12~~Kenji~t";
+    for(int corner=0;corner<4;corner++){
+        char settings[80],name[40];
+        std::snprintf(settings,sizeof settings,"0.5.5.1.0.3.1.1.1.0.0.%d.1",corner);
+        std::snprintf(name,sizeof name,"pill-corner-%d-card-tr",corner);
+        feed(two,"12:34",settings,'o',12);dump(dir,name);
+    }
+    feed(two,"12:34",kSet,'o',12);dump(dir,"shared-tr");
+    feed(two,"12:34","0.5.5.1.0.3.1.1.1.0.0.3.3",'o',12);dump(dir,"shared-br");
+    feed(two,"12:34",kSet,'m',12);dump(dir,"pill-muted");
+    feed(two,"1:02:45",kSet,'o',128);dump(dir,"pill-long-session");
+    feed(two,"12:34",kSet,'o',1);dump(dir,"pill-one-viewer");
+    feed("11~11_ab~Mira~-","12:34",kSet,'o',12,0);dump(dir,"pill-only");
+    feed(two,"12:34","0.5.5.0.0.3.1.1.1.0.0.1.1",'o',12,0);dump(dir,"pill-card-off");
+    feed("");on_gesture(oui::Gesture::Chord,b);dump(dir,"call-empty");on_gesture(oui::Gesture::Chord,b);
+    feed("11~11_ab~Mira~t");on_gesture(oui::Gesture::Chord,b);dump(dir,"call-one");on_gesture(oui::Gesture::Chord,b);
+    feed(four);on_gesture(oui::Gesture::Chord,b);dump(dir,"call-four");
+    feed(four,"12:34",kSet,'m');dump(dir,"call-four-muted");
+    feed(four);
+    on_pad(kOptionsButton,0,0,b);dump(dir,"settings-voice");
+    on_pad(kTriangle,0,0,b);dump(dir,"settings-help-microphone");on_pad(kCircle,0,0,b);
+    row=3;on_pad(kCross,0,0,b);dump(dir,"settings-voice-input");on_pad(kCircle,0,0,b);
+    row=4;on_pad(kCross,0,0,b);dump(dir,"settings-voice-output");on_pad(kCircle,0,0,b);
+    on_pad(kR1,0,0,b);dump(dir,"settings-golive");
+    on_pad(kTriangle,0,0,b);dump(dir,"settings-help-stream");on_pad(kCircle,0,0,b);
+    on_pad(kCross,0,0,b);dump(dir,"settings-golive-open");
+    on_pad(kDown,0,0,b);dump(dir,"settings-golive-nitro");on_pad(kCircle,0,0,b);
+    on_pad(kR1,0,0,b);dump(dir,"settings-overlay");
+    on_pad(kTriangle,0,0,b);dump(dir,"settings-help-overlay-button");on_pad(kCircle,0,0,b);
+    row=4;on_pad(kCross,0,0,b);dump(dir,"settings-card-open");on_pad(kCircle,0,0,b);
+    on_pad(kR1,0,0,b);dump(dir,"settings-alerts");
+    row=3;on_pad(kCross,0,0,b);dump(dir,"settings-alerts-open");on_pad(kCircle,0,0,b);
+    on_pad(kR1,0,0,b);dump(dir,"settings-headset");
+    on_pad(kCross,0,0,b);dump(dir,"settings-headset-open");on_pad(kCircle,0,0,b);
+    std::snprintf(line,sizeof line,"3|c|o|1||0|Raid Night|42:10|720p|%s|0~~|%s",kSet,four);on_text(line,b);
+    dump(dir,"settings-headset-off");
+    on_pad(kL1,0,0,b);on_pad(kL1,0,0,b);
+    row=1;render(b);on_pad(kTriangle,0,0,b);dump(dir,"settings-help-record-combo");on_pad(kCircle,0,0,b);
+    // Recorder preview: release the selection press, then show a held combo.
+    fake_held=0x80;on_pad(0x80,0,0,b);dump(dir,"settings-record-buttons");
+    fake_held=0;on_tick(frame_now+1,b);
+    fake_held=0x840;fake_now=100100;on_tick(frame_now+1,b);dump(dir,"settings-record-held");
+    fake_held=0x40;fake_now=100200;on_tick(frame_now+1,b);
+    fake_now=102200;on_tick(frame_now+1,b);dump(dir,"settings-record-cancelled");
+    fake_held=0;on_tick(frame_now+1,b);
+    // The keyboard, from the call page.
+    feed(four);on_gesture(oui::Gesture::Chord,b);on_gesture(oui::Gesture::Chord,b);
+    on_pad(0x20,0,0,b);dump(dir,"kb-empty");
+    for(const char* c="hey, are you coming to the raid? 8pm";*c;c++){char one[2]={*c,0};kb_type(one);}
+    kb_row=2;kb_col=3;kb_x=key_center(2,3);render_kb(b);dump(dir,"kb-lower");
+    on_pad(0x1000,0,0,b);dump(dir,"kb-upper");
+    on_pad(0x1000,0,0,b);dump(dir,"kb-caps");on_pad(0x1000,0,0,b);
+    kb_page=1;kb_row=3;kb_col=9;kb_x=key_center(3,9);render_kb(b);dump(dir,"kb-symbols");kb_page=0;
+    kb_type("\xe2\x82\xac");on_pad(0x400,0,0,b);on_pad(0x400,0,0,b);
+    kb_row=4;kb_col=2;kb_x=key_center(4,2);render_kb(b);dump(dir,"kb-space");
+    kb_col=6;render_kb(b);dump(dir,"kb-send");
+    kb_len=kb_chars=kb_caret=0;kb_text[0]=0;
+    for(int i=0;i<150;i++){const char* w="wide words Mmm and narrow illi ";char one[2]={w[i%31],0};kb_type(one);}
+    for(int i=0;i<60;i++)kb_move_caret(-1);
+    render_kb(b);dump(dir,"kb-long");
+    // The tabs, Chat and Mentions.
+    const char* mentions="N\t901\t555\tNight Shift \xc2\xb7 #raid-night\t14_ef\tKenji\t2m\tyou coming?\n"
+        "N\t902\t556\tDirect message\t\tTheo\t14m\tcan you stream it later?\n"
+        "N\t903\t557\tSpeedrun Lab \xc2\xb7 #routes\t11_ab\tSam\t1h\tcheck this skip, it saves a whole lot of time on the second floor\n"
+        "N\t904\t558\tCo-op Club \xc2\xb7 #general\t\tNova\t3h\tgg last night\n"
+        "N\t905\t559\tCo-op Club \xc2\xb7 #general\t\tMiro\t5h\tolder one\n";
+    const char* convo="M\t1\t11_ab\tMira\t6:14 PM\t0\tboss at 9, bring fire res\n"
+        "M\t2\t\tTheo\t6:15 PM\t0\twho has the key?\n"
+        "M\t3\t13_cd\tAna\t6:16 PM\t0\tme, omw\n"
+        "M\t4\t14_ef\tKenji\t6:17 PM\t1\tyou coming?\n";
+    auto chat_feed=[&](const char* head,const char* body){
+        static char text[8000];std::snprintf(text,sizeof text,"%s%s",head,body);on_chat(text,b);};
+    feed(four);if(open)on_gesture(oui::Gesture::Chord,b);
+    chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t2\t\n",convo);
+    on_gesture(oui::Gesture::Chord,b);dump(dir,"call-four-badge");
+    on_tick(100,b);on_pad(0x800,0,0,b);dump(dir,"chat-mention");
+    on_pad(0x20,0,0,b);dump(dir,"chat-kb");on_pad(0x40,0,0,b);
+    chat_feed("H\td\t777\tTheo\tDirect message\t14_ef\t2\t\n","M\t1\t\tTheo\t6:15 PM\t0\tlong message with plenty of words that goes on and on past the end of the line\n");
+    dump(dir,"chat-dm");
+    chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t2\t\n","");dump(dir,"chat-empty");
+    chat_feed("H\t-\t\t\t\t\t0\t\n","");dump(dir,"chat-none");
+    {static char many[4000];many[0]=0;
+     for(int i=1;i<=9;i++){char one[200];std::snprintf(one,sizeof one,"M\t%d\t1%d_ab\tPerson %d\t6:%02d PM\t%d\tmessage number %d\n",i,i,i,10+i,i==3,i);std::strcat(many,one);}
+     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n",many);}
+    on_pad(0x2,0,0,b);on_pad(0x2,0,0,b);dump(dir,"chat-scrolled");
+    chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n","");
+    chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t3\t\n",mentions);
+    on_tick(200,b);on_pad(0x400,0,0,b);on_tick(300,b);on_pad(0x400,0,0,b);dump(dir,"mentions");
+    on_pad(0x8,0,0,b);dump(dir,"mentions-second");
+    on_pad(0x8,0,0,b);on_pad(0x8,0,0,b);on_pad(0x8,0,0,b);dump(dir,"mentions-scrolled");
+    chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n","");dump(dir,"mentions-empty");
+    chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n",mentions);
+    on_pad(0x80,0,0,b);dump(dir,"chat-loading");
+    pend_until=0;chat_feed("H\tc\t556\t#gta-online\tRockstar Games\t\t0\t2\t1\n",convo);dump(dir,"chat-other"); // from a mention: Square goes back
+#endif
+    std::printf("preview: %d widgets\n",used);
+    return 0;
+}
+
+#endif // PILL_LAB_TEST
