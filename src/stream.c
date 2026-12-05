@@ -25,6 +25,7 @@
 
 #include <dave/dave.h>
 #include "broadcast.h"
+#include "capture_proto.h"
 #include "log.h"
 #include "tls.h"
 #include "voice.h"
@@ -36,7 +37,7 @@
 #define PT_OPUS 120
 #define PT_H264 101
 #define PT_H264_RTX 102
-#define RTP_MTU 1200     // largest RTP payload
+#define RTP_MTU VOICE_VIDEO_MTU // largest NAL or FU-A fragment data
 // The playout-delay header extension the reference clients put on video: with it Discord's
 // stream server drops every video packet (2026-10-28, error 2012 on viewers).
 #define VIDEO_EXT 0
@@ -51,6 +52,7 @@ typedef struct {
     int64_t seq_ack, hb_ms, next_hb, hb_sent;
     int hb_acked, healthy, announced;
     int dave_version, pending_version, dave_ready;
+    int readds; // consecutive MLS re-add requests, capped at three
     DAVESessionHandle dave;
     DAVEEncryptorHandle enc;
     uint8_t ext_sender[512];
@@ -59,15 +61,28 @@ typedef struct {
     int n_users;
     // the media half (mlock)
     int media_ok, need_idr; // need_idr: viewers start from a keyframe, so P-frames wait
-    uint16_t seq_a, seq_v;
+    uint16_t seq_a, seq_v, seq_rtx;
     uint32_t ts_a, counter;
     _Atomic int spent; // the 32-bit GCM nonce is nearly used up: the stream must end
     int64_t t0;
     unsigned sent_frames, sent_packets, sent_audio, dropped;
+    uint64_t video_bytes; // encoded video since the last 5 s line (the encoder's real rate)
+    voice_rtx_cache rtx;
+    int64_t rtx_window_ms;
+    unsigned rtx_window_video, rtx_window_attempts;
+    // Frame pacing diagnosis (capture_proto.h cap_gap_bucket): gaps between frames handed to
+    // on_video, gaps between the RTP timestamps sent, the longest send (us), per 5 s
+    unsigned in_gaps[CAP_GAP_BUCKETS], ts_gaps[CAP_GAP_BUCKETS];
+    int64_t last_in_us, last_ts_us, longest_send_us;
+    // What viewers report back (RTCP), read by serve() and logged every 5 s
+    rtcp_stats rtcp_v;
+    unsigned rtcp_in, rtcp_bad;
+    unsigned rtx_sent, rtx_missed;
     char err[200];
 } conn;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;  // the gateway side below
+static pthread_cond_t stopped_cond = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t mlock = PTHREAD_MUTEX_INITIALIZER; // conn's shared part, DAVE
 static char state[16] = "off", error[200];
 static int want, running, viewers;
@@ -82,6 +97,7 @@ static char rtc_server[IDS], endpoint[256], token[256];
 static cJSON *gw_queue[4];
 static int gw_count;
 static conn *media; // the live connection, for the frame senders (mlock)
+static uint64_t media_id, next_media_id; // unique per published media connection (mlock)
 static uint8_t sps_pps[512];
 static size_t sps_pps_len; // the latest parameter sets (mlock)
 
@@ -109,33 +125,77 @@ static int64_t num(cJSON *o, const char *k)
     return cJSON_IsNumber(v) ? (int64_t)v->valuedouble : cJSON_IsString(v) ? strtoll(v->valuestring, NULL, 10) : 0;
 }
 
-static void set_state(const char *s, const char *why)
+// lock held.
+static void set_state_locked(const char *s, const char *why)
 {
-    pthread_mutex_lock(&lock);
     copy(state, sizeof state, s);
     if (why)
         copy(error, sizeof error, why);
-    pthread_mutex_unlock(&lock);
 }
 
 const char *stream_state(void)
 {
-    return state;
+    // A literal, so that what the caller compares never changes under it.
+    static const char *const names[] = {"off", "starting", "live", "error"};
+    const char *r = "off";
+    pthread_mutex_lock(&lock);
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
+        if (strcmp(state, names[i]) == 0)
+            r = names[i];
+    pthread_mutex_unlock(&lock);
+    return r;
 }
 
 const char *stream_error(void)
 {
-    return error;
+    static _Thread_local char out[sizeof error];
+    pthread_mutex_lock(&lock);
+    memcpy(out, error, sizeof out);
+    out[sizeof out - 1] = 0;
+    pthread_mutex_unlock(&lock);
+    return out;
+}
+
+// A call was joined or left: an earlier Go Live error (stream or capture) no longer applies.
+void stream_forget_error(void)
+{
+    pthread_mutex_lock(&lock);
+    if (strcmp(state, "error") == 0) {
+        copy(state, sizeof state, "off");
+        error[0] = 0;
+    }
+    pthread_mutex_unlock(&lock);
+    bc_forget_error();
 }
 
 int stream_viewers(void)
 {
-    return viewers;
+    pthread_mutex_lock(&lock);
+    const int v = viewers;
+    pthread_mutex_unlock(&lock);
+    return v;
+}
+
+// lock held. Return whether the unsent create was cancelled. If create was
+// already taken, a local stop must still send delete to Discord.
+static int gw_cancel_unsent_start_locked(void)
+{
+    if (gw_count && num(gw_queue[gw_count - 1], "op") == 22)
+        cJSON_Delete(gw_queue[--gw_count]);
+    if (gw_count && num(gw_queue[gw_count - 1], "op") == 18) {
+        cJSON_Delete(gw_queue[--gw_count]);
+        return 1;
+    }
+    return 0;
 }
 
 // lock held. Queues a gateway op for the gateway thread.
 static void gw_push(int op, cJSON *d)
 {
+    if (op == 19 && gw_cancel_unsent_start_locked()) {
+        cJSON_Delete(d);
+        return;
+    }
     cJSON *m = cJSON_CreateObject();
     cJSON_AddNumberToObject(m, "op", op);
     cJSON_AddItemToObject(m, "d", d);
@@ -177,14 +237,42 @@ cJSON *stream_take_gateway(void)
 
 // ---- media: frames from the broadcast -------------------------------------------
 
+// mlock held. RTX shares the nonce space with both original media streams.
+static int send_packet(conn *c, const uint8_t *plain, size_t n)
+{
+    uint8_t out[12 + 8 + RTP_MTU + 2 + 32];
+    if (c->counter >= 0xFFFF0000u) { // a 32-bit nonce must never repeat (about 24 days of stream)
+        c->dropped++;
+        c->spent = 1; // serve() ends the stream with a reason
+        return 0;
+    }
+    size_t len = voice_gcm_seal(c->key, c->counter++, plain, n, out, sizeof out);
+    // Never wait here: this is also Remote Play's video thread, and a full buffer is a lost packet.
+    if (len && send(c->udp, out, len, MSG_DONTWAIT) == (ssize_t)len) {
+        c->sent_packets++;
+        return 1;
+    }
+    c->dropped++;
+    return 0;
+}
+
+// mlock held. Independent of logging, so a delayed log cannot extend the RTX budget.
+static void rtx_window(conn *c, int64_t now)
+{
+    if (now - c->rtx_window_ms >= 5000) {
+        c->rtx_window_ms = now;
+        c->rtx_window_video = c->rtx_window_attempts = 0;
+    }
+}
+
 // mlock held. One RTP packet: header (+ the playout-delay extension on video), payload,
-// sealed with the connection's transport key.
+// sealed with the connection's transport key. Cache the payload after DAVE, before transport encryption.
 static void send_rtp(conn *c, int pt, uint32_t ssrc, uint16_t seq, uint32_t ts, int marker, int ext,
                      const uint8_t *p, size_t n)
 {
-    uint8_t plain[12 + 8 + RTP_MTU + 2], out[sizeof plain + 32];
+    uint8_t plain[12 + 8 + RTP_MTU + 2];
     size_t h = 12;
-    if (h + 8 + n > sizeof plain)
+    if (n > sizeof plain - h - 8)
         return;
     plain[0] = ext ? 0x90 : 0x80;
     plain[1] = (uint8_t)(pt | (marker ? 0x80 : 0));
@@ -198,40 +286,151 @@ static void send_rtp(conn *c, int pt, uint32_t ssrc, uint16_t seq, uint32_t ts, 
         h += 8;
     }
     memcpy(plain + h, p, n);
-    if (c->counter >= 0xFFFF0000u) { // a 32-bit nonce must never repeat (about 24 days of stream)
-        c->dropped++;
-        c->spent = 1; // serve() ends the stream with a reason
-        return;
+    // Cached before the send: a packet the socket refused left a gap a NACK can still fill.
+    if (pt == PT_H264)
+        voice_rtx_store(&c->rtx, seq, ts, marker, p, n);
+    if (send_packet(c, plain, h + n) && pt == PT_H264) {
+        rtx_window(c, mono_ms());
+        c->rtx_window_video++;
     }
-    size_t len = voice_gcm_seal(c->key, c->counter++, plain, h + n, out, sizeof out);
-    // Never wait here: this is Remote Play's video thread, and a full buffer is a lost packet.
-    if (len && send(c->udp, out, len, MSG_DONTWAIT) == (ssize_t)len)
-        c->sent_packets++;
-    else
-        c->dropped++;
 }
+
+// Pacing (2026-11-09): a keyframe is 120-450 KB, 100-370 packets, and was sent in one burst
+// every second; viewers on a Wi-Fi console saw hiccups. Video now leaves in batches of
+// PACE_BATCH packets at no more than PACE_BITS_PER_S, with mlock released between batches so
+// sound keeps flowing. ponytail: fixed cap, the knob to tune if Wi-Fi still drops bursts.
+#define KEY_EVERY_MS 3000 // a keyframe at least this often (and whenever a viewer asks)
+#define PACE_BATCH 8
+// 80 Mbit/s (was 40): a 200 KB keyframe at 40 took 45-68 ms, over a 33 ms frame period, and
+// delayed the next frame (console 2026-11-10). At 80 it leaves in about 25 ms.
+#define PACE_BITS_PER_S 80000000LL
 
 struct video_out {
     conn *c;
+    uint64_t media_id;
     uint32_t ts;
+    unsigned in_batch;
+    int gone;         // the connection ended while mlock was released: send nothing more
+    int64_t next_us;  // when the next batch may leave
 };
+
+static int64_t mono_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
 
 static void emit_video(void *user, const uint8_t *payload, size_t len, int marker)
 {
     struct video_out *v = user;
+    if (v->gone)
+        return;
+    if (v->in_batch == PACE_BATCH && bc_paced()) {
+        v->in_batch = 0;
+        conn *c = v->c;
+        pthread_mutex_unlock(&mlock);
+        const int64_t now = mono_us();
+        if (v->next_us > now)
+            usleep((useconds_t)(v->next_us - now));
+        else
+            v->next_us = now; // behind (or first batch): no catch-up burst
+        v->next_us += PACE_BATCH * (RTP_MTU + 40) * 8 * 1000000LL / PACE_BITS_PER_S;
+        pthread_mutex_lock(&mlock);
+        if (media != c || media_id != v->media_id || !c->media_ok) { // compared, never dereferenced, once it may be gone
+            v->gone = 1;
+            return;
+        }
+    }
+    v->in_batch++;
     send_rtp(v->c, PT_H264, v->c->video_ssrc, v->c->seq_v++, v->ts, marker, VIDEO_EXT, payload, len);
 }
 
-// mlock held. RFC 6184 (h264_packetize): a NAL up to RTP_MTU whole, a larger one as FU-A.
-static void send_frame_rtp(conn *c, const uint8_t *f, size_t n, uint32_t ts)
+// mlock held (released and retaken between batches). RFC 6184 (h264_packetize): a NAL up to
+// RTP_MTU whole, a larger one as FU-A. Returns 0 if the connection ended meanwhile: then c
+// must not be touched.
+static int send_frame_rtp(conn *c, const uint8_t *f, size_t n, uint32_t ts)
 {
-    struct video_out v = {c, ts};
+    static int64_t next_us; // shared across frames, so back-to-back frames keep the pace (mlock)
+    // Start on a batch boundary so a frame's first packets keep the pace too.
+    struct video_out v = {c, media_id, ts, bc_paced() ? PACE_BATCH : 0, 0, next_us};
     h264_packetize(f, n, RTP_MTU, emit_video, &v);
+    next_us = v.next_us;
+    return !v.gone;
+}
+
+// serve()'s thread only. No cached packet pointer survives the lock.
+static void retransmit(conn *c, const uint16_t *nacks, size_t n)
+{
+    pthread_mutex_lock(&mlock);
+    const uint64_t id = media_id;
+    if (media == c && id && c->media_ok && c->rtx_ssrc) {
+        const int64_t now = mono_ms();
+        rtx_window(c, now);
+        unsigned in_batch = 0;
+        for (size_t i = 0; i < n; i++) {
+            // Paced like the video itself (PACE_BATCH at PACE_BITS_PER_S), mlock released between
+            // batches so sound and frames keep flowing; the conn may end meanwhile.
+            if (in_batch == PACE_BATCH) {
+                in_batch = 0;
+                pthread_mutex_unlock(&mlock);
+                usleep((useconds_t)(PACE_BATCH * (RTP_MTU + 40) * 8 * 1000000LL / PACE_BITS_PER_S));
+                pthread_mutex_lock(&mlock);
+                if (media != c || media_id != id || !c->media_ok)
+                    break;
+            }
+            voice_rtx_packet *p = voice_rtx_find(&c->rtx, nacks[i]);
+            if (!p) {
+                c->rtx_missed++;
+                continue;
+            }
+            if ((p->last_rtx_ms >= 0 && now - p->last_rtx_ms < 100) ||
+                c->rtx_window_attempts >= c->rtx_window_video / 4)
+                continue;
+            uint8_t plain[14 + RTP_MTU + 2];
+            size_t len = voice_rtx_build(p, PT_H264_RTX, c->rtx_ssrc, c->seq_rtx, plain, sizeof plain);
+            if (!len)
+                continue;
+            c->seq_rtx++;
+            p->last_rtx_ms = now;
+            c->rtx_window_attempts++; // failed sends consume the budget too
+            in_batch++;
+            if (send_packet(c, plain, len))
+                c->rtx_sent++;
+        }
+    }
+    pthread_mutex_unlock(&mlock);
+}
+
+// serve()'s thread only. Discord's media server sends receiver reports, NACKs, PLIs and REMB
+// to our UDP socket; nothing else reads it after IP discovery. Retransmits NACKs and returns
+// whether a viewer asked for a keyframe (PLI or FIR) in what was read.
+static int read_rtcp(conn *c)
+{
+    const unsigned asked = c->rtcp_v.pli + c->rtcp_v.fir;
+    uint8_t in[1500], plain[1500];
+    for (int i = 0; i < 64; i++) {
+        ssize_t n = recv(c->udp, in, sizeof in, MSG_DONTWAIT);
+        if (n <= 0)
+            break;
+        if (n < 8 || in[1] < 200 || in[1] > 206) // RTP or anything else: not a report
+            continue;
+        c->rtcp_in++;
+        size_t m = voice_gcm_open_rtcp(c->key, in, (size_t)n, plain, sizeof plain);
+        uint16_t nacks[RTCP_NACK_MAX];
+        size_t n_nacks;
+        if (!m || rtcp_parse_nacks(plain, m, c->video_ssrc, &c->rtcp_v, nacks, RTCP_NACK_MAX, &n_nacks))
+            c->rtcp_bad++;
+        else if (n_nacks)
+            retransmit(c, nacks, n_nacks);
+    }
+    return c->rtcp_v.pli + c->rtcp_v.fir != asked;
 }
 
 static void on_video(const uint8_t *au, size_t n, int keyframe)
 {
     (void)keyframe;
+    const int64_t arrived_us = mono_us();
     // Which NAL types the access unit holds; AUDs (9) are left out of what is sent.
     int has_slice = 0, has_idr = 0, has_ps = 0;
     size_t pos = 0, len, nals = 0, payload = 0;
@@ -292,9 +491,22 @@ static void on_video(const uint8_t *au, size_t n, int keyframe)
         }
     }
     const uint8_t *send_buf = c->dave_version > 0 ? out : frame;
+    int w = 0, h = 0, fps = 0;
+    bc_profile(&w, &h, &fps);
+    const int64_t period = fps > 0 ? 1000000 / fps : 33333, stamp_us = mono_us();
+    if (c->last_in_us)
+        c->in_gaps[cap_gap_bucket(arrived_us - c->last_in_us, period)]++;
+    c->last_in_us = arrived_us;
     if (send_buf) {
-        send_frame_rtp(c, send_buf, out_len, (uint32_t)((mono_ms() - c->t0) * 90));
-        c->sent_frames++;
+        if (c->last_ts_us)
+            c->ts_gaps[cap_gap_bucket(stamp_us - c->last_ts_us, period)]++;
+        c->last_ts_us = stamp_us;
+        if (send_frame_rtp(c, send_buf, out_len, (uint32_t)((mono_ms() - c->t0) * 90))) {
+            c->sent_frames++;
+            c->video_bytes += n;
+            if (mono_us() - stamp_us > c->longest_send_us)
+                c->longest_send_us = mono_us() - stamp_us;
+        }
     }
     pthread_mutex_unlock(&mlock);
     free(frame);
@@ -590,13 +802,17 @@ static int on_session(conn *c, cJSON *d)
     c->healthy = 1;
     update_media(c);
     media = c;
+    media_id = ++next_media_id;
     pthread_mutex_unlock(&mlock);
     LOG("stream: session up, video H264, DAVE version %d", c->dave_version);
     // Soundshare speaking, then the video on, before any media.
     if (send_plain(c, voice_json_speaking(2, c->audio_ssrc)) != 0 || video_attributes(c, 1) != 0)
         return -1;
     c->announced = 1;
-    set_state("live", "");
+    pthread_mutex_lock(&lock);
+    if (c->gen == gen && want)
+        set_state_locked("live", "");
+    pthread_mutex_unlock(&lock);
     return send_key_package(c);
 }
 
@@ -634,6 +850,7 @@ static void users_remove(conn *c, const char *id)
 
 static void dave_ready(conn *c)
 {
+    c->readds = 0;
     pthread_mutex_lock(&mlock);
     c->dave_ready = 1;
     update_media(c);
@@ -692,7 +909,11 @@ static void on_binary(conn *c, const uint8_t *msg, size_t len)
         pthread_mutex_unlock(&mlock);
         LOG("stream: DAVE %s %s", b.op == 29 ? "commit" : "welcome", failed ? "failed" : "ok");
         if (failed) {
-            send_plain(c, voice_json_transition(31, tid));
+            if (c->readds < 3) {
+                c->readds++;
+                send_plain(c, voice_json_transition(31, tid));
+            } else
+                LOG("stream: DAVE keeps failing, no more re-adds (nothing is sent until a group forms)");
             return;
         }
         if (tid)
@@ -763,19 +984,18 @@ static int on_text(conn *c, const char *json)
                 daveSessionDestroy(c->dave);
             c->dave = NULL;
             c->dave_ready = 0;
+            c->readds = 0; // a new epoch gets its own re-add budget
             dave_start(c, (int)num(d, "protocol_version"));
             update_media(c);
             pthread_mutex_unlock(&mlock);
             r = send_key_package(c);
         }
         break;
-    default: { // once per opcode, with its payload: what the server tells a streamer
+    default: { // once per opcode, without logging the server's payload
         static uint64_t seen;
         if (code >= 0 && code < 64 && !(seen >> code & 1)) {
             seen |= 1ull << code;
-            char *p = d ? cJSON_PrintUnformatted(d) : NULL;
-            LOG("stream: op %d not handled: %.300s", code, p ? p : "");
-            free(p);
+            LOG("stream: op %d not handled (%zu bytes)", code, strlen(json));
         }
     }
     }
@@ -799,7 +1019,7 @@ static int serve(conn *c)
     if (identify(c) != 0)
         return -1;
     c->hb_acked = 1;
-    int64_t next_key = 0, next_log = mono_ms() + 5000;
+    int64_t next_key = 0, next_log = mono_ms() + 5000, last_asked = 0;
     for (;;) {
         if (!still_wanted(c))
             return 0;
@@ -817,16 +1037,47 @@ static int serve(conn *c)
                 return -1;
             c->next_hb = now + c->hb_ms;
         }
-        if (c->media_ok && now >= next_key) { // late viewers need a keyframe each second
+        // A viewer who lost the picture asks (PLI/FIR); otherwise one every KEY_EVERY_MS for late
+        // joiners. Each keyframe is several times a normal frame, so not every second any more.
+        const int asked = read_rtcp(c);
+        if (c->media_ok && (now >= next_key || (asked && now - last_asked >= 500))) {
             bc_request_keyframe();
-            next_key = now + 1000;
+            next_key = now + KEY_EVERY_MS;
+            if (asked)
+                last_asked = now;
         }
         if (now >= next_log) {
             pthread_mutex_lock(&mlock);
-            LOG("stream: sent %u frames, %u audio, %u packets, %u dropped; media %d, DAVE %d ready %d, %d users",
+            LOG("stream: sent %u frames, %u audio, %u packets, %u dropped; media %d, DAVE %d ready %d, %d users; "
+                "video %llu kbit/s",
                 c->sent_frames, c->sent_audio, c->sent_packets, c->dropped, c->media_ok, c->dave_version,
-                c->dave_ready, c->n_users);
+                c->dave_ready, c->n_users, (unsigned long long)(c->video_bytes * 8 / 1000 / 5));
+            c->video_bytes = 0;
             pthread_mutex_unlock(&mlock);
+            pthread_mutex_lock(&mlock); // on_video writes these
+            if (c->sent_frames)
+                LOG("stream: frame gaps vs period (5 s) in <.5 %u <.9 %u ~1 %u <1.5 %u <2.5 %u more %u; "
+                    "stamped <.5 %u <.9 %u ~1 %u <1.5 %u <2.5 %u more %u; longest send %lld us",
+                    c->in_gaps[0], c->in_gaps[1], c->in_gaps[2], c->in_gaps[3], c->in_gaps[4], c->in_gaps[5],
+                    c->ts_gaps[0], c->ts_gaps[1], c->ts_gaps[2], c->ts_gaps[3], c->ts_gaps[4], c->ts_gaps[5],
+                    (long long)c->longest_send_us);
+            memset(c->in_gaps, 0, sizeof c->in_gaps);
+            memset(c->ts_gaps, 0, sizeof c->ts_gaps);
+            c->longest_send_us = 0;
+            pthread_mutex_unlock(&mlock);
+            const rtcp_stats *r = &c->rtcp_v;
+            if (c->rtcp_in) // jitter: 90 kHz video clock
+                LOG("stream: viewers report (5 s, %u RTCP, %u unreadable): %u reports, lost up to %u%%, total %d, "
+                    "jitter up to %u ms, %u packets asked again, %u RTX, %u ring misses, "
+                    "%u PLI, %u FIR, estimate %u kbit/s",
+                    c->rtcp_in, c->rtcp_bad, r->reports, r->max_fraction * 100 / 256, (int)r->cumulative,
+                    (unsigned)(r->max_jitter / 90), r->nack_packets, c->rtx_sent, c->rtx_missed,
+                    r->pli, r->fir, (unsigned)(r->remb_bps / 1000));
+            const int32_t total = r->cumulative; // a running total: kept across windows
+            memset(&c->rtcp_v, 0, sizeof c->rtcp_v);
+            c->rtcp_v.cumulative = total;
+            c->rtcp_in = c->rtcp_bad = 0;
+            c->rtx_sent = c->rtx_missed = 0;
             next_log = now + 5000;
         }
         int m = ws_recv(&c->ws, 200);
@@ -848,13 +1099,18 @@ static int serve(conn *c)
 
 static void connect_locked(void);
 
+static int stream_cancelled(void *ctx)
+{
+    return !still_wanted((const conn *)ctx);
+}
+
 static void *stream_main(void *arg)
 {
     conn *c = arg;
     char url[400];
     snprintf(url, sizeof url, "wss://%s/?v=8", c->endpoint);
     int code = -1;
-    if (ws_open(&c->ws, url) == 0) {
+    if (ws_open_cancel(&c->ws, url, stream_cancelled, c) == 0) {
         code = serve(c);
         if (c->announced) {
             send_plain(c, voice_json_speaking(0, c->audio_ssrc));
@@ -864,7 +1120,10 @@ static void *stream_main(void *arg)
     } else
         tls_close(&c->ws.tls);
     pthread_mutex_lock(&mlock);
-    media = NULL;
+    if (media == c) {
+        media = NULL;
+        media_id = 0;
+    }
     pthread_mutex_unlock(&mlock);
     LOG("stream: connection ended (%d): %u frames, %u audio, %u packets", code, c->sent_frames, c->sent_audio,
         c->sent_packets);
@@ -882,15 +1141,15 @@ static void *stream_main(void *arg)
             want = 0;
         }
         rtc_server[0] = endpoint[0] = token[0] = 0;
+        set_state_locked(why ? "error" : "off", why ? why : "");
+        bc_stop(); // the picture has nowhere to go
     }
     running = 0;
     if (!current)
         connect_locked(); // the newer stream's details may have come while this one ended
+    if (!running)
+        pthread_cond_broadcast(&stopped_cond);
     pthread_mutex_unlock(&lock);
-    if (current) {
-        set_state(why ? "error" : "off", why ? why : "");
-        bc_stop(); // the picture has nowhere to go
-    }
     if (c->enc)
         daveEncryptorDestroy(c->enc);
     if (c->dave)
@@ -928,18 +1187,16 @@ static void connect_locked(void)
         free(c);
 }
 
-int stream_start(void)
+// lock held. Copy the new key for logging after unlock.
+static int stream_start_locked(char *asked_key)
 {
     char g[IDS], ch[IDS], me[IDS], sess[64];
     if (!voice_current(g, ch, me, sess)) {
-        set_state("error", "Join a call first.");
+        set_state_locked("error", "Join a call first.");
         return -1;
     }
-    pthread_mutex_lock(&lock);
-    if (want) {
-        pthread_mutex_unlock(&lock);
+    if (want)
         return 0;
-    }
     want = 1;
     gen++;
     created = 0;
@@ -963,24 +1220,60 @@ int stream_start(void)
     cJSON_AddStringToObject(d, "stream_key", key_);
     cJSON_AddFalseToObject(d, "paused");
     gw_push(22, d);
-    pthread_mutex_unlock(&lock);
-    set_state("starting", "");
-    LOG("stream: asked for %s", key_);
+    set_state_locked("starting", "");
+    copy(asked_key, sizeof key_, key_);
     return 0;
 }
 
-void stream_stop(void)
+int stream_start(void)
 {
+    char asked_key[sizeof key_] = "";
     pthread_mutex_lock(&lock);
+    int rc = stream_start_locked(asked_key);
+    pthread_mutex_unlock(&lock);
+    if (asked_key[0])
+        LOG("stream: asked for %s", asked_key);
+    return rc;
+}
+
+// lock held.
+static void stream_stop_locked(void)
+{
     if (want) {
         cJSON *d = cJSON_CreateObject();
         cJSON_AddStringToObject(d, "stream_key", key_);
         gw_push(19, d);
     }
     want = 0;
-    pthread_mutex_unlock(&lock);
     if (!running)
-        set_state("off", "");
+        set_state_locked("off", "");
+}
+
+void stream_stop(void)
+{
+    pthread_mutex_lock(&lock);
+    stream_stop_locked();
+    pthread_mutex_unlock(&lock);
+}
+
+int stream_wait_stopped(int timeout_ms)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += timeout_ms / 1000;
+    until.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000L;
+    }
+    pthread_mutex_lock(&lock);
+    while (running) {
+        if (pthread_cond_timedwait(&stopped_cond, &lock, &until) != 0)
+            break;
+    }
+    int done = !running;
+    pthread_mutex_unlock(&lock);
+    return done ? 0 : -1;
 }
 
 void stream_on_dispatch(const char *type, cJSON *d)
@@ -1006,13 +1299,45 @@ void stream_on_dispatch(const char *type, cJSON *d)
         LOG("stream: the previous stream's end, ignored");
     } else if (strcmp(type, "STREAM_DELETE") == 0 && !cJSON_IsTrue(cJSON_GetObjectItem(d, "unavailable"))) {
         LOG("stream: Discord ended the stream (%s)", str(d, "reason") ? str(d, "reason") : "?");
+        gw_cancel_unsent_start_locked();
         want = 0;
         if (!running) { // no connection to end it: say so here, and stop the picture
-            pthread_mutex_unlock(&lock);
-            set_state("off", "");
+            set_state_locked("off", "");
             bc_stop();
-            return;
         }
     }
     pthread_mutex_unlock(&lock);
+}
+
+int stream_golive(int on, const char **why)
+{
+    if (!on) {
+        pthread_mutex_lock(&lock);
+        stream_stop_locked();
+        bc_stop();
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    char asked_key[sizeof key_] = "";
+    pthread_mutex_lock(&lock);
+    if (stream_start_locked(asked_key) != 0) {
+        pthread_mutex_unlock(&lock);
+        if (why)
+            *why = stream_error();
+        return -1;
+    }
+    // bc_start does not call stream APIs synchronously; its worker may call stream_stop
+    // after this lock is released. Serialize capture startup with stop and teardown.
+    if (bc_start() != 0) {
+        stream_stop_locked();
+        set_state_locked("off", "");
+        pthread_mutex_unlock(&lock);
+        if (why)
+            *why = bc_error();
+        return -1;
+    }
+    pthread_mutex_unlock(&lock);
+    if (asked_key[0])
+        LOG("stream: asked for %s", asked_key);
+    return 0;
 }
