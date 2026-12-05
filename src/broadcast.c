@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Broadcast (broadcast.h). The order matters: the core takes the USB DualSense from
+// Broadcast (broadcast.h), two backends behind one API (prefs golive_method: 0 hardware
+// encoder, 1 Remote Play). Remote Play is parked; hardware encoder is mandatory.
+//
+// Wireless (capture_bc.c): the picture from the capture helper payload, the sound from the
+// core's own game-audio capture. No pairing, no controller takeover.
+//
+// Remote Play: the order matters: the core takes the USB DualSense from
 // the system only once the Remote Play session is connected (the session's virtual
 // pad is then the user's controller), and gives it back as soon as the session ends,
 // so the user is never left without a controller. Afterwards the user presses PS to
@@ -17,11 +23,19 @@
 #include <string.h>
 #include <time.h>
 
+#include "capture_bc.h"
+#include "controller_voice.h"
 #include "log.h"
 #include "notify.h"
 #include "prefs.h"
+#include "headset_volume.h"
 #include "rp_pair.h"
 #include "stream.h"
+#include "voice.h"
+#ifdef __PROSPERO__
+#include "ds5_usb.h"
+#include "ds5_usb_owner.h"
+#endif
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static char state[16] = "off", error[160];
@@ -38,12 +52,36 @@ static void set_state(const char *s, const char *why)
 
 const char *bc_state(void)
 {
-    return state;
+    // A literal, so that what the caller compares never changes under it.
+    static const char *const names[] = {"off", "starting", "live", "error"};
+    const char *r = "off";
+    pthread_mutex_lock(&lock);
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
+        if (strcmp(state, names[i]) == 0)
+            r = names[i];
+    pthread_mutex_unlock(&lock);
+    return r;
 }
 
 const char *bc_error(void)
 {
-    return error;
+    static _Thread_local char out[sizeof error];
+    pthread_mutex_lock(&lock);
+    memcpy(out, error, sizeof out);
+    out[sizeof out - 1] = 0;
+    pthread_mutex_unlock(&lock);
+    return out;
+}
+
+// A call was joined or left: an earlier Go Live error no longer applies.
+void bc_forget_error(void)
+{
+    pthread_mutex_lock(&lock);
+    if (strcmp(state, "error") == 0) {
+        snprintf(state, sizeof state, "off");
+        error[0] = 0;
+    }
+    pthread_mutex_unlock(&lock);
 }
 
 void bc_set_sink(const bc_sink *s)
@@ -57,38 +95,152 @@ static const struct {
 } profiles[] = {{1280, 720, 30}, {1280, 720, 60}, {1920, 1080, 30}, {1920, 1080, 60}};
 static _Atomic int profile;
 
+// The wireless encoder's bitrate, taken once before it starts (it cannot change mid-stream).
+// Recommended per profile (2026-11-09): chiaki's 10/15 Mbit/s froze a viewer of a Wi-Fi console
+// at 1080p; Discord's own experiments cap 1080p30 at 3.5-5 Mbit/s. prefs golive_bitrate n > 0 is
+// n + 1 Mbit/s, kept within what stream.c tells Discord (max_bitrate: 10 at 720p, 20 at 1080p).
+// The app's settings (kRecommendedMbps) show the same numbers.
+static const int recommended_mbps[] = {4, 6, 6, 8};
+static int bitrate_for(int prof)
+{
+    const int custom = prefs_get("golive_bitrate");
+    const int cap = profiles[prof].h >= 1080 ? 20 : 10;
+    const int mbps = custom > 0 ? custom + 1 : recommended_mbps[prof];
+    return (mbps > cap ? cap : mbps) * 1000000;
+}
+
+enum { WIRELESS = 1, REMOTE_PLAY = 2 };
+static _Atomic int backend; // of the running (or last) Go Live
+static _Atomic int running_now; // a Go Live is running: bc_profile reads the encoder's own numbers
+
 void bc_profile(int *w, int *h, int *fps)
 {
-    *w = profiles[profile].w;
-    *h = profiles[profile].h;
-    *fps = profiles[profile].fps;
+    if (running_now && backend == WIRELESS && capture_actual_profile(w, h, fps))
+        return;
+    // Not live: the quality the next Go Live will use (the overlay's call page shows it).
+    int p = running_now ? profile : prefs_get("golive_quality");
+    p = p < 0 ? 0 : p > 3 ? 3 : p;
+    *w = profiles[p].w;
+    *h = profiles[p].h;
+    *fps = profiles[p].fps;
+}
+
+// ---- which backend ---------------------------------------------------------------------------
+
+#ifdef __PROSPERO__
+static int (*usb_probe)(void) = ds5_usb_present; // 1: a DualSense is on USB (tests set theirs)
+#else
+static int (*usb_probe)(void);
+#endif
+
+static pthread_mutex_t usb_once = PTHREAD_MUTEX_INITIALIZER;
+static time_t usb_at;
+static int usb_present;
+
+// A look at USB opens devices: at most every 2 s, only before starting Remote Play.
+static int usb_pad(void)
+{
+    if (!usb_probe)
+        return 0;
+    pthread_mutex_lock(&usb_once);
+    if (time(NULL) - usb_at >= 2 || !usb_at) {
+        usb_present = usb_probe();
+        usb_at = time(NULL);
+    }
+    const int r = usb_present;
+    pthread_mutex_unlock(&usb_once);
+    return r;
+}
+
+void bc_set_usb_probe(int (*probe)(void))
+{
+    usb_probe = probe;
+    usb_at = 0; // look again
+}
+
+// Hardware encoder only, including saved Remote Play choices and encoder failures.
+static int choose_backend(void)
+{
+    // parked: restore the golive_method read here and in prefs.c to re-enable Remote Play.
+    return WIRELESS;
+}
+
+int bc_needs_pairing(void)
+{
+    return running_now ? backend == REMOTE_PLAY : choose_backend() == REMOTE_PLAY;
+}
+
+// What start/stop/worker share; each backend's run() below uses them.
+static _Atomic int want, running, holding;
+// bc_start's test-and-set of running, and the worker's way out: two presses on two request
+// threads must not both start a session on the one struct of the Remote Play backend.
+static pthread_mutex_t run_lock = PTHREAD_MUTEX_INITIALIZER;
+static int exiting; // the worker is past run(): a start now would find nothing to keep it
+static int user_changed; // guarded by run_lock; applies only to the current run
+static unsigned starts; // bc_start calls: one during run()'s teardown runs it again
+
+// ---- the wireless backend ----------------------------------------------------------------------
+
+static int wireless_wanted(void)
+{
+    return want && voice_wanted();
+}
+
+static void wireless_video(const uint8_t *au, size_t n, int key)
+{
+    const bc_sink *s = sink;
+    if (s && s->video)
+        s->video(au, n, key);
+}
+
+static void wireless_audio(const uint8_t *opus, size_t n)
+{
+    const bc_sink *s = sink;
+    if (s && s->audio)
+        s->audio(opus, n);
+}
+
+static void wireless_live(void)
+{
+    set_state("live", "");
+}
+
+static const char *run_wireless(void)
+{
+    const capture_params p = {.width = profiles[profile].w,
+                              .height = profiles[profile].h,
+                              .fps = profiles[profile].fps,
+                              .bitrate = bitrate_for(profile),
+                              .keep_going = wireless_wanted,
+                              .video = wireless_video,
+                              .audio = wireless_audio,
+                              .live = wireless_live};
+    LOG("broadcast: wireless capture, %dx%d at %d fps, %d bit/s", p.width, p.height, p.fps, p.bitrate);
+    const char *why = capture_run(&p);
+    if (!why && want && !voice_wanted())
+        return NULL; // the call ended: Go Live with it
+    return why;
 }
 
 #ifndef __PROSPERO__
-int bc_start(void)
+static const char *run(void)
 {
-    set_state("error", "Broadcasting needs the console.");
-    return -1;
+    return "Broadcasting needs the console.";
 }
 
-void bc_stop(void)
-{
-}
-
-int bc_holds_controller(void)
-{
-    return 0;
-}
-
-void bc_rescue_controller(void)
+static void rp_request_keyframe(void)
 {
 }
 
-void bc_request_keyframe(void)
+static void rp_stop(void)
 {
 }
 
-const char *bc_controller(void)
+static void rp_rescue(void)
+{
+}
+
+static const char *rp_controller(void)
 {
     return "ok";
 }
@@ -108,13 +260,8 @@ const char *bc_controller(void)
 #include "voice_audio.h"
 
 static ChiakiSession session;
-static _Atomic int want, running, connected, quit, ds5_done, live, holding;
+static _Atomic int connected, quit, ds5_done, live;
 static unsigned frames, audio_frames, keyframes;
-// bc_start's test-and-set of running, and the worker's way out: two presses on two request
-// threads must not both start a session on the one struct above.
-static pthread_mutex_t run_lock = PTHREAD_MUTEX_INITIALIZER;
-static int exiting; // the worker is past run(): a start now would find nothing to keep it
-static unsigned starts; // bc_start calls: one during run()'s teardown runs it again
 
 static void rp_log(ChiakiLogLevel level, const char *msg, void *user)
 {
@@ -177,7 +324,7 @@ static void audio_frame_cb(uint8_t *buf, size_t size, void *user)
 // being torn down.
 static pthread_mutex_t live_lock = PTHREAD_MUTEX_INITIALIZER;
 
-void bc_request_keyframe(void)
+static void rp_request_keyframe(void)
 {
     pthread_mutex_lock(&live_lock);
     if (live)
@@ -244,13 +391,14 @@ static void usb_mic(void *user, const int16_t *mono, size_t n, int muted)
 {
     (void)user;
     (void)muted; // already silence while the mute button is on
-    vau_ext_mic(mono, n);
+    vau_ext_mic(VAU_EXT_REMOTE_PLAY, mono, n);
 }
 
 static size_t usb_playback(void *user, int16_t *stereo, size_t n)
 {
-    (void)user;
-    return vau_ext_playback(stereo, n);
+    size_t got = vau_ext_playback(VAU_EXT_REMOTE_PLAY, stereo, n);
+    headset_volume_apply(user, stereo, got, 2, prefs_get("headset_volume"));
+    return got;
 }
 
 static int usb_service(void *user)
@@ -262,13 +410,41 @@ static int usb_service(void *user)
 static void *usb_main(void *arg)
 {
     (void)arg;
+    // parked: enable controller USB audio before restoring the Remote Play bridge.
+    if (!cv_usb_audio_enabled()) { ds5_done = 1; return NULL; }
+    ds5_usb_owner owner = DS5_USB_OWNER_INIT;
+    int acquired = 1;
+    for (int i = 0; i < 300 && want && !quit; ++i) { // 30 s: the worker deletes its pad and hands back first
+        acquired = ds5_usb_owner_try(&owner, DS5_USB_OWNER_DIR, "remote_play", usb_log, NULL);
+        if (acquired != 1)
+            break;
+        usleep(100000);
+    }
+    if (acquired || !want || quit) {
+        if (!acquired)
+            (void)ds5_usb_owner_release(&owner, 1); // No takeover occurred.
+        LOG("broadcast: USB ownership unavailable or cancelled (%d)", acquired);
+        ds5_done = 1;
+        return NULL;
+    }
+    holding = 1;
+    (void)vau_ext_acquire(VAU_EXT_REMOTE_PLAY);
     ds5_usb_config config;
     ds5_usb_default_config(&config);
     config.duration_ms = 0; // until the broadcast ends
     const ds5_usb_callbacks callbacks = {.log = usb_log, .controller = usb_controller, .microphone = usb_mic,
                                          .playback = usb_playback, .service = usb_service};
     ds5_usb_stats stats = {0};
-    int r = ds5_usb_run(&config, &callbacks, NULL, &stats);
+    headset_volume volume = {0};
+    int r = ds5_usb_run(&config, &callbacks, &volume, &stats);
+    int verified = ds5_usb_handback_verified();
+    if (!verified) {
+        LOG("broadcast: handback not verified; recovering before releasing USB lock");
+        verified = ds5_usb_recover() == DS5_USB_OK;
+    }
+    if (ds5_usb_owner_release(&owner, verified))
+        LOG("broadcast: could not update USB taken marker");
+    holding = 0; // The lock, including physical recovery, is now released.
     LOG("broadcast: controller released (%d): mic %llu frames, played %llu, %llu reports", r,
         (unsigned long long)stats.microphone_frames, (unsigned long long)stats.playback_frames,
         (unsigned long long)stats.controller_reports);
@@ -318,8 +494,17 @@ static const char *run(void)
     ChiakiAudioSink audio = {NULL, audio_header_cb, audio_frame_cb};
     chiaki_session_set_audio_sink(&session, &audio);
     const char *why = NULL;
-    const int started = chiaki_session_start(&session) == CHIAKI_ERR_SUCCESS;
-    if (!started)
+    const int reserve_controller = mine && want && vau_remote_play_reserve();
+    if (mine && want && !reserve_controller)
+        why = "Remote Play is still releasing the controller.";
+    if (reserve_controller) {
+        for (int i = 0; i < 300 && want && cv_holds_controller(); ++i)
+            usleep(100000);
+        if (cv_holds_controller())
+            why = "Controller audio is still releasing. Try Go Live again.";
+    }
+    const int started = !why && want && chiaki_session_start(&session) == CHIAKI_ERR_SUCCESS;
+    if (!started && !why && want)
         why = "Remote Play could not start.";
     for (int i = 0; !why && !connected && !quit && want && i < 200; i++) // 20 s
         usleep(100000);
@@ -331,10 +516,9 @@ static const char *run(void)
     if (!why && connected) {
         if (mine && want) { // not when Go Live was stopped (or the core quit) meanwhile
             LOG("broadcast: Remote Play connected, taking the controller");
-            vau_ext_set(1);
-            holding = 1;
             usb_running = pthread_create(&usb, NULL, usb_main, NULL) == 0;
-            holding = usb_running;
+            if (!usb_running)
+                why = "The controller USB thread could not start.";
         } else // another console user's session: the controller stays the user's own
             LOG("broadcast: Remote Play connected as another console user; the controller stays yours");
         pthread_mutex_lock(&live_lock);
@@ -342,7 +526,7 @@ static const char *run(void)
         pthread_mutex_unlock(&live_lock);
         set_state("live", "");
         unsigned tick = 0;
-        while (want && !quit && !(usb_running && ds5_done) && voice_wanted()) {
+        while (!why && want && !quit && !(usb_running && ds5_done) && voice_wanted()) {
             usleep(200000);
             if (++tick % 25 == 0)
                 LOG("broadcast: %u video frames (%u keyframes), %u audio frames", frames, keyframes, audio_frames);
@@ -367,23 +551,65 @@ static const char *run(void)
             for (int i = 0; i < 20 && !ds5_done; i++)
                 usleep(100000);
         }
-        if (ds5_done)
-            pthread_join(usb, NULL);
-        else {
-            pthread_detach(usb);
-            LOG("broadcast: the USB thread is still stuck; Go Live cannot take the controller again "
-                "until the core restarts");
+        if (!ds5_done) {
+            vau_remote_play_release(0);
+            LOG("broadcast: USB thread still stuck; keeping reservation, USB lock and session until it exits");
         }
-        holding = 0;
+        // Retain the session too: a delayed USB callback must not touch a freed session.
+        // This broadcast worker is already detached; stop/API callers remain nonblocking.
+        int joined = pthread_join(usb, NULL);
+        if (joined) {
+            LOG("broadcast: USB join failed (%d); keeping reservation and session", joined);
+            return "The controller USB thread could not be joined. Restart the core.";
+        }
     }
-    vau_ext_set(0);
+    vau_ext_release(VAU_EXT_REMOTE_PLAY);
     if (started) { // its thread exists only then
         chiaki_session_stop(&session);
         chiaki_session_join(&session);
     }
     chiaki_session_fini(&session);
+    if (reserve_controller)
+        vau_remote_play_release(1);
     return why;
 }
+
+// ---- Remote Play: what the common parts below call -------------------------------------------
+
+static void rp_stop(void)
+{
+}
+
+static void rp_rescue(void)
+{
+    ds5_usb_rescue();
+}
+
+static const char *rp_controller(void)
+{
+    static const char *last = "ok";
+    static time_t at;
+    static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
+    // Both processes publish handback history. Never scan while either owns USB.
+    if (strcmp(bc_state(), "off") != 0 && strcmp(bc_state(), "error") != 0)
+        return last;
+    if (rp_used() < 0 || rp_used() != rp_foreground())
+        return "ok";
+    if (ds5_usb_owner_busy(DS5_USB_OWNER_DIR))
+        return last;
+    pthread_mutex_lock(&once);
+    if (time(NULL) - at >= 2) { // the app asks every poll; a scan opens USB devices
+        static const char *const names[] = {"ok", "replug", "unknown"};
+        last = names[ds5_usb_replug_state()];
+        at = time(NULL);
+    }
+    const char *r = last;
+    pthread_mutex_unlock(&once);
+    return r;
+}
+#endif
+
+// ---- start, stop, the worker (both backends) ---------------------------------------------------
 
 static void *worker(void *arg)
 {
@@ -392,16 +618,28 @@ static void *worker(void *arg)
     for (;;) {
         pthread_mutex_lock(&run_lock);
         const unsigned seen = starts;
+        const int b = backend;
         pthread_mutex_unlock(&run_lock);
-        why = run();
+        // A stop/start during teardown can select Remote Play for the next run. Check
+        // USB there too, after the previous run has released it, never while it holds it.
+        if (b == REMOTE_PLAY && !usb_pad())
+            why = "Remote Play needs a DualSense connected by USB.";
+        else
+            why = b == WIRELESS ? run_wireless() : run();
         pthread_mutex_lock(&run_lock);
+        // A user switch can invalidate the borrowed capture process during cleanup.
+        // Keep other failures visible; cleanup diagnostics remain in the helper log.
+        if (user_changed && (!why || !strcmp(why, "Capture cleanup failed.")))
+            why = "The console user changed.";
         // Stopped, then started again while run() was handing everything back: it saw the
         // stop, so it runs once more for the start (which was told yes).
         const int again = !why && want && starts != seen && voice_wanted();
         if (!again)
             exiting = 1;
-        else
+        else {
             profile = prefs_get("golive_quality");
+            backend = choose_backend();
+        }
         pthread_mutex_unlock(&run_lock);
         if (!again)
             break;
@@ -417,6 +655,7 @@ static void *worker(void *arg)
     pthread_mutex_lock(&run_lock);
     want = 0;
     running = 0;
+    running_now = 0;
     exiting = 0;
     pthread_mutex_unlock(&run_lock);
     return NULL;
@@ -428,12 +667,29 @@ int bc_start(void)
         set_state("error", "Join a call first.");
         return -1;
     }
-    if (rp_used() < 0) {
+    pthread_mutex_lock(&run_lock);
+    const int b = running ? (int)backend : choose_backend();
+#ifdef __PROSPERO__
+    if (!running && b == REMOTE_PLAY && vau_remote_play_reserved()) {
+        pthread_mutex_unlock(&run_lock);
+        set_state("error", "Remote Play is still releasing the controller.");
+        return -1;
+    }
+#endif
+    if (b == REMOTE_PLAY && rp_used() < 0) {
+        pthread_mutex_unlock(&run_lock);
         set_state("error", "Remote Play is not paired with this console.");
         return -1;
     }
-    pthread_mutex_lock(&run_lock);
-    if (running && exiting) {
+    // A repeat keeps its backend. Never probe USB while Remote Play holds the pad.
+    if (!running && b == REMOTE_PLAY && !usb_pad()) {
+        pthread_mutex_unlock(&run_lock);
+        set_state("error", "Remote Play needs a DualSense connected by USB.");
+        return -1;
+    }
+    // Once stopped, the old worker can still report a cleanup failure or timeout and
+    // stop the Discord stream. Do not accept a replacement until that worker exits.
+    if (running && (!want || exiting || user_changed)) {
         pthread_mutex_unlock(&run_lock);
         set_state("error", "Go Live is stopping, try again.");
         return -1;
@@ -445,6 +701,9 @@ int bc_start(void)
         return 0;
     }
     running = 1;
+    user_changed = 0;
+    running_now = 1;
+    backend = b;
     profile = prefs_get("golive_quality");
     set_state("starting", "");
     pthread_t t;
@@ -454,7 +713,7 @@ int bc_start(void)
     int failed = pthread_create(&t, &attr, worker, NULL) != 0;
     pthread_attr_destroy(&attr);
     if (failed)
-        want = running = 0;
+        want = running = running_now = 0;
     pthread_mutex_unlock(&run_lock);
     if (failed) {
         set_state("error", "Broadcasting could not start.");
@@ -466,36 +725,51 @@ int bc_start(void)
 void bc_stop(void)
 {
     want = 0;
+    rp_stop();
+}
+
+void bc_stop_user_changed(void)
+{
+    pthread_mutex_lock(&run_lock);
+    if (running && !exiting)
+        user_changed = 1;
+    want = 0;
+    pthread_mutex_unlock(&run_lock);
+    // The PS5 can tear capture down before the 2 s user poll sees the switch: name the cause.
+    pthread_mutex_lock(&lock);
+    if (strcmp(state, "error") == 0 && strcmp(error, "Capture cleanup failed.") == 0)
+        snprintf(error, sizeof error, "The console user changed.");
+    pthread_mutex_unlock(&lock);
+    rp_stop();
 }
 
 int bc_holds_controller(void)
 {
-    return holding;
+    return holding; // only the Remote Play backend ever sets it
 }
 
 void bc_rescue_controller(void)
 {
-    ds5_usb_rescue();
+    rp_rescue();
+}
+
+int bc_paced(void)
+{
+    return backend == WIRELESS; // never Remote Play's own video thread: it must not wait
+}
+
+void bc_request_keyframe(void)
+{
+    if (backend == WIRELESS)
+        capture_request_keyframe();
+    else
+        rp_request_keyframe();
 }
 
 const char *bc_controller(void)
 {
-    static const char *last = "ok";
-    static time_t at;
-    static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
-    // Only Go Live as the user on screen takes the controller, and not while it runs.
-    if (strcmp(bc_state(), "off") != 0 && strcmp(bc_state(), "error") != 0)
-        return last;
-    if (rp_used() < 0 || rp_used() != rp_foreground())
+    // Only same-user Remote Play needs this prompt; its history includes worker handbacks.
+    if (running_now ? backend == WIRELESS : choose_backend() == WIRELESS)
         return "ok";
-    pthread_mutex_lock(&once);
-    if (time(NULL) - at >= 2) { // the app asks every poll; a scan opens USB devices
-        static const char *const names[] = {"ok", "replug", "unknown"};
-        last = names[ds5_usb_replug_state()];
-        at = time(NULL);
-    }
-    const char *r = last;
-    pthread_mutex_unlock(&once);
-    return r;
+    return rp_controller();
 }
-#endif
