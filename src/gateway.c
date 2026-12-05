@@ -47,9 +47,11 @@ typedef struct {
     char game[128]; // the game Discord shows for this session ("" none)
     char cover[512]; // ... and its picture (playing_cover)
     int64_t game_check; // monotonic ms of the next look at the console's game
-    char seen[128]; // the game in front, kept across reconnects for this account
-    int64_t since; // when it was first seen: Discord shows the time played
 } gateway;
+
+// READY: the user's linked PlayStation account already posts the game (Sony's own
+// integration), so this session sends none.
+static int sony_shows_game;
 
 // All socket I/O stays on the gateway thread (an mbedTLS context is not safe for a
 // concurrent read and write). Other threads leave requests here.
@@ -136,6 +138,11 @@ static void on_dispatch(gateway *g, const char *t, cJSON *d)
         voice_on_ready(d);
         snprintf(g->session_id, sizeof g->session_id, "%s", sid ? sid : "");
         snprintf(g->resume_url, sizeof g->resume_url, "%s", url ? url : "");
+        sony_shows_game = 0;
+        cJSON *acct;
+        cJSON_ArrayForEach(acct, cJSON_GetObjectItem(d, "connected_accounts"))
+            sony_shows_game |= strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(acct, "type")) ?: "", "playstation") == 0 &&
+                               cJSON_IsTrue(cJSON_GetObjectItem(acct, "show_activity"));
         g->game[0] = g->cover[0] = 0; // IDENTIFY sent no activities
         g->game_check = 0;
         status_user(name, cJSON_GetArraySize(cJSON_GetObjectItem(d, "guilds")),
@@ -144,10 +151,9 @@ static void on_dispatch(gateway *g, const char *t, cJSON *d)
         status_note(NULL);
         g->ready = 1;
         status_attempt(0);
-        LOG("gateway: READY as %s, %d guilds, %d DMs, resume via %.*s", name ? name : "?",
+        LOG("gateway: READY as %s, %d guilds, %d DMs, resume via %s", name ? name : "?",
             cJSON_GetArraySize(cJSON_GetObjectItem(d, "guilds")),
-            cJSON_GetArraySize(cJSON_GetObjectItem(d, "private_channels")),
-            (int)strcspn(g->resume_url, "?#"), g->resume_url);
+            cJSON_GetArraySize(cJSON_GetObjectItem(d, "private_channels")), g->resume_url);
     } else if (strcmp(t, "RESUMED") == 0) {
         status_state("ready");
         status_note(NULL);
@@ -161,10 +167,6 @@ static void on_dispatch(gateway *g, const char *t, cJSON *d)
         voice_on_state(d);
     } else if (strcmp(t, "VOICE_SERVER_UPDATE") == 0) {
         voice_on_server(d);
-    } else if (strcmp(t, "CALL_CREATE") == 0) {
-        voice_on_call(d);
-        status_event();
-        LOG("gateway: %s s=%lld", t, (long long)g->seq);
     } else if (strncmp(t, "STREAM_", 7) == 0) {
         LOG("gateway: %s", t);
         stream_on_dispatch(t, d);
@@ -347,7 +349,7 @@ static int send_voice_state(gateway *g, const voice_op4 *v)
     cJSON *d = cJSON_CreateObject();
     cJSON_AddItemToObject(d, "guild_id", v->guild[0] ? cJSON_CreateString(v->guild) : cJSON_CreateNull());
     cJSON_AddItemToObject(d, "channel_id", v->channel[0] ? cJSON_CreateString(v->channel) : cJSON_CreateNull());
-    cJSON_AddBoolToObject(d, "self_mute", v->mute || v->system_mute);
+    cJSON_AddBoolToObject(d, "self_mute", v->mute);
     cJSON_AddBoolToObject(d, "self_deaf", v->deaf);
     cJSON_AddFalseToObject(d, "self_video");
     cJSON_AddNumberToObject(d, "flags", 2);
@@ -356,25 +358,29 @@ static int send_voice_state(gateway *g, const voice_op4 *v)
 }
 
 // Discord's "Playing <game>": a look every 15 s, op 3 only on a change (Discord allows
-// 5 presence updates per 20 s). A RESUME keeps the session's presence; READY starts none.
+// about 5 presence updates a minute). A RESUME keeps the session's presence; READY starts none.
 // The cover arrives a look or two after the name, and is sent then.
 static int send_game(gateway *g)
 {
+    static char seen[128];
+    static int64_t since; // when the game in front was first seen: Discord shows the time played
     int64_t now = now_ms();
     if (now < g->game_check)
         return 0;
     g->game_check = now + 15000;
     char title[16], name[128] = "", cover[512] = "";
-    if (prefs_get("share_game"))
+    if (prefs_get("share_game") && !sony_shows_game)
         playing_now(title, name, sizeof name);
     if (name[0])
         playing_cover(title, g->token, cover, sizeof cover);
-    if (strcmp(name, g->seen) != 0) {
-        snprintf(g->seen, sizeof g->seen, "%s", name);
-        g->since = (int64_t)time(NULL) * 1000;
+    if (strcmp(name, seen) != 0) {
+        snprintf(seen, sizeof seen, "%s", name);
+        since = (int64_t)time(NULL) * 1000;
     }
     if (strcmp(name, g->game) == 0 && strcmp(cover, g->cover) == 0)
         return 0;
+    snprintf(g->game, sizeof g->game, "%s", name);
+    snprintf(g->cover, sizeof g->cover, "%s", cover);
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "status", "unknown"); // as IDENTIFY: the status set elsewhere stays
     cJSON_AddNumberToObject(d, "since", 0);
@@ -383,7 +389,7 @@ static int send_game(gateway *g)
         cJSON *a = cJSON_CreateObject();
         cJSON_AddNumberToObject(a, "type", 0);
         cJSON_AddStringToObject(a, "name", name);
-        cJSON_AddNumberToObject(cJSON_AddObjectToObject(a, "timestamps"), "start", (double)g->since);
+        cJSON_AddNumberToObject(cJSON_AddObjectToObject(a, "timestamps"), "start", (double)since);
         if (PLAYING_APP_ID[0]) // its icon when there is no cover
             cJSON_AddStringToObject(a, "application_id", PLAYING_APP_ID);
         if (cover[0]) {
@@ -395,12 +401,7 @@ static int send_game(gateway *g)
     }
     cJSON_AddFalseToObject(d, "afk");
     LOG("gateway: playing %s", name[0] ? name : "nothing");
-    int r = send_json(g, op_msg(OP_PRESENCE, d));
-    if (r == 0) { // record what we sent only once it left; a failed send retries next poll
-        snprintf(g->game, sizeof g->game, "%s", name);
-        snprintf(g->cover, sizeof g->cover, "%s", cover);
-    }
-    return r;
+    return send_json(g, op_msg(OP_PRESENCE, d));
 }
 
 // Called on the gateway thread between reads.
@@ -413,7 +414,7 @@ static int send_pending(gateway *g)
     voice_op4 v;
     if (voice_take_request(&v)) {
         if (v.leave_first) { // otherwise a join of the channel Discord has us in brings no reply
-            voice_op4 leave = {.mute = v.mute, .deaf = v.deaf, .system_mute = v.system_mute};
+            voice_op4 leave = {.mute = v.mute, .deaf = v.deaf};
             if (send_voice_state(g, &leave) != 0)
                 return -1;
         }
