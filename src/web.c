@@ -3,10 +3,14 @@
 
 #include <sys/time.h>
 #include <time.h>
+#include <limits.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -28,16 +32,107 @@
 #include "controller_voice.h"
 #include "broadcast.h"
 #include "prefs.h"
+#include "usb_headset.h"
+#include "build_config.h"
+#include "headset.h"
+#include "game_audio.h"
+#include "overlay.h"
 #include "rp_pair.h"
 #include "stream.h"
 #include "browser_auth.h"
+#include "remote_auth.h"
+#include "notify.h"
+#include "playing.h"
 
 #ifdef __PROSPERO__
 #include <ps5/kernel.h>
 #endif
 
 
-static void reply(int c, const char *status, const char *type, const void *body, size_t len)
+enum { QUIT_NONE = 0, QUIT_ACTIVE = 1, QUIT_SIGNING_OUT = 2 };
+static atomic_int quitting;
+static pthread_mutex_t quit_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t quit_done = PTHREAD_COND_INITIALIZER;
+static int in_flight;
+static int web_read_timeout_ms = 5000;
+
+static int64_t web_mono_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+int web_begin_quit(void)
+{
+    pthread_mutex_lock(&quit_lock);
+    int won = 0;
+    if (atomic_load(&quitting) == QUIT_NONE) {
+        atomic_store(&quitting, QUIT_ACTIVE);
+        won = 1;
+    }
+    pthread_mutex_unlock(&quit_lock);
+    return won;
+}
+
+static int web_begin_signout(void)
+{
+    pthread_mutex_lock(&quit_lock);
+    int won = 0;
+    if (atomic_load(&quitting) == QUIT_NONE) {
+        atomic_store(&quitting, QUIT_SIGNING_OUT);
+        won = 1;
+    }
+    pthread_mutex_unlock(&quit_lock);
+    return won;
+}
+
+static void web_finish_signout(int ok)
+{
+    pthread_mutex_lock(&quit_lock);
+    atomic_store(&quitting, ok ? QUIT_ACTIVE : QUIT_NONE);
+    pthread_mutex_unlock(&quit_lock);
+}
+
+static int request_enter(void)
+{
+    pthread_mutex_lock(&quit_lock);
+    if (atomic_load(&quitting) == QUIT_ACTIVE) {
+        pthread_mutex_unlock(&quit_lock);
+        return 0;
+    }
+    in_flight++;
+    pthread_mutex_unlock(&quit_lock);
+    return 1;
+}
+
+static void request_leave(void)
+{
+    pthread_mutex_lock(&quit_lock);
+    if (--in_flight == 0)
+        pthread_cond_broadcast(&quit_done);
+    pthread_mutex_unlock(&quit_lock);
+}
+
+void web_drain_requests(int timeout_ms)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += timeout_ms / 1000;
+    until.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) {
+        until.tv_sec++;
+        until.tv_nsec -= 1000000000L;
+    }
+    pthread_mutex_lock(&quit_lock);
+    while (in_flight > 0) {
+        if (pthread_cond_timedwait(&quit_done, &quit_lock, &until) != 0)
+            break;
+    }
+    pthread_mutex_unlock(&quit_lock);
+}
+
+static void reply_raw(int c, const char *status, const char *type, const void *body, size_t len)
 {
     char head[256];
     int n = snprintf(head, sizeof head,
@@ -52,6 +147,30 @@ static void reply(int c, const char *status, const char *type, const void *body,
         p += w;
         len -= (size_t)w;
     }
+}
+
+static void reply(int c, const char *status, const char *type, const void *body, size_t len)
+{
+    // This also covers replies from requests already in flight when quit began.
+    if (atomic_load(&quitting) == QUIT_ACTIVE) {
+        static const char marker[] = "{\"quitting\":true}";
+        reply_raw(c, "503 Service Unavailable", "application/json", marker, sizeof marker - 1);
+        return;
+    }
+    reply_raw(c, status, type, body, len);
+}
+
+static int acknowledge_quit(int c)
+{
+    // Publish before acknowledging: the next app can start as soon as this reply
+    // reaches it. The listener stays bound until teardown releases all resources.
+    if (!web_begin_quit()) {
+        static const char marker[] = "{\"quitting\":true}";
+        reply_raw(c, "503 Service Unavailable", "application/json", marker, sizeof marker - 1);
+        return 0;
+    }
+    reply_raw(c, "200 OK", "application/json", "{\"ok\":true}", 11);
+    return 1; // only the winner may run core_quit
 }
 
 // Snowflake check: IDs go into Discord API paths, so digits only.
@@ -93,7 +212,7 @@ static http_response rest(const char *method, const char *path, const char *json
     http_response res = http_request(method, path, json, token);
     const double wait = ratelimit_retry_after(&res, 5.0);
     if (wait > 0) {
-        LOG("rate limited on %s %s, retrying in %.2f s", method, path, wait);
+        LOG("rate limited on %s %.*s, retrying in %.2f s", method, (int)strcspn(path, "?#"), path, wait);
         free(res.body);
         usleep((useconds_t)(wait * 1e6) + 50000);
         res = http_request(method, path, json, token);
@@ -125,6 +244,7 @@ static void api_messages(int c, const char *query)
     }
     if (query_get(query, "guild", guild, sizeof guild) == 0 && is_id(guild))
         gateway_subscribe(guild);
+    overlay_note_channel(channel); // the in-game overlay's Chat tab follows the app
     if (query_get(query, "before", before, sizeof before) == 0 && is_id(before))
         snprintf(path, sizeof path, "/channels/%s/messages?limit=50&before=%s", channel, before);
     else
@@ -229,24 +349,12 @@ static void api_send(int c, const char *body)
         reply(c, "400 Bad Request", "text/plain", "message", 7);
         return;
     }
-    cJSON *out = cJSON_CreateObject();
-    cJSON_AddStringToObject(out, "mobile_network_type", "unknown");
-    cJSON_AddStringToObject(out, "content", content);
-    if (nonce && is_id(nonce))
-        cJSON_AddStringToObject(out, "nonce", nonce);
-    cJSON_AddFalseToObject(out, "tts");
-    cJSON_AddNumberToObject(out, "flags", 0);
-    if (sticker && is_id(sticker))
-        cJSON_AddItemToArray(cJSON_AddArrayToObject(out, "sticker_ids"), cJSON_CreateString(sticker));
     const char *reply_to = cJSON_GetStringValue(cJSON_GetObjectItem(in, "reply_to"));
-    if (reply_to && is_id(reply_to)) {
-        cJSON *ref = cJSON_AddObjectToObject(out, "message_reference");
-        cJSON_AddStringToObject(ref, "channel_id", channel);
-        cJSON_AddStringToObject(ref, "message_id", reply_to);
-    }
-    char *json = cJSON_PrintUnformatted(out), path[64];
+    char *json = chat_message_json(channel, content, nonce && is_id(nonce) ? nonce : NULL,
+                                   sticker && is_id(sticker) ? sticker : NULL,
+                                   reply_to && is_id(reply_to) ? reply_to : NULL),
+         path[64];
     snprintf(path, sizeof path, "/channels/%s/messages", channel);
-    cJSON_Delete(out);
     cJSON_Delete(in);
     reply_rest(c, rest("POST", path, json));
     free(json);
@@ -403,6 +511,7 @@ static void api_voice_join(int c, const char *body)
         channel = NULL;
     }
     if (channel) {
+        stream_forget_error();
         voice_join(guild, channel);
         reply_ok(c);
     }
@@ -438,6 +547,7 @@ static void api_voice_call(int c, const char *body)
     const char *channel = body_channel(c, in);
     if (channel) {
         const int ring = !chat_call_active(channel); // a call already there (they rang us): join it
+        stream_forget_error();
         voice_join(NULL, channel);
         pthread_t t;
         char *arg = ring ? strdup(channel) : NULL;
@@ -458,10 +568,14 @@ static void api_voice_decline(int c, const char *body)
         return;
     cJSON *in = cJSON_Parse(body ? body : "");
     const char *channel = body_channel(c, in);
-    cJSON_Delete(in);
-    if (!channel)
+    if (!channel) {
+        cJSON_Delete(in);
         return;
-    snprintf(path, sizeof path, "/channels/%s/call/stop-ringing", channel);
+    }
+    char channel_id[32];
+    snprintf(channel_id, sizeof channel_id, "%s", channel);
+    cJSON_Delete(in);
+    snprintf(path, sizeof path, "/channels/%s/call/stop-ringing", channel_id);
     snprintf(json, sizeof json, "{\"recipients\":[\"%s\"]}", me);
     http_response res = rest("POST", path, json);
     free(res.body);
@@ -475,6 +589,7 @@ static void api_voice_decline(int c, const char *body)
 static void api_voice_leave(int c)
 {
     voice_leave();
+    stream_forget_error();
     reply_ok(c);
 }
 
@@ -513,25 +628,19 @@ static void api_voice_output(int c, const char *body)
         refuse(c, "400 Bad Request", "tv must be true or false.");
 }
 
-// Go Live on or off: {"on": true|false} (broadcast.h). Needs the call and a USB controller.
+// Go Live on or off: {"on": true|false} (broadcast.h). Remote Play also needs USB + pairing.
 static void api_voice_broadcast(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     cJSON *on = cJSON_GetObjectItem(in, "on");
     int ok = cJSON_IsBool(on), start = cJSON_IsTrue(on);
     cJSON_Delete(in);
+    const char *why = "";
     if (!ok)
         refuse(c, "400 Bad Request", "on must be true or false.");
-    else if (!start) {
-        stream_stop();
-        bc_stop();
-        reply_ok(c);
-    } else if (bc_start() != 0)
-        refuse(c, "409 Conflict", bc_error());
-    else if (stream_start() != 0) {
-        bc_stop();
-        refuse(c, "409 Conflict", stream_error());
-    } else
+    else if (stream_golive(start, &why) != 0)
+        refuse(c, "409 Conflict", why);
+    else
         reply_ok(c);
 }
 
@@ -564,16 +673,65 @@ static void api_remoteplay(int c, const char *path, const char *body)
         refuse(c, "400 Bad Request", strcmp(path, "/api/remoteplay/pair") == 0 ? rp_pair_error() : "No such pairing.");
 }
 
+// The Bluetooth headset (headset.h): power {"on": true}, scan, connect and forget
+// {"addr": "AA:BB:CC:DD:EE:FF"}, disconnect. The radio thread acts on them in order.
+static void api_bt(int c, const char *path, const char *body)
+{
+    cJSON *in = cJSON_Parse(body ? body : "");
+    const char *addr = cJSON_GetStringValue(cJSON_GetObjectItem(in, "addr"));
+    int r = -1;
+    if (strcmp(path, "/api/bt/power") == 0) {
+        cJSON *on = cJSON_GetObjectItem(in, "on");
+        if (cJSON_IsBool(on))
+            r = hs_power(cJSON_IsTrue(on));
+    } else if (strcmp(path, "/api/bt/scan") == 0)
+        r = hs_scan();
+    else if (strcmp(path, "/api/bt/connect") == 0)
+        r = hs_connect(addr);
+    else if (strcmp(path, "/api/bt/disconnect") == 0)
+        r = hs_disconnect();
+    else if (strcmp(path, "/api/bt/forget") == 0)
+        r = hs_forget(addr);
+    cJSON_Delete(in);
+    if (r == 0)
+        reply_ok(c);
+    else
+        refuse(c, "400 Bad Request", "Bluetooth is not available.");
+}
+
 // The console-side settings (prefs.h): {"golive_quality": 2, ...}, any of them.
+// Validate the entire request before persisting any setting.
 static void api_prefs(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
-    int ok = cJSON_IsObject(in) && in->child;
-    for (cJSON *k = in ? in->child : NULL; ok && k; k = k->next)
-        ok = cJSON_IsNumber(k) && prefs_set(k->string, k->valueint) == 0;
+    size_t count = 0;
+    int valid = cJSON_IsObject(in) && in->child;
+    for (cJSON *k = valid ? in->child : NULL; valid && k; k = k->next) {
+        valid = k->string && cJSON_IsNumber(k) &&
+                k->valuedouble >= (double)INT_MIN && k->valuedouble <= (double)INT_MAX &&
+                (double)(int)k->valuedouble == k->valuedouble;
+        count++;
+    }
+    int rc = -1;
+    if (valid && count > 0) {
+        pref_update *updates = malloc(count * sizeof *updates);
+        if (!updates) {
+            rc = -2;
+        } else {
+            size_t i = 0;
+            for (cJSON *k = in->child; k; k = k->next, i++) {
+                updates[i].key = k->string;
+                updates[i].value = (int)k->valuedouble;
+            }
+            rc = prefs_set_many(updates, count);
+            free(updates);
+        }
+    }
     cJSON_Delete(in);
-    if (ok)
+    if (rc == 0)
         reply_ok(c);
+    else if (rc == -2)
+        reply(c, "503 Service Unavailable", "text/plain", "prefs unavailable", 17);
     else
         refuse(c, "400 Bad Request", "Unknown setting or value out of range.");
 }
@@ -586,8 +744,24 @@ static char *voice_json(void)
     free(s);
     if (!o)
         return NULL;
+    vau_route_status speaker, microphone;
+    vau_routes(&speaker, &microphone);
+    const char *owner = speaker.effective;
+    cJSON_AddStringToObject(o, "effective_owner", owner);
+    const vau_route_status *routes[] = {&speaker, &microphone};
+    const char *names[] = {"speaker", "microphone"};
+    for (int i = 0; i < 2; ++i) {
+        cJSON *route = cJSON_AddObjectToObject(o, names[i]);
+        cJSON_AddNumberToObject(route, "choice", routes[i]->choice);
+        cJSON_AddStringToObject(route, "effective", routes[i]->effective);
+        cJSON_AddBoolToObject(route, "fallback", routes[i]->fallback);
+    }
     cJSON_AddStringToObject(o, "controller", cv_state());
-    cJSON_AddStringToObject(o, "output", cv_tv() ? "tv" : "controller");
+    cJSON_AddBoolToObject(o, "controller_available", cv_available());
+    // Legacy output remains a projection of the effective speaker route.
+    cJSON_AddStringToObject(o, "output", !strcmp(owner, "remote_play") || !strcmp(owner, "controller")
+                                           ? "controller" : !strcmp(owner, "usb_headset") ? "usb_headset"
+                                           : !strcmp(owner, "bluetooth") ? "bluetooth" : "tv");
     // One state for the app: the picture (broadcast.c) and Discord's side (stream.c).
     const char *b = bc_state(), *st = stream_state();
     int failed = strcmp(st, "error") == 0 || strcmp(b, "error") == 0;
@@ -623,11 +797,46 @@ static char *voice_json(void)
     }
     snprintf(id, sizeof id, "%08x", (unsigned)used);
     cJSON_AddStringToObject(bc, "use", used >= 0 ? id : "");
-    cJSON_AddBoolToObject(bc, "paired", used >= 0);
+    // The wireless capture needs no pairing: the app asks for one only when Remote Play would run.
+    cJSON_AddBoolToObject(bc, "paired", used >= 0 || !bc_needs_pairing());
+    cJSON_AddStringToObject(bc, "backend", bc_needs_pairing() ? "remote_play" : "wireless");
     cJSON_AddStringToObject(bc, "pair_state", rp_pair_state());
     cJSON_AddStringToObject(bc, "pair_error", rp_pair_error());
     cJSON_AddStringToObject(bc, "controller", bc_controller());
     cJSON_AddItemToObject(o, "prefs", prefs_json());
+    cJSON_AddItemToObject(o, "bt", hs_state_json());
+    cJSON *usb = cJSON_AddArrayToObject(o, "usb_devices");
+    size_t capacity = usb_headset_devices(NULL, 0);
+    usb_headset_device *devices = capacity ? calloc(capacity, sizeof *devices) : NULL;
+    if (devices) {
+        size_t count = usb_headset_devices(devices, capacity);
+        for (size_t i = 0; i < count && i < capacity; i++) {
+            cJSON *d = cJSON_CreateObject();
+            cJSON_AddNumberToObject(d, "vid", devices[i].vid);
+            cJSON_AddNumberToObject(d, "pid", devices[i].pid);
+            cJSON_AddStringToObject(d, "name", devices[i].name);
+            cJSON_AddBoolToObject(d, "play", devices[i].can_play);
+            cJSON_AddBoolToObject(d, "record", devices[i].can_record);
+            cJSON_AddBoolToObject(d, "ps5", devices[i].kernel_driver_attached);
+            cJSON_AddBoolToObject(d, "active", devices[i].active);
+            cJSON_AddBoolToObject(d, "active_out", devices[i].active_out);
+            cJSON_AddBoolToObject(d, "active_in", devices[i].active_in);
+            cJSON_AddStringToObject(d, "reason", devices[i].reason);
+            cJSON_AddItemToArray(usb, d);
+        }
+        free(devices);
+    }
+    cJSON *overlay = cJSON_AddObjectToObject(o, "overlay");
+    cJSON_AddStringToObject(overlay, "state", overlay_state());
+    vau_relay_status relay;
+    vau_relay_snapshot(&relay);
+    cJSON_AddBoolToObject(overlay, "relay", relay.connected);
+    if (relay.result) {
+        cJSON *pick = cJSON_AddObjectToObject(overlay, "pick");
+        cJSON_AddNumberToObject(pick, "seq", relay.seq);
+        cJSON_AddStringToObject(pick, "dir", relay.input ? "input" : "output");
+        cJSON_AddStringToObject(pick, "result", relay.result);
+    }
     s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
@@ -656,15 +865,44 @@ static void api_dlsym(int c, const char *query)
     reply(c, "200 OK", "application/json", json, strlen(json));
 }
 
-// The app polls every few seconds while it is on screen; a game in front suspends it
-// (or the PS button closes it), and then it is silent. Only the app sends the native
+// The app polls every few seconds; starting a game or Close app kills it,
+// and then it is silent. Only the app sends the native
 // header. The core stays either way, for alerts and calls; the app's Quit stops it.
 static _Atomic time_t app_seen;
 static _Atomic int app_front = 1; // its last X-App-Front: 0 on the home screen or under the PS menu
+#define APP_SEEN_TIMEOUT 8
 
 int web_app_on_screen(void)
 {
-    return app_front && app_seen && time(NULL) - app_seen <= 8;
+    return app_front && app_seen && time(NULL) - app_seen <= APP_SEEN_TIMEOUT;
+}
+
+// Only the user watcher calls this. Front/background is not a close: wait for silence.
+void web_app_close_tick(void)
+{
+    static time_t observed;
+    static int done;
+    time_t seen = atomic_load(&app_seen), now = time(NULL);
+    if (!seen)
+        return;
+    if (seen != observed) {
+        observed = seen;
+        done = 0;
+    }
+    if (done)
+        return;
+    char title[16];
+    if (playing_title(title)) // Dcord is still the running app: suspended, not closed
+        return;
+    // Latch suppression even before the heartbeat expires: a game may start and end.
+    if (voice_wanted() || title[0] || atomic_load(&quitting) != QUIT_NONE) {
+        done = 1;
+        return;
+    }
+    if (now - seen < 10 || atomic_load(&app_seen) != seen)
+        return;
+    done = 1;
+    notify_system("Dcord", "Dcord is still running for alerts. To stop it, open Dcord and choose Quit in Settings.", NULL);
 }
 
 // The line is among the headers: body text cannot impersonate one.
@@ -704,6 +942,64 @@ static int key_header_ok(const char *req, const char *body)
     return h[n] == '\r' && core_key_ok(h, n);
 }
 
+// Parse Content-Length across headers (case-insensitive); -1 on malformed or duplicate.
+static int parse_content_length(const char *req, const char *body, size_t *out)
+{
+    *out = 0;
+    int seen = 0;
+    const char *p = strstr(req, "\r\n");
+    while (p && p + 2 < body) {
+        p += 2;
+        const char *eol = strstr(p, "\r\n");
+        if (!eol || eol >= body)
+            break;
+        if (eol - p >= 15 && strncasecmp(p, "Content-Length:", 15) == 0) {
+            if (seen)
+                return -1;
+            const char *v = p + 15;
+            while (v < eol && (*v == ' ' || *v == '\t'))
+                v++;
+            if (v >= eol || *v < '0' || *v > '9')
+                return -1;
+            size_t val = 0;
+            while (v < eol && *v >= '0' && *v <= '9') {
+                size_t d = (size_t)(*v - '0');
+                if (val > (SIZE_MAX - d) / 10)
+                    return -1;
+                val = val * 10 + d;
+                v++;
+            }
+            while (v < eol && (*v == ' ' || *v == '\t'))
+                v++;
+            if (v != eol)
+                return -1;
+            *out = val;
+            seen = 1;
+        }
+        p = eol;
+    }
+    return 0;
+}
+
+static ssize_t read_more(int c, char *dst, size_t cap, int64_t deadline)
+{
+    for (;;) {
+        int64_t rem = deadline - web_mono_ms();
+        if (rem <= 0)
+            return -1;
+        struct pollfd p = {.fd = c, .events = POLLIN};
+        int pr = poll(&p, 1, rem > INT_MAX ? INT_MAX : (int)rem);
+        if (pr < 0 && errno == EINTR)
+            continue;
+        if (pr <= 0)
+            return -1;
+        ssize_t r = recv(c, dst, cap, MSG_DONTWAIT);
+        if (r < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+            continue;
+        return r;
+    }
+}
+
 // local: the peer is on this console (the native app). Chat data is only served to it.
 static void handle(int c, int local)
 {
@@ -711,17 +1007,19 @@ static void handle(int c, int local)
     size_t len = 0;
     req[0] = 0;
     char *body = NULL;
+    const int64_t deadline = web_mono_ms() + web_read_timeout_ms;
     while (len < sizeof req - 1) { // no memmem in the PS5 libc, so strstr on a NUL-terminated buffer
         if ((body = strstr(req, "\r\n\r\n"))) {
             body += 4;
-            const char *cl = strstr(req, "Content-Length:");
-            size_t want = cl && cl < body ? strtoul(cl + 15, NULL, 10) : 0;
-            if ((size_t)(req + len - body) >= want)
-                break;
+            break;
         }
-        ssize_t r = recv(c, req + len, sizeof req - 1 - len, 0);
+        ssize_t r = read_more(c, req + len, sizeof req - 1 - len, deadline);
         if (r <= 0)
             return;
+        if (memchr(req + len, 0, (size_t)r)) {
+            reply(c, "400 Bad Request", "text/plain", "bad request", 11);
+            return;
+        }
         len += (size_t)r;
         req[len] = 0;
     }
@@ -730,11 +1028,26 @@ static void handle(int c, int local)
         reply(c, "400 Bad Request", "text/plain", "bad request", 11);
         return;
     }
+    size_t want = 0;
+    if (parse_content_length(req, body, &want) != 0) {
+        reply(c, "400 Bad Request", "text/plain", "bad request", 11);
+        return;
+    }
+    if (want > sizeof req - 1 - (size_t)(body - req)) {
+        reply(c, "413 Payload Too Large", "text/plain", "too large", 9);
+        return;
+    }
     char *query = strchr(target, '?');
     if (query)
         *query++ = 0;
     const char *path = target;
     int get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
+    if (atomic_load(&quitting) == QUIT_ACTIVE) {
+        reply(c, "503 Service Unavailable", "application/json", "", 0);
+        return; // no new API work during teardown
+    }
+    // Authenticate and authorize headers before buffering the body, so unauthenticated
+    // peers cannot hold worker slots open waiting for slow bodies.
     // A page in the console's own browser connects from 127.x too. Browsers always
     // send Host, so a name other than ours is DNS rebinding. The custom header makes
     // a cross-origin request need a preflight, which this server never grants. The key
@@ -745,28 +1058,57 @@ static void handle(int c, int local)
         return;
     }
     int open_path = strncmp(path, "/api/", 5) != 0 || (get && strcmp(path, "/api/state") == 0);
-    if (!open_path && !header_line(req, body, "\r\nX-Discord-Native: 1\r\n")) {
+    const int native = header_line(req, body, "\r\nX-Discord-Native: 1\r\n") != NULL;
+    const int keyed = key_header_ok(req, body);
+    if (!open_path && !native) {
         reply(c, "403 Forbidden", "text/plain", "native app only", 15);
         return;
     }
-    if (!open_path && !key_header_ok(req, body)) {
+    if (!open_path && !keyed) {
         reply(c, "403 Forbidden", "text/plain", "key", 3);
         return;
     }
-    if (local && header_line(req, body, "\r\nX-Discord-Native: 1\r\n") && key_header_ok(req, body)) {
-        app_seen = time(NULL);
-        app_front = !header_line(req, body, "\r\nX-App-Front: 0\r\n");
-    }
+    // A development core (CORE_LAN) also takes the headset's calls and the settings from the
+    // LAN, with the key, for tests from a PC.
     if (!local && strncmp(path, "/api/", 5) == 0 && strcmp(path, "/api/state") != 0 &&
-        strcmp(path, "/api/quit") != 0) {
+        strcmp(path, "/api/quit") != 0 &&
+        !(CORE_LAN && (strncmp(path, "/api/bt", 7) == 0 || strcmp(path, "/api/prefs") == 0))) {
         reply(c, "403 Forbidden", "text/plain", "local only", 10);
         return;
+    }
+    while ((size_t)(req + len - body) < want) {
+        ssize_t r = read_more(c, req + len, sizeof req - 1 - len, deadline);
+        if (r <= 0)
+            return;
+        if (memchr(req + len, 0, (size_t)r)) {
+            reply(c, "400 Bad Request", "text/plain", "bad request", 11);
+            return;
+        }
+        len += (size_t)r;
+        req[len] = 0;
+    }
+    if (!request_enter()) {
+        reply(c, "503 Service Unavailable", "application/json", "", 0);
+        return;
+    }
+    int entered = 1;
+    if (local && native && keyed) {
+        app_seen = time(NULL);
+        log_app_activity();
+        app_front = !header_line(req, body, "\r\nX-App-Front: 0\r\n");
     }
 
     if (get && strcmp(path, "/api/state") == 0) {
         core_key_keep(); // the app polls this first; a reinstall may have taken its key file
-        const int keyed = key_header_ok(req, body);
         reply_json(c, status_json(keyed, keyed ? update_json() : NULL));
+        char audio_ready[8];
+        if (local && keyed && native &&
+            query_get(query, "audio_ready", audio_ready, sizeof audio_ready) == 0 &&
+            strcmp(audio_ready, "1") == 0)
+            ga_tv_app_ready(); // ensure_core's earlier probe carries no readiness flag
+    } else if (post && strcmp(path, "/api/qr-restart") == 0) {
+        remote_auth_restart();
+        reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
     } else if (post && strcmp(path, "/api/browser-login") == 0) {
         if (browser_auth_request() == 0)
             reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
@@ -787,6 +1129,9 @@ static void handle(int c, int local)
         query_get(query, "since", since, sizeof since);
         query_get(query, "wait", wait, sizeof wait); // seconds, capped: a long poll
         int seconds = atoi(wait);
+        // Read-only long poll: do not hold the quit drain barrier for up to 20 s.
+        request_leave();
+        entered = 0;
         reply_json(c, chat_events_json(strtol(since, NULL, 10), (seconds > 20 ? 20 : seconds < 0 ? 0 : seconds) * 1000));
     } else if (get && strcmp(path, "/api/messages") == 0) {
         api_messages(c, query);
@@ -804,6 +1149,16 @@ static void handle(int c, int local)
         api_dm(c, body);
     } else if (get && strcmp(path, "/api/voice") == 0) {
         reply_json(c, voice_json());
+    } else if (post && strcmp(path, "/api/voice/relay_pick") == 0) { // before the /api/voice/ prefix
+        cJSON *json = cJSON_Parse(body);
+        const cJSON *dir = cJSON_GetObjectItemCaseSensitive(json, "dir");
+        if (!cJSON_IsString(dir) || (strcmp(dir->valuestring, "output") && strcmp(dir->valuestring, "input")))
+            refuse(c, "400 Bad Request", "Expected dir output or input.");
+        else if (vau_relay_pick(strcmp(dir->valuestring, "input") == 0) != 0)
+            refuse(c, "409 Conflict", "A relay pick is pending.");
+        else
+            reply_ok(c);
+        cJSON_Delete(json);
     } else if (post && strncmp(path, "/api/voice/", 11) == 0 && signed_in(c)) {
         if (strcmp(path, "/api/voice/join") == 0)
             api_voice_join(c, body);
@@ -826,6 +1181,19 @@ static void handle(int c, int local)
         api_remoteplay(c, path, body);
     } else if (get && strcmp(path, "/api/sticker-packs") == 0) {
         api_sticker_packs(c);
+    } else if (get && strcmp(path, "/api/bt") == 0) {
+        {
+        cJSON *bt = hs_state_json();
+        reply_json(c, cJSON_PrintUnformatted(bt));
+        cJSON_Delete(bt);
+    }
+    } else if (post && strcmp(path, "/api/overlay/reload") == 0) {
+        if (overlay_reload() == 0)
+            reply_ok(c);
+        else
+            refuse(c, "409 Conflict", "The overlay is off, or reloading already.");
+    } else if (post && strncmp(path, "/api/bt/", 8) == 0) {
+        api_bt(c, path, body);
     } else if (post && strcmp(path, "/api/prefs") == 0) {
         api_prefs(c, body);
     } else if (post && strcmp(path, "/api/reconnect") == 0) {
@@ -838,12 +1206,20 @@ static void handle(int c, int local)
         chat_token(token, sizeof token);
         if (!token[0]) { // nobody signed in (a second press): nothing to end, no restart
             reply(c, "200 OK", "application/json", "{\"ok\":true}", 11);
+        } else if (!web_begin_signout()) {
+            static const char marker[] = "{\"quitting\":true}";
+            reply_raw(c, "503 Service Unavailable", "application/json", marker, sizeof marker - 1);
         } else if (core_sign_out() != 0) {
+            web_finish_signout(0);
             refuse(c, "502 Bad Gateway", "Could not reach Discord to sign out. Try again.");
         } else {
+            web_finish_signout(1);
+            reply_raw(c, "200 OK", "application/json", "{\"ok\":true}", 11);
             status_state("signing_out"); // not "ready" while the calls end: the app would go back
-            reply(c, "200 OK", "application/json", "{\"ok\":true}", 11);
             close(c);
+            request_leave();
+            entered = 0;
+            web_drain_requests(5000);
             core_quit(1);
         }
     } else if (post && strcmp(path, "/api/edit") == 0) {
@@ -874,13 +1250,19 @@ static void handle(int c, int local)
         else
             reply(c, "409 Conflict", "application/json", "{\"ok\":false}", 12);
     } else if (post && strcmp(path, "/api/quit") == 0) {
-        reply(c, "200 OK", "application/json", "{\"ok\":true}", 11);
-        LOG("quit requested");
-        close(c);
-        core_quit(0);
+        if (acknowledge_quit(c)) {
+            LOG("quit requested");
+            close(c);
+            request_leave();
+            entered = 0;
+            web_drain_requests(5000);
+            core_quit(0);
+        }
     } else {
         reply(c, "404 Not Found", "text/plain", "not found", 9);
     }
+    if (entered)
+        request_leave();
 }
 
 // A thread per connection, MAX_CONNECTIONS at most (503 past that): an image fetch or a

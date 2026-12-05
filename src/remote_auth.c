@@ -2,6 +2,7 @@
 #include "json_num.h"
 #include "browser_auth.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,10 +15,6 @@
 #include <mbedtls/pk.h>
 #include <mbedtls/rsa.h>
 #include <mbedtls/sha256.h>
-#include <qrcodegen.h>
-#ifdef __PROSPERO__
-#include <ps5/klog.h>
-#endif
 
 #include "http.h"
 #include "gateway.h"
@@ -27,6 +24,13 @@
 
 #define REMOTE_AUTH_URL "wss://remote-auth-gateway.discord.gg/?v=2"
 #define QR_PREFIX "https://discord.com/ra/"
+
+static atomic_uint cancel_generation;
+
+void remote_auth_restart(void)
+{
+    atomic_fetch_add(&cancel_generation, 1);
+}
 
 static int64_t now_ms(void)
 {
@@ -65,39 +69,6 @@ static int decrypt_b64(mbedtls_pk_context *pk, const char *in, unsigned char *ou
     return (int)olen;
 }
 
-static void klog_line(const char *line)
-{
-#ifdef __PROSPERO__
-    klog_printf("[discord] %s\n", line);
-#else
-    fprintf(stderr, "[discord] %s\n", line);
-#endif
-}
-
-// One QR row per line, two characters per module, plain ASCII so any klog viewer
-// shows it. Light modules are drawn, so it reads dark-on-light on a dark terminal.
-static void log_qr(const char *text)
-{
-    static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
-    if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_LOW, qrcodegen_VERSION_MIN,
-                              qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true)) {
-        LOG("qr: encode failed");
-        return;
-    }
-    int size = qrcodegen_getSize(qr), quiet = 2;
-    char line[512];
-    for (int y = -quiet; y < size + quiet; y++) {
-        size_t n = 0;
-        for (int x = -quiet; x < size + quiet && n + 2 < sizeof line; x++) {
-            char c = qrcodegen_getModule(qr, x, y) ? ' ' : '#';
-            line[n++] = c;
-            line[n++] = c;
-        }
-        line[n] = 0;
-        klog_line(line);
-    }
-}
-
 static int send_op(ws_conn *ws, const char *op, const char *key, const char *value)
 {
     cJSON *m = cJSON_CreateObject();
@@ -123,8 +94,7 @@ static int redeem_ticket(mbedtls_pk_context *pk, const char *ticket, char *out, 
     int r = -1;
     cJSON *j = res.status == 200 ? cJSON_Parse(res.body) : NULL;
     if (!j) {
-        // The error body says why (a captcha, an expired ticket); it holds no token.
-        LOG("remote auth: ticket redeem failed (HTTP %d) %.300s", res.status, res.body ? res.body : "");
+        LOG("remote auth: ticket redeem failed (HTTP %d, %zu bytes)", res.status, res.body_len);
         // Discord wants a captcha this console cannot show (often right after a
         // device was logged out). Never worked around: the person waits it out.
         if (res.body && strstr(res.body, "captcha-required"))
@@ -147,7 +117,7 @@ static int redeem_ticket(mbedtls_pk_context *pk, const char *ticket, char *out, 
     return r;
 }
 
-int remote_auth_login(char *out, size_t cap)
+static int remote_auth_attempt(char *out, size_t cap, unsigned generation)
 {
     mbedtls_pk_context pk;
     mbedtls_pk_init(&pk);
@@ -178,10 +148,11 @@ int remote_auth_login(char *out, size_t cap)
     }
     int64_t next_beat = 0, deadline = now_ms() + 30000; // until HELLO sets the real one
     char qr_url[128] = "";
+    bool qr_shown = false;
     int interval = 0, acked = 1;
     char ticket[512] = "";
     for (;;) {
-        if (browser_auth_pending() || gateway_switching())
+        if (atomic_load(&cancel_generation) != generation || browser_auth_pending() || gateway_switching())
             break;
         int64_t now = now_ms(), wake = next_beat && next_beat < deadline ? next_beat : deadline;
         if (now >= deadline) {
@@ -190,6 +161,8 @@ int remote_auth_login(char *out, size_t cap)
         }
         int wait_ms = (int)(wake - now);
         int r = ws_recv(&ws, wait_ms > 1000 ? 1000 : wait_ms);
+        if (atomic_load(&cancel_generation) != generation)
+            break;
         if (r == 0) {
             if (next_beat && now_ms() >= next_beat) {
                 if (!acked) {
@@ -202,8 +175,10 @@ int remote_auth_login(char *out, size_t cap)
             }
             continue;
         }
-        if (r != WS_TEXT)
+        if (r != WS_TEXT) {
+            LOG("remote auth: connection ended (%d)", r); // diagnostics: silent core exit 2026-12-02
             break; // closed or error; pending_login is handled before the server closes
+        }
 
         cJSON *m = cJSON_Parse((const char *)ws.msg);
         const char *op = cJSON_GetStringValue(cJSON_GetObjectItem(m, "op"));
@@ -237,9 +212,10 @@ int remote_auth_login(char *out, size_t cap)
             snprintf(qr_url, sizeof qr_url, QR_PREFIX "%s", fp);
             status_qr(qr_url);
             status_state("login");
-            LOG("remote auth: QR ready, the app shows it; or scan below "
-                "(Discord app: Settings > Scan QR Code)");
-            log_qr(qr_url);
+            if (!qr_shown) {
+                LOG("remote auth: QR shown in the app");
+                qr_shown = true;
+            }
         } else if (strcmp(op, "pending_ticket") == 0) {
             // "id:discriminator:avatar:username"
             unsigned char user[512];
@@ -269,11 +245,30 @@ int remote_auth_login(char *out, size_t cap)
     ws_close(&ws, 1000);
     status_qr(NULL);
 
-    if (!browser_auth_pending() && ticket[0] && redeem_ticket(&pk, ticket, out, cap) == 0) {
+    if (atomic_load(&cancel_generation) == generation && !browser_auth_pending() &&
+        !gateway_switching() && ticket[0] && redeem_ticket(&pk, ticket, out, cap) == 0 &&
+        atomic_load(&cancel_generation) == generation) {
         LOG("remote auth: logged in");
         status_note(NULL);
         result = 0;
     }
     mbedtls_pk_free(&pk);
     return result;
+}
+
+int remote_auth_login(char *out, size_t cap)
+{
+    for (;;) {
+        unsigned generation = atomic_load(&cancel_generation);
+        int result = remote_auth_attempt(out, cap, generation);
+        if (atomic_load(&cancel_generation) == generation)
+            return result;
+        if (cap)
+            out[0] = 0;
+        status_qr(NULL);
+        status_note(NULL);
+        status_state("login");
+        if (browser_auth_pending() || gateway_switching())
+            return -1;
+    }
 }
