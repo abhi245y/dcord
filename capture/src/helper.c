@@ -733,8 +733,21 @@ static int64_t open_attempt(struct capture *c, intptr_t base, uint32_t mode, con
 static int64_t open_adaptive(struct capture *c, intptr_t base, uint32_t *mode, const struct start_req *req)
 {
     const int v2 = c->fn[AVCAP2_QUERY] && c->fn[AVCAP2_STREAM_BUFFER] && c->fn[REMOTE_MEMSET];
+    const int fw1360 = (firmware_sdk >> 16) == 0x1360;
     enum avcap_abi primary = winner.abi && (winner.abi == ABI_V1 || v2) ? winner.abi : ABI_V1;
-    enum avcap_abi plan[] = {primary, ABI_V1, ABI_V2_BUFS, ABI_V2_PLAIN};
+    // On 13.60 sceAvcap2OpenVideo rejects the 13.00 block (ABI_V1) with 0x81950008 whatever the
+    // mode or size, and after EnableScanInEncode the Terminate/Initialize reset then fails with
+    // 0x81950001. SceRemotePlay opens the encoder with the 13.60 block and the service's buffer
+    // descriptors, so on 13.60 that path (ABI_V2_BUFS) is tried first.
+    if (fw1360 && v2) primary = ABI_V2_BUFS;
+    // Order the fallbacks: on 13.60 the 13.60 blocks come before the 13.00 block, and V1 is
+    // last so its EnableScanInEncode cannot force a Terminate/Initialize reset mid-fallback.
+    enum avcap_abi plan[4];
+    if (fw1360 && v2) {
+        plan[0] = primary; plan[1] = ABI_V2_BUFS; plan[2] = ABI_V2_PLAIN; plan[3] = ABI_V1;
+    } else {
+        plan[0] = primary; plan[1] = ABI_V1; plan[2] = ABI_V2_BUFS; plan[3] = ABI_V2_PLAIN;
+    }
     int scan = 0, dirty = 0, queried = 0, have = 0;
     int64_t rc = SL_CALL_ERROR;
     for (unsigned i = 0; i < sizeof plan / sizeof *plan; i++) {

@@ -859,12 +859,43 @@ static void adaptive_cases(void)
     reset_fake();
 }
 
+// Firmware 13.60: the 13.00 block answers 0x81950008 (OPEN_BUSY) and the EnableScanInEncode +
+// Terminate/Initialize reset then fails with 0x81950001. The 13.60 block with the service's
+// buffer descriptors must be tried first and must open without EnableScanInEncode or a reset.
+static void adaptive_1360_case(void)
+{
+    scenario = OK; reset_fake(); profile = profiles[0];
+    firmware_sdk = 0x13600000u;
+    optional_exports = 1; // the 13.60 buffer/stream-buffer NIDs resolve
+    adaptive_case = 1;    // 13.00 block -> OPEN_BUSY, 13.60 block -> succeeds
+    net_fd = -1; net_dead = stop_requested = quit = 0;
+    struct capture c = {.startup_deadline = now_ms() + 3000};
+    assert(!sl_inject_begin("SceRemotePlay", &c.ctx));
+    assert(!bind_functions(&c));
+    assert(good(REMOTE(&c, INITIALIZE))); c.initialized = 1;
+    uint32_t mode = 0x30;
+    int64_t rc = open_adaptive(&c, c.ctx.scratch, &mode, &profile);
+    assert(good(rc));
+    assert(c.abi == ABI_V2_BUFS);
+    assert(calls[ENABLE_SCAN] == 0); // 13.60 block opens before any scan path
+    assert(calls[OPEN_VIDEO] == 1);  // the first block opened the encoder
+    assert(calls[TERMINATE] == 0);   // no Terminate/Initialize reset mid-fallback
+    assert(calls[INITIALIZE] == 1);  // only the session's initial Initialize
+    assert(calls[AVCAP2_QUERY] == 1);
+    assert(!take_handle(&c, c.ctx.scratch));
+    assert(!start_adaptive(&c, c.ctx.scratch, &mode, &profile));
+    assert(!sl_inject_end(&c.ctx));
+    firmware_sdk = 0;
+    reset_fake();
+}
+
 int main(void)
 {
     char dir[] = "/tmp/capture-helper-XXXXXX";
     assert(mkdtemp(dir) && !chdir(dir));
     log_file = fopen(LOG_PATH, "w");
     adaptive_cases();
+    adaptive_1360_case();
     assert(watchdog_state(0) == 0 && watchdog_state(WATCHDOG_SOFT_MS - 1) == 0);
     assert(watchdog_state(WATCHDOG_SOFT_MS) == 1 && watchdog_state(WATCHDOG_HARD_MS - 1) == 1 && watchdog_state(WATCHDOG_HARD_MS) == 2);
     // no total duration: a run of any length with progress never trips
