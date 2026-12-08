@@ -1148,12 +1148,15 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
             ui::text(list, ink_.fonts.regular, line, kMargin + 164.0f, kHeaderY + 95.0f, 25.0f, kDim);
         }
         // Call (Square) and Profile (Options). The call's state sits to its left.
+        // The call control grows to its label (translations can be longer than "In call").
         const Rect profile{kRight - 220.0f, kHeaderY + 4.0f, 220.0f, 64.0f};
-        const Rect call{profile.x - 186.0f, kHeaderY + 4.0f, 170.0f, 64.0f};
         const bool calling = s.voice.active() && s.voice.channel_id == channel_id_;
+        const char *call_label = calling ? T("In call") : T("Call");
+        const float call_w = std::max(170.0f, 84.0f + ink_.fonts.semibold.measure(call_label, 26.0f) + 28.0f);
+        const Rect call{profile.x - 16.0f - call_w, kHeaderY + 4.0f, call_w, 64.0f};
         list.rounded_rect(call, 32.0f, kRaised);
         ui::draw_button(list, ink_.fonts, hint_glyphs(), ui::Button::square, call.x + 40.0f, call.cy(), 34.0f);
-        ui::text(list, ink_.fonts.semibold, calling ? T("In call") : T("Call"), call.x + 84.0f, call.cy() + 9.0f, 26.0f,
+        ui::text(list, ink_.fonts.semibold, call_label, call.x + 84.0f, call.cy() + 9.0f, 26.0f,
                  calling ? kOnline : kText);
         if (s.voice.active())
             voice_dock(list, ink_, s, kHeaderY, kHeaderH, call.x - 16.0f);

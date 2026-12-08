@@ -283,6 +283,9 @@ controller-audio-test:
 	$(MAKE) -C tools/vpad-probe test HOST_CC="$(HOST_CC)"
 
 # Exclusive native microphone ownership, without console hardware.
+# The app's translations (T()), linked into host tests that build app sources.
+I18N_TEST_SRC = app/src/core/i18n.cpp app/src/core/i18n_es.cpp
+
 $(HOST_BUILD)/app-mic-owner-test: tests/app_mic_owner.cpp app/src/platform/ps5/voice_audio.cpp app/src/platform/ps5/voice_audio.hpp app/src/platform/ps5/sce_module.hpp app/src/platform/ps5/system.hpp app/src/audio/stream_ring.hpp src/voice_relay.h src/mic_owner.h
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_SAN_FLAGS) -std=c++17 -Wall -Wextra -Werror -g -Iapp/src -pthread -o $@ $< $(HOST_LDFLAGS)
@@ -509,27 +512,27 @@ $(HOST_BUILD)/client-core-connection-test: tests/client_core_connection.cpp app/
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_CXXFLAGS) -std=c++17 -Wall -Wextra -Werror -Iapp/src -o $@ $< $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/client-core-launch-test: tests/client_core_launch.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/core_connection.hpp app/src/discord/request.hpp app/src/platform/ps5/sce_module.hpp
+$(HOST_BUILD)/client-core-launch-test: tests/client_core_launch.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/core_connection.hpp app/src/discord/request.hpp app/src/platform/ps5/sce_module.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Wno-unknown-pragmas -Wno-missing-field-initializers \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $<
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/client-num-test: tests/client_num.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/read_state.hpp
+$(HOST_BUILD)/client-num-test: tests/client_num.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/read_state.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $<
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp
+$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Wno-unknown-pragmas -Wno-missing-field-initializers \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< app/src/discord/sample.cpp
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC) app/src/discord/sample.cpp
 
-$(HOST_BUILD)/ime-reset-test: tests/ime_reset.cpp app/src/platform/ps5/ime.cpp app/src/platform/ps5/ime.hpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/app/concept.hpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp
+$(HOST_BUILD)/ime-reset-test: tests/ime_reset.cpp app/src/platform/ps5/ime.cpp app/src/platform/ps5/ime.hpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/app/concept.hpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -Wl,--gc-sections -o $@ $< app/src/screens/chat.cpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp
+		-Iapp/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC) app/src/screens/chat.cpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp
 
 $(HOST_BUILD)/gif-frames-test: tests/gif_frames.cpp app/src/discord/gif.hpp
 	@mkdir -p $(@D)
@@ -538,29 +541,29 @@ $(HOST_BUILD)/gif-frames-test: tests/gif_frames.cpp app/src/discord/gif.hpp
 AUDIO_SETTINGS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/core/version.cpp \
 	app/src/ui/theme.cpp app/src/ui/components/component.cpp app/src/ui/components/scroll_area.cpp
 
-$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT)
+$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT) $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -Wl,--gc-sections -o $@ $< $(AUDIO_SETTINGS_TEST_SUPPORT)
+		-Iapp/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC) $(AUDIO_SETTINGS_TEST_SUPPORT)
 
-$(HOST_BUILD)/call-audio-test: tests/call_audio.cpp app/src/screens/voice.cpp app/src/screens/voice.hpp app/src/discord/audio_devices.hpp app/src/discord/model.hpp
+$(HOST_BUILD)/call-audio-test: tests/call_audio.cpp app/src/screens/voice.cpp app/src/screens/voice.hpp app/src/discord/audio_devices.hpp app/src/discord/model.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -Wl,--gc-sections -o $@ $<
+		-Iapp/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp
+$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -Wl,--gc-sections -o $@ $<
+		-Iapp/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
 # Chat's action menu, linked with the keyboard and emoji picker it opens (fonts and lookups faked).
 CHAT_ACTIONS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/discord/emoji.cpp \
 	app/src/screens/keyboard.cpp app/src/screens/emoji_picker.cpp
 
-$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT)
+$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT) $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -Wl,--gc-sections -o $@ $< $(CHAT_ACTIONS_TEST_SUPPORT)
+		-Iapp/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC) $(CHAT_ACTIONS_TEST_SUPPORT)
 
 $(HOST_BUILD)/browser-storage-test: tests/browser_storage.c src/browser_storage.c \
 		$(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(SQLITE)/sqlite3.c $(wildcard $(MBED)/library/*.c))

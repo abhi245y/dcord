@@ -701,8 +701,9 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                          r.cy() + 9.0f, 26.0f, kText);
                 // "Automatic (DAC)" closed shows the device itself; the open list keeps the full label.
                 std::string shown = options[saved].name;
-                if (shown.size() > 12 && shown.rfind(T("Automatic ("), 0) == 0 && shown.back() == ')')
-                    shown = shown.substr(11, shown.size() - 12);
+                const std::string automatic = T("Automatic ("); // byte length differs once translated
+                if (shown.size() > automatic.size() + 1 && shown.rfind(automatic, 0) == 0 && shown.back() == ')')
+                    shown = shown.substr(automatic.size(), shown.size() - automatic.size() - 1);
                 ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, shown, 24.0f, 300.0f),
                          r.x + r.w - 38.0f, r.cy() + 9.0f, 24.0f, kDim, gfx::Align::right);
                 chevron(list, r.x + r.w - 22.0f, r.cy(), kDim);
