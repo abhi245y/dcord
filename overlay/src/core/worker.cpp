@@ -830,10 +830,15 @@ std::uint32_t engine_held_buttons(void*){
     return held;}
 std::uint64_t engine_now_ms(void*){
     hook_diag::Scope diagnostic(hook_diag::now_ms);return now_ms();}
+// The console's language (SCE_SYSTEM_SERVICE_PARAM_ID_LANG), -1 when unknown.
+int engine_language(void*){
+    if(!request.functions[SystemParamGetInt])return -1;
+    int language=-1;
+    return fn<int(*)(int,int*)>(SystemParamGetInt)(1,&language)==0?language:-1;}
 constexpr oui::Builder::Vt engine_vt{
     engine_add_panel,engine_add_label,engine_set_text,engine_set_visible,engine_set_color,
     engine_screen_w,engine_screen_h,engine_set_capture,engine_send,
-    engine_add_image,engine_set_image,engine_set_tint,engine_set_text_style,engine_set_rect,engine_set_hold,engine_send_text,engine_text_width,engine_set_text_valign,engine_set_open,engine_set_recording,engine_held_buttons,engine_now_ms};
+    engine_add_image,engine_set_image,engine_set_tint,engine_set_text_style,engine_set_rect,engine_set_hold,engine_send_text,engine_text_width,engine_set_text_valign,engine_set_open,engine_set_recording,engine_held_buttons,engine_now_ms,engine_language};
 oui::Builder ui_builder(){return oui::Builder{&engine_vt,nullptr};}
 void refresh_text(){
     char text[text_limit];

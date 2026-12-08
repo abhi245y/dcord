@@ -10,7 +10,7 @@
 #include <unistd.h>
 namespace overlay {
 constexpr std::uint64_t magic=0x31434f504c564f44ULL;
-constexpr unsigned version=15;
+constexpr unsigned version=16;
 #ifdef OVERLAY_PARENT_DIR
 inline const char* const parent_dir=OVERLAY_PARENT_DIR;
 #else
@@ -48,6 +48,8 @@ enum Function:unsigned {RootDomain,ThreadAttach,ThreadDetach,AssemblyOpen,Assemb
     AudioOutInit,AudioOutOpen,AudioOutOutput,AudioOutClose,AudioInOpen,AudioInInput,AudioInClose,UserGetForegroundUser,
     // Optional relay calls: never introduce strong worker imports.
     RelayThreadCreate,RelayThreadJoin,RelaySocket,RelayConnect,RelaySend,RelayRecv,RelayPoll,RelaySetSockOpt,RelayError,RelayFcntl,RelayGetSockOpt,
+    // Optional (libSceSystemService): the console's language, so the overlay speaks it.
+    SystemParamGetInt,
     FunctionCount};
 constexpr bool optional(unsigned i){return i==ClassValueSize||i>=RunningBigApp;}
 inline constexpr const char* symbols[FunctionCount]={"mono_get_root_domain","mono_thread_attach","mono_thread_detach",
@@ -63,7 +65,8 @@ inline constexpr const char* symbols[FunctionCount]={"mono_get_root_domain","mon
     "mono_class_value_size","sceSystemServiceGetAppIdOfRunningBigApp","sceShellCoreUtilSetImposeStatusFlag","sceLncUtilSetControllerFocus",
     "sceAudioOutInit","sceAudioOutOpen","sceAudioOutOutput","sceAudioOutClose",
     "sceAudioInOpen","sceAudioInInput","sceAudioInClose","sceUserServiceGetForegroundUser",
-    "pthread_create","pthread_join","socket","connect","send","recv","poll","setsockopt","__error","fcntl","getsockopt"};
+    "pthread_create","pthread_join","socket","connect","send","recv","poll","setsockopt","__error","fcntl","getsockopt",
+    "sceSystemServiceParamGetInt"};
 // Service is Widget without the 60 s window: it runs while the loader keeps
 // keepalive.bin fresh (Keepalive), and tears down within seconds when it stops.
 enum class Mode:std::uint32_t {Resolve=0,Observe=1,Widget=2,Input=3,Service=5,AudioProbe=6};

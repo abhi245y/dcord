@@ -101,6 +101,12 @@ static int run(){
     for(unsigned i=0;i<FunctionCount;i++){
         if(probe&&i<RunningBigApp)continue; // never resolve Mono for the lab
         std::uint64_t address_value=0;
+        if(i==SystemParamGetInt){ // optional: without it the overlay stays in English
+            if(system){address_value=kernel_dynlib_dlsym(r.pid,system,symbols[i]);
+                if(!address_value){char nid[12]{};if(nid_encode(symbols[i],nid))address_value=kernel_dynlib_resolve(r.pid,system,nid);}}
+            r.functions[i]=address(address_value)?address_value:0;
+            note("optional %s address=0x%llx",symbols[i],(unsigned long long)r.functions[i]);continue;
+        }
         if(i>=RelayThreadCreate&&i<=RelayGetSockOpt){
             if(r.mode!=Mode::Service)continue;
             // libkernel handles used by the vendored injector's pt_resolve.

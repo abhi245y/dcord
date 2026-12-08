@@ -63,10 +63,12 @@ bool set_open(void*,int mode,std::uint32_t combo){configured_mask=oui::open_butt
 bool set_recording(void*,bool on){recorder_active=on;return true;}
 std::uint32_t held_buttons(void*){return fake_held;}
 std::uint64_t clock_ms(void*){return fake_now;}
+int fake_language=-1;
+int language(void*){return fake_language;}
 float sw(void*){return 1920;}
 float sh(void*){return 1080;}
 const oui::Builder::Vt vt{add_panel,add_label,set_text,set_visible,set_color,sw,sh,set_capture,send,
-                          add_image,set_image,set_tint,set_style,set_rect,set_hold,send_text,text_width,set_valign,set_open,set_recording,held_buttons,clock_ms};
+                          add_image,set_image,set_tint,set_style,set_rect,set_hold,send_text,text_width,set_valign,set_open,set_recording,held_buttons,clock_ms,language};
 
 Widget* w(void* p){return static_cast<Widget*>(p);}
 bool shows(const char* text){
@@ -1581,6 +1583,16 @@ int main(){
         on_chat("H\tc\t222\tGeneral\tGuild\t\t0\t\n",b);
         assert(!chat.send_error[0]);
     }
+
+    // Spanish follows the console's language (3 or 20); names and unknown text stay as they are.
+    use_language(3);
+    assert(spanish&&!std::strcmp(tr("Leave"),"Salir")&&!std::strcmp(tr("Mira"),"Mira"));
+    char combo_es[256];oui::combo_text(0x4c0,combo_es,sizeof combo_es,tr);
+    assert(!std::strcmp(combo_es,"C\xc3\xadrculo + Cruz + L1"));
+    use_language(1);
+    assert(!spanish&&!std::strcmp(tr("Leave"),"Leave"));
+    fake_language=20;reset();used=0;assert(build(b)&&spanish);
+    fake_language=-1;reset();used=0;assert(build(b)&&!spanish);
 
     // Bounded removal of this test's own flat temporary cache .
     DIR* dir=opendir(temp_dir);assert(dir);

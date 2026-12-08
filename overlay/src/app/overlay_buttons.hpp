@@ -6,7 +6,8 @@
 
 namespace oui {
 // ShellUI/PSM GamePadButtons, not scePad's different bit layout.
-inline void combo_text(std::uint32_t mask,char* out,std::size_t cap){
+// tr, when given, names the buttons in the console's language.
+inline void combo_text(std::uint32_t mask,char* out,std::size_t cap,const char*(*tr)(const char*)=nullptr){
     struct ButtonName { std::uint32_t bit; const char* name; };
     constexpr ButtonName buttons[]={{0x1u,"D-pad Left"},{0x2u,"D-pad Up"},{0x4u,"D-pad Right"},{0x8u,"D-pad Down"},
         {0x10u,"Square"},{0x20u,"Triangle"},{0x40u,"Circle"},{0x80u,"Cross"},{0x100u,"Options"},
@@ -26,9 +27,9 @@ inline void combo_text(std::uint32_t mask,char* out,std::size_t cap){
         std::memcpy(out+pos,name,copy);
         out[pos+copy]=0;
     };
-    for(const auto& button:buttons)if(mask&button.bit){append(button.name);mask&=~button.bit;}
+    for(const auto& button:buttons)if(mask&button.bit){append(tr?tr(button.name):button.name);mask&=~button.bit;}
     for(int i=0;i<32;i++)if(mask&(1u<<i)){char unknown[32];std::snprintf(unknown,sizeof unknown,"button 0x%02X",1u<<i);append(unknown);}
-    if(!out[0])std::snprintf(out,cap,"Not set");
+    if(!out[0])std::snprintf(out,cap,"%s",tr?tr("Not set"):"Not set");
 }
 
 constexpr std::uint32_t open_buttons(int mode,std::uint32_t combo){
