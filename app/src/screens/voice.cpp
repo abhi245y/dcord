@@ -645,7 +645,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         const char *label = c == kMute ? (muted ? T("Unmute") : T("Mute"))
                             : c == kDeafen ? (v.deafened ? T("Undeafen") : T("Deafen"))
                             : c == kAudio ? T("Audio")
-                            : c == kShare ? (v.broadcast == "live" || v.broadcast == "starting" ? T("Stop live") : "Go Live")
+                            : c == kShare ? (v.broadcast == "live" || v.broadcast == "starting" ? T("Stop live") : T("Go Live"))
                                           : T("Leave");
         ui::text(list, ink_.fonts.semibold, label, x, kCtrlY + kCtrlR + 50.0f, 26.0f, kText, gfx::Align::center);
         list.pop_opacity();
