@@ -20,6 +20,7 @@
 
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -129,13 +130,13 @@ Rect Home::item_rect(const discord::Snapshot &s, int zone, int index) const
     switch (zone)
     {
     case kChips: {
-        const float title_w = ink_.fonts.display.measure("Home", kTitleSize);
+        const float title_w = ink_.fonts.display.measure(T("Home"), kTitleSize);
         float x = kMargin + title_w + 40.0f + 6.0f;
         for (int i = 0; i < index; ++i)
         {
-            x += ink_.fonts.semibold.measure(kTabNames[i], 25.0f) + 52.0f + 4.0f; // Mentions is last
+            x += ink_.fonts.semibold.measure(T(kTabNames[i]), 25.0f) + 52.0f + 4.0f; // Mentions is last
         }
-        float w = ink_.fonts.semibold.measure(kTabNames[index], 25.0f) + 52.0f;
+        float w = ink_.fonts.semibold.measure(T(kTabNames[index]), 25.0f) + 52.0f;
         if (index == static_cast<int>(HomeTab::mentions) && s.mention_count > 0)
             w += count_badge_width(ink_, s.mention_count) + 2.0f;
         return {x, kHeaderY + 6.0f, w, kHeaderH - 12.0f};
@@ -313,7 +314,7 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
 
 void Home::draw_header(const discord::Snapshot &s, DrawList &list) const
 {
-    ui::text(list, ink_.fonts.display, "Home", kMargin, kTitleBaseline, kTitleSize, kText);
+    ui::text(list, ink_.fonts.display, T("Home"), kMargin, kTitleBaseline, kTitleSize, kText);
 
     // Tab chips in one pill.
     const Rect first = item_rect(s, kChips, 0);
@@ -327,7 +328,7 @@ void Home::draw_header(const discord::Snapshot &s, DrawList &list) const
         if (on)
             list.rounded_rect(r, r.h * 0.5f, kRaisedHigh);
         const float tx = r.x + 26.0f;
-        const float tw = ui::text(list, ink_.fonts.semibold, kTabNames[i], tx, r.cy() + 9.0f, 25.0f, on ? kText : kDim);
+        const float tw = ui::text(list, ink_.fonts.semibold, T(kTabNames[i]), tx, r.cy() + 9.0f, 25.0f, on ? kText : kDim);
         if (i == static_cast<int>(HomeTab::mentions) && s.mention_count > 0)
             count_badge(list, ink_, s.mention_count, tx + tw + 12.0f + count_badge_width(ink_, s.mention_count), r.cy());
     }
@@ -342,11 +343,11 @@ void Home::draw_header(const discord::Snapshot &s, DrawList &list) const
 void Home::draw_friends(const discord::Snapshot &s, DrawList &list) const
 {
     const std::vector<const discord::User *> people = ordered_friends(s);
-    row_label(list, ink_, kFriendsLabel, "Friends online", std::to_string(s.friends_online));
+    row_label(list, ink_, kFriendsLabel, T("Friends online"), std::to_string(s.friends_online));
     if (people.empty())
     {
         ui::text(list, ink_.fonts.regular,
-                 s.friends.empty() ? "Friends you add on Discord show up here." : "None of your friends are online.",
+                 s.friends.empty() ? T("Friends you add on Discord show up here.") : T("None of your friends are online."),
                  kMargin, kAvatarCy + 10.0f, kBodySize, kDim);
         return;
     }
@@ -380,11 +381,11 @@ void Home::draw_friends(const discord::Snapshot &s, DrawList &list) const
 
 void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
 {
-    row_label(list, ink_, kRoomsLabel, "Live rooms", std::to_string(s.live_rooms.size()));
+    row_label(list, ink_, kRoomsLabel, T("Live rooms"), std::to_string(s.live_rooms.size()));
     if (s.live_rooms.empty())
     {
-        empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, "No one is in voice right now",
-                   "Rooms with people in them show up here.");
+        empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, T("No one is in voice right now"),
+                   T("Rooms with people in them show up here."));
         return;
     }
     for (int i = 0; i < static_cast<int>(s.live_rooms.size()); ++i)
@@ -405,7 +406,7 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         speaking_bars(list, r.x + 62.0f, r.y + 64.0f, 34.0f, kCoral);
         ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, room.guild_name, 34.0f, r.w - 140.0f),
                  r.x + 112.0f, r.y + 62.0f, 34.0f, kText);
-        const std::string sub = room.name + " · " + std::to_string(room.member_count) + " talking";
+        const std::string sub = room.name + " · " + std::to_string(room.member_count) + T(" talking");
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, sub, 24.0f, r.w - 140.0f), r.x + 112.0f,
                  r.y + 98.0f, 24.0f, Color::rgb(0xd8dbe2));
         // Who is in it.
@@ -438,15 +439,15 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         {
             const Rect join{r.x + r.w - 178.0f, ay - 30.0f, 150.0f, 60.0f};
             list.rounded_rect(join, 30.0f, kCoral);
-            ui::text(list, ink_.fonts.semibold, "Join", join.cx(), join.cy() + 10.0f, 27.0f, kOnCoral, gfx::Align::center);
+            ui::text(list, ink_.fonts.semibold, T("Join"), join.cx(), join.cy() + 10.0f, 27.0f, kOnCoral, gfx::Align::center);
         }
     }
 }
 
 void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
 {
-    row_label(list, ink_, kRecentLabel, "Recent conversations",
-          s.unread_total > 0 ? std::to_string(s.unread_total) + " unread" : std::string(), true);
+    row_label(list, ink_, kRecentLabel, T("Recent conversations"),
+          s.unread_total > 0 ? std::to_string(s.unread_total) + T(" unread") : std::string(), true);
     for (int i = 0; i < static_cast<int>(s.recent.size()); ++i)
     {
         const Rect r = item_rect(s, kRecent, i);
@@ -511,14 +512,14 @@ void Home::draw(const discord::Snapshot &s, DrawList &list) const
     focus_outline(list, f, radius, 1.0f);
 
     ui::Hint hints[5] = {
-        {ui::Button::cross, "Select"},
-        {ui::Button::circle, "Quit"},
-        {ui::Button::l1, "Tabs", ui::Button::r1},
-        {ui::Button::options, "Settings"},
+        {ui::Button::cross, T("Select")},
+        {ui::Button::circle, T("Quit")},
+        {ui::Button::l1, T("Tabs"), ui::Button::r1},
+        {ui::Button::options, T("Settings")},
     };
     int count = 4;
     if (s.voice.active())
-        hints[count++] = {ui::Button::square, "Voice"};
+        hints[count++] = {ui::Button::square, T("Voice")};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;

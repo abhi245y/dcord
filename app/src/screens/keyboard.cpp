@@ -15,6 +15,7 @@
 
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -328,7 +329,7 @@ void Keyboard::draw(DrawList &list) const
         ly += 34.0f;
     }
     if (text_.empty())
-        ui::text(list, ink_.fonts.regular, "Type with Cross. Square erases, Triangle adds a space.", field.x + 24.0f,
+        ui::text(list, ink_.fonts.regular, T("Type with Cross. Square erases, Triangle adds a space."), field.x + 24.0f,
                  field.y + 52.0f, 25.0f, kFaint);
     if (std::fmod(blink_, 1.0f) < 0.6f)
         list.rounded_rect({caret_x + 2.0f, ly - 34.0f - 26.0f, 3.0f, 32.0f}, 1.5f, kCoral);
@@ -341,20 +342,20 @@ void Keyboard::draw(DrawList &list) const
             const bool send = row == kKeyRows && col == kBottomCount - 1;
             const bool shift_on = row == kKeyRows && col == 0 && shift_;
             list.rounded_rect(r, 12.0f, send ? kCoral : shift_on ? kRaisedHigh : kRaised);
-            const std::string label = row < kKeyRows ? shifted(kRows[row][col], shift_) : kBottom[col].label;
+            const std::string label = row < kKeyRows ? shifted(kRows[row][col], shift_) : std::string(T(kBottom[col].label));
             ui::text(list, row < kKeyRows ? ink_.fonts.regular : ink_.fonts.semibold, label, r.cx(), r.cy() + 10.0f,
                      row < kKeyRows ? 30.0f : 25.0f, send ? kOnCoral : kText, gfx::Align::center);
             if (hot)
                 focus_outline(list, r, 12.0f, 1.0f);
         }
 
-    const ui::Hint hints[] = {{ui::Button::cross, "Type"},
-                              {ui::Button::square, "Erase"},
-                              {ui::Button::triangle, "Space"},
-                              {ui::Button::l1, "Shift"},
-                              {ui::Button::r1, "Emoji"},
-                              {ui::Button::r2, "Done"},
-                              {ui::Button::circle, "Close"}};
+    const ui::Hint hints[] = {{ui::Button::cross, T("Type")},
+                              {ui::Button::square, T("Erase")},
+                              {ui::Button::triangle, T("Space")},
+                              {ui::Button::l1, T("Shift")},
+                              {ui::Button::r1, T("Emoji")},
+                              {ui::Button::r2, T("Done")},
+                              {ui::Button::circle, T("Close")}};
     ui::HintLayout layout;
     layout.size = 30.0f;
     layout.text_size = 22.0f;

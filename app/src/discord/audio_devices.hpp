@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include "discord/model.hpp"
+#include "core/i18n.hpp"
 
 namespace discord
 {
@@ -14,13 +15,13 @@ struct AudioDeviceChoice
 
 inline std::vector<AudioDeviceChoice> audio_devices(const Snapshot &s, bool input)
 {
-    std::vector<AudioDeviceChoice> out = {{0, 0, 0, "Automatic"}};
-    out.push_back({1, 0, 0, "TV / Controller"});
+    std::vector<AudioDeviceChoice> out = {{0, 0, 0, T("Automatic")}};
+    out.push_back({1, 0, 0, T("TV / Controller")});
     if (!s.bt.name.empty() && (!input || (s.bt.mic != "failed" && s.bt.mic != "console")))
         out.push_back({3, 0, 0, s.bt.name});
     // parked: restore availability here with core cv_usb_audio_enabled() to show USB controller.
     if (false)
-        out.push_back({2, 0, 0, "USB controller"});
+        out.push_back({2, 0, 0, T("USB controller")});
     for (const auto &d : s.voice.usb_devices)
         if ((input ? d.record : d.play) && s.prefs.usb_headset != 3 &&
             (!d.ps5 || s.prefs.usb_headset == 1 || s.prefs.usb_headset == 2))
@@ -31,8 +32,8 @@ inline std::vector<AudioDeviceChoice> audio_devices(const Snapshot &s, bool inpu
         }
     const auto &route = input ? s.voice.microphone : s.voice.speaker;
     std::string active;
-    if (route.effective == "app") active = "TV / Controller";
-    else if (route.effective == "controller" || route.effective == "remote_play") active = "TV / Controller";
+    if (route.effective == "app") active = T("TV / Controller");
+    else if (route.effective == "controller" || route.effective == "remote_play") active = T("TV / Controller");
     else if (route.effective == "bluetooth") active = s.bt.name;
     else if (route.effective == "usb_headset")
         for (const auto &d : s.voice.usb_devices)

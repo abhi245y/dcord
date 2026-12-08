@@ -21,6 +21,7 @@
 #include "screens/update.hpp"
 #include "screens/voice.hpp"
 #include "ui/components/toast.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -684,7 +685,7 @@ class DiscordApp final : public app::Concept
         frame.scene.rounded_rect({0, 0, 1920, 1080}, 0.0f, style::kGround);
         if (context_.snapshot.reinstall_needed)
         {
-            confirm_card(frame.scene, ink_, kReinstallTitle, kReinstallBody, "OK", nullptr);
+            confirm_card(frame.scene, ink_, T(kReinstallTitle), T(kReinstallBody), T("OK"), nullptr);
             draw_toasts(frame);
             return;
         }
@@ -711,24 +712,24 @@ class DiscordApp final : public app::Concept
         if (ring && ring->channel_id != dismissed_ring_)
             draw_incoming(frame.scene, ink_, context_.snapshot, *ring);
         if (quitting_)
-            confirm_card(frame.scene, ink_, "Quit Dcord?", kQuitText, "Quit");
+            confirm_card(frame.scene, ink_, T("Quit Dcord?"), T(kQuitText), T("Quit"));
         if (context_.snapshot.connection == discord::Connection::ready && (leaving_ || !joining_.empty()))
         {
             const std::string room = room_title(context_.snapshot, joining_);
             if (leaving_)
-                busy_card(frame.scene, ink_, "Leaving the call", "", nullptr, time_);
+                busy_card(frame.scene, ink_, T("Leaving the call"), "", nullptr, time_);
             else if (!join_error_.empty())
-                busy_card(frame.scene, ink_, "Couldn't join " + room, join_error_, "Close", time_);
+                busy_card(frame.scene, ink_, T("Couldn't join ") + room, join_error_, T("Close"), time_);
             else
-                busy_card(frame.scene, ink_, "Joining " + room, "", "Cancel", time_);
+                busy_card(frame.scene, ink_, T("Joining ") + room, "", T("Cancel"), time_);
         }
         for (int i = static_cast<int>(banners_.size()) - 1; i >= 0; --i)
             draw_banner(frame.scene, banners_[i]);
         if (overlay_prompt_)
-            confirm_card(frame.scene, ink_, "Load the in-game overlay?",
-                         "The PS5 home screen restarts to load it. Your call stays connected and open games keep "
-                         "running; reopen this app from the home screen.",
-                         "Load", "Not now");
+            confirm_card(frame.scene, ink_, T("Load the in-game overlay?"),
+                         T("The PS5 home screen restarts to load it. Your call stays connected and open games keep "
+                           "running; reopen this app from the home screen."),
+                         T("Load"), T("Not now"));
         else if (context_.snapshot.connection == discord::Connection::ready && !ring)
             update_.draw(context_.snapshot, frame.scene);
         draw_toasts(frame);
@@ -767,7 +768,7 @@ class DiscordApp final : public app::Concept
     bool from_server_ = false; // the open chat came from a server's page
     bool quitting_ = false;    // the Quit question is up (Circle on Home)
     bool reinstall_quitting_ = false;
-    bool overlay_prompt_ = false; // "Load the in-game overlay?" is up
+    bool overlay_prompt_ = false; // T("Load the in-game overlay?") is up
     bool overlay_asked_ = false;  // asked once per app run
     float browser_cooldown_ = 0.0f;
     std::string waiting_dm_; // a friend whose new DM is being made, opened when it lands
@@ -799,7 +800,7 @@ class DiscordApp final : public app::Concept
         if (request.kind == discord::Request::Kind::quit && !quit_toast_shown_)
         {
             quit_toast_shown_ = true;
-            toasts_.push(hui::ui::StatusKind::info, "Quitting Dcord", "This takes a few seconds.");
+            toasts_.push(hui::ui::StatusKind::info, T("Quitting Dcord"), T("This takes a few seconds."));
         }
         discord::Request owned = request;
         owned.account = context_.snapshot.account;
@@ -874,14 +875,14 @@ class DiscordApp final : public app::Concept
         const std::string title = fit(ink_.fonts.semibold, n.title, 25.0f, text_w * 0.5f);
         hui::ui::text(list, ink_.fonts.semibold, title, text_x, r.y + 46.0f, 25.0f, style::kText);
         const float title_w = ink_.fonts.semibold.measure(title, 25.0f) + 20.0f;
-        const std::string place = n.place.empty() ? "Direct message" : n.place;
+        const std::string place = n.place.empty() ? T("Direct message") : n.place;
         hui::ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, place, 21.0f, text_w - title_w),
                       r.x + r.w - 28.0f, r.y + 45.0f, 21.0f, style::kFaint, hui::gfx::Align::right);
         hui::ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, n.text, 23.0f, text_w - (newest ? 110.0f : 0.0f)),
                       text_x, r.y + 82.0f, 23.0f, style::kDim);
         if (newest)
         {
-            const hui::ui::Hint open[] = {{hui::ui::Button::touchpad, "Open"}};
+            const hui::ui::Hint open[] = {{hui::ui::Button::touchpad, T("Open")}};
             hui::ui::HintLayout layout;
             layout.size = 26.0f;
             layout.text_size = 19.0f;
@@ -973,7 +974,7 @@ class DiscordApp final : public app::Concept
             if (join_seen_ && v.state == discord::VoiceState::connected && v.channel_id != joining_)
             {
                 // A switch Discord refused: the core stayed in the call we were in.
-                join_error_ = "Discord did not confirm that channel. You are still in " +
+                join_error_ = T("Discord did not confirm that channel. You are still in ") +
                               room_title(context_.snapshot, v.channel_id) + ".";
                 feedback.play(hui::audio::Cue::error);
             }
@@ -982,7 +983,7 @@ class DiscordApp final : public app::Concept
             {
                 join_error_ = v.state == discord::VoiceState::error && !v.error.empty()
                                   ? v.error
-                                  : "The call did not connect. Try again in a moment.";
+                                  : T("The call did not connect. Try again in a moment.");
                 if (v.active() && v.channel_id == joining_) // timed out half-way: do not leave it hanging
                 {
                     discord::Request r;

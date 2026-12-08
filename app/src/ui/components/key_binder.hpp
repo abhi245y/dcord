@@ -9,6 +9,7 @@
 
 #include <string>
 #include <vector>
+#include "core/i18n.hpp"
 
 namespace hui::ui
 {
@@ -51,16 +52,16 @@ struct KeyBinderStyle : ComponentStyle
     float glyph_size = 38.0f;    // the controller glyph of a binding
     // ---- type ----
     float label_size = 25.0f;
-    float hint_size = 20.0f; // "Press a button..." and "Not set"
+    float hint_size = 20.0f; // T("Press a button...") and T("Not set")
     // ---- look ----
     HighlightStyle highlight;
     bool panel = false;    // a themed panel behind the rows
     bool dividers = true;  // hairlines between rows
     bool on_page = false;  // rows without a panel sit on the page
     bool reset_row = true; // a last row that restores every fallback
-    std::string reset_label = "Reset to defaults";
-    std::string listening_text = "Press a button...";
-    std::string unbound_text = "Not set";
+    std::string reset_label = T("Reset to defaults");
+    std::string listening_text = T("Press a button...");
+    std::string unbound_text = T("Not set");
     // ---- behaviour ----
     std::uint32_t allowed = kDefaultAllowed; // action bits a row accepts
     BindConflict conflict = BindConflict::swap;

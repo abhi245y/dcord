@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "screens/style.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -114,7 +115,7 @@ void UpdateDialog::draw(const discord::Snapshot &s, DrawList &list) const
     const Card c = card(s, idle_);
     if (c == Card::none)
         return;
-    const std::string version = u.version.empty() ? "the new version" : "Version " + u.version;
+    const std::string version = u.version.empty() ? T("the new version") : T("Version ") + u.version;
     std::string title, body;
     std::vector<ui::Hint> hints;
     float progress = -1.0f;
@@ -122,41 +123,41 @@ void UpdateDialog::draw(const discord::Snapshot &s, DrawList &list) const
     switch (c)
     {
     case Card::offer:
-        title = "A new version is available";
+        title = T("A new version is available");
         body = !u.error.empty()    ? u.error
-               : u.version.empty() ? "It downloads in the background; you restart to finish."
-                                   : "Version " + u.version + ". It downloads in the background; you restart to finish.";
-        hints = {{ui::Button::square, "What's new"}, {ui::Button::cross, "Update"}, {ui::Button::circle, "Later"}};
+               : u.version.empty() ? T("It downloads in the background; you restart to finish.")
+                                   : T("Version ") + u.version + T(". It downloads in the background; you restart to finish.");
+        hints = {{ui::Button::square, T("What's new")}, {ui::Button::cross, T("Update")}, {ui::Button::circle, T("Later")}};
         break;
     case Card::notes:
-        title = "What's new in " + (u.version.empty() ? std::string("this version") : u.version);
-        body = u.notes.empty() ? "No release notes." : trimmed(u.notes);
-        hints = {{ui::Button::cross, "Update"}, {ui::Button::circle, "Back"}};
+        title = T("What's new in ") + (u.version.empty() ? std::string(T("this version")) : u.version);
+        body = u.notes.empty() ? T("No release notes.") : trimmed(u.notes);
+        hints = {{ui::Button::cross, T("Update")}, {ui::Button::circle, T("Back")}};
         lines = 11;
         break;
     case Card::progress: {
         const bool unpacking = u.state == "unpacking";
-        title = unpacking ? "Unpacking" : "Downloading";
+        title = unpacking ? T("Unpacking") : T("Downloading");
         // Both report bytes: downloaded of the zip, then unpacked of the app's files.
         const bool known = u.total > 0 && !(started_ && u.state == "available");
         progress = known ? std::clamp(static_cast<float>(u.done) / static_cast<float>(u.total), 0.0f, 1.0f) : 0.0f;
-        body = known ? std::to_string(u.done >> 20) + " of " + std::to_string(u.total >> 20) + " MB" +
-                           (unpacking ? ". Then you restart to finish." : "")
-                     : "Starting...";
-        hints = {{ui::Button::circle, "Hide"}};
+        body = known ? std::to_string(u.done >> 20) + T(" of ") + std::to_string(u.total >> 20) + " MB" +
+                           (unpacking ? T(". Then you restart to finish.") : "")
+                     : T("Starting...");
+        hints = {{ui::Button::circle, T("Hide")}};
         break;
     }
     case Card::ready:
-        title = "Restart to finish";
-        body = u.state == "applying" ? "Restarting..."
-                                     : version + " is ready. The app closes; open it again to use it.";
+        title = T("Restart to finish");
+        body = u.state == "applying" ? T("Restarting...")
+                                     : version + T(" is ready. The app closes; open it again to use it.");
         if (u.state == "ready")
-            hints = {{ui::Button::cross, "Restart now"}, {ui::Button::circle, "Later"}};
+            hints = {{ui::Button::cross, T("Restart now")}, {ui::Button::circle, T("Later")}};
         break;
     default: // failed
-        title = "The update failed";
-        body = u.error.empty() ? "Something went wrong." : u.error;
-        hints = {{ui::Button::cross, "OK"}};
+        title = T("The update failed");
+        body = u.error.empty() ? T("Something went wrong.") : u.error;
+        hints = {{ui::Button::cross, T("OK")}};
         break;
     }
     const float h = c == Card::notes ? 720.0f : 400.0f;

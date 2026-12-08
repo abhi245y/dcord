@@ -15,6 +15,7 @@
 
 #include "discord/emoji.hpp"
 #include "screens/style.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -213,30 +214,30 @@ std::string ago(std::int64_t now_ms, std::int64_t then_ms)
     if (minutes < 1)
         return "now";
     if (minutes < 60)
-        std::snprintf(out, sizeof out, "%lldm ago", static_cast<long long>(minutes));
+        std::snprintf(out, sizeof out, T("%lldm ago"), static_cast<long long>(minutes));
     else if (minutes < 24 * 60)
-        std::snprintf(out, sizeof out, "%lldh ago", static_cast<long long>(minutes / 60));
+        std::snprintf(out, sizeof out, T("%lldh ago"), static_cast<long long>(minutes / 60));
     else
-        std::snprintf(out, sizeof out, "%lldd ago", static_cast<long long>(minutes / (24 * 60)));
+        std::snprintf(out, sizeof out, T("%lldd ago"), static_cast<long long>(minutes / (24 * 60)));
     return out;
 }
 
 std::string status_line(const discord::User &u)
 {
     if (!u.voice_room.empty())
-        return "In voice";
+        return T("In voice");
     if (!u.activity.empty())
         return u.activity;
     switch (u.presence)
     {
     case discord::Presence::idle:
-        return "Away";
+        return T("Away");
     case discord::Presence::dnd:
-        return "Do not disturb";
+        return T("Do not disturb");
     case discord::Presence::offline:
-        return "Offline";
+        return T("Offline");
     default:
-        return "Online";
+        return T("Online");
     }
 }
 
@@ -301,17 +302,17 @@ std::string voice_status(const discord::Voice &voice)
     switch (voice.state)
     {
     case discord::VoiceState::joining:
-        return "Joining " + room + "…";
+        return T("Joining ") + room + "…";
     case discord::VoiceState::connecting:
-        return "Connecting…";
+        return T("Connecting…");
     case discord::VoiceState::securing:
-        return "Securing…";
+        return T("Securing…");
     case discord::VoiceState::connected:
         if (voice.guild_id.empty()) // a DM call
-            return "Call with " + room;
-        return "In " + room + " · " + std::to_string(voice.member_count);
+            return T("Call with ") + room;
+        return T("In ") + room + " · " + std::to_string(voice.member_count);
     case discord::VoiceState::error:
-        return "Voice lost";
+        return T("Voice lost");
     case discord::VoiceState::idle:
         break;
     }
@@ -330,7 +331,7 @@ float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, fl
 {
     if (!voice.active())
         return 0.0f;
-    const std::string text = voice_status(voice) + ((voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected ? " · muted" : "");
+    const std::string text = voice_status(voice) + ((voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected ? T(" · muted") : "");
     const float right = 1920.0f - style::kMargin;
     const float tw = ink.fonts.regular.measure(text, 24.0f);
     const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
@@ -359,7 +360,7 @@ float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, f
 {
     if (!s.prefs.overlay || s.overlay_state != "stopped")
         return 0.0f;
-    const char *text = "Overlay not loaded";
+    const char *text = T("Overlay not loaded");
     const float w = ink.fonts.regular.measure(text, 22.0f) + 64.0f;
     const Rect pill{right - w, y, w, h};
     list.rounded_rect(pill, h * 0.5f, kRaised);
@@ -380,7 +381,7 @@ void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt,
         paired = paired || d.paired;
     if (!paired)
         return;
-    const char *text = "Connecting headset…";
+    const char *text = T("Connecting headset…");
     const float full = h + 30.0f + ink.fonts.regular.measure(text, 24.0f);
     const float w = h + (full - h) * open;
     const Rect pill{right - w, y, w, h};

@@ -18,6 +18,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "core/i18n.hpp"
 
 namespace hui::ui
 {
@@ -28,7 +29,7 @@ struct NotificationRecord
     Notification notification;
     CloseReason reason = CloseReason::timed_out;
     int action = -1;    // the action that ended it (CloseReason::action), or -1
-    bool unread = true; // listed under "New" until mark_all_read()
+    bool unread = true; // listed under T("New") until mark_all_read()
     float age = 0.0f;   // seconds since it was recorded
 };
 
@@ -36,11 +37,11 @@ struct NotificationCenterStyle : ComponentStyle
 {
     // ---- geometry ----
     float row_height = 84.0f;
-    float header_height = 46.0f; // the "New" and "Earlier" titles
+    float header_height = 46.0f; // the T("New") and T("Earlier") titles
     float gap = 6.0f;            // between rows
     float padding = 16.0f;       // inside a row, left and right
     float icon_size = 36.0f;
-    float button_height = 44.0f; // the "Clear all" button
+    float button_height = 44.0f; // the T("Clear all") button
     float button_padding = 18.0f;
     // ---- type ----
     float title_size = 23.0f;
@@ -54,15 +55,15 @@ struct NotificationCenterStyle : ComponentStyle
     bool unread_dot = true;   // a dot in the primary colour before a row not seen yet
     bool action_hints = true; // a row that still has an action shows its label
     // ---- words ----
-    std::string new_label = "New";
-    std::string earlier_label = "Earlier";
-    std::string clear_label = "Clear all";
-    std::string unread_suffix = " unread"; // the summary: the count, then this
-    std::string read_label = "All read";   // the summary when nothing is unread
-    std::string empty_title = "No notifications";
-    std::string empty_body = "What you miss while you play will wait for you here.";
+    std::string new_label = T("New");
+    std::string earlier_label = T("Earlier");
+    std::string clear_label = T("Clear all");
+    std::string unread_suffix = T(" unread"); // the summary: the count, then this
+    std::string read_label = T("All read");   // the summary when nothing is unread
+    std::string empty_title = T("No notifications");
+    std::string empty_body = T("What you miss while you play will wait for you here.");
     // ---- behaviour ----
-    bool clear_button = true;    // a "Clear all" button above the list
+    bool clear_button = true;    // a T("Clear all") button above the list
     bool relative_time = true;   // "now", "5 min", "2 h" from the record's age; false: its own text
     bool missed_only = true;     // only what timed out or was dismissed counts as unread
     int max_records = 50;        // the oldest are dropped
@@ -163,7 +164,7 @@ class NotificationCenter
     ListView list_;
     EmptyState empty_;
     bool active_ = true;
-    bool on_clear_ = false; // the focus is on the "Clear all" button
+    bool on_clear_ = false; // the focus is on the T("Clear all") button
     bool dirty_ = true;
     int event_ = -1;
     tween::Spring clear_focus_;
