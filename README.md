@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/app/sce_sys/icon0.png" alt="Dcord icon" width="128">
+<img src="https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/app/sce_sys/icon0.png" alt="Dcord icon" width="128">
 
 # Dcord
 
@@ -10,16 +10,17 @@ Text chat, voice calls, Go Live and an in-game overlay, on a jailbroken PS5.
 
 [![Release](https://img.shields.io/github/v/release/abhi245y/dcord?include_prereleases&label=release)](https://github.com/abhi245y/dcord/releases)
 [![Tests](https://github.com/abhi245y/dcord/actions/workflows/test.yml/badge.svg)](https://github.com/abhi245y/dcord/actions/workflows/test.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/LICENSE)
 ![Firmware 13.00](https://img.shields.io/badge/PS5_firmware-13.00-black)
 
-[**User guide**](https://abhi245y.github.io/dcord/) · [Install](#install) · [Troubleshooting](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/TROUBLESHOOTING.md) · [Develop](#development) · [Roadmap](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/ROADMAP.md) · [Changelog](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/CHANGELOG.md)
+[**User guide**](https://abhi245y.github.io/dcord/) · [Install](#install) · [Troubleshooting](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/TROUBLESHOOTING.md) · [Develop](#development) · [Roadmap](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/ROADMAP.md) · [Changelog](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/CHANGELOG.md)
 
-> **New: [v0.8.2-alpha.1 pre-release](https://github.com/abhi245y/dcord/releases/tag/v0.8.2-alpha.1)** with the in-game overlay,
-> headsets and Go Live through the PS5's encoder. This page describes that pre-release.
+> **New: [v0.8.3-alpha pre-release](https://github.com/abhi245y/dcord/releases/tag/v0.8.3-alpha)**: sign-in works when the app
+> is installed outside `/data/homebrew` (USB or M.2 storage), and Go Live opens the hardware encoder directly. It installs
+> with the new Dcord installer. This page describes that pre-release.
 > The newest code is on the [`develop`](https://github.com/abhi245y/dcord/tree/develop) branch.
 
-![Home](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/02-home.jpg)
+![Home](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/02-home.jpg)
 
 </div>
 
@@ -41,7 +42,7 @@ Text chat, voice calls, Go Live and an in-game overlay, on a jailbroken PS5.
 - [x] **Notifications** for DMs and mentions, and **"Playing"** status with the game's icon.
 - [x] **Self-updating**: signed updates from this repo's releases, with roll back.
 
-Planned (see the [roadmap](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/ROADMAP.md)):
+Planned (see the [roadmap](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/ROADMAP.md)):
 
 - [ ] Chat in other languages.
 - [ ] The overlay running alongside other overlays, such as the one from Onion HEN.
@@ -56,14 +57,14 @@ Planned (see the [roadmap](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1
 
 | | |
 |---|---|
-| ![Sign in with the QR code](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/01-sign-in.jpg) Sign in by scanning a QR code | ![Friends](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/03-friends.jpg) Friends |
-| ![Servers](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/04-servers.jpg) Servers | ![A server](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/05-server.jpg) A server: voice rooms and text channels |
-| ![Chat](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/06-chat.jpg) Chat with emoji and reactions | ![Chat while in a call](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/13-chat-in-call.jpg) Chat while you are in a call |
-| ![Emoji picker](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/07-emoji-picker.jpg) The emoji picker | ![Stickers](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/08-stickers.jpg) Stickers |
-| ![A sticker sent](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/09-sticker-sent.jpg) A sticker in the chat | ![Voice room](https://raw.githubusercontent.com/abhi245y/dcord/a8f945d44d1b46768e1a0e43559cee27bb782cf3/screenshots/10-voice-room.jpg) A voice call, with Go Live |
-| ![Notification](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/11-notification.jpg) A message banner | ![Settings](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/12-settings.jpg) Settings |
-| ![Overlay call panel](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/14-overlay-call.jpg) The overlay: call controls in a game | ![Overlay chat](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/15-overlay-chat.jpg) The overlay: chat with the keyboard |
-| ![Speaker card](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/16-overlay-speaker.jpg) Who is talking, while you play | ![Overlay settings](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.2-alpha.1/screenshots/17-overlay-settings.jpg) Overlay settings, in the game |
+| ![Sign in with the QR code](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/01-sign-in.jpg) Sign in by scanning a QR code | ![Friends](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/03-friends.jpg) Friends |
+| ![Servers](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/04-servers.jpg) Servers | ![A server](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/05-server.jpg) A server: voice rooms and text channels |
+| ![Chat](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/06-chat.jpg) Chat with emoji and reactions | ![Chat while in a call](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/13-chat-in-call.jpg) Chat while you are in a call |
+| ![Emoji picker](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/07-emoji-picker.jpg) The emoji picker | ![Stickers](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/08-stickers.jpg) Stickers |
+| ![A sticker sent](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/09-sticker-sent.jpg) A sticker in the chat | ![Voice room](https://raw.githubusercontent.com/abhi245y/dcord/a8f945d44d1b46768e1a0e43559cee27bb782cf3/screenshots/10-voice-room.jpg) A voice call, with Go Live |
+| ![Notification](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/11-notification.jpg) A message banner | ![Settings](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/12-settings.jpg) Settings |
+| ![Overlay call panel](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/14-overlay-call.jpg) The overlay: call controls in a game | ![Overlay chat](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/15-overlay-chat.jpg) The overlay: chat with the keyboard |
+| ![Speaker card](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/16-overlay-speaker.jpg) Who is talking, while you play | ![Overlay settings](https://raw.githubusercontent.com/abhi245y/dcord/v0.8.3-alpha/screenshots/17-overlay-settings.jpg) Overlay settings, in the game |
 
 ## Install
 
@@ -71,16 +72,18 @@ Planned (see the [roadmap](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1
 
 - A jailbroken PS5, with **kstuff**, **ShadowMount** and **elfldr**
   (port 9021) running. 
-- An FTP server on the console to copy the app over.
+- A USB drive, and a way to send a payload to port 9021 (a PC or a payload manager).
 - Firmware 13.00 is tested. Other 13.xx firmwares are expected to work; please report
   how it goes.
 
 ### Steps
 
-1. Download `dcord-app-v0.8.2-alpha.1.zip` from the [v0.8.2-alpha.1 pre-release](https://github.com/abhi245y/dcord/releases/tag/v0.8.2-alpha.1).
-2. Copy its `PPSA99072` folder to `/data/homebrew/` on the console.
-3. With kstuff and ShadowMount running, the app appears on the home screen. Open it.
-4. Scan the QR code with the Discord mobile app (**Settings → Scan QR Code**).
+1. Download `dcord-0.8.3-alpha.zip` and `dcord-installer.elf` from the [v0.8.3-alpha pre-release](https://github.com/abhi245y/dcord/releases/tag/v0.8.3-alpha).
+2. Copy `dcord-0.8.3-alpha.zip` to the root of a USB drive (the only Dcord archive on it) and connect it to the console.
+3. Send `dcord-installer.elf` to the console (port 9021). A progress page opens in the PS5 browser and
+   installs the app; if a step fails, it says why and keeps your previous version.
+4. With kstuff and ShadowMount running, the app appears on the home screen. Open it.
+5. Scan the QR code with the Discord mobile app (**Settings → Scan QR Code**).
    If that fails, choose **Try browser login** and sign in on Discord's website.
 
 Your sign-in is saved encrypted on the console, so you only do this once per PS5 user.
@@ -92,15 +95,16 @@ to start downloading and unpacking in the background, then press **Restart now**
 ready (the app closes; open it again to use the new version). **Previous version → Roll back**
 restores the version before the last update.
 
-If an update won't open at all, copy a release's `PPSA99072` folder over the app by FTP.
+The in-app updater does not offer 0.8.3-alpha yet: install it with the Dcord installer as above.
+Your account and settings are kept.
 
 ## Guides
 
 The [**Dcord user guide**](https://abhi245y.github.io/dcord/) covers install, every feature and every setting.
 
-- [Voice calls and Go Live](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/VOICE_AND_GO_LIVE.md): audio devices, TV / Controller, headsets, mute and streaming.
-- [Troubleshooting](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/TROUBLESHOOTING.md): sign-in, voice, overlay, Go Live and updates.
-- [Roadmap](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/ROADMAP.md) and [Changelog](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/CHANGELOG.md).
+- [Voice calls and Go Live](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/VOICE_AND_GO_LIVE.md): audio devices, TV / Controller, headsets, mute and streaming.
+- [Troubleshooting](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/TROUBLESHOOTING.md): sign-in, voice, overlay, Go Live and updates.
+- [Roadmap](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/ROADMAP.md) and [Changelog](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/CHANGELOG.md).
 
 ## Development
 
@@ -179,6 +183,6 @@ Branch from `develop` (`feat/*` or `fix/*`) and open pull requests against `deve
 
 ## License
 
-[AGPL-3.0-or-later](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/LICENSE). The app toolkit files keep their GPL-3.0-or-later headers, and
+[AGPL-3.0-or-later](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/LICENSE). The app toolkit files keep their GPL-3.0-or-later headers, and
 the core includes AGPL-3.0-only code from chiaki-ng, so the core as built is AGPL-3.0-only.
-See [third_party/README.md](https://github.com/abhi245y/dcord/blob/v0.8.2-alpha.1/third_party/README.md) for details.
+See [third_party/README.md](https://github.com/abhi245y/dcord/blob/v0.8.3-alpha/third_party/README.md) for details.
