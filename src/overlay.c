@@ -2209,15 +2209,13 @@ const char *overlay_state(void)
 {
     if (prefs_get("overlay") != 1)
         return "off";
-    uint64_t at;
-    if (launch_state(&at))
-        return "reloading";
-    if (legacy_running())
+    const int up = running(), legacy = legacy_running();
+    const char *phase = launch_phase(up || legacy);
+    if (phase)
+        return phase;
+    if (legacy)
         return "outdated";
-    if (running())
-        return outdated() ? "outdated" : "running";
-    const uint64_t now = mono_ms();
-    return at && (at >= now || now - at < 20000) ? "starting" : "stopped";
+    return up ? (outdated() ? "outdated" : "running") : "stopped";
 }
 
 static void feed_notify(const char *title, const char *body)

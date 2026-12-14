@@ -111,6 +111,7 @@ Snapshot sample_snapshot()
     s.prefs.usb_headset_pid = 0x5678;
     s.voice.replug = "replug"; // the tour shows the question before Go Live
     s.overlay_state = "running";
+    s.overlay_relay = true;
     s.prefs.overlay = true;
     s.bt = {true, true, "idle", "", "TP-Link Bluetooth USB Adapter"};
     s.bt.devices = {{"68:A5:93:00:00:01", "AirPods Pro", true}};
@@ -369,6 +370,7 @@ void apply_sample(Snapshot &s, const Request &r)
     if (r.kind == Request::Kind::overlay_reload)
     {
         s.overlay_state = "running";
+        s.overlay_relay = true;
         return;
     }
     if (r.kind == Request::Kind::bt) // ponytail: instant, no search wait

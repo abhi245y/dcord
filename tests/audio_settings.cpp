@@ -78,6 +78,11 @@ struct SettingsTestAccess
 
 int main()
 {
+    assert(discord::mic_display_level(0.8f, 0) == 0.0f);
+    assert(discord::mic_display_level(0.4f, 5) == 0.4f);
+    assert(discord::mic_display_level(0.4f, 10) == 0.8f);
+    assert(discord::mic_display_level(0.8f, 10) == 1.0f);
+    assert(discord::mic_display_level(-0.1f, 5) == 0.0f);
     for (int quality = 0; quality < 4; quality++) {
         const auto row = screens::bitrate_row(quality, 0);
         assert(row.value == "Auto" && row.level == 0);
@@ -594,7 +599,15 @@ int main()
     assert(screens::rows_for(4,s,app,"test")[1].value=="Not set");
     s.prefs.overlay_combo=0xc00;
     assert(screens::rows_for(4,s,app,"test")[1].value=="L1 + R1");
+    s.overlay_relay = false;
+    assert(screens::rows_for(4,s,app,"test")[0].desc=="Loaded. Call audio in games is unavailable.");
+    s.overlay_relay = true;
     assert(screens::rows_for(4,s,app,"test")[0].desc=="Loaded and ready");
+    s.overlay_state = "starting";
+    assert(screens::rows_for(4,s,app,"test")[0].desc=="Loading…");
+    s.overlay_state = "reloading";
+    assert(screens::rows_for(4,s,app,"test")[0].desc=="Reloading the home screen…");
+    s.overlay_state = "running";
     const char *overlay_keys[] = {"overlay", "overlay_open", "overlay_hold", "overlay_glance",
                                   "overlay_card_corner", "overlay_pill_corner", "overlay_load_on_start"};
     auto overlay_rows=screens::rows_for(4,s,app,"test");

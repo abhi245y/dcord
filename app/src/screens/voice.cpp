@@ -251,6 +251,10 @@ void VoiceRoom::set_audio_focus(const discord::AudioDeviceChoice &device)
 
 void VoiceRoom::open(const std::string &channel_id)
 {
+    // A pick the core still holds shows through s.overlay_pick (see core_loading below).
+    relay_input_ = relay_wait_ = relay_pending_ = relay_uncertain_ = relay_error_ = false;
+    relay_seen_ = relay_reply_ = 0;
+    relay_notice_ = relay_wait_left_ = 0.0f;
     channel_ = channel_id;
     focus_ = kMute;
     audio_open_ = audio_list_ = relay_prompt_ = false;
@@ -263,29 +267,38 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
     const discord::Voice &v = s.voice;
     const bool live = v.active();
     relay_notice_ = std::max(0.0f, relay_notice_ - dt);
-    if (relay_wait_ && (relay_wait_left_ -= dt) <= 0.0f)
-    {
-        relay_wait_ = false;
-        relay_notice_ = 5.0f;
+    if (!live) {
+        relay_prompt_ = relay_wait_ = relay_pending_ = relay_uncertain_ = relay_error_ = false;
+        relay_notice_ = relay_wait_left_ = 0.0f;
     }
-    if (s.overlay_pick.seq != relay_seen_)
+    const bool pick_direction = s.overlay_pick.dir == (relay_input_ ? "input" : "output");
+    if (relay_wait_ && s.overlay_pick.seq != relay_seen_ && pick_direction &&
+        !s.overlay_pick.result.empty())
     {
         relay_seen_ = s.overlay_pick.seq;
-        // Only a pick this app sent: the core keeps the last result for its whole run.
-        if (relay_wait_ && s.overlay_pick.result == "failed") relay_notice_ = 5.0f;
         relay_wait_ = false;
+        relay_pending_ = s.overlay_pick.result == "pending";
+        if (s.overlay_pick.result == "failed") relay_notice_ = 5.0f;
+    }
+    if (relay_pending_ && (s.overlay_pick.seq != relay_seen_ || !pick_direction ||
+                           s.overlay_pick.result != "pending"))
+    {
+        relay_pending_ = false;
+        if (s.overlay_pick.seq == relay_seen_ && pick_direction && s.overlay_pick.result == "failed")
+            relay_notice_ = 5.0f;
     }
     if (relay_wait_ && s.relay_pick_reply != relay_reply_ && !s.relay_pick_error.empty())
     {
         relay_wait_ = false;
+        relay_error_ = true; // the request never reached the core: show why
         relay_notice_ = 5.0f;
     }
-    if (s.overlay_pick.result == "failed" && relay_pending_)
+    if (relay_wait_ && (relay_wait_left_ -= dt) <= 0.0f)
     {
-        // A pending pick can finish without changing its sequence.
+        relay_wait_ = false;
+        relay_uncertain_ = true;
         relay_notice_ = 5.0f;
     }
-    relay_pending_ = s.overlay_pick.result == "pending";
     if (relay_prompt_)
     {
         if (input.is_pressed(Action::back))
@@ -300,6 +313,8 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
             r.content = relay_input_ ? "input" : "output";
             requests.push_back(r);
             relay_reply_ = s.relay_pick_reply;
+            relay_seen_ = s.overlay_pick.seq;
+            relay_pending_ = relay_uncertain_ = relay_error_ = false;
             relay_wait_ = true;
             relay_wait_left_ = 30.0f;
             relay_prompt_ = false;
@@ -361,7 +376,7 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
             else if (focused_idx >= 0)
             {
                 const auto &d = devices[focused_idx];
-                if (relay_wait_ || s.overlay_pick.result == "pending") return true;
+                if (relay_wait_ || relay_pending_ || s.overlay_pick.result == "pending") return true;
                 if (d.choice == 1 && !s.prefs.overlay)
                 {
                     relay_prompt_ = true;
@@ -537,7 +552,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             // The meter sits after the line: "Mic" then the bar.
             const float x = kMargin + 28.0f + ink_.fonts.regular.measure(line, 28.0f) + 40.0f;
             ui::text(list, ink_.fonts.regular, "Mic", x, 150.0f, 24.0f, kDim);
-            mic_meter(list, x + 66.0f, 143.0f, 200.0f, v.mic_level, muted);
+            mic_meter(list, x + 66.0f, 143.0f, 200.0f, discord::mic_display_level(v.mic_level, s.prefs.mic_gain), muted);
         }
     }
     else
@@ -713,11 +728,13 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         }
     }
 
-    if (relay_wait_ || s.overlay_pick.result == "pending")
+    if (relay_wait_ || relay_pending_ || s.overlay_pick.result == "pending")
         ui::text(list, ink_.fonts.regular, "Loading the overlay…", right, 150.0f, 24.0f, kDim, gfx::Align::right);
     else if (relay_notice_ > 0.0f)
         ui::text(list, ink_.fonts.regular,
-                 s.relay_pick_error.empty() ? "The overlay didn’t load. Source unchanged." : s.relay_pick_error,
+                 relay_uncertain_ ? "Couldn’t confirm the request. Check the selected source."
+                 : relay_error_ && !s.relay_pick_error.empty() ? s.relay_pick_error
+                                                                : "The overlay didn’t load. Check the selected source.",
                  right, 150.0f, 24.0f, kDnd, gfx::Align::right);
     if (relay_prompt_)
         confirm_card(list, ink_, "Overlay needs to be loaded",

@@ -43,6 +43,7 @@ class VoiceRoom
     }
 
   private:
+    friend struct VoiceRoomTestAccess;
     const Ink &ink_;
     std::string channel_;
     int focus_ = 0; // index into the controls: Mute, Deafen, Audio, Go Live, Leave
@@ -51,6 +52,7 @@ class VoiceRoom
     bool open_settings_ = false;
     bool audio_open_ = false, audio_list_ = false;
     bool relay_prompt_ = false, relay_input_ = false, relay_wait_ = false, relay_pending_ = false;
+    bool relay_uncertain_ = false, relay_error_ = false;
     std::uint64_t relay_seen_ = 0, relay_reply_ = 0;
     float relay_notice_ = 0.0f, relay_wait_left_ = 0.0f;
     struct AudioFocus

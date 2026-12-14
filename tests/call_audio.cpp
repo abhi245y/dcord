@@ -4,6 +4,24 @@
 #include <cassert>
 #include <cstdio>
 
+namespace screens
+{
+struct VoiceRoomTestAccess
+{
+    static bool waiting(const VoiceRoom &room) { return room.relay_wait_; }
+    static bool pending(const VoiceRoom &room) { return room.relay_pending_; }
+    static bool prompt(const VoiceRoom &room) { return room.relay_prompt_; }
+    static bool uncertain(const VoiceRoom &room) { return room.relay_uncertain_ && room.relay_notice_ > 0.0f; }
+    static bool notice(const VoiceRoom &room) { return room.relay_notice_ > 0.0f; }
+    static bool reset(const VoiceRoom &room)
+    {
+        return !room.relay_prompt_ && !room.relay_input_ && !room.relay_wait_ && !room.relay_pending_ &&
+               !room.relay_uncertain_ && !room.relay_error_ && !room.relay_seen_ && !room.relay_reply_ &&
+               room.relay_notice_ == 0.0f && room.relay_wait_left_ == 0.0f;
+    }
+};
+}
+
 int main()
 {
     hui::ui::Fonts fonts;
@@ -15,6 +33,7 @@ int main()
     s.voice.controller_available = true;
     s.voice.usb_devices = {{1, 2, "USB mic", false, true, false, false, ""},
                            {3, 4, "USB DAC", true, false, false, false, ""}};
+    using Relay = screens::VoiceRoomTestAccess;
     hui::ui::Feedback feedback;
     std::vector<discord::Request> requests;
     auto press = [&](hui::Action action) {
@@ -106,24 +125,89 @@ int main()
         assert(requests[0].content == (input_device ? "input" : "output"));
         assert(s.prefs.speaker == 0 && s.prefs.microphone == 0);
         requests.clear();
-        // Missing reply must release the local wait so the user can retry.
+        // Newer results for the other direction cannot admit this request.
         hui::InputFrame timeout_input;
+        s.overlay_pick = {s.overlay_pick.seq + 1, input_device ? "output" : "input", "pending"};
+        room.update(s, timeout_input, 0.0f, feedback, requests);
+        assert(Relay::waiting(room) && !Relay::pending(room));
+        s.overlay_pick.result = "failed";
+        room.update(s, timeout_input, 0.0f, feedback, requests);
+        assert(Relay::waiting(room) && !Relay::notice(room));
+        // Missing admission releases the local wait and reports uncertainty.
         room.update(s, timeout_input, 30.0f, feedback, requests);
+        assert(!Relay::waiting(room) && Relay::uncertain(room));
+        room.open("call");
+        assert(Relay::reset(room));
         open_list(); move(hui::Direction::down);
         press(hui::Action::confirm); press(hui::Action::confirm);
         assert(requests.size() == 1 && requests[0].kind == discord::Request::Kind::relay_pick);
         requests.clear();
         s.overlay_pick = {s.overlay_pick.seq + 1, input_device ? "input" : "output", "pending"};
+        // Admission at the watchdog boundary wins; core owns the remaining wait.
+        room.update(s, timeout_input, 30.0f, feedback, requests);
+        assert(!Relay::waiting(room) && Relay::pending(room) && !Relay::uncertain(room));
+        room.update(s, timeout_input, 31.0f, feedback, requests);
+        assert(Relay::pending(room) && !Relay::notice(room));
+        {
+            // Back in the call while the core still loads: a fresh screen has no local
+            // pick, but the core's pending pick keeps the source locked.
+            screens::VoiceRoom again(ink);
+            auto act = [&](hui::Action action, hui::Direction nav) {
+                hui::InputFrame in;
+                if (nav != hui::Direction::none) in.nav = nav;
+                else in.pressed = hui::action_bit(action);
+                again.update(s, in, 0.0f, feedback, requests);
+            };
+            const auto none = hui::Direction::none;
+            again.open("call");
+            act({}, hui::Direction::right); act({}, hui::Direction::right);
+            act(hui::Action::confirm, none);
+            if (!input_device) act({}, hui::Direction::down);
+            act(hui::Action::confirm, none);
+            act({}, hui::Direction::down);
+            act(hui::Action::confirm, none); act(hui::Action::confirm, none);
+            assert(requests.empty() && !Relay::prompt(again));
+        }
         s.prefs.overlay = true;
-        open_list(); move(hui::Direction::down); press(hui::Action::confirm);
+        press(hui::Action::confirm); // Reopen the list without reopening the room.
+        move(hui::Direction::down); press(hui::Action::confirm);
         assert(requests.empty()); // No source edits while core holds the pick.
         s.overlay_pick.result = "failed";
         hui::InputFrame idle;
         room.update(s, idle, 0.1f, feedback, requests);
+        assert(!Relay::pending(room) && Relay::notice(room) && !Relay::uncertain(room));
         assert(s.prefs.speaker == 0 && s.prefs.microphone == 0);
-        open_list(); move(hui::Direction::down); press(hui::Action::confirm);
+        press(hui::Action::confirm);
         assert(requests.size() == 1 && requests[0].kind == discord::Request::Kind::set_pref);
         assert(requests[0].content == (input_device ? "microphone" : "speaker") && requests[0].value == 1);
+
+        for (int reset = 0; reset < 5; ++reset) {
+            s.prefs.overlay = false;
+            s.prefs.speaker = s.prefs.microphone = 0;
+            s.overlay_pick = {100, "output", "failed"};
+            requests.clear();
+            open_list(); move(hui::Direction::down);
+            press(hui::Action::confirm); press(hui::Action::confirm);
+            assert(Relay::waiting(room));
+            // A restarted core can admit with a lower sequence.
+            s.overlay_pick = {1, input_device ? "input" : "output", "pending"};
+            room.update(s, idle, 0.0f, feedback, requests);
+            assert(Relay::pending(room) && !Relay::waiting(room));
+            if (reset == 0) s.overlay_pick = {};
+            if (reset == 1) s.overlay_pick.seq = 2;
+            if (reset == 2) s.overlay_pick.result.clear();
+            if (reset == 3) s.voice.state = discord::VoiceState::idle;
+            if (reset == 4) {
+                room.open("call");
+                assert(Relay::reset(room));
+            }
+            room.update(s, idle, 0.0f, feedback, requests);
+            assert(!Relay::pending(room) && !Relay::waiting(room) && !Relay::notice(room));
+            s.voice.state = discord::VoiceState::connected;
+        }
+        s.overlay_pick = {}; // the core finished with the last pick
+        room.open("call");
+        assert(!Relay::pending(room) && !Relay::waiting(room) && !Relay::uncertain(room));
     }
 
     // R10-7: audio picker tracks focus by stable device identity across hotplug;

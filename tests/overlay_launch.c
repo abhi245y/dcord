@@ -179,6 +179,7 @@ static void *reload_caller(void *arg)
     return NULL;
 }
 static void *upload(void *arg) { send_elf(arg); return NULL; }
+static void *launch_caller(void *arg) { ticks = 7777; *(int *)arg = launch(); return NULL; }
 
 int main(void)
 {
@@ -198,10 +199,17 @@ int main(void)
     create_fail = 1;
     assert(overlay_reload() == -1 && !launch_state(NULL));
     assert(launch_reload_result() == -1 && launch_reload_result() == 0);
+    assert(launch_phase(0) == NULL);
     create_fail = 0;
     launching = 1;
     assert(overlay_reload() == -1);
-    launching = 0;
+    ticks = 90000;
+    assert(!launch_state(NULL)); // Plain upload is not a reload.
+    assert(!strcmp(launch_phase(0), "starting"));
+    assert(!strcmp(launch_phase(1), "starting"));
+    reloading = 1;
+    assert(!strcmp(launch_phase(0), "reloading"));
+    reloading = launching = 0;
 
     char path_a[] = "/tmp/overlay-launch-a-XXXXXX", path_b[] = "/tmp/overlay-launch-b-XXXXXX";
     int fa = mkstemp(path_a), fb = mkstemp(path_b);
@@ -292,9 +300,30 @@ int main(void)
     assert(!launch_state(&stamped) && stamped == 0);
     stalled = 0;
     next_fd = 0; lengths[0] = 0;
+    paused = resume_first = 0;
+    int launched = 0;
+    assert(!pthread_create(&a, NULL, launch_caller, &launched));
+    pthread_mutex_lock(&mu);
+    while (!paused) pthread_cond_wait(&cv, &mu);
+    pthread_mutex_unlock(&mu);
+    ticks = 90000;
+    assert(!launch_state(NULL));
+    assert(!strcmp(launch_phase(0), "starting")); // Upload is still pending after 20 s.
+    pthread_mutex_lock(&mu);
+    resume_first = 1;
+    pthread_cond_broadcast(&cv);
+    pthread_mutex_unlock(&mu);
+    pthread_join(a, NULL);
     ticks = 7777;
-    assert(launch() == 1); // complete upload succeeds and stamps launched_at
-    assert(!launch_state(&stamped) && stamped == 7777);
+    assert(launched == 1 && !launch_state(&stamped) && stamped == 7777);
+    assert(!strcmp(launch_phase(0), "starting"));
+    assert(launch_phase(1) == NULL);
+    ticks = 27776;
+    assert(!strcmp(launch_phase(0), "starting"));
+    ticks = 27777;
+    assert(launch_phase(0) == NULL);
+    ticks += 90000;
+    assert(launch_phase(0) == NULL);
 
     // R8-19: reload_thread fails fast when restart payload fails, without sleeping 30 s.
     sleep_calls = usleep_calls = 0;
@@ -304,6 +333,7 @@ int main(void)
     reload_job(NULL);
     assert(!launch_state(&stamped) && stamped == 0 && sleep_calls == 0);
     assert(launch_reload_result() == -1 && launch_reload_result() == 0);
+    assert(launch_phase(0) == NULL);
 
     // R8-19: reload_thread fails cleanly when service upload fails after restart.
     FILE *fr = fopen(rst_elf, "wb");
