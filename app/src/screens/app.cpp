@@ -367,7 +367,9 @@ class DiscordApp final : public app::Concept
         // Only while connected: joining or failing still carries the last call's count.
         const bool in_call = snapshot.voice.state == discord::VoiceState::connected &&
                              !snapshot.voice.channel_id.empty();
-        if (!in_call || mic_warning_channel_ != snapshot.voice.channel_id)
+        // A reconnect of the same call keeps the latch; leaving, failing or switching ends it.
+        if (!snapshot.voice.active() || snapshot.voice.state == discord::VoiceState::error ||
+            mic_warning_channel_ != snapshot.voice.channel_id)
             mic_warning_channel_.clear();
         if (in_call && mic_warning_channel_.empty() && snapshot.mic_input_failures >= 3 &&
             !snapshot.voice.muted && !snapshot.voice.system_mute && !snapshot.voice.deafened)

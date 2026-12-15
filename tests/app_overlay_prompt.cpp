@@ -861,6 +861,11 @@ int main()
         snapshot.voice.state = discord::VoiceState::connected;
         app->update({}, 0.25f, feedback);
         assert(g_toasts.size() == 4 && g_toasts[3].title == "Microphone not working");
+        snapshot.voice.state = discord::VoiceState::connecting; // the same call reconnects: no second toast
+        app->update({}, 0.25f, feedback);
+        snapshot.voice.state = discord::VoiceState::connected;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 4);
         // The last call's count is still up while joining or after a failed call.
         for (const auto state : {discord::VoiceState::joining, discord::VoiceState::error})
         {
@@ -868,6 +873,16 @@ int main()
             snapshot.voice.channel_id = state == discord::VoiceState::error ? "" : "next-call";
             app->update({}, 0.25f, feedback);
             assert(g_toasts.size() == 4);
+        }
+        // A failed call may keep its channel; rejoining it is a new call.
+        snapshot.voice.channel_id = "failed-call";
+        for (const std::size_t toasts : {5u, 6u})
+        {
+            snapshot.voice.state = discord::VoiceState::connected;
+            app->update({}, 0.25f, feedback);
+            assert(g_toasts.size() == toasts);
+            snapshot.voice.state = discord::VoiceState::error;
+            app->update({}, 0.25f, feedback);
         }
         snapshot = saved;
     }
