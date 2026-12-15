@@ -77,11 +77,12 @@ static int test_clock_gettime(clockid_t clk, struct timespec *t)
     return r;
 }
 
-static unsigned cache_accesses;
+static unsigned cache_accesses, layouts_bin_accesses;
 static int test_open(const char *path, int flags, ...)
 {
     if (!strcmp(path, CAP_DIR "/capture-layout") || !strcmp(path, CAP_DIR "/capture-layout.tmp"))
         cache_accesses++;
+    if (!strcmp(path, CAP_DIR "/capture-layouts.bin")) layouts_bin_accesses++;
     if (!(flags & O_CREAT)) return open(path, flags);
     va_list ap; va_start(ap, flags);
     mode_t mode = (mode_t)va_arg(ap, int); va_end(ap);
@@ -277,13 +278,29 @@ static int fake_mode(int *output)
             (scenario == MODE_CHANGED || scenario == MODE_CHANGED_ZERO_PAUSE) ? 0x40 : scenario == MODE_OTHER ? 0x31 : scenario == MODE_ZERO && calls[INITIALIZE] == 1 ? 0 : 0x30 : 0x30;
     return 0;
 }
+static int fake_open_custom;
+static uint32_t fake_custom_size, fake_custom_mode_off, fake_custom_desc_size;
 static int fake_open(intptr_t *handle, const void *config, uint8_t flags)
 {
     const uint8_t *record = config;
     last_open_ms = now_ms();
     hit(OPEN_VIDEO); assert(!flags && owned());
-    int shift = (int)cap_get32(record) - 0x2e0;
+    uint32_t rec_size = cap_get32(record);
+    int shift = (int)rec_size - 0x2e0;
     if (attempted_count < sizeof attempted_shifts / sizeof *attempted_shifts) attempted_shifts[attempted_count++] = shift;
+    if (fake_open_custom && rec_size == fake_custom_size) {
+        opened_mode = cap_get32(record + fake_custom_mode_off);
+        assert(opened_mode != 0x40);
+        if (fake_open_custom == 2) return (int32_t)0x81950001u; // force fallback to built-in
+        if (fake_open_custom == 3) return (int32_t)OPEN_BUSY;
+        if (fake_open_custom == 4) return -2; // unexpected remote refusal
+        if (fake_open_custom == 5) return (int32_t)CAPTURE_STUCK;
+        if (fake_open_custom == 6 && busy_left) { busy_left--; return (int32_t)OPEN_BUSY; }
+        if (fake_open_custom != 6) { // 6: busy for a while, then the built-in checks below
+            *handle = video_handle;
+            return 0;
+        }
+    }
     assert(cap_get32(record + 0x18) == profile.selector);
     assert(cap_get32(record + 0x1c) == profile.fps_flag);
     assert(cap_get32(record + 0x28) == RESOURCE);
@@ -292,11 +309,14 @@ static int fake_open(intptr_t *handle, const void *config, uint8_t flags)
         assert(!shift && memory_size == 0x50 && cap_get32(record + 0x1a0) == 1);
         assert(record[0x1a8] == 0x12 && record[0x1c8] == 0x34);
     }
-    if (shift >= 0) {
+    if (shift == SHIFT_FW_0403) {
+        assert(cap_get32(record + 0xa0) == profile.bitrate && cap_get32(record + 0xa4) == profile.bitrate);
+        assert(cap_get32(record + 0xa8) == (uint32_t)((uint64_t)profile.bitrate * 1001 / (profile.fps * 1000u)));
+    } else if (shift >= 0) {
         assert(cap_get32(record + 0xc8) == profile.bitrate && cap_get32(record + 0xcc) == profile.bitrate);
         assert(cap_get32(record + 0xd0) == (uint32_t)((uint64_t)profile.bitrate * 1001 / (profile.fps * 1000u)));
     }
-    opened_mode = cap_get32(record + 0x2a0 + shift);
+    opened_mode = cap_get32(record + layout_mode_offset(shift));
     assert(opened_mode != 0x40);
     if (cancel_open && calls[OPEN_VIDEO] == 2) {
         if (cancel_open == 1) quit = 1;
@@ -368,7 +388,8 @@ static int fake_read(intptr_t handle, void *buffer, size_t capacity, void *desc,
     uint8_t *video_mem = buffer;
     uint64_t size; memcpy(&size, desc, 8);
     hit(READ_VIDEO);
-    assert(handle == video_handle && capacity == FRAME_CAP && size == 0x70 && flags == 1 && owned());
+    size_t want_desc = using_remote_profile ? (size_t)fake_custom_desc_size : layout_read_desc_size(opened_shift);
+    assert(handle == video_handle && capacity == FRAME_CAP && size == want_desc && flags == 1 && owned());
     usleep(1000); reads_in_session++;
     if (stop_after_reads && reads_in_session >= (unsigned)stop_after_reads) quit = 1;
     if (scenario == REVOKE_STREAM && sessions == 1 && reads_in_session == 3) {
@@ -882,7 +903,8 @@ static void direct_cases(void)
             assert(attempted_count == 4 && !memcmp(attempted_shifts, order, sizeof order));
             assert(opened_shift == -0x18 && opened_by_discovery && winner.shift == -8); // saved only after a picture
         }
-        if (test == 2) assert(attempted_count == 12 && layout_attempts == 12);
+        if (test == 2) assert(attempted_count == sizeof layout_shifts / sizeof *layout_shifts &&
+                              layout_attempts == attempted_count);
         if (test == 3) assert(attempted_count == 1 && sessions == 1);
         if (test == 5) assert(attempted_count == 3 && layout_attempts == 1);
         cleanup(&c); assert(!c.cleanup_failed);
@@ -1502,6 +1524,176 @@ int main(void)
             assert(calls[INITIALIZE] == 1 && calls[TERMINATE] == (unsigned)(scenario != INIT_FAIL));
         }
         cases++;
+    }
+    // 4.03 layout: 0x230 OpenVideo record, 0x218 output mode, 0x58 ReadVideo descriptor.
+    {
+        assert(record_shift(0x04030000u) == SHIFT_FW_0403);
+        assert(valid_shift(SHIFT_FW_0403));
+        uint8_t rec[RECORD_CAPACITY];
+        size_t sz = build_config(rec, SHIFT_FW_0403, 0x30, &profiles[0]);
+        assert(sz == 0x230);
+        assert(cap_get32(rec + 0x00) == 0x230 && cap_get32(rec + 0x08) == 0x28 && cap_get32(rec + 0x30) == 0x48);
+        assert(cap_get32(rec + 0x78) == 0x18 && cap_get32(rec + 0x84) == profiles[0].fps * 10);
+        assert(cap_get32(rec + 0x90) == 0x68 && cap_get32(rec + 0x98) == 0x20);
+        assert(cap_get32(rec + 0xa0) == profiles[0].bitrate && cap_get32(rec + 0xa4) == profiles[0].bitrate);
+        assert(cap_get32(rec + 0x148) == 0xe8 && cap_get32(rec + 0x150) == 0x40 && cap_get32(rec + 0x190) == 0x88);
+        assert(cap_get32(rec + 0x218) == 0x30 && cap_get32(rec + 0x21c) == 2 && cap_get32(rec + 0x220) == 0x10);
+        assert(cap_get32(rec + 0x228) == 1 && rec[0x22c] == 1);
+        scenario = OK; profile = profiles[0]; reset_fake();
+        firmware_sdk = 0x04030000u;
+        big_idr = 1;
+        struct seen s; int rc;
+        run_helper(&profile, &s, &rc, 1, 1);
+        assert(rc == 0 && s.states[CAP_LIVE] == 1 && !s.states[CAP_ERROR] && s.videos >= 8);
+        assert(attempted_count == 1 && attempted_shifts[0] == SHIFT_FW_0403 && opened_mode == 0x30);
+        firmware_sdk = 0x13000040u;
+        big_idr = 0;
+        have_winner = 0;
+        memset(&winner, 0, sizeof winner);
+        unlink(LAYOUT_CACHE_PATH);
+        cases++;
+    }
+    // Remote capture-layouts.bin: custom firmware profile, fallback on remote layout error, and corrupt-file tolerance.
+    {
+        cap_layout_profile rp;
+        memset(&rp, 0, sizeof rp);
+        snprintf(rp.id, sizeof rp.id, "fw-0550");
+        rp.fw_min = 0x05500000u; rp.fw_max = 0x0550ffffu;
+        rp.flags = CAP_LAYOUT_VERIFIED;
+        rp.config_size = 0x240u; rp.read_desc_size = 0x60u; rp.headers_size = 0x1a8u;
+        rp.headers_offsets[0] = 0x10u; rp.headers_offsets[1] = 0x98u; rp.headers_offsets[2] = 0x120u;
+        rp.selector_off = 0x18u; rp.fps_flag_off = 0x1cu; rp.fps_x10_off = 0x84u; rp.output_mode_off = 0x220u;
+        rp.rate_off[0] = 0xa0u; rp.rate_off[1] = 0xa4u; rp.rate_off[2] = 0xa8u;
+        rp.u64_count = 1; rp.u64_writes[0] = (cap_layout_u64){0x00, 0x240u};
+        rp.u32_count = 2; rp.u32_writes[0] = (cap_layout_u32){0x14, 2}; rp.u32_writes[1] = (cap_layout_u32){0x28, RESOURCE};
+        rp.u8_count = 1; rp.u8_writes[0] = (cap_layout_u8){0x234, 1};
+
+        uint8_t wire[CAP_LAYOUT_FILE_MAX_BYTES];
+        size_t wlen = 0;
+        assert(cap_layout_pack_file(wire, sizeof wire, &rp, 1, &wlen) == 0);
+        FILE *f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f != NULL && fwrite(wire, 1, wlen, f) == wlen && fclose(f) == 0);
+
+        // 1) Custom remote profile succeeds on 0x05500000 with custom read_desc_size = 0x60.
+        scenario = OK; profile = profiles[0]; reset_fake();
+        firmware_sdk = 0x05500000u;
+        fake_open_custom = 1; fake_custom_size = 0x240u; fake_custom_mode_off = 0x220u; fake_custom_desc_size = 0x60u;
+        struct seen s; int rc;
+        run_helper(&profile, &s, &rc, 1, 1);
+        assert(rc == 0 && s.states[CAP_LIVE] == 1 && !s.states[CAP_ERROR] && s.videos >= 8);
+        assert(using_remote_profile == 1 && attempted_count == 1 && opened_mode == 0x30);
+
+        // 2) Bad remote profile on 4.03 falls back to built-in 4.03 profile.
+        rp.fw_min = 0x04030000u; rp.fw_max = 0x0403ffffu;
+        assert(cap_layout_pack_file(wire, sizeof wire, &rp, 1, &wlen) == 0);
+        f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f != NULL && fwrite(wire, 1, wlen, f) == wlen && fclose(f) == 0);
+        scenario = OK; profile = profiles[0]; reset_fake();
+        firmware_sdk = 0x04030000u;
+        fake_open_custom = 2; // reject 0x240 with 0x81950001
+        run_helper(&profile, &s, &rc, 1, 1);
+        assert(rc == 0 && s.states[CAP_LIVE] == 1 && !s.states[CAP_ERROR] && s.videos >= 8);
+        assert(using_remote_profile == 0 && attempted_count == 2 && attempted_shifts[1] == SHIFT_FW_0403);
+
+        // Verified only changes ordering; remote busy/unknown errors still reach FW13.
+        rp.fw_min = 0x13000000u; rp.fw_max = 0x1300ffffu;
+        assert(cap_layout_pack_file(wire, sizeof wire, &rp, 1, &wlen) == 0);
+        f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f && fwrite(wire, 1, wlen, f) == wlen && !fclose(f));
+        for (int refusal = 3; refusal <= 5; refusal++) {
+            scenario = OK; profile = profiles[0]; reset_fake();
+            fake_open_custom = refusal;
+            // Stale state must clear even when this open fails.
+            using_remote_profile = 1; active_profile = rp;
+            net_fd = -1; net_dead = stop_requested = quit = 0; inbox_len = 0;
+            memset(&segment, 0, sizeof segment);
+            struct capture c = {.startup_deadline = now_ms() + 100000};
+            uint8_t annexb[512]; size_t len = 0; uint32_t mode = 0;
+            int opened = open_layout(&c, &profile, 0, annexb, &len, &mode);
+            assert(!!opened == (refusal == 5));
+            assert(!using_remote_profile && !active_profile.id[0]);
+            assert(attempted_count == (refusal == 5 ? 1u : 2u));
+            if (refusal != 5) assert(c.started && opened_shift == 0);
+            cleanup(&c); assert(!c.cleanup_failed);
+        }
+
+        // A matching downloaded FW13 record cannot hide a genuinely busy built-in.
+        rp.config_size = 0x2e0; rp.u64_writes[0].val = 0x2e0;
+        rp.output_mode_off = 0x2a0;
+        assert(cap_layout_pack_file(wire, sizeof wire, &rp, 1, &wlen) == 0);
+        f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f && fwrite(wire, 1, wlen, f) == wlen && !fclose(f));
+        scenario = OK; profile = profiles[0]; reset_fake();
+        fake_open_custom = 3; fake_custom_size = 0x2e0; fake_custom_mode_off = 0x2a0;
+        net_fd = -1; net_dead = stop_requested = quit = 0; inbox_len = 0;
+        memset(&segment, 0, sizeof segment);
+        struct capture busy = {.startup_deadline = now_ms() + 100000};
+        uint8_t annexb[512]; size_t len = 0; uint32_t mode = 0;
+        assert(open_layout(&busy, &profile, 0, annexb, &len, &mode));
+        assert(attempted_count > 2 && !calls[START]); // the built-in one waited out OPEN_BUSY_MS
+        assert(!strcmp(segment.why, "The console's encoder is busy. Try again."));
+        cleanup(&busy); assert(!busy.cleanup_failed);
+
+        // A short busy spell is still waited out after the downloaded layout was refused.
+        scenario = OK; profile = profiles[0]; reset_fake();
+        fake_open_custom = 6; busy_left = 3; // one for the downloaded record, two for the built-in
+        net_fd = -1; net_dead = stop_requested = quit = 0; inbox_len = 0;
+        memset(&segment, 0, sizeof segment);
+        struct capture brief = {.startup_deadline = now_ms() + 100000};
+        assert(!open_layout(&brief, &profile, 0, annexb, &len, &mode));
+        assert(attempted_count == 4 && !using_remote_profile && opened_shift == 0 && !opened_by_discovery);
+        cleanup(&brief); assert(!brief.cleanup_failed);
+
+        // HEVC ignores even a present, matching bin and stale active AVC profile.
+        scenario = OK; profile = profiles[0]; profile.h265 = 1; reset_fake(); big_idr = 1;
+        fake_open_custom = 0; using_remote_profile = 1; active_profile = rp;
+        layouts_bin_accesses = cache_accesses = 0;
+        run_helper(&profile, &s, &rc, 1, 1);
+        assert(!rc && s.videos >= 8 && !layouts_bin_accesses && !cache_accesses);
+        assert(!using_remote_profile && !active_profile.id[0]);
+        assert(attempted_count == 1 && attempted_shifts[0] == 0 && calls[READ_VIDEO2] && !calls[READ_VIDEO]);
+
+        // All 14 built-ins remain reachable after a refused downloaded profile.
+        rp.config_size = 0x240; rp.u64_writes[0].val = 0x240; rp.output_mode_off = 0x220;
+        assert(cap_layout_pack_file(wire, sizeof wire, &rp, 1, &wlen) == 0);
+        f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f && fwrite(wire, 1, wlen, f) == wlen && !fclose(f));
+        scenario = OK; profile = profiles[0]; reset_fake();
+        fake_open_custom = 4; fake_custom_size = 0x240; fake_custom_mode_off = 0x220;
+        layout_test = 1; accept_shift = SHIFT_FW_0403;
+        net_fd = -1; net_dead = stop_requested = quit = 0; inbox_len = 0;
+        memset(&segment, 0, sizeof segment);
+        struct capture last = {.startup_deadline = now_ms() + 100000};
+        assert(!open_layout(&last, &profile, 0, annexb, &len, &mode));
+        assert(attempted_count == sizeof layout_shifts / sizeof *layout_shifts + 1);
+        assert(layout_attempts == attempted_count && opened_shift == SHIFT_FW_0403);
+        cleanup(&last); assert(!last.cleanup_failed);
+        // The lifetime budget still blocks another full discovery during recovery.
+        memset(&segment, 0, sizeof segment);
+        last = (struct capture){.startup_deadline = now_ms() + 100000};
+        unsigned attempts_before = attempted_count;
+        assert(open_layout(&last, &profile, 0, annexb, &len, &mode));
+        assert(attempted_count == attempts_before + 2); // the downloaded and the expected built-in layout only
+        cleanup(&last); assert(!last.cleanup_failed);
+
+        // 3) Corrupted capture-layouts.bin is ignored cleanly.
+        wire[CAP_LAYOUT_HEADER_WIRE_BYTES + 4] ^= 0xff;
+        f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f != NULL && fwrite(wire, 1, wlen, f) == wlen && fclose(f) == 0);
+        scenario = OK; profile = profiles[0]; reset_fake();
+        firmware_sdk = 0x04030000u;
+        fake_open_custom = 0;
+        run_helper(&profile, &s, &rc, 1, 1);
+        assert(rc == 0 && s.states[CAP_LIVE] == 1 && !s.states[CAP_ERROR] && attempted_count == 1);
+
+        fake_open_custom = 0;
+        using_remote_profile = 0;
+        firmware_sdk = 0x13000040u;
+        have_winner = 0;
+        memset(&winner, 0, sizeof winner);
+        unlink(LAYOUTS_BIN_PATH);
+        unlink(LAYOUT_CACHE_PATH);
+        cases += 10;
     }
     cases += watchdog_cases();
     unlink(LAYOUT_CACHE_PATH); unlink(LAYOUT_CACHE_PATH ".tmp");
