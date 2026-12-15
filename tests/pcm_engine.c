@@ -2621,7 +2621,7 @@ static void parked_controller_routes(void)
 static void relay_test_call(unsigned call, int64_t start)
 {
     vau_call_intent(call);
-    if (call) relay_call_deadline = start + 90000;
+    if (call) relay_call_deadline = start + RELAY_GRACE_MS;
 }
 
 static void relay_call_notices(void)
@@ -2631,9 +2631,9 @@ static void relay_call_notices(void)
     int before = call_audio_notices;
     relay_test_call(1, start);
     relay_notice_tick(1, start, "running");
-    relay_notice_tick(1, start + 89999, "running");
+    relay_notice_tick(1, start + 9000, "running");
     assert(call_audio_notices == before);
-    relay_notice_tick(1, start + 90000, "running");
+    relay_notice_tick(1, start + 10000, "running");
     relay_notice_tick(1, start + 100000, "running");
     assert(call_audio_notices == before + 1);
     relay_test_call(2, start + 100002); // Direct replacement, no idle service poll.
@@ -2672,10 +2672,10 @@ static void relay_output_fallbacks(void)
     int before = call_audio_notices;
     relay_test_call(1, start);
     relay_notice_tick(1, start, "running");
-    relay_notice_tick(1, start + 89999, "running");
+    relay_notice_tick(1, start + 9000, "running");
     assert(call_audio_notices == before);
     route_status(1, "app", 0, 1, "usb_headset", 1);
-    relay_notice_tick(1, start + 91000, "running");
+    relay_notice_tick(1, start + 10000, "running");
     assert(call_audio_notices == before + 1 && strstr(last_call_audio_notice, "switched"));
     assert(prefs_get("speaker") == 1 && prefs_get("microphone") == 1);
     route_status(1, "usb_headset", 1, 1, "usb_headset", 1);
@@ -2734,35 +2734,52 @@ static void relay_reconnect_grace(void)
 {
     assert(!fake_level_clock);fake_level_clock = 1;
     (void)vau_ext_acquire(VAU_EXT_BT);route_picks(1, 3);
-    const char *transient[] = {"reloading", "stopped", "running"};
-    for (unsigned i = 0; i < 3; ++i) {
+    const char *states[] = {"starting", "reloading", "running", "stopped", "outdated"};
+    for (unsigned i = 0; i < 5; ++i) {
         fake_level_ms = 1000000 + i * 1000000;
         relay_test_call(10 + i, fake_level_ms);
         int relay = accept_pair(2);
-        // A long established call must receive a fresh full grace on actual drop.
-        fake_level_ms += 200000;
         int before = call_audio_notices;
+        relay_notice_tick(10 + i, fake_level_ms, states[i]);
+        assert(call_audio_notices == before && !relay_output_fallback);
+        fake_level_ms += 200000;
         close(relay);relay_read();
         int64_t deadline = relay_call_deadline;
-        assert(deadline == fake_level_ms + RELAY_GRACE_MS);
-        relay_notice_tick(10 + i, fake_level_ms, transient[i]);
-        relay_notice_tick(10 + i, deadline - 1000, transient[i]);
-        route_status(1, "app", 0, 3, "bluetooth", 0);
+        assert(deadline == fake_level_ms + 10000);
+        relay_notice_tick(10 + i, fake_level_ms, states[i]);
+        if (i < 2) {
+            // Loading rearms grace, including the last tick before running.
+            fake_level_ms += 90000;
+            relay_notice_tick(10 + i, fake_level_ms, states[i]);
+            deadline = fake_level_ms + RELAY_GRACE_MS;
+            assert(relay_call_deadline == deadline);
+            relay_notice_tick(10 + i, fake_level_ms, "running");
+        }
+        const char *state = i < 2 ? "running" : states[i];
+        relay_notice_tick(10 + i, deadline - 500, state);
         assert(!relay_output_fallback && call_audio_notices == before);
-        relay_notice_tick(10 + i, deadline, transient[i]);
+        // Ordinary states keep the one-second check throttle across the deadline.
+        relay_notice_tick(10 + i, deadline, state);
+        assert(!relay_output_fallback && call_audio_notices == before);
+        relay_notice_tick(10 + i, deadline + 500, state);
         assert(relay_output_fallback && call_audio_notices == before + 1);
         route_status(1, "bluetooth", 1, 3, "bluetooth", 0);
         relay_test_call(0, fake_level_ms);
     }
     const char *terminal[] = {"failed", "error", "off"};
     for (unsigned i = 0; i < 3; ++i) {
-        fake_level_ms = 5000000 + i * 1000000;
+        fake_level_ms = 7000000 + i * 1000000;
         relay_test_call(20 + i, fake_level_ms);
-        int relay = accept_pair(2);fake_level_ms += 200000;
-        close(relay);relay_read();int before = call_audio_notices;
-        relay_notice_tick(20 + i, fake_level_ms, "reloading");
+        int relay = accept_pair(2);
+        int before = call_audio_notices;
+        relay_notice_tick(20 + i, fake_level_ms, terminal[i]);
+        assert(call_audio_notices == before && !relay_output_fallback);
+        route_status(1, "app", 0, 3, "bluetooth", 0);
+        fake_level_ms += 200000;
+        close(relay);relay_read();
+        relay_notice_tick(20 + i, fake_level_ms, "running");
         assert(!relay_output_fallback && call_audio_notices == before);
-        // Terminal states bypass both fresh grace and the ordinary check throttle.
+        // Terminal states bypass fresh grace and the ordinary check throttle.
         relay_notice_tick(20 + i, fake_level_ms, terminal[i]);
         assert(relay_output_fallback && call_audio_notices == before + 1);
         relay_test_call(0, fake_level_ms);

@@ -52,7 +52,7 @@ int32_t sceShellCoreUtilSwitchMicMute(int32_t userId, int32_t mode);
 #define SPEAK_MS 300
 #define KEEPALIVE_MS 5000
 #define REQ_CAP 8
-#define RELAY_GRACE_MS 90000
+#define RELAY_GRACE_MS 10000
 #define TICK_MS 20
 #define KEY_GRACE_MS 3000
 #define KEY_MISSING_MS 1000
@@ -822,11 +822,17 @@ static void relay_notice_tick(unsigned call, int64_t now, const char *state)
 {
     // overlay_state() runs without mu and may outlive a leave or replacement.
     if (!call || call != relay_call_active) return;
+    // A connected relay carries the audio whatever the status file says (outdated,
+    // or a heartbeat between writes): no notice then.
     if (relay_client.fd >= 0) {
         if (relay_output_fallback) {
             relay_output_fallback = 0;
             external_select();
         }
+        return;
+    }
+    if (!strcmp(state, "starting") || !strcmp(state, "reloading")) {
+        relay_call_deadline = now + RELAY_GRACE_MS;
         return;
     }
     int terminal = !strcmp(state, "failed") || !strcmp(state, "error") || !strcmp(state, "off");
@@ -855,8 +861,7 @@ static void relay_tick(void)
 {
     const int64_t now = now_ms();
     if (relay_pick.pending) {
-        // ponytail: deadline only; "stopped" shows up between reload and launch and
-        // when a slow worker passes the 20 s "starting" window, so it is no failure signal.
+        // Explicit picks keep their own load deadline.
         if (now >= relay_pick.deadline) relay_pick_finish(0, "timeout");
     }
     relay_controls();

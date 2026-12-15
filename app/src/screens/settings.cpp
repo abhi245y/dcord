@@ -307,7 +307,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             return {{Kind::info, "Overlay", "Not in this build.", ""}};
         Row on = toggle_row("Overlay",
                             !s.prefs.overlay      ? "Off"
-                            : st == "running"     ? "Loaded and ready"
+                            : st == "running"     ? (s.overlay_relay ? "Loaded and ready" : "Loaded. Call audio in games is unavailable.")
                             : st == "outdated"    ? "An update is ready. Reload it below."
                             : st == "starting"    ? "Loading…"
                             : st == "reloading"   ? "Reloading the home screen…"
@@ -1439,7 +1439,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
             y = help_paragraph(list, ink_.fonts.regular, row.desc, x, y, 25.0f, width, kCoral) + 18.0f;
         if (row.meter) {
             mic_meter(list, x, y, width,
-                      std::min(1.0f, s.voice.mic_level * static_cast<float>(row.level) / 5.0f), s.voice.muted);
+                      discord::mic_display_level(s.voice.mic_level, row.level), s.voice.muted);
             y += 44.0f;
         }
         if (help && setting_help_text(row.help_id))

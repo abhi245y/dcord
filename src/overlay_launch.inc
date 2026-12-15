@@ -12,6 +12,16 @@ static int launch_state(uint64_t *at)
     pthread_mutex_unlock(&launch_mu);
     return busy;
 }
+static const char *launch_phase(int up)
+{
+    pthread_mutex_lock(&launch_mu);
+    const uint64_t now = mono_ms();
+    const char *phase = reloading ? "reloading" : launching ? "starting"
+                       : !up && launched_at && (launched_at >= now || now - launched_at < 20000)
+                           ? "starting" : NULL;
+    pthread_mutex_unlock(&launch_mu);
+    return phase;
+}
 static int launch_reload_result(void)
 {
     pthread_mutex_lock(&launch_mu);

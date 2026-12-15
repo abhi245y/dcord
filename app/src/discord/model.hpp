@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -18,6 +19,11 @@
 
 namespace discord
 {
+
+inline float mic_display_level(float raw, int mic_gain)
+{
+    return std::clamp(raw * static_cast<float>(mic_gain) / 5.0f, 0.0f, 1.0f);
+}
 
 enum class Presence : std::uint8_t
 {
@@ -574,7 +580,7 @@ struct Snapshot
     } overlay_pick;
     std::uint64_t relay_pick_reply = 0;
     std::string relay_pick_error; // request could not reach the core
-    std::string overlay_state; // off starting running stopped reloading; "" = an older core
+    std::string overlay_state; // off starting running stopped reloading outdated; "" = an older core
     std::map<std::string, std::vector<VoiceSeat>> seats; // by channel id: rooms and DM calls
     std::vector<Call> calls;
     int friends_online = 0;
