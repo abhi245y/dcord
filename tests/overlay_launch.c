@@ -183,6 +183,7 @@ static void *launch_caller(void *arg) { ticks = 7777; *(int *)arg = launch(); re
 
 int main(void)
 {
+    alarm(60); // a missed wake-up fails the test instead of hanging make test
     assert(!launch_upload() && next_fd == 0); // No upload before the artwork worker's first attempt.
     assets_ready = 1;
     pthread_t a, b;

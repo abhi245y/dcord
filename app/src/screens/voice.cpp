@@ -299,6 +299,17 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
         relay_uncertain_ = true;
         relay_notice_ = 5.0f;
     }
+    // A pick the core still holds (screen reopened, or confirmed late): follow it, so
+    // a failure is still reported. An open question keeps its direction, and a message
+    // its 5 s, first.
+    if (live && !relay_prompt_ && relay_notice_ <= 0.0f && !relay_wait_ && !relay_pending_ &&
+        s.overlay_pick.result == "pending")
+    {
+        relay_pending_ = true;
+        relay_seen_ = s.overlay_pick.seq;
+        relay_input_ = s.overlay_pick.dir == "input";
+        relay_uncertain_ = relay_error_ = false;
+    }
     if (relay_prompt_)
     {
         if (input.is_pressed(Action::back))
@@ -728,7 +739,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         }
     }
 
-    if (relay_wait_ || relay_pending_ || s.overlay_pick.result == "pending")
+    if (relay_wait_ || relay_pending_ || (relay_notice_ <= 0.0f && s.overlay_pick.result == "pending"))
         ui::text(list, ink_.fonts.regular, "Loading the overlay…", right, 150.0f, 24.0f, kDim, gfx::Align::right);
     else if (relay_notice_ > 0.0f)
         ui::text(list, ink_.fonts.regular,

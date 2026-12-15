@@ -202,9 +202,33 @@ int main()
                 assert(Relay::reset(room));
             }
             room.update(s, idle, 0.0f, feedback, requests);
-            assert(!Relay::pending(room) && !Relay::waiting(room) && !Relay::notice(room));
+            // A newer pick, or a reopened screen, follows what the core still holds.
+            const bool follows = reset == 1 || reset == 4;
+            assert(Relay::pending(room) == follows && !Relay::waiting(room) && !Relay::notice(room));
+            if (follows) {
+                s.overlay_pick.result = "failed";
+                room.update(s, idle, 0.0f, feedback, requests);
+                assert(!Relay::pending(room) && Relay::notice(room) && !Relay::uncertain(room));
+            }
             s.voice.state = discord::VoiceState::connected;
         }
+        // The core still holds a pick for the other direction: an open question keeps its
+        // own direction, and the unconfirmed message stays up before that pick is followed.
+        s.prefs.overlay = false;
+        s.overlay_pick = {};
+        requests.clear();
+        open_list(); move(hui::Direction::down); press(hui::Action::confirm);
+        assert(Relay::prompt(room));
+        s.overlay_pick = {7, input_device ? "output" : "input", "pending"};
+        room.update(s, idle, 0.0f, feedback, requests);
+        assert(Relay::prompt(room) && !Relay::pending(room));
+        press(hui::Action::confirm);
+        assert(requests.size() == 1 && requests[0].content == (input_device ? "input" : "output"));
+        room.update(s, idle, 30.0f, feedback, requests);
+        assert(Relay::uncertain(room) && Relay::notice(room) && !Relay::pending(room));
+        room.update(s, idle, 5.0f, feedback, requests);
+        assert(Relay::pending(room) && !Relay::uncertain(room) && !Relay::notice(room));
+        requests.clear();
         s.overlay_pick = {}; // the core finished with the last pick
         room.open("call");
         assert(!Relay::pending(room) && !Relay::waiting(room) && !Relay::uncertain(room));
