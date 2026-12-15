@@ -779,5 +779,22 @@ int main()
     s.bt.name = std::string(26, 'x') + "é long"; // UTF-8 crosses the device-name limit.
     const auto label = discord::audio_devices(s, false)[0].name;
     assert(label == "Automatic (" + std::string(26, 'x') + ")" && label.size() < 40);
+    // A closed row names the device in use when the core could not use the saved one.
+    for (bool in : {false, true}) {
+        auto &route = in ? s.voice.microphone : s.voice.speaker;
+        s.bt.name = "WH-1000XM4";
+        s.prefs.speaker = s.prefs.microphone = 1;
+        route = {1, "app", false};
+        assert(discord::audio_device_shown(s, in) == "TV / Controller");
+        route = {1, "bluetooth", true}; // overlay not loaded: calls moved to the headset
+        assert(discord::audio_device_shown(s, in) == "WH-1000XM4");
+        assert(discord::audio_device_selected(s, in, discord::audio_devices(s, in)) == 1); // the choice stays
+        route = {1, "usb_headset", true}; // device not listed yet: keep the saved name
+        s.voice.usb_devices.clear();
+        assert(discord::audio_device_shown(s, in) == "TV / Controller");
+        s.prefs.speaker = s.prefs.microphone = 0;
+        route = {0, "bluetooth", false};
+        assert(discord::audio_device_shown(s, in) == "WH-1000XM4");
+    }
     puts("Audio settings: dropdown identity/count invalidation, simultaneous input priority, pending/pick/cancel/wrap and placement, route choices/fallbacks, dynamic call devices, USB direction fallback, four USB modes, Manual saved/disconnected/PS5-owned devices passed");
 }

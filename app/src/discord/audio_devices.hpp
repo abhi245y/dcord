@@ -12,6 +12,23 @@ struct AudioDeviceChoice
     std::string name;
 };
 
+// The device the core is using now; empty when its name is not known.
+inline std::string audio_device_active(const Snapshot &s, bool input)
+{
+    const std::string &effective = (input ? s.voice.microphone : s.voice.speaker).effective;
+    if (effective == "app" || effective == "controller" || effective == "remote_play") return "TV / Controller";
+    if (effective == "bluetooth") return s.bt.name;
+    if (effective == "usb_headset")
+        for (const auto &d : s.voice.usb_devices)
+            if (input ? d.active_in : d.active_out)
+            {
+                char name[32];
+                std::snprintf(name, sizeof name, "USB audio %04x:%04x", d.vid, d.pid);
+                return d.name.empty() ? name : d.name;
+            }
+    return {};
+}
+
 inline std::vector<AudioDeviceChoice> audio_devices(const Snapshot &s, bool input)
 {
     std::vector<AudioDeviceChoice> out = {{0, 0, 0, "Automatic"}};
@@ -29,20 +46,7 @@ inline std::vector<AudioDeviceChoice> audio_devices(const Snapshot &s, bool inpu
             std::snprintf(name, sizeof name, "USB audio %04x:%04x", d.vid, d.pid);
             out.push_back({4, d.vid, d.pid, d.name.empty() ? name : d.name});
         }
-    const auto &route = input ? s.voice.microphone : s.voice.speaker;
-    std::string active;
-    if (route.effective == "app") active = "TV / Controller";
-    else if (route.effective == "controller" || route.effective == "remote_play") active = "TV / Controller";
-    else if (route.effective == "bluetooth") active = s.bt.name;
-    else if (route.effective == "usb_headset")
-        for (const auto &d : s.voice.usb_devices)
-            if (input ? d.active_in : d.active_out)
-            {
-                char name[32];
-                std::snprintf(name, sizeof name, "USB audio %04x:%04x", d.vid, d.pid);
-                active = d.name.empty() ? name : d.name;
-                break;
-            }
+    const std::string active = audio_device_active(s, input);
     if (!active.empty() && (input ? s.prefs.microphone : s.prefs.speaker) == 0) // only while Automatic is the choice
     {
         // Match the overlay's 40-byte name buffer, without splitting UTF-8 or losing ')'.
@@ -64,5 +68,20 @@ inline int audio_device_selected(const Snapshot &s, bool input, const std::vecto
              devices[i].pid == (input ? s.prefs.usb_in_pid : s.prefs.usb_out_pid))))
             return static_cast<int>(i);
     return 0;
+}
+
+// What a closed Input / Output row says: the device in use, not the saved choice, when
+// the core had to use another one (overlay not loaded, headset unplugged).
+inline std::string audio_device_shown(const Snapshot &s, bool input)
+{
+    if ((input ? s.voice.microphone : s.voice.speaker).fallback)
+        if (std::string active = audio_device_active(s, input); !active.empty())
+            return active;
+    const auto options = audio_devices(s, input);
+    std::string shown = options[audio_device_selected(s, input, options)].name;
+    // "Automatic (DAC)" closed shows the device itself; the open list keeps the full label.
+    if (shown.size() > 12 && shown.rfind("Automatic (", 0) == 0 && shown.back() == ')')
+        shown = shown.substr(11, shown.size() - 12);
+    return shown;
 }
 } // namespace discord
