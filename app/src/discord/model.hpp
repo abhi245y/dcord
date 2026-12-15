@@ -521,6 +521,13 @@ struct Update
     bool operator==(const Update &) const = default;
 };
 
+enum class AudioOutputStartup : std::uint8_t
+{
+    unknown,
+    started,
+    failed,
+};
+
 struct Snapshot
 {
     unsigned account = 0; // client generation, changes whenever account data is reset
@@ -528,6 +535,8 @@ struct Snapshot
     std::uint32_t console_generation = 0;
     Connection connection = Connection::starting;
     Health health;
+    AudioOutputStartup audio_output_startup = AudioOutputStartup::unknown;
+    unsigned mic_input_failures = 0; // consecutive local capture failures, not core route failures
     std::string core_error; // known launcher, core API or app-key failure; empty during normal progress
     bool session_unsaved = false;
     bool reinstall_needed = false; // registered title differs from the installed package
@@ -561,6 +570,7 @@ struct Snapshot
     std::vector<Notice> notices; // the latest few, oldest first
     std::string sign_out_error;  // the last sign out failed, and why
     Prefs prefs;
+    bool prefs_loaded = false; // the core has read this user's settings; until then prefs are defaults
     Update update;
     Voice voice;
     Bluetooth bt;

@@ -3,6 +3,7 @@
 // Exercise shipped Settings input, row/picker builders, and dropdowns without a renderer or PS5 SDK.
 #include "../app/src/screens/settings.cpp"
 #include "../app/src/discord/audio_devices.hpp"
+#include "../app/src/discord/audio_health.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -78,6 +79,203 @@ struct SettingsTestAccess
 
 int main()
 {
+    // These rows use only known startup/routes; settle time belongs to Shell.
+    {
+        using discord::AudioOutputStartup;
+        using discord::HealthStatus;
+        discord::Snapshot s;
+        auto rows = discord::audio_health(s, true, true);
+        assert(rows.empty() && s.mic_input_failures == 0);
+        s.connection = discord::Connection::ready;
+        s.overlay_state = "off";
+        s.prefs.speaker = 3;
+        s.voice.speaker.fallback = true;
+        assert(discord::audio_overlay_problem(s).empty() && discord::audio_headset_problem(s).empty());
+        assert(discord::audio_health(s, true, true).empty()); // no first voice reply yet
+        s.audio_output_startup = AudioOutputStartup::started;
+        rows = discord::audio_health(s, false, false);
+        assert(rows.size() == 1 && rows[0].id == "sound" && rows[0].status == HealthStatus::ok);
+        s.audio_output_startup = AudioOutputStartup::failed;
+        rows = discord::audio_health(s, false, false);
+        assert(rows.size() == 1 && rows[0].status == HealthStatus::warn && rows[0].fix == "restart");
+        assert(rows[0].detail == "Sound in Dcord is unavailable. Restart Dcord.");
+        s = {};
+        s.connection = discord::Connection::ready;
+        s.prefs_loaded = true;
+        s.prefs.speaker = s.prefs.microphone = 3; // isolate the overlay from the other direction
+        for (bool input : {false, true})
+        {
+            int &choice = input ? s.prefs.microphone : s.prefs.speaker;
+            auto &route = input ? s.voice.microphone : s.voice.speaker;
+            for (int pick : {1, 2})
+            {
+                choice = pick;
+                assert(discord::audio_overlay_needed(s));
+                choice = 3;
+            }
+            choice = 0;
+            route.effective = "app";
+            assert(discord::audio_overlay_needed(s));
+            for (const char *state : {"connecting", "scanning"})
+            {
+                s.bt.state = state;
+                s.overlay_state = "off";
+                assert(!discord::audio_overlay_needed(s) && discord::audio_overlay_problem(s).empty());
+                for (const auto &row : discord::audio_health(s, true, true)) assert(row.id != "overlay");
+                for (int pick : {1, 2})
+                {
+                    choice = pick;
+                    assert(discord::audio_overlay_needed(s) && !discord::audio_overlay_problem(s).empty());
+                }
+                choice = 0;
+            }
+            s.bt.state.clear();
+            for (const char *effective : {"bluetooth", "usb_headset", "controller", "remote_play", ""})
+            {
+                route.effective = effective;
+                assert(!discord::audio_overlay_needed(s));
+            }
+            choice = 3;
+        }
+        s.prefs.speaker = s.prefs.microphone = 1;
+        auto overlay = [&](bool settled) {
+            const auto r = discord::audio_health(s, settled, false);
+            for (const auto &row : r) assert(row.status == HealthStatus::ok || row.status == HealthStatus::warn);
+            return r;
+        };
+        for (const char *state : {"", "starting", "reloading", "unknown"})
+        {
+            s.overlay_state = state;
+            assert(discord::audio_overlay_problem(s).empty() && overlay(true).empty());
+        }
+        const std::string load = "Call audio in games needs the overlay. Load it in Settings > Overlay.";
+        const std::string reload = "Call audio in games is unavailable. Reload the overlay in Settings.";
+        s.overlay_state = "off";
+        assert(overlay(false).empty());
+        rows = overlay(true);
+        assert(rows.size() == 1 && rows[0].id == "overlay" && rows[0].status == HealthStatus::warn);
+        assert(rows[0].detail == load && discord::audio_overlay_problem(s) == load);
+        s.overlay_state = "stopped";
+        assert(overlay(false).empty());
+        rows = overlay(true);
+        assert(rows.size() == 1 && rows[0].status == HealthStatus::warn && rows[0].detail == load);
+        for (const char *state : {"running", "outdated"})
+        {
+            s.overlay_state = state;
+            s.overlay_relay = false;
+            assert(overlay(false).empty() && discord::audio_overlay_problem(s) == reload);
+            rows = overlay(true);
+            assert(rows.size() == 1 && rows[0].status == HealthStatus::warn && rows[0].detail == reload);
+            s.overlay_relay = true;
+            rows = overlay(false);
+            assert(rows.size() == 1 && rows[0].status == HealthStatus::ok && rows[0].detail.empty());
+        }
+        s = {};
+        s.connection = discord::Connection::ready;
+        s.prefs_loaded = true;
+        s.prefs.speaker = s.prefs.microphone = 5; // neither overlay nor headset needed
+        assert(discord::audio_health(s, true, true).empty());
+        const std::string bt = "Your Bluetooth headset is not connected. Connect it or choose another device.";
+        const std::string usb = "Your USB audio device is not connected. Reconnect it or choose another device.";
+        const std::string mic = "Your headset's microphone is unavailable. Choose another input.";
+        for (bool input : {false, true})
+        {
+            int &choice = input ? s.prefs.microphone : s.prefs.speaker;
+            auto &route = input ? s.voice.microphone : s.voice.speaker;
+            for (int pick : {3, 4})
+            {
+                choice = pick;
+                route.fallback = false;
+                rows = discord::audio_health(s, false, false);
+                assert(rows.size() == 1 && rows[0].id == "headset" && rows[0].status == HealthStatus::ok);
+                route.fallback = true;
+                assert(discord::audio_health(s, true, false).empty());
+                rows = discord::audio_health(s, false, true);
+                assert(rows.size() == 1 && rows[0].status == HealthStatus::warn);
+                assert(rows[0].detail == (pick == 3 ? bt : usb));
+                assert(discord::audio_headset_problem(s) == rows[0].detail);
+                if (pick == 3)
+                {
+                    for (const char *state : {"connecting", "scanning"})
+                    {
+                        s.bt.state = state;
+                        assert(discord::audio_headset_problem(s).empty());
+                        assert(discord::audio_health(s, true, true).empty());
+                    }
+                    s.bt.state = "connected";
+                    s.bt.name = "Headset";
+                    rows = discord::audio_health(s, false, true);
+                    if (input) assert(rows.size() == 1 && rows[0].detail == mic);
+                    else assert(rows.empty() && discord::audio_headset_problem(s).empty());
+                    s.bt.name.clear();
+                }
+            }
+            choice = 5;
+            route.fallback = false;
+        }
+        s.prefs.speaker = 4;
+        s.prefs.microphone = 3;
+        s.voice.speaker.fallback = s.voice.microphone.fallback = true;
+        s.bt.name = "Headset";
+        assert(discord::audio_headset_problem(s) == usb); // output wins mixed failures
+        s.prefs.speaker = 3;
+        s.prefs.microphone = 4;
+        assert(discord::audio_headset_problem(s) == usb); // named output is pending; inspect input
+        s.bt.name.clear();
+        assert(discord::audio_headset_problem(s) == bt); // genuinely missing output wins
+        s.bt.state = "connecting";
+        assert(discord::audio_headset_problem(s) == usb); // connecting BT does not hide missing USB input
+        s.voice.microphone.fallback = false;
+        assert(discord::audio_health(s, true, true).empty());
+        s.bt.state = "connected";
+        s.bt.name = "Headset";
+        s.prefs.speaker = s.prefs.microphone = 3;
+        s.voice.speaker.fallback = s.voice.microphone.fallback = true;
+        assert(discord::audio_headset_problem(s) == mic); // pending output cannot hide broken mic
+        rows = discord::audio_health(s, true, true);
+        assert(rows.size() == 1 && rows[0].detail == mic);
+        for (const char *state : {"connecting", "scanning"})
+        {
+            s.bt.state = state;
+            assert(discord::audio_headset_problem(s).empty());
+            assert(discord::audio_health(s, true, true).empty());
+        }
+        s.bt.state = "connected";
+        s.voice.microphone.fallback = false;
+        assert(discord::audio_health(s, true, true).empty()); // healthy input cannot mask pending output
+        for (bool input : {false, true})
+        {
+            s.prefs.speaker = s.prefs.microphone = 4;
+            s.voice.speaker.fallback = !input;
+            s.voice.microphone.fallback = input;
+            s.prefs.usb_out_vid = 1; s.prefs.usb_out_pid = 2;
+            s.prefs.usb_in_vid = 3; s.prefs.usb_in_pid = 4;
+            s.voice.usb_devices = {{input ? 3 : 1, input ? 4 : 2, "PS5-owned", false, false, true, false, ""}};
+            assert(discord::audio_headset_problem(s).empty());
+            assert(discord::audio_health(s, true, true).empty());
+            ++s.voice.usb_devices[0].vid;
+            assert(discord::audio_headset_problem(s) == usb);
+            --s.voice.usb_devices[0].vid;
+            ++s.voice.usb_devices[0].pid;
+            assert(discord::audio_headset_problem(s) == usb);
+        }
+        s.prefs.usb_out_vid = s.prefs.usb_out_pid = s.prefs.usb_in_vid = s.prefs.usb_in_pid = 0;
+        s.voice.usb_devices[0].play = true; // microphone fallback here: a playback-only DAC is no microphone
+        assert(discord::audio_headset_problem(s) == usb);
+        s.voice.usb_devices[0].record = true;
+        assert(discord::audio_headset_problem(s).empty()); // no saved id: the core picks one that fits
+        s.voice.usb_devices.clear();
+        assert(discord::audio_headset_problem(s) == usb);
+        s.prefs_loaded = false; // the core still serves default settings
+        s.prefs.speaker = 1;
+        s.overlay_state = "off";
+        assert(!discord::audio_overlay_needed(s) && !discord::audio_headset_needed(s));
+        assert(discord::audio_overlay_problem(s).empty() && discord::audio_headset_problem(s).empty());
+        assert(discord::audio_health(s, true, true).empty());
+        s.audio_output_startup = AudioOutputStartup::failed;
+        rows = discord::audio_health(s, true, true);
+        assert(rows.size() == 1 && rows[0].id == "sound" && rows[0].status == HealthStatus::warn);
+    }
     assert(discord::mic_display_level(0.8f, 0) == 0.0f);
     assert(discord::mic_display_level(0.4f, 5) == 0.4f);
     assert(discord::mic_display_level(0.4f, 10) == 0.8f);

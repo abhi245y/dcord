@@ -552,7 +552,7 @@ $(HOST_BUILD)/gif-frames-test: tests/gif_frames.cpp app/src/discord/gif.hpp
 AUDIO_SETTINGS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/core/version.cpp \
 	app/src/ui/theme.cpp app/src/ui/components/component.cpp app/src/ui/components/scroll_area.cpp
 
-$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT)
+$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT) app/src/discord/audio_health.hpp
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(AUDIO_SETTINGS_TEST_SUPPORT)
@@ -564,7 +564,7 @@ $(HOST_BUILD)/call-audio-test: tests/call_audio.cpp app/src/screens/voice.cpp ap
 
 APP_OVERLAY_PROMPT_TEST_SUPPORT = app/src/screens/system_check.cpp app/src/discord/health.cpp
 
-$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT)
+$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) app/src/discord/audio_health.hpp
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT)

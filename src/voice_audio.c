@@ -267,6 +267,7 @@ typedef struct {
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static OpusEncoder *enc_opus;
 static int listen_fd = -1, usb_listen_fd = -1, relay_listen_fd = -1;
+static const char * _Atomic start_error;
 static pcm_clients audio_clients = PCM_CLIENTS_INIT;
 #ifdef SO_NOSIGPIPE
 #define RELAY_SEND_FLAGS MSG_DONTWAIT
@@ -1890,12 +1891,24 @@ void vau_init(void)
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&attr, 1024 * 1024);
     pthread_t service;
-    if (pthread_create(&service, &attr, relay_service_main, NULL) != 0)
+    int service_rc = pthread_create(&service, &attr, relay_service_main, NULL);
+    if (service_rc != 0)
         LOG("voice relay: control service failed to start");
     pthread_t th;
-    if (pthread_create(&th, &attr, engine_main, NULL) != 0)
+    int engine_rc = pthread_create(&th, &attr, engine_main, NULL);
+    if (engine_rc != 0)
         LOG("voice audio: engine thread failed, no audio");
     pthread_attr_destroy(&attr);
+    // Publish last: unread startup must not look like a successful start.
+    start_error = !enc_opus || engine_rc != 0 || listen_fd < 0 ?
+        "Call audio could not start. Restart Dcord." :
+        relay_listen_fd < 0 || service_rc != 0 ?
+        "Call audio in games could not start. Restart Dcord." : "";
+}
+
+const char *vau_start_error(void)
+{
+    return start_error;
 }
 
 void vau_lock(void)

@@ -51,6 +51,10 @@ class VoiceAudio
     }
     // Selected-input meter, 0..1; fresh core telemetry also covers relay/USB/BT.
     float mic_level() const;
+    unsigned input_failures() const
+    {
+        return input_failures_.load(std::memory_order_relaxed);
+    }
     // Playback the link fills; attach it to the mixer (Mixer::attach_voice).
     audio::StreamRing &playback()
     {
@@ -115,6 +119,7 @@ class VoiceAudio
     std::atomic<std::uint64_t> mic_command_{256}, mic_closed_{256};
     std::atomic<bool> mic_finished_{false};
     std::atomic<float> level_{0.0f};
+    std::atomic<unsigned> input_failures_{0};
     std::atomic<float> core_level_{0.0f};
     std::atomic<std::int64_t> core_level_at_{0};
     PcmRing mic_ring_;

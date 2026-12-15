@@ -16,6 +16,7 @@
 
 static hui::ps5::VoiceAudio *active;
 static unsigned opens, reads, closes, sleeps;
+static int failure_script;
 static bool close_fails, close_always_fails, read_fails, stop_during_input;
 static std::atomic<bool> input_entered{false};
 static unsigned close_logs;
@@ -35,13 +36,23 @@ static void set_control(hui::ps5::VoiceAudio &mic, std::int32_t user,
 static int fake_open(int user, int, int, unsigned, unsigned, unsigned)
 {
     last_open_user = user;
-    ++opens; return 17;
+    ++opens;
+    if (failure_script && (failure_script == 2 || opens <= 2)) return -1;
+    if (failure_script == 1) assert(active->input_failures() == opens - 1);
+    return 17;
 }
 static int fake_input(int handle, void *buffer)
 {
     assert(handle == 17);
     ++reads;
     std::fill_n(static_cast<std::int16_t *>(buffer), hui::ps5::VoiceAudio::kGrainFrames, last_open_user);
+    if (failure_script == 1)
+    {
+        if (reads == 1) return -1;
+        assert(active->input_failures() == 3);
+        active->stop_.store(true);
+        return 0;
+    }
     if (read_fails) return -1;
     if (switch_user_during_read) { set_control(*active, 9, 2);switch_user_during_read = false;return 0; }
     if (stop_during_input) {
@@ -87,6 +98,12 @@ void sleep_us(std::uint32_t)
 {
     ++sleeps;
     assert(sleeps < 20);
+    if (failure_script)
+    {
+        fake_now_us += 2000000;
+        if (failure_script == 2 && opens == 3) active->stop_.store(true);
+        return;
+    }
     if (!opens || (read_fails && closes >= 3) || active->mic_closed_.load() == (std::uint64_t{3} << 32)) active->stop_.store(true);
 }
 }
@@ -214,6 +231,31 @@ int main()
 {
     bounded_core_link();
     selected_input_meter();
+    // Failed opens and reads form one streak; reopening cannot clear it.
+    {
+        hui::ps5::VoiceAudio audio;
+        active = &audio;
+        audio.set_wanted(true, true, true);
+        set_control(audio, 7);
+        failure_script = 1;
+        opens = reads = closes = sleeps = 0;
+        audio.mic_run();
+        assert(opens == 4 && reads == 2 && closes == 2 && audio.input_failures() == 0);
+
+        failure_script = 2;
+        opens = reads = closes = sleeps = 0;
+        audio.stop_.store(false);
+        audio.mic_run();
+        assert(opens == 3 && reads == 0 && audio.input_failures() == 3);
+
+        failure_script = 0;
+        audio.stop_.store(false);
+        audio.set_wanted(true, false, true);
+        opens = sleeps = 0;
+        audio.mic_run();
+        assert(audio.input_failures() == 0); // Inactive capture clears stale failure state.
+        fake_now_us = 10000000;
+    }
     // R6-4: framed playback-off discards old PCM, preserves PCM after boundary.
     {
         hui::ps5::VoiceAudio audio;

@@ -2521,7 +2521,9 @@ static void threaded_mute(void)
     mute_gate_wait(&poll_entered);
 
     // Poll IPC is stalled, yet engine_main still accepts/authenticates audio clients.
+    assert(vau_start_error() == NULL);
     vau_init();
+    assert(vau_start_error() != NULL && !*vau_start_error());
     int app = connect_role(VAU_PORT, 1);
     wait_flag(0, 1);
     alive(app);

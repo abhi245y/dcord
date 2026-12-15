@@ -350,6 +350,7 @@ void VoiceAudio::mic_run()
             }
             mic_closed_.store(command, std::memory_order_release);
             level_.store(0.0f, std::memory_order_relaxed);
+            input_failures_.store(0, std::memory_order_relaxed);
             sleep_ms(5);
             continue;
         }
@@ -371,6 +372,7 @@ void VoiceAudio::mic_run()
             opened_identity = identity;
             if (handle < 0)
             {
+                input_failures_.fetch_add(1, std::memory_order_relaxed);
                 if (!reported)
                     sys::log("[HUI] voice mic open failed handle=0x%08x",
                              static_cast<unsigned>(handle));
@@ -385,11 +387,14 @@ void VoiceAudio::mic_run()
         const int rc = mic_api().input(handle, grain);
         if (rc < 0)
         {
+            input_failures_.fetch_add(1, std::memory_order_relaxed);
             sys::log("[HUI] voice mic read failed rc=0x%08x", static_cast<unsigned>(rc));
             close_mic(handle);
             retry_at = sys::monotonic_us() + 1000000;
             continue;
         }
+        // Opening alone does not prove capture works; only a successful read does.
+        input_failures_.store(0, std::memory_order_relaxed);
         // A grant/identity update during blocking input makes this grain stale.
         std::lock_guard<std::mutex> guard(mic_control_lock_);
         if (mic_command_.load(std::memory_order_acquire) != command ||

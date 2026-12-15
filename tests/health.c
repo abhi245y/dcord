@@ -53,6 +53,7 @@ static int probe_pthread_create(pthread_t *t, const pthread_attr_t *a,
 static int32_t effective = 12, foreground = 12, dummy = 99;
 static int resolved = 1, refreshes;
 static const char *key_error = "";
+static const char *voice_error;
 static time_t wall = HEALTH_CLOCK_FLOOR;
 static int clock_error;
 static int net_fail[2], net_calls, net_closes;
@@ -212,6 +213,7 @@ static void reset_probes(void)
     resolved = 1;
     refreshes = 0;
     key_error = "";
+    voice_error = NULL;
     wall = HEALTH_CLOCK_FLOOR;
     clock_error = 0;
     memset(net_fail, 0, sizeof net_fail);
@@ -232,7 +234,7 @@ static const char *field(cJSON *j, const char *name)
 static cJSON *snapshot(int running)
 {
     static const char *ids[] = {"console_user", "install", "clock", "network", "storage"};
-    char *text = health_json();
+    char *text = health_json(voice_error);
     assert(text);
     cJSON *j = cJSON_Parse(text);
     free(text);
@@ -242,7 +244,7 @@ static cJSON *snapshot(int running)
     cJSON *a = cJSON_GetObjectItemCaseSensitive(j, "checks");
     assert(cJSON_IsBool(r) && cJSON_IsTrue(r) == running);
     assert(cJSON_IsNumber(f) && (running ? f->valuedouble == 0 : f->valuedouble > 0));
-    assert(cJSON_IsArray(a) && cJSON_GetArraySize(a) == 5);
+    assert(cJSON_IsArray(a) && cJSON_GetArraySize(a) == 5 + (voice_error != NULL));
     for (int i = 0; i < 5; ++i) {
         cJSON *c = cJSON_GetArrayItem(a, i);
         assert(cJSON_IsObject(c) && cJSON_GetArraySize(c) == 4);
@@ -252,6 +254,14 @@ static cJSON *snapshot(int running)
         field(c, "detail"); field(c, "fix");
         if (!strcmp(s, "ok") || !strcmp(s, "running"))
             assert(!*field(c, "detail") && !*field(c, "fix"));
+    }
+    if (voice_error) {
+        cJSON *c = cJSON_GetArrayItem(a, 5);
+        assert(cJSON_IsObject(c) && cJSON_GetArraySize(c) == 4);
+        assert(!strcmp(field(c, "id"), "voice"));
+        assert(!strcmp(field(c, "status"), *voice_error ? "warn" : "ok"));
+        assert(!strcmp(field(c, "detail"), voice_error));
+        assert(!strcmp(field(c, "fix"), *voice_error ? "restart" : ""));
     }
     return j;
 }
@@ -294,6 +304,7 @@ static void lifecycle(void)
     reset_probes();
     thread_fail = 1;
     health_start();
+    voice_error = ""; // Worker failure blocks only its five probes; startup remains ok.
     j = snapshot(0);
     a = cJSON_GetObjectItemCaseSensitive(j, "checks");
     for (int i = 0; i < 5; ++i) {
@@ -303,6 +314,12 @@ static void lifecycle(void)
         assert(!strcmp(field(c, "fix"), "retry"));
     }
     cJSON_Delete(j);
+    voice_error = "Call audio could not start. Restart Dcord.";
+    j = snapshot(0); cJSON_Delete(j);
+    voice_error = "Call audio in games could not start. Restart Dcord.";
+    j = snapshot(0); cJSON_Delete(j);
+    voice_error = NULL; // Unknown startup is omitted, even after the checks finish.
+    j = snapshot(0); cJSON_Delete(j);
     assert(launches == 3 && !net_calls && !creates);
     reset_probes();
     health_start(); // failed creation remains retryable

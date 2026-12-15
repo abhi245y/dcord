@@ -370,7 +370,9 @@ int main()
     voice_audio.start();
     mixer.attach_voice(&voice_audio.playback());
     ps5::AudioOut audio_out;
-    audio_out.start(mixer);
+    const auto audio_output_startup = audio_out.start(mixer) ? discord::AudioOutputStartup::started
+                                                           : discord::AudioOutputStartup::failed;
+    snapshot.audio_output_startup = audio_output_startup;
     audio::SoundBank sounds;
     const auto bank = sounds.load(std::string(kAssets) + "/audio/sfx");
     sys::log("[HUI] sounds files=%d rejected=%d", bank.files, bank.rejected);
@@ -538,6 +540,9 @@ int main()
                 }
             }
             client.take(snapshot);
+            // take replaces the snapshot; keep local audio health on every publication.
+            snapshot.audio_output_startup = audio_output_startup;
+            snapshot.mic_input_failures = voice_audio.input_failures();
             // Call intent only: VoiceAudio also requires the core's exclusive mic grant.
             // The persistent ShellUI relay owns capture while connected, even with its
             // panel hidden; this app captures only when the relay is unavailable.

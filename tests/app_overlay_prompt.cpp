@@ -648,6 +648,266 @@ int main()
     }
     snapshot.health = all_ok;
 
+    // Signed-in startup advances frame by frame: transient overlay/BT states stay quiet.
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::ready;
+        snapshot.health = all_ok;
+        snapshot.prefs.speaker = snapshot.prefs.microphone = 1;
+        snapshot.overlay_state = "stopped";
+        auto app = make_app();
+        auto check_app = make_app();
+        g_toasts.clear();
+        auto frames = [&](int count) {
+            for (int i = 0; i < count; ++i)
+            {
+                app->update({}, 0.25f, feedback);
+                draw_app(*app);
+                assert(!has_text("System check") && g_toasts.empty());
+                // Observe the same frame's rows too, without changing the signed-in app's route.
+                snapshot.connection = discord::Connection::signing_in;
+                check_app->update({}, 0.25f, feedback);
+                draw_app(*check_app);
+                assert(has_text("Everything is ready.") && g_toasts.empty());
+                snapshot.connection = discord::Connection::ready;
+            }
+        };
+        frames(48); // settings not loaded: even a long initial unknown cannot start a timer
+        snapshot.prefs_loaded = true;
+        frames(24); // stopped for six seconds
+        snapshot.overlay_state = "starting";
+        frames(8);
+        snapshot.overlay_state = "running";
+        snapshot.overlay_relay = true;
+        frames(4);
+        snapshot.prefs.speaker = snapshot.prefs.microphone = 3;
+        snapshot.voice.speaker.fallback = snapshot.voice.microphone.fallback = true;
+        snapshot.bt.state = "connecting";
+        frames(64); // connecting for sixteen seconds never settles as a failure
+        snapshot.bt.state = "connected";
+        snapshot.bt.name = "Headset";
+        snapshot.voice.speaker.fallback = snapshot.voice.microphone.fallback = false;
+        frames(4);
+        snapshot.connection = discord::Connection::signing_in;
+        app->update({}, 0.0f, feedback);
+        draw_app(*app);
+        assert(has_text("Everything is ready.") && g_toasts.empty());
+        snapshot = saved;
+    }
+
+    // Every overlay/headset problem earns ten seconds after settings finish loading.
+    for (int problem = 0; problem < 3; ++problem)
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::ready;
+        snapshot.health = all_ok;
+        snapshot.prefs_loaded = true;
+        snapshot.prefs.speaker = 1;
+        snapshot.overlay_state = problem == 0 ? "off" : "running";
+        if (problem == 2)
+        {
+            snapshot.overlay_relay = true;
+            snapshot.prefs.microphone = 4;
+            snapshot.voice.microphone.fallback = true;
+        }
+        const char *detail = problem == 0 ? "Call audio in games needs the overlay. Load it in Settings > Overlay."
+                             : problem == 1 ? "Call audio in games is unavailable. Reload the overlay in Settings."
+                                            : "Your USB audio device is not connected. Reconnect it or choose another device.";
+        snapshot.prefs_loaded = false; // no console user yet: the core serves default settings
+        auto app = make_app();
+        g_toasts.clear();
+        for (int i = 0; i < 260; ++i)
+        {
+            app->update({}, 0.25f, feedback);
+            draw_app(*app);
+            assert(!has_text(detail) && g_toasts.empty());
+        }
+        snapshot.connection = discord::Connection::signing_in;
+        snapshot.prefs_loaded = true;
+        app->update({}, 0.0f, feedback);
+        for (int i = 0; i < 40; ++i)
+        {
+            app->update({}, 0.25f, feedback);
+            draw_app(*app);
+            assert(has_text(detail) == (i == 39));
+            assert(g_toasts.empty());
+        }
+        assert(has_text("Some features may not work.") && has_text("Continue"));
+        acknowledge(*app);
+        draw_app(*app);
+        assert(!has_text("System check") && g_sign_in_drawn == 1); // warnings never gate Continue
+        snapshot.connection = discord::Connection::ready;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.empty()); // overlay/headset do not consume the one-per-run toast
+        snapshot.health.checks.push_back({"voice", discord::HealthStatus::warn, "Call audio could not start. Restart Dcord.", "restart"});
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 1 && g_toasts[0].body == "Call audio could not start. Restart Dcord.");
+        snapshot = saved;
+    }
+
+    // Missing routes need the same uninterrupted problem; unknown/account changes reset time.
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::signing_in;
+        snapshot.health = all_ok;
+        snapshot.prefs_loaded = true;
+        snapshot.prefs.microphone = 3;
+        snapshot.voice.microphone.fallback = true;
+        snapshot.bt.state = "off";
+        auto app = make_app();
+        g_toasts.clear();
+        app->update({}, 0.0f, feedback);
+        auto wait = [&](int seconds) {
+            for (int i = 0; i < seconds * 4; ++i)
+                app->update({}, 0.25f, feedback);
+        };
+        wait(6);
+        snapshot.prefs.microphone = 4; // a different raw problem restarts the timer
+        app->update({}, 0.0f, feedback);
+        wait(6);
+        draw_app(*app);
+        assert(has_text("Everything is ready."));
+        snapshot.prefs_loaded = false; // omission also breaks continuity
+        app->update({}, 0.0f, feedback);
+        snapshot.prefs_loaded = true;
+        app->update({}, 0.0f, feedback);
+        wait(6);
+        ++snapshot.account;
+        app->update({}, 0.0f, feedback);
+        wait(6);
+        draw_app(*app);
+        assert(has_text("Everything is ready."));
+        wait(4);
+        draw_app(*app);
+        assert(has_text("Your USB audio device is not connected. Reconnect it or choose another device."));
+        assert(g_toasts.empty());
+        snapshot = saved;
+    }
+
+    // Voice and app output failures count toward the existing one-per-run warning toast.
+    for (bool sound : {false, true})
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::ready;
+        snapshot.health = all_ok;
+        const char *detail = sound ? "Sound in Dcord is unavailable. Restart Dcord."
+                                   : "Call audio could not start. Restart Dcord.";
+        if (sound)
+            snapshot.audio_output_startup = discord::AudioOutputStartup::failed;
+        else
+            snapshot.health.checks.push_back({"voice", discord::HealthStatus::warn, detail, "restart"});
+        auto app = make_app();
+        g_toasts.clear();
+        for (int i = 0; i < 3; ++i)
+            app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 1 && g_toasts[0].body == detail);
+        ++snapshot.account;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 1);
+        snapshot = saved;
+    }
+
+    // Mic failures toast once per call; mute, system mute and deafen suppress it.
+    for (int muted = 0; muted < 3; ++muted)
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::ready;
+        snapshot.health = all_ok;
+        snapshot.voice.state = discord::VoiceState::connected;
+        snapshot.voice.channel_id = "call";
+        auto app = make_app();
+        g_toasts.clear();
+        snapshot.mic_input_failures = 2;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.empty());
+        snapshot.voice.muted = muted == 0;
+        snapshot.voice.system_mute = muted == 1;
+        snapshot.voice.deafened = muted == 2;
+        snapshot.mic_input_failures = 3;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.empty());
+        snapshot.voice.muted = snapshot.voice.system_mute = snapshot.voice.deafened = false;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 1 && g_toasts[0].title == "Microphone not working");
+        assert(g_toasts[0].body == "Dcord could not open the microphone. Choose another input or restart Dcord.");
+        snapshot.mic_input_failures = 0;
+        app->update({}, 0.25f, feedback);
+        snapshot.mic_input_failures = 9;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 1);
+        snapshot.voice.channel_id = "other-call"; // active-to-active switches rearm
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 2 && g_toasts[1].title == "Microphone not working");
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 2);
+        snapshot.mic_input_failures = 0; // a working call between two failing ones rearms the first
+        snapshot.voice.channel_id = "call";
+        app->update({}, 0.25f, feedback);
+        snapshot.mic_input_failures = 3;
+        snapshot.voice.channel_id = "other-call";
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 3);
+        g_toasts.pop_back();
+        ++snapshot.account;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 3);
+        snapshot.voice.state = discord::VoiceState::idle;
+        app->update({}, 0.25f, feedback);
+        snapshot.voice.state = discord::VoiceState::connected;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 4 && g_toasts[3].title == "Microphone not working");
+        snapshot.voice.state = discord::VoiceState::connecting; // the same call reconnects: no second toast
+        app->update({}, 0.25f, feedback);
+        snapshot.voice.state = discord::VoiceState::connected;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 4);
+        // The last call's count is still up while joining or after a failed call.
+        for (const auto state : {discord::VoiceState::joining, discord::VoiceState::error})
+        {
+            snapshot.voice.state = state;
+            snapshot.voice.channel_id = state == discord::VoiceState::error ? "" : "next-call";
+            app->update({}, 0.25f, feedback);
+            assert(g_toasts.size() == 4);
+        }
+        // A failed call may keep its channel; rejoining it is a new call.
+        snapshot.voice.channel_id = "failed-call";
+        for (const std::size_t toasts : {5u, 6u})
+        {
+            snapshot.voice.state = discord::VoiceState::connected;
+            app->update({}, 0.25f, feedback);
+            assert(g_toasts.size() == toasts);
+            snapshot.voice.state = discord::VoiceState::error;
+            app->update({}, 0.25f, feedback);
+        }
+        snapshot = saved;
+    }
+
+    // Rows read blocks, then warnings, then the rest in their usual order.
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::signing_in;
+        snapshot.health = all_ok;
+        snapshot.health.checks.push_back({"voice", discord::HealthStatus::warn, "", ""});
+        snapshot.health.checks.push_back({"clock", discord::HealthStatus::block, "", ""});
+        auto app = make_app();
+        app->update({}, 0.016f, feedback);
+        draw_app(*app);
+        const auto at = [&](const std::string &title) {
+            const auto found = std::find(g_drawn_texts.begin(), g_drawn_texts.end(), title);
+            assert(found != g_drawn_texts.end());
+            return found - g_drawn_texts.begin();
+        };
+        assert(at("Date and time") < at("Call audio") && at("Call audio") < at("Dcord core"));
+        assert(at("Dcord core") < at("Internet and Discord"));
+        snapshot = saved;
+    }
+
     // Back on both QR and phone-approval screens requests a fresh Discord QR.
     for (bool scanned : {false, true})
     {

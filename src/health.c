@@ -235,7 +235,7 @@ void health_start(void)
     pthread_mutex_unlock(&health_lock);
 }
 
-char *health_json(void)
+char *health_json(const char *voice_error)
 {
     struct health_check snapshot[HEALTH_CHECK_COUNT];
     pthread_mutex_lock(&health_lock);
@@ -251,14 +251,18 @@ char *health_json(void)
         !cJSON_AddNumberToObject(j, "finished_ms", (double)finished)) goto fail;
     cJSON *checks = cJSON_AddArrayToObject(j, "checks");
     if (!checks) goto fail;
-    for (int i = 0; i < HEALTH_CHECK_COUNT; ++i) {
+    // Startup is independent of the five worker probes and never blocks sign-in.
+    struct health_check voice = {"voice", voice_error && *voice_error ? "warn" : "ok",
+                                 voice_error ? voice_error : "", voice_error && *voice_error ? "restart" : ""};
+    for (int i = 0; i < HEALTH_CHECK_COUNT + (voice_error != NULL); ++i) {
+        const struct health_check *row = i < HEALTH_CHECK_COUNT ? &snapshot[i] : &voice;
         cJSON *c = cJSON_CreateObject();
         if (!c) goto fail;
         if (!cJSON_AddItemToArray(checks, c)) { cJSON_Delete(c); goto fail; }
-        if (!cJSON_AddStringToObject(c, "id", snapshot[i].id) ||
-            !cJSON_AddStringToObject(c, "status", snapshot[i].status) ||
-            !cJSON_AddStringToObject(c, "detail", snapshot[i].detail) ||
-            !cJSON_AddStringToObject(c, "fix", snapshot[i].fix)) goto fail;
+        if (!cJSON_AddStringToObject(c, "id", row->id) ||
+            !cJSON_AddStringToObject(c, "status", row->status) ||
+            !cJSON_AddStringToObject(c, "detail", row->detail) ||
+            !cJSON_AddStringToObject(c, "fix", row->fix)) goto fail;
     }
     char *out = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);

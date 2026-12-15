@@ -759,6 +759,7 @@ static char *voice_json(void)
     console_effective_snapshot(&console_user, &generation);
     cJSON_AddNumberToObject(o, "console_user", console_user);
     cJSON_AddNumberToObject(o, "console_generation", generation);
+    const int loaded = prefs_loaded(); // before the routes and prefs: never vouches for defaults
     vau_route_status speaker, microphone;
     vau_routes(&speaker, &microphone);
     const char *owner = speaker.effective;
@@ -841,6 +842,7 @@ static char *voice_json(void)
     snprintf(id, sizeof id, "%08x", (unsigned)dummy_id);
     cJSON_AddStringToObject(dummy, "id", dummy_exists ? id : "");
     cJSON_AddItemToObject(o, "prefs", prefs_json());
+    cJSON_AddBoolToObject(o, "prefs_loaded", loaded);
     cJSON_AddItemToObject(o, "bt", hs_state_json());
     cJSON *usb = cJSON_AddArrayToObject(o, "usb_devices");
     size_t capacity = usb_headset_devices(NULL, 0);
@@ -1145,7 +1147,7 @@ static void handle(int c, int local)
 
     if (health && (get || post)) {
         if (post) health_start();
-        reply_json(c, health_json());
+        reply_json(c, health_json(vau_start_error()));
     } else if (get && strcmp(path, "/api/state") == 0) {
         core_key_keep(); // the app polls this first; a reinstall may have taken its key file
         reply_json(c, status_json(keyed, keyed ? update_json() : NULL));
