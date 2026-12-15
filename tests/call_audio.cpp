@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Exercise call popup navigation and the preference requests it emits.
 #include "../app/src/screens/voice.cpp"
+#include <cstring>
 #include <cassert>
 #include <cstdio>
 
@@ -8,6 +9,8 @@ namespace screens
 {
 struct VoiceRoomTestAccess
 {
+    static bool pairing(const VoiceRoom &room) { return room.need_pair_; }
+    static bool replug(const VoiceRoom &room) { return room.need_replug_; }
     static bool waiting(const VoiceRoom &room) { return room.relay_wait_; }
     static bool pending(const VoiceRoom &room) { return room.relay_pending_; }
     static bool prompt(const VoiceRoom &room) { return room.relay_prompt_; }
@@ -232,6 +235,97 @@ int main()
         s.overlay_pick = {}; // the core finished with the last pick
         room.open("call");
         assert(!Relay::pending(room) && !Relay::waiting(room) && !Relay::uncertain(room));
+    }
+
+    // Setup is offered before starting, including encoder fallback to an unready backend.
+    {
+        auto share = [&] {
+            room.open("call");
+            move(hui::Direction::right); move(hui::Direction::right); move(hui::Direction::right);
+            requests.clear();
+        };
+        for (int method : {0, 1})
+        {
+            s.prefs.golive_method = method;
+            s.voice.encoder = method == 0 ? "failed" : "ok";
+            s.voice.backend = "wireless";
+            s.voice.broadcast = "off";
+            s.voice.paired = true; // legacy pairing does not make the dummy backend ready
+            share();
+            press(hui::Action::confirm);
+            assert(Relay::pairing(room) && requests.empty());
+            press(hui::Action::back);
+            assert(!Relay::pairing(room) && requests.empty() && !room.take_settings());
+            press(hui::Action::confirm);
+            press(hui::Action::confirm);
+            assert(!Relay::pairing(room) && requests.empty() && room.take_settings());
+            assert(!room.take_settings());
+            press(hui::Action::confirm);
+            press(hui::Action::north);
+            assert(!Relay::pairing(room) && requests.size() == 1);
+            assert(requests[0].kind == discord::Request::Kind::voice_broadcast && requests[0].on);
+
+            for (const char *why : {"ready", "ends", "starting", "live"})
+            {
+                share();
+                press(hui::Action::confirm);
+                assert(Relay::pairing(room));
+                if (!strcmp(why, "ends")) s.voice.state = discord::VoiceState::idle;
+                else if (!strcmp(why, "ready"))
+                {
+                    s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+                    s.voice.rp_use = "00000200";
+                }
+                else s.voice.broadcast = why; // started from the overlay
+                hui::InputFrame idle;
+                room.update(s, idle, 0.0f, feedback, requests);
+                assert(!Relay::pairing(room) && requests.empty());
+                s.voice.state = discord::VoiceState::connected;
+                s.voice.broadcast = "off";
+                s.voice.rp_dummy = {};
+                s.voice.rp_use.clear();
+            }
+            for (const char *state : {"starting", "live"})
+            {
+                s.voice.broadcast = state;
+                share(); press(hui::Action::confirm);
+                assert(!Relay::pairing(room) && requests.size() == 1 && !requests[0].on);
+            }
+            s.voice.broadcast = "off";
+        }
+        s.prefs.golive_method = 0;
+        for (const char *encoder : {"", "testing", "ok"})
+        {
+            s.voice.encoder = encoder;
+            share(); press(hui::Action::confirm);
+            assert(!Relay::pairing(room) && requests.size() == 1 && requests[0].on);
+        }
+        // A ready dummy avoids both cards; the old non-dummy replug question still works.
+        s.prefs.golive_method = 1;
+        s.voice.backend = "remote_play";
+        s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+        s.voice.rp_use = "00000200";
+        s.voice.replug = "replug";
+        share(); press(hui::Action::confirm);
+        assert(!Relay::pairing(room) && !Relay::replug(room) && requests.size() == 1 && requests[0].on);
+        s.prefs.golive_method = 0; // with Remote Play chosen, an unpaired dummy asks for setup first
+        s.voice.rp_dummy = {};
+        s.voice.rp_use.clear();
+        for (const char *replug : {"replug", "unknown"})
+        {
+            s.voice.replug = replug;
+            share(); press(hui::Action::confirm);
+            assert(Relay::replug(room) && !Relay::pairing(room) && requests.empty());
+            press(hui::Action::back);
+            assert(!Relay::replug(room) && requests.empty());
+            press(hui::Action::confirm); press(hui::Action::confirm);
+            assert(!Relay::replug(room) && requests.size() == 1 && requests[0].on);
+        }
+        s.prefs.golive_method = 0;
+        s.voice.encoder.clear();
+        s.voice.backend.clear();
+        s.voice.replug.clear();
+        requests.clear();
     }
 
     // R10-7: audio picker tracks focus by stable device identity across hotplug;

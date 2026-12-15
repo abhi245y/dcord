@@ -4,6 +4,7 @@
 #include "../app/src/screens/settings.cpp"
 #include "../app/src/discord/audio_devices.hpp"
 #include "../app/src/discord/audio_health.hpp"
+#include "../app/src/discord/golive_health.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -79,6 +80,54 @@ struct SettingsTestAccess
 
 int main()
 {
+    {
+        discord::Snapshot s;
+        for (int method : {0, 1})
+            for (const char *encoder : {"", "testing", "ok", "failed"})
+                for (bool ready : {false, true})
+                {
+                    s.prefs.golive_method = method;
+                    s.voice.encoder = encoder;
+                    s.voice.backend = ready ? "wireless" : "remote_play"; // the running stream never decides
+                    s.voice.rp_dummy = {};
+                    if (ready) s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+                    s.voice.rp_use = ready ? "00000200" : "";
+                    const bool wanted = method == 1 || s.voice.encoder == "failed";
+                    assert(discord::golive_remote_play_wanted(s) == wanted);
+                    assert(discord::golive_remote_play_ready(s) == ready);
+                    s.prefs_loaded = false;
+                    assert(discord::golive_health(s).empty());
+                    s.prefs_loaded = true;
+                    const auto rows = discord::golive_health(s);
+                    const bool known = method == 1 || s.voice.encoder == "ok" || s.voice.encoder == "failed";
+                    assert(rows.size() == (known ? 1u : 0u));
+                    if (!known) continue;
+                    assert(rows[0].id == "golive" && rows[0].fix.empty());
+                    const bool warn = wanted && !ready;
+                    assert(rows[0].status == (warn ? discord::HealthStatus::warn : discord::HealthStatus::ok));
+                    const std::string prefix = method == 1 ? "Remote Play isn't set up. "
+                                                          : "Go Live can't use this PS5's encoder. ";
+                    assert(rows[0].detail == (warn ? prefix + "Create the local user dcord-live-dummy." : ""));
+                }
+        s.prefs.golive_method = 1;
+        s.voice.rp_dummy = {};
+        s.voice.rp_dummy.id = "00000200";
+        s.voice.rp_use = "00000100";
+        assert(discord::golive_next_step(s) == "Create the local user dcord-live-dummy.");
+        s.voice.rp_dummy.exists = true;
+        assert(discord::golive_next_step(s) == "Activate dcord-live-dummy, then restart the PS5.");
+        s.voice.rp_dummy.activated = true;
+        assert(discord::golive_next_step(s) == "Pair dcord-live-dummy in Settings > Go Live.");
+        s.voice.rp_dummy.paired = true;
+        assert(discord::golive_next_step(s) == "Select dcord-live-dummy in Settings > Go Live > Pairing.");
+        s.voice.rp_use = "00000200";
+        assert(discord::golive_next_step(s).empty());
+        s.voice.rp_dummy.activated = false; // a pairing file can outlive the account ID
+        assert(discord::golive_next_step(s) == "Activate dcord-live-dummy, then restart the PS5.");
+        s.prefs.golive_method = 0;
+        s.voice.encoder.clear();
+        assert(discord::golive_next_step(s).empty());
+    }
     // These rows use only known startup/routes; settle time belongs to Shell.
     {
         using discord::AudioOutputStartup;
@@ -831,6 +880,15 @@ int main()
         assert(gl[3].title == "H.265 (experimental)" && !gl[3].on); // encoder H.265 defaults off
         assert(setting_help_entry("golive_method") && setting_help_entry("golive_pairing"));
     }
+    for (const char *encoder : {"", "ok", "failed"})
+    {
+        s.voice.encoder = encoder;
+        const auto gl = screens::rows_for(3, s, app, "test");
+        assert(gl.size() == (s.voice.encoder == "failed" ? 5u : 4u));
+        assert(!std::strcmp(gl[3].key, "golive_h265"));
+        if (gl.size() == 5) assert(gl[4].title == "Pairing" && gl[4].value == "No dummy user");
+    }
+    s.voice.encoder.clear();
     s.prefs.golive_method = 1;
     s.voice.rp_dummy = {true, false, false, false, false, "00000200"};
     {
@@ -855,7 +913,13 @@ int main()
                !std::strcmp(gl[4].help_id, "golive_pairing"));
     }
     s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+    s.voice.rp_use = "00000100";
+    assert(screens::rows_for(3, s, app, "test")[4].value == "Dummy paired");
+    s.voice.rp_use = "00000200";
     assert(screens::rows_for(3, s, app, "test")[4].value == "Paired (dummy)");
+    s.voice.rp_dummy.activated = false;
+    assert(screens::rows_for(3, s, app, "test")[4].value == "Needs activation");
+    s.voice.rp_use.clear();
     s.voice.rp_dummy = {};
     s.prefs.golive_method = 0;
     s.prefs.speaker = s.prefs.microphone = 2;

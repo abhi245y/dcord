@@ -12,6 +12,7 @@
 
 #include "app/concept.hpp"
 #include "discord/audio_health.hpp"
+#include "discord/golive_health.hpp"
 #include "screens/draw.hpp"
 #include "screens/chat.hpp"
 #include "screens/home.hpp"
@@ -380,7 +381,8 @@ class DiscordApp final : public app::Concept
         }
         const discord::Health health = system_health();
         const auto toast_warning = [](const discord::HealthCheck &row) {
-            return row.status == discord::HealthStatus::warn && row.id != "overlay" && row.id != "headset";
+            return row.status == discord::HealthStatus::warn &&
+                   row.id != "overlay" && row.id != "headset" && row.id != "golive";
         };
         if (!health_warning_shown_ &&
             (snapshot.connection == discord::Connection::connecting ||
@@ -990,6 +992,8 @@ class DiscordApp final : public app::Concept
             snapshot.health.valid, snapshot.core_error));
         const auto audio = discord::audio_health(snapshot, overlay_health_.settled(), headset_health_.settled());
         health.checks.insert(health.checks.end(), audio.begin(), audio.end());
+        const auto golive = discord::golive_health(snapshot);
+        health.checks.insert(health.checks.end(), golive.begin(), golive.end());
         // Problems first, or the new rows hide below the fold; the rest keep their order.
         std::stable_sort(health.checks.begin(), health.checks.end(), [](const auto &l, const auto &r) {
             const auto rank = [](discord::HealthStatus status) {

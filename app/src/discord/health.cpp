@@ -143,6 +143,8 @@ std::string health_check_title(const std::string &id)
         return "Overlay";
     if (id == "headset")
         return "Headset";
+    if (id == "golive")
+        return "Go Live";
     if (id == "checks")
         return "System checks";
     return id.empty() ? "System check" : id;

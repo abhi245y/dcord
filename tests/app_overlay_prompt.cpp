@@ -747,6 +747,37 @@ int main()
         snapshot = saved;
     }
 
+    for (int method : {0, 1})
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::ready;
+        snapshot.health = all_ok;
+        snapshot.prefs_loaded = true;
+        snapshot.prefs.golive_method = method;
+        snapshot.voice.encoder = "failed";
+        const auto detail = discord::golive_problem(snapshot);
+        auto app = make_app();
+        g_toasts.clear();
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.empty());
+        snapshot.connection = discord::Connection::signing_in;
+        app->update({}, 0.0f, feedback);
+        draw_app(*app);
+        assert(has_text("Go Live") && has_text(detail.c_str()));
+        assert(has_text("Some features may not work.") && has_text("Continue"));
+        acknowledge(*app);
+        draw_app(*app);
+        assert(!has_text("System check") && g_sign_in_drawn == 1);
+        snapshot.connection = discord::Connection::ready;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.empty());
+        snapshot.health.checks.push_back({"voice", discord::HealthStatus::warn, "Call audio could not start. Restart Dcord.", "restart"});
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 1 && g_toasts[0].body == "Call audio could not start. Restart Dcord.");
+        snapshot = saved;
+    }
+
     // Missing routes need the same uninterrupted problem; unknown/account changes reset time.
     {
         const auto saved = snapshot;

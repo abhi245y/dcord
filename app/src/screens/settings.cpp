@@ -18,6 +18,7 @@
 
 #include "core/save_file.hpp"
 #include "core/version.hpp"
+#include "discord/golive_health.hpp"
 #include "screens/style.hpp"
 
 namespace screens
@@ -227,24 +228,22 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             rows.push_back(toggle_row("H.265", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
         else
             rows.push_back(toggle_row("H.265 (experimental)", "", "golive_h265", s.prefs.golive_h265));
-        if (s.prefs.golive_method == 1)
+        if (s.prefs.golive_method == 1 || v.encoder == "failed")
         {
             const discord::RemotePlayDummy &d = v.rp_dummy;
-            const std::string val = d.paired && d.in_use     ? "Paired (dummy)"
-                                    : d.paired               ? "Dummy paired"
-                                    : d.exists && !d.activated ? "Needs activation"
-                                    : d.exists               ? "Not paired"
-                                                             : "No dummy user";
+            const bool ready = discord::golive_remote_play_ready(s);
+            // Activation before pairing: a pairing file can outlive the account ID.
+            const std::string val = ready          ? "Paired (dummy)"
+                                    : !d.exists    ? "No dummy user"
+                                    : !d.activated ? "Needs activation"
+                                    : d.paired     ? "Dummy paired"
+                                                   : "Not paired";
             const std::string desc =
-                d.paired && d.in_use
-                    ? "Remote Play runs as dcord-live-dummy; your controller stays yours."
-                    : d.paired
-                          ? "Select dcord-live-dummy for Go Live; otherwise the hardware encoder runs."
-                          : d.exists && !d.activated
-                                ? "Offline-activate dcord-live-dummy and reboot the PS5 before pairing."
-                                : d.exists
-                                      ? "Pair dcord-live-dummy to enable Remote Play fallback."
-                                      : "Create and offline-activate dcord-live-dummy; otherwise the hardware encoder runs.";
+                ready          ? "Remote Play runs as dcord-live-dummy; your controller stays yours."
+                : !d.exists    ? "Create and offline-activate dcord-live-dummy."
+                : !d.activated ? "Offline-activate dcord-live-dummy and reboot the PS5 before pairing."
+                : d.paired     ? "Select dcord-live-dummy for Go Live."
+                               : "Pair dcord-live-dummy to use Remote Play.";
             rows.push_back({Kind::value, "Pairing", desc, val, 0, false, false, Act::pair});
         }
         return rows;

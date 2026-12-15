@@ -329,6 +329,10 @@ int main(int argc, char **argv)
                                           "Call audio could not start. Restart Dcord.", "restart"});
         snapshot.prefs_loaded = true;
         snapshot.audio_output_startup = discord::AudioOutputStartup::failed;
+        snapshot.prefs.golive_method = 0;
+        snapshot.voice.encoder = "failed";
+        snapshot.voice.backend = "wireless";
+        snapshot.voice.rp_dummy = {};
         snapshot.prefs.speaker = 3;
         snapshot.voice.speaker = {3, "app", true};
         snapshot.prefs.microphone = 1;
@@ -520,6 +524,27 @@ int main(int argc, char **argv)
         {
             discord::sample_picture(snapshot, tour.capture()); // states only the input cannot reach
             render(tour.capture());
+            if (tour.capture() == "01-Dcord-voice-room")
+            {
+                const auto before_golive = snapshot;
+                snapshot.voice.backend = "wireless";
+                snapshot.voice.rp_dummy = {};
+                hui::InputFrame input;
+                input.connected = true;
+                input.nav = hui::Direction::right;
+                for (int press = 0; press < 3; ++press) shell.update(input, kDt);
+                input.nav = hui::Direction::none;
+                snapshot.prefs.golive_method = 1;
+                input.pressed = hui::action_bit(hui::Action::confirm);
+                shell.update(input, kDt);
+                render("01-Dcord-golive-setup");
+                input.pressed = hui::action_bit(hui::Action::back);
+                shell.update(input, kDt);
+                input.pressed = 0;
+                input.nav = hui::Direction::left;
+                for (int press = 0; press < 3; ++press) shell.update(input, kDt);
+                snapshot = before_golive;
+            }
             if (tour.capture() == "01-Dcord-settings-overlay-dropdown")
                 settings_dropdown_captured = true;
             tour.capture_done();
