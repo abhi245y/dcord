@@ -322,6 +322,30 @@ int main(int argc, char **argv)
         snapshot.health.checks[4].detail = "Dcord can't save to its data folder, so sign-in won't be remembered.";
         settle();
         render("00-system-check-warning");
+        // Every voice and audio warning at once; overlay and headset show after 10 s.
+        const discord::Snapshot before_audio = snapshot;
+        snapshot.health = ready.health;
+        snapshot.health.checks.push_back({"voice", discord::HealthStatus::warn,
+                                          "Call audio could not start. Restart Dcord.", "restart"});
+        snapshot.prefs_loaded = true;
+        snapshot.audio_output_startup = discord::AudioOutputStartup::failed;
+        snapshot.prefs.speaker = 3;
+        snapshot.voice.speaker = {3, "app", true};
+        snapshot.prefs.microphone = 1;
+        snapshot.overlay_state = "off";
+        snapshot.bt.state = "idle";
+        snapshot.bt.name.clear();
+        for (int frame = 0; frame < 11 * 60; ++frame)
+            shell.update(idle, kDt);
+        settle();
+        render("00-system-check-audio-warnings");
+        hui::InputFrame down = idle;
+        down.nav = hui::Direction::down;
+        for (int press = 0; press < 12; ++press)
+            shell.update(down, kDt);
+        settle();
+        render("00-system-check-audio-warnings-end");
+        snapshot = before_audio;
         snapshot.health = ready.health;
         snapshot.health.checks[3].status = discord::HealthStatus::block;
         snapshot.health.checks[3].detail = "Can't reach Discord. Check your network or DNS blocker.";

@@ -5,6 +5,7 @@
 #define health_json web_health_json
 #define http_request web_http_request
 #define vau_routes web_routes
+#define vau_start_error web_vau_start_error
 #define usb_headset_devices web_usb_devices
 #define ga_tv_app_ready web_ga_tv_app_ready
 #define hs_power web_hs_power
@@ -25,6 +26,7 @@
 #undef health_json
 #undef http_request
 #undef vau_routes
+#undef vau_start_error
 #undef usb_headset_devices
 #undef ga_tv_app_ready
 #undef hs_power
@@ -195,8 +197,10 @@ static void bluetooth_power(void)
 }
 static int health_starts, health_snapshots;
 void web_health_start(void) { ++health_starts; }
-char *web_health_json(void)
+const char *web_vau_start_error(void) { return "Call audio could not start. Restart Dcord."; }
+char *web_health_json(const char *voice_error)
 {
+    assert(voice_error == web_vau_start_error());
     ++health_snapshots;
     return strdup("{\"running\":true,\"finished_ms\":0,\"checks\":[]}");
 }
@@ -426,6 +430,7 @@ static void relay_api(const char *key)
     prefs_load(directory, 1);
     char *text = voice_json();
     cJSON *json = cJSON_Parse(text); free(text);
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "prefs_loaded")));
     cJSON *overlay = cJSON_GetObjectItemCaseSensitive(json, "overlay");
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(overlay, "relay")));
     assert(!cJSON_GetObjectItemCaseSensitive(overlay, "pick"));

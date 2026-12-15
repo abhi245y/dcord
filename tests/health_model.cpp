@@ -134,6 +134,10 @@ int main()
         assert(core.detail == "Install folder not found. Reinstall Dcord.");
     }
     assert(health_check_title("storage") == "Saving sign-in");
+    assert(health_check_title("voice") == "Call audio");
+    assert(health_check_title("sound") == "Sound in Dcord");
+    assert(health_check_title("overlay") == "Overlay");
+    assert(health_check_title("headset") == "Headset");
     assert(health_check_title("") == "System check");
     assert(health_check_title("future_check") == "future_check");
     health = parse_health(good);

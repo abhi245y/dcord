@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "app/concept.hpp"
+#include "discord/audio_health.hpp"
 #include "screens/draw.hpp"
 #include "screens/chat.hpp"
 #include "screens/home.hpp"
@@ -334,6 +335,8 @@ class DiscordApp final : public app::Concept
         {
             banners_.clear(); // the previous account's banners must not stay up while the keyboard closes
             health_required_ = false;
+            overlay_health_ = headset_health_ = {};
+            mic_warning_channel_.clear();
             system_from_ = Route::home;
             if (!chat_.reset_account())
                 return; // retry next frame, before accepting any new-account input
@@ -359,20 +362,38 @@ class DiscordApp final : public app::Concept
                          "You'll need to sign in again next time.", 7.0f);
         }
         const auto &snapshot = context_.snapshot;
+        overlay_health_.update(discord::audio_overlay_problem(snapshot), dt);
+        headset_health_.update(discord::audio_headset_problem(snapshot), dt);
+        // Only while connected: joining or failing still carries the last call's count.
+        const bool in_call = snapshot.voice.state == discord::VoiceState::connected &&
+                             !snapshot.voice.channel_id.empty();
+        if (!in_call || mic_warning_channel_ != snapshot.voice.channel_id)
+            mic_warning_channel_.clear();
+        if (in_call && mic_warning_channel_.empty() && snapshot.mic_input_failures >= 3 &&
+            !snapshot.voice.muted && !snapshot.voice.system_mute && !snapshot.voice.deafened)
+        {
+            mic_warning_channel_ = snapshot.voice.channel_id;
+            toasts_.push(hui::ui::StatusKind::warning, "Microphone not working",
+                         "Dcord could not open the microphone. Choose another input or restart Dcord.", 7.0f);
+        }
         const discord::Health health = system_health();
+        const auto toast_warning = [](const discord::HealthCheck &row) {
+            return row.status == discord::HealthStatus::warn && row.id != "overlay" && row.id != "headset";
+        };
         if (!health_warning_shown_ &&
             (snapshot.connection == discord::Connection::connecting ||
              snapshot.connection == discord::Connection::ready) &&
-            !discord::blocks(health) && !discord::checks_running(health) && discord::warns(health))
+            !discord::blocks(health) && !discord::checks_running(health) &&
+            std::any_of(health.checks.begin(), health.checks.end(), toast_warning))
         {
             health_warning_shown_ = true;
             auto warning = std::find_if(health.checks.begin(), health.checks.end(),
-                [](const discord::HealthCheck &row) {
-                    return row.status == discord::HealthStatus::warn && !row.detail.empty();
+                [&](const discord::HealthCheck &row) {
+                    return toast_warning(row) && !row.detail.empty();
                 });
             if (warning == health.checks.end())
                 warning = std::find_if(health.checks.begin(), health.checks.end(),
-                    [](const discord::HealthCheck &row) { return row.status == discord::HealthStatus::warn; });
+                    toast_warning);
             toasts_.push(hui::ui::StatusKind::warning, "Something may not work right.",
                          warning->detail.empty() ? discord::health_check_title(warning->id) : warning->detail, 7.0f);
         }
@@ -868,6 +889,20 @@ class DiscordApp final : public app::Concept
     bool health_acknowledged_ = false; // once per app run, including account switches
     bool health_required_ = false;
     bool health_warning_shown_ = false;
+    struct HealthSettle
+    {
+        std::string problem;
+        float seconds = 0.0f;
+        void update(const std::string &raw, float dt)
+        {
+            // A different problem must earn its own uninterrupted ten seconds.
+            seconds = raw.empty() || raw != problem ? 0.0f : seconds + std::max(0.0f, dt);
+            problem = raw;
+        }
+        bool settled() const { return !problem.empty() && seconds >= 10.0f; }
+    };
+    HealthSettle overlay_health_, headset_health_;
+    std::string mic_warning_channel_;
     Route system_from_ = Route::home;
     float system_idle_ = 0.0f; // seconds the system check has had no reason to stay
     hui::ui::ToastStack toasts_;
@@ -951,6 +986,15 @@ class DiscordApp final : public app::Concept
         // A state-level startup failure must remain visible even if /api/health answers.
         health.checks.insert(health.checks.begin(), discord::core_health_check(
             snapshot.health.valid, snapshot.core_error));
+        const auto audio = discord::audio_health(snapshot, overlay_health_.settled(), headset_health_.settled());
+        health.checks.insert(health.checks.end(), audio.begin(), audio.end());
+        // Problems first, or the new rows hide below the fold; the rest keep their order.
+        std::stable_sort(health.checks.begin(), health.checks.end(), [](const auto &l, const auto &r) {
+            const auto rank = [](discord::HealthStatus status) {
+                return status == discord::HealthStatus::block ? 0 : status == discord::HealthStatus::warn ? 1 : 2;
+            };
+            return rank(l.status) < rank(r.status);
+        });
         return health;
     }
 

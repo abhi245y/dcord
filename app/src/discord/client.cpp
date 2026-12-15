@@ -2113,6 +2113,7 @@ void Client::poll_voice()
                                                   clamp_num<std::int64_t>(num(u, "since", 0.0), 0),
                                                   flag(u, "dummy", false)});
         }
+        snapshot_.prefs_loaded = flag(v, "prefs_loaded", false);
         if (v.contains("prefs") && v["prefs"].is_object())
         {
             const json &p = v["prefs"];

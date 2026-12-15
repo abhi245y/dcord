@@ -75,6 +75,8 @@ int vau_loopback(uint32_t addr_be);
 
 // Opens 127.0.0.1:9042 and starts the 20 ms engine thread. Once, at startup.
 void vau_init(void);
+// NULL until startup completes, empty on success, otherwise a restart warning.
+const char *vau_start_error(void);
 
 // Guards the libdave session against the engine. voice.c holds it around every session call.
 void vau_lock(void);

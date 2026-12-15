@@ -135,6 +135,14 @@ std::string health_check_title(const std::string &id)
         return "Internet and Discord";
     if (id == "storage")
         return "Saving sign-in";
+    if (id == "voice")
+        return "Call audio";
+    if (id == "sound")
+        return "Sound in Dcord";
+    if (id == "overlay")
+        return "Overlay";
+    if (id == "headset")
+        return "Headset";
     if (id == "checks")
         return "System checks";
     return id.empty() ? "System check" : id;
