@@ -3,6 +3,8 @@
 // strings, %-decoding, the image proxy's allowlist, the REST reply wrapper and the core key.
 #define health_start web_health_start
 #define bc_encoder_check_again web_encoder_check_again
+#define bc_encoder_h265_enable web_encoder_h265_enable
+#define bc_encoder_h265_state web_encoder_h265_state
 #define health_json web_health_json
 #define http_request web_http_request
 #define vau_routes web_routes
@@ -25,6 +27,8 @@
 #include "../src/web.c"
 #undef health_start
 #undef bc_encoder_check_again
+#undef bc_encoder_h265_enable
+#undef bc_encoder_h265_state
 #undef health_json
 #undef http_request
 #undef vau_routes
@@ -199,6 +203,14 @@ static void bluetooth_power(void)
 }
 static int health_starts, health_snapshots;
 void web_health_start(void) { ++health_starts; }
+static int h265_enable_calls, h265_enable_value;
+static const char *h265_state = "";
+int web_encoder_h265_enable(int value)
+{
+    ++h265_enable_calls;
+    return value && h265_enable_value;
+}
+const char *web_encoder_h265_state(void) { return h265_state; }
 static int encoder_checks;
 void web_encoder_check_again(void) { ++encoder_checks; }
 const char *web_vau_start_error(void) { return "Call audio could not start. Restart Dcord."; }
@@ -331,6 +343,40 @@ static void usb_inventory_json(void)
         cJSON_Delete(o);
     }
     usb_count = 0;
+}
+
+static void h265_prefs_api(void)
+{
+    char directory[] = "/tmp/web-h265-prefs-XXXXXX";
+    assert(mkdtemp(directory));
+    prefs_load(directory, 1);
+    prefs_set("golive_h265", 0);
+    const char *bodies[] = {"{\"golive_h265\":1}", "{\"golive_h265\":1}",
+                            "{\"golive_h265\":0}", "{\"golive_h265\":1,\"bogus\":1}"};
+    for (int i = 0; i < 4; ++i) {
+        h265_enable_value = i == 1;
+        int before = h265_enable_calls;
+        int sv[2]; assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        api_prefs(sv[0], bodies[i]);
+        char response[1024]; ssize_t n = read(sv[1], response, sizeof response - 1);
+        assert(n > 0); response[n] = 0;
+        assert(strstr(response, i == 3 ? "400 Bad Request" : "202 Accepted"));
+        assert(h265_enable_calls == before + (i != 3));
+        assert(prefs_get("golive_h265") == (i == 1));
+        close(sv[0]); close(sv[1]);
+    }
+    const char *states[] = {"", "ok", "testing", "refused", "unknown", "stuck", "busy", "unavailable"};
+    for (unsigned i = 0; i < sizeof states / sizeof *states; ++i) {
+        h265_state = states[i];
+        char *body = voice_json(); cJSON *o = cJSON_Parse(body); free(body);
+        assert(o);
+        cJSON *bc = cJSON_GetObjectItemCaseSensitive(o, "broadcast");
+        assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "encoder_h265")), states[i]));
+        cJSON_Delete(o);
+    }
+    h265_state = "";
+    char path[256]; snprintf(path, sizeof path, "%s/prefs-00000001", directory);
+    unlink(path); rmdir(directory);
 }
 
 static void usb_prefs_api(void)
@@ -1159,6 +1205,7 @@ int main(void)
     effective_owner_json();
     remoteplay_dummy_api();
     usb_prefs_api();
+    h265_prefs_api();
     assert(is_id("1165665327712063540") && !is_id("") && !is_id("12a") && !is_id("1/../2"));
     assert(!is_id("123456789012345678901234")); // 24 digits: longer than any snowflake
 

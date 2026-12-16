@@ -467,6 +467,7 @@ int main(void)
         log_flush(500);
         _exit(1);
     }
+    bc_encoder_init(DATA_DIR, CORE_VERSION);
 #ifdef __PROSPERO__
     // Before the app is served: a swap a power cut ended is finished first.
     update_set_rollback_ready(data_rollback_ready(migrated));
@@ -476,7 +477,6 @@ int main(void)
     capture_layouts_init(DATA_DIR "/capture-layouts.bin");
     BOOT_STEP("updater ready");
 #endif
-    bc_encoder_init(DATA_DIR, CORE_VERSION);
 #ifdef __PROSPERO__
     console_user_poll(); // before the first request: System check asks who is on screen
 #endif

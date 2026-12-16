@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "capture_layouts.h"
+#include "broadcast.h"
 
 #include <cJSON.h>
 #include <errno.h>
@@ -428,8 +429,7 @@ static void cache_hevc_ranges_locked(const cap_layout_profile *profiles, uint32_
 {
     hevc_range_count = 0;
     for (uint32_t i = 0; i < count && hevc_range_count < CAP_LAYOUTS_MAX_PROFILES; i++) {
-        if ((profiles[i].flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) ==
-            (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) {
+        if (profiles[i].flags & CAP_LAYOUT_HEVC) {
             hevc_ranges[hevc_range_count].fw_min = profiles[i].fw_min;
             hevc_ranges[hevc_range_count].fw_max = profiles[i].fw_max;
             hevc_range_count++;
@@ -553,12 +553,16 @@ void capture_layouts_init(const char *path)
     char tmp[300];
     if (snprintf(tmp, sizeof tmp, "%s.tmp", bin_file) < (int)sizeof tmp)
         unlink(tmp);
+    pthread_mutex_unlock(&mu);
+    if (bc_encoder_download_skip()) return;
+    pthread_mutex_lock(&mu);
     spawn_refresh_locked();
     pthread_mutex_unlock(&mu);
 }
 
 void capture_layouts_refresh_async(void)
 {
+    if (bc_encoder_download_skip()) return;
     pthread_mutex_lock(&mu);
     uint64_t now = mono_sec();
     int attempt_ready = (last_attempt_s == 0) || (now - last_attempt_s >= CAP_LAYOUTS_RETRY_TTL_S);

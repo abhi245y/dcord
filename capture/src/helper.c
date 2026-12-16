@@ -746,8 +746,8 @@ static void layouts_bin_load(void)
 static const cap_layout_profile *find_remote_profile(uint32_t fw, int h265)
 {
     if (!fw) return NULL;
-    uint32_t want = h265 ? (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED) : 0u;
-    uint32_t mask = h265 ? (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED) : CAP_LAYOUT_HEVC;
+    uint32_t want = h265 ? CAP_LAYOUT_HEVC : 0u;
+    uint32_t mask = CAP_LAYOUT_HEVC;
     for (uint32_t i = 0; i < remote_profile_count; i++)
         if ((remote_profiles[i].flags & mask) == want &&
             fw >= remote_profiles[i].fw_min && fw <= remote_profiles[i].fw_max)
@@ -1024,7 +1024,9 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             : build_config(record, cand_shift, *mode, req);
         size_t mode_off = prof ? (size_t)prof->output_mode_off : layout_mode_offset(cand_shift);
         if (prof && (prof->flags & CAP_LAYOUT_READ2) && !avcap.read2) {
+            if (!owned() || cancelled()) return -1;
             if (candidate + 1 < count) { cleanup(c); if (c->cleanup_failed) return -1; paused = 0; continue; }
+            if (req->h265 && all_refused) segment.error_flags = CAP_UNSUPPORTED;
             why(req->h265 ? CAP_HEVC_ERROR : "The console's encoder would not open.");
             return -1;
         }
@@ -1035,7 +1037,10 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             const int need_read2 = prof ? !!(prof->flags & CAP_LAYOUT_READ2) : 1;
             if ((!prof && !cap_hardware_h265(firmware_sdk)) || (need_read2 && !avcap.read2) ||
                 (mem_req_sz && (!avcap.reserve_memory || !avcap.free_memory))) {
+                if (!(need_read2 && !avcap.read2)) all_refused = 0;
+                if (!owned() || cancelled()) return -1;
                 if (candidate + 1 < count) { cleanup(c); if (c->cleanup_failed) return -1; paused = 0; continue; }
+                if (all_refused) segment.error_flags = CAP_UNSUPPORTED;
                 why(CAP_HEVC_ERROR); return -1;
             }
             if (mem_req_sz > 0) {
@@ -1047,6 +1052,8 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
                 int mrc = AVCALL(RESERVE_MEMORY, reserve_memory, request,
                                  record + mem_hdr5_off + 0x10, record + mem_hdr5_off + 0x30);
                 if (mrc) {
+                    all_refused = 0; // Reservation failure does not prove layout refusal.
+                    if (!owned() || cancelled()) return -1;
                     if (candidate + 1 < count) { cleanup(c); if (c->cleanup_failed) return -1; paused = 0; continue; }
                     why(CAP_HEVC_ERROR); return -1;
                 }
@@ -1162,7 +1169,6 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             }
         }
 next_candidate:
-        if (req->h265 && candidate + 1 >= count) { why(CAP_HEVC_ERROR); return -1; }
         if ((uint32_t)rc == CAPTURE_STUCK) {
             log_line("encoder answers 0xffffffff: capture path stuck, only a console restart frees it");
             segment.error_flags = CAP_STUCK;
@@ -1179,7 +1185,7 @@ next_candidate:
         paused = 0;
     }
     // Only natural exhaustion proves refusal; bounds, display and cancellation stay unknown.
-    if (candidate == count && all_refused && !req->h265 && firmware_sdk &&
+    if (candidate == count && all_refused && firmware_sdk &&
         !cancelled() && !atomic_load(&revoked) && !atomic_load(&refused) &&
         !segment.paused_display && now_ms() < c->startup_deadline && !segment.error_flags)
         segment.error_flags = CAP_UNSUPPORTED;
@@ -1247,7 +1253,9 @@ static enum session_end capture_session(const struct start_req *req,
     uint32_t mode = 0;
     if (resolve_api()) { why(req->h265 ? CAP_HEVC_ERROR : "Capture could not start."); goto done; }
     if (open_layout(&c, req, paused, annexb, &annexb_len, &mode)) {
-        if (req->h265 && !cancelled()) snprintf(segment.why, sizeof segment.why, "%s", CAP_HEVC_ERROR);
+        if (req->h265 && !cancelled() && !(segment.error_flags & CAP_STUCK) &&
+            strcmp(segment.why, "The console's encoder is busy. Try again."))
+            snprintf(segment.why, sizeof segment.why, "%s", CAP_HEVC_ERROR);
         goto done;
     }
     if (!req->h265 && capture_h264_timing(annexb, &annexb_len, sizeof annexb, req->fps)) {

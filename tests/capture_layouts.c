@@ -19,6 +19,8 @@ int http_get_url(const char *url, int (*allowed)(const char *host), unsigned lon
     (void)url; (void)allowed; (void)limit; (void)sink; (void)user;
     return -1;
 }
+static int skip_download;
+int bc_encoder_download_skip(void) { return skip_download; }
 void log_printf(const char *fmt, ...) { (void)fmt; }
 
 // Reference legacy build_config() for byte-for-byte equivalence checks against capture/layouts.json.
@@ -182,7 +184,7 @@ int main(void)
     for (unsigned i = 0; i < sizeof hevc_min / sizeof *hevc_min; i++) {
         const cap_layout_profile *p = find_fw(profiles, count, hevc_min[i].fw, 1);
         assert(p != NULL);
-        assert((p->flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) == (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED));
+        assert((p->flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) == CAP_LAYOUT_HEVC);
         assert(((p->flags & CAP_LAYOUT_READ2) != 0) == hevc_min[i].read2);
         assert(p->read_desc_size == hevc_min[i].desc && p->mem_req_size == 0);
         uint8_t got[CAP_RECORD_CAPACITY], want[CAP_RECORD_CAPACITY];
@@ -273,6 +275,11 @@ int main(void)
     mock_calls = 0;
     mock_fail = 0;
     capture_layouts_set_test_hooks(bin_path, "https://raw.githubusercontent.com/abhi245y/dcord/main/capture/layouts.json", mock_fetch);
+    skip_download = 1;
+    capture_layouts_init(bin_path);
+    capture_layouts_refresh_async();
+    assert(mock_calls == 0);
+    skip_download = 0;
     assert(capture_layouts_sync_now() == 0);
     assert(mock_calls == 1);
     assert(capture_layouts_has_hevc(0x04030000u) == 1);

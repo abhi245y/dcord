@@ -1084,6 +1084,7 @@ static void busy_cases(void)
                 assert(!opened_by_discovery && opened_shift == 0);
             } else if (outcome == 1 || outcome == 3) {
                 assert(rc && !strcmp(segment.why, "The console's encoder is busy. Try again."));
+                assert(!(segment.error_flags & CAP_UNSUPPORTED));
                 assert(layout_attempts == 1 && sessions == 1 && !calls[START]);
                 if (outcome == 1) {
                     assert(busy_elapsed >= OPEN_BUSY_MS && busy_elapsed < OPEN_BUSY_MS + busy_step_ms + 100);
@@ -1113,6 +1114,19 @@ static void busy_cases(void)
     uint32_t mode = 0; uint8_t annexb[512]; size_t length = 0;
     assert(open_layout(&c, &profile, 0, annexb, &length, &mode));
     assert(layout_attempts == 1 && sessions == 1 && !strcmp(segment.why, "The console's encoder is busy. Try again."));
+    cleanup(&c); assert(!c.cleanup_failed);
+    // Built-in FW13 HEVC contention stays busy after the full retry window.
+    scenario = OK; reset_fake(); profile = profiles[0]; profile.h265 = 1;
+    firmware_sdk = 0x13000009u;
+    net_fd = -1; net_dead = stop_requested = key_requested = quit = 0; inbox_len = 0;
+    memset(&segment, 0, sizeof segment);
+    busy_for_ms = 100000; busy_step_ms = 200;
+    c = (struct capture){.startup_deadline = now_ms() + 20000};
+    assert(open_layout(&c, &profile, 0, annexb, &length, &mode));
+    assert(now_ms() - busy_started_ms >= OPEN_BUSY_MS);
+    assert(layout_attempts == 1 && sessions == 1 && !calls[START]);
+    assert(!strcmp(segment.why, "The console's encoder is busy. Try again."));
+    assert(!(segment.error_flags & CAP_UNSUPPORTED));
     cleanup(&c); assert(!c.cleanup_failed);
     scenario = OK; reset_fake();
 }
@@ -1274,6 +1288,8 @@ static void hevc_cases(void)
         assert(calls[RESERVE_MEMORY] == 1 && calls[FREE_MEMORY] == 1 && !calls[READ_VIDEO]);
         assert(attempted_count == 1 && attempted_shifts[0] == 0);
         if (!i) assert(!rc && seen.keys == seen.videos && seen.videos >= 8 && seen.headers_len == 18);
+        else if (i == 1) assert(rc && seen.error_flags == CAP_STUCK &&
+                                !strcmp(seen.error, "The console's encoder would not open.")); // jammed: not H.265's fault
         else if (i < 4) assert(rc && !strcmp(seen.error, CAP_HEVC_ERROR));
         else if (i >= 5 && i <= 7) assert(!rc);
         else assert(rc);
@@ -1297,6 +1313,7 @@ static void hevc_cases(void)
         if (failure == 4) { cleanup_function = FREE_MEMORY; cleanup_error = -1; }
         struct seen seen; int rc; run_helper(&profile, &seen, &rc, 1, 1);
         assert(rc && seen.states[CAP_ERROR] && !calls[READ_VIDEO]);
+        assert(!!(seen.error_flags & CAP_UNSUPPORTED) == (failure == 0));
         assert(calls[FREE_MEMORY] == (unsigned)(failure == 4));
         if (failure < 4) assert(!calls[OPEN_VIDEO] && !strcmp(seen.error, CAP_HEVC_ERROR));
         else assert(calls[TERMINATE] == 1);
@@ -1317,7 +1334,7 @@ static void hevc_cases(void)
         memset(&rp, 0, sizeof rp);
         snprintf(rp.id, sizeof rp.id, "fw-1200-hevc");
         rp.fw_min = 0x12000000u; rp.fw_max = 0x1200ffffu;
-        rp.flags = CAP_LAYOUT_VERIFIED | CAP_LAYOUT_HEVC;
+        rp.flags = CAP_LAYOUT_HEVC;
         rp.config_size = 0x230u; rp.read_desc_size = 0x58u; rp.headers_size = 0x1a8u;
         rp.headers_offsets[0] = 0x120u; rp.headers_offsets[1] = 0x10u; rp.headers_offsets[2] = 0x98u;
         rp.selector_off = 0x18u; rp.fps_flag_off = 0x1cu; rp.fps_x10_off = 0x84u; rp.output_mode_off = 0x218u;
@@ -1349,6 +1366,18 @@ static void hevc_cases(void)
         assert(using_remote_profile == 1 && calls[RESERVE_MEMORY] == 1 && calls[FREE_MEMORY] == 1);
         assert(calls[READ_VIDEO] >= 8 && !calls[READ_VIDEO2]);
 
+        // A reservation failure followed by a missing ReadVideo2 export stays inconclusive.
+        rp.fw_min = 0x13000000u; rp.fw_max = 0x1300ffffu;
+        assert(cap_layout_pack_file(wire, sizeof wire, &rp, 1, &wlen) == 0);
+        f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f && fwrite(wire, 1, wlen, f) == wlen && fclose(f) == 0);
+        reset_fake(); scenario = OK; profile = profiles[0]; profile.h265 = 1;
+        firmware_sdk = 0x13000000u;
+        fake_reserve_req_size = 0x80u; reserve_result = -1; avcap.read2 = NULL;
+        run_helper(&profile, &seen, &rc, 1, 1);
+        assert(rc && seen.states[CAP_ERROR] && !(seen.error_flags & CAP_UNSUPPORTED));
+        assert(calls[RESERVE_MEMORY] == 1 && !calls[FREE_MEMORY] && !calls[OPEN_VIDEO]);
+
         fake_open_custom = 0; fake_reserve_req_size = 0; using_remote_profile = 0;
         unlink(LAYOUTS_BIN_PATH);
     }
@@ -1358,7 +1387,7 @@ static void hevc_cases(void)
 // Flags are facts, never inferred from the user-facing error sentence.
 static void encoder_fact_cases(void)
 {
-    for (int test = 0; test < 16; test++) {
+    for (int test = 0; test < 19; test++) {
         reset_fake(); scenario = OK; profile = profiles[0]; net_fd = -1;
         net_dead = stop_requested = quit = 0; inbox_len = 0;
         memset(&segment, 0, sizeof segment);
@@ -1381,12 +1410,19 @@ static void encoder_fact_cases(void)
         if (test == 13) scenario = RA_LIST_FAIL;
         if (test == 14) scenario = RA_RUNNING_FAIL;
         if (test == 15) scenario = CALLBACK_FAIL;
+        if (test >= 16) {
+            profile.h265 = 1;
+            if (test == 16) test_refuse = 1;
+            if (test == 17) open_result = (int32_t)CAPTURE_STUCK;
+            if (test == 18) { open_result = (int32_t)OPEN_BUSY; busy_step_ms = 2000; }
+        }
         assert(open_layout(&c, &profile, 0, annexb, &length, &mode));
         if (test == 9) assert(calls[OPEN_VIDEO] == 1 && attempted_count == 1);
-        if (test == 0 || test == 11) assert(segment.error_flags == CAP_UNSUPPORTED);
-        else if (test == 9) assert(segment.error_flags == CAP_STUCK);
+        if (test == 0 || test == 8 || test == 11 || test == 16) assert(segment.error_flags == CAP_UNSUPPORTED);
+        else if (test == 9 || test == 17) assert(segment.error_flags == CAP_STUCK);
         else assert(!segment.error_flags);
         if (test == 0) assert(!calls[OPEN_VIDEO] && layout_attempts == sizeof layout_shifts / sizeof *layout_shifts);
+        if (test == 18) assert(!strcmp(segment.why, "The console's encoder is busy. Try again."));
         cleanup(&c);
     }
     reset_fake(); scenario = OK; profile = profiles[0]; test_refuse = 1;

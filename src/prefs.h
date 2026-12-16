@@ -17,6 +17,7 @@ void prefs_load(const char *data_dir, int32_t user);
 int prefs_loaded(void); // 0 until a console user's settings were loaded: values are the defaults
 int prefs_get(const char *key);                  // the default when never set
 int prefs_set(const char *key, int value);       // 0 when known and in range; saved at once
+int prefs_valid(const char *key, int value);
 // Validate every entry before changing or saving any. Returns 0 on success,
 // -1 on invalid key/range, -2 when preferences are not loaded or save failed.
 int prefs_set_many(const pref_update *updates, size_t count);

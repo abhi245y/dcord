@@ -140,6 +140,21 @@ static void files(void)
     assert(!encoder_check_load(&loaded, path) && !loaded.stuck_current && !loaded.manual);
     assert(!loaded.manual && encoder_check_again(&loaded));
 
+    // Independent codec records retain only their own firmware picture.
+    encoder_check h264 = fresh(1, 2), h265 = fresh(1, 2);
+    encoder_check_result(&h265, ENCODER_OK, 200);
+    assert(h264.state == ENCODER_NONE && h265.state == ENCODER_WORKS);
+    assert(!encoder_check_save(&h265, path));
+    encoder_check next = fresh(1, 99);
+    assert(!encoder_check_load(&next, path) && next.state == ENCODER_WORKS);
+    next = fresh(2, 99);
+    assert(!encoder_check_load(&next, path) && next.state == ENCODER_NONE);
+    h265 = fresh(1, 2); // A refused H.265 trial clears proof, without failed persistence.
+    assert(!encoder_check_save(&h265, path));
+    next = fresh(1, 2);
+    assert(!encoder_check_load(&next, path) && next.state == ENCODER_NONE && !next.refusals);
+    assert(h264.state == ENCODER_NONE);
+
     put(path, "encoder-check 1 1 2 2 2 1\n");
     loaded = fresh(1, 2);
     (void)encoder_check_load(&loaded, path);

@@ -41,7 +41,7 @@ inline std::vector<HealthCheck> golive_health(const Snapshot &s)
     if (s.prefs.golive_method == 0)
     {
         const auto &state = s.voice.encoder;
-        if (state == "testing")
+        if (state == "testing" || s.voice.encoder_h265 == "testing")
             return {{"golive", HealthStatus::running, "Testing the encoder. This takes a few seconds.", ""}};
         if (state == "refused")
             return {{"golive", HealthStatus::warn, s.voice.active() ? "The encoder didn't work this time. Leave the call, then check again in 10 minutes."
@@ -52,6 +52,8 @@ inline std::vector<HealthCheck> golive_health(const Snapshot &s)
             return {{"golive", HealthStatus::info, s.voice.active() ? "Not tested yet. Leave the call, then press Check again."
                                                        : "Not tested yet. Press Check again.", ""}};
     }
+    if (s.prefs.golive_method == 0 && s.voice.encoder == "ok" && s.voice.encoder_h265 == "refused")
+        return {{"golive", HealthStatus::ok, "Go Live uses H.264. H.265 didn't work on this firmware.", ""}};
     auto problem = golive_problem(s);
     const bool warn = !problem.empty();
     if (s.prefs.golive_method == 0 && s.voice.encoder_failed && golive_remote_play_ready(s))

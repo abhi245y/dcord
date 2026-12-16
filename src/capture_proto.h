@@ -52,7 +52,7 @@ static inline int cap_gap_bucket(long long gap_us, long long period_us)
 
 #define CAP_VERSION 1u
 #define CAP_TOKEN_BYTES 16
-#define CAP_HEVC_ERROR "H.265 failed on the hardware encoder; turn it off in Settings"
+#define CAP_HEVC_ERROR "H.265 didn't work. Try again, or turn it off in Settings."
 
 // Only the measured FW13 full configuration is allowed. Ignore SDK patch bits.
 static inline int cap_hardware_h265(uint32_t firmware)

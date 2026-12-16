@@ -80,6 +80,47 @@ struct SettingsTestAccess
 
 int main()
 {
+    {
+        discord::Snapshot s;
+        hui::Settings app;
+        s.prefs_loaded = true;
+        s.voice.encoder_present = true;
+        s.voice.encoder = "ok";
+        const std::pair<const char *, const char *> states[] = {
+            {"testing", "Testing H.265. This takes a few seconds."},
+            {"refused", "H.265 didn't work on this firmware. Go Live uses H.264."},
+            {"unknown", "H.265 couldn't be tested. Try again."},
+            {"busy", ""},
+            {"untested", "Not tested yet, so Go Live uses H.264. Turn it off and on to test it."},
+            {"unavailable", "There's no H.265 support for this firmware yet. Go Live uses H.264."},
+            {"stuck", "The encoder is stuck. Restart the PS5."}, {"ok", ""}, {"", ""}};
+        for (const auto &[state, detail] : states) {
+            s.voice.encoder_h265 = state;
+            const auto rows = screens::rows_for(3, s, app, "test");
+            assert(rows[3].desc == detail);
+            assert(rows[3].on == (s.voice.encoder_h265 == "testing"));
+            assert(rows[3].help_id && *rows[3].help_id);
+            const auto health = discord::golive_health(s);
+            assert(health.size() == 1);
+            if (s.voice.encoder_h265 == "testing") assert(health[0].status == discord::HealthStatus::running);
+            if (s.voice.encoder_h265 == "refused") {
+                assert(health[0].status == discord::HealthStatus::ok);
+                assert(health[0].detail == "Go Live uses H.264. H.265 didn't work on this firmware.");
+            }
+        }
+    }
+    {
+        discord::Snapshot s;
+        hui::Settings app;
+        s.prefs_loaded = true;
+        s.voice.encoder_h265 = "busy";
+        s.voice.state = discord::VoiceState::connected;
+        s.voice.channel_id = "call";
+        assert(screens::rows_for(3, s, app, "test")[3].desc == "Leave the call to turn on H.265.");
+        s.voice.state = discord::VoiceState::idle;
+        s.voice.channel_id.clear();
+        assert(screens::rows_for(3, s, app, "test")[3].desc.empty());
+    }
     // Encoder advice follows call activity only for the encoder method.
     for (bool active : {false, true})
     {
@@ -990,10 +1031,9 @@ int main()
         assert(gl[3].desc.empty());
         const auto *hevc_help = setting_help_entry("golive_h265");
         assert(hevc_help && std::strstr(hevc_help->text, "Discord desktop app") &&
-               std::strstr(hevc_help->text, "supported firmwares") &&
+               std::strstr(hevc_help->text, "Turning it on tests it") &&
                std::strstr(hevc_help->text, "never loads") && std::strstr(hevc_help->text, "next stream") &&
-               std::strstr(hevc_help->text, "8-bit SDR") &&
-               std::strstr(hevc_help->text, "other firmware uses H.264"));
+               std::strstr(hevc_help->text, "it stays off and Go Live uses H.264"));
         assert(gl[3].kind == screens::Kind::toggle && gl[3].act == screens::Act::pref);
         s.prefs.set("golive_rp_hevc", 0);
         assert(!screens::rows_for(3, s, app, "test")[3].on);

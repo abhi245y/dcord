@@ -310,6 +310,12 @@ static int save_snapshot(const char *path, const int values[COUNT])
     return 0;
 }
 
+int prefs_valid(const char *key, int value)
+{
+    pref *p = key ? find(key) : NULL;
+    return p && value >= p->min && value <= p->max;
+}
+
 int prefs_set_many(const pref_update *updates, size_t count)
 {
     if (!updates || count == 0)
