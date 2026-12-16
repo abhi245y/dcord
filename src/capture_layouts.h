@@ -14,6 +14,7 @@ typedef int (*capture_layouts_fetcher)(const char *url, char **out_body, size_t 
 void capture_layouts_init(const char *bin_path);
 void capture_layouts_refresh_async(void);
 int capture_layouts_sync_now(void);
+int capture_layouts_has_hevc(uint32_t fw);
 
 int capture_layouts_parse_json(const char *json, size_t len,
                                cap_layout_profile *out, uint32_t max_profiles,

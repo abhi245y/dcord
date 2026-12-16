@@ -319,7 +319,19 @@ int main(int argc, char **argv)
             settle();
         };
         step(hui::Direction::none, hui::action_bit(hui::Action::menu));
-        for (int i = 0; i < 8; ++i) step(hui::Direction::down); // About
+        for (int i = 0; i < 3; ++i) step(hui::Direction::down); // Go Live
+        step(hui::Direction::right);
+        for (int i = 0; i < 3; ++i) step(hui::Direction::down); // H.265
+        snapshot.prefs.golive_method = 0;
+        for (const char *state : {"refused", "testing"})
+        {
+            snapshot.voice.encoder_h265 = state;
+            settle();
+            render(std::string("00-settings-h265-") + state);
+        }
+        snapshot = ready;
+        step(hui::Direction::none, hui::action_bit(hui::Action::back)); // sections
+        for (int i = 0; i < 5; ++i) step(hui::Direction::down); // About
         step(hui::Direction::right);
         step(hui::Direction::down); // Updates
         step(hui::Direction::down); // System check

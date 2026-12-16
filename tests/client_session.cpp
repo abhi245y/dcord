@@ -529,6 +529,13 @@ int main()
     poll("ready", ",\"session\":3");
     assert(client.snapshot_.account == first + 7);
 
+    for (const char *state : {"", "ok", "testing", "refused", "unknown", "stuck", "busy", "unavailable", "untested", "future"})
+    {
+        const auto body = nlohmann::json{{"state", "idle"}, {"broadcast", {{"encoder_h265", state}}}}.dump();
+        exchange(body, 200, [&] { client.poll_voice(); });
+        assert(client.snapshot_.voice.encoder_h265 == (std::string(state) == "future" ? "" : state));
+    }
+
     // Encoder field presence differs from an old core; failure survives display-only testing.
     for (const char *encoder : {"", "testing", "refused", "stuck", "ok", "failed"})
     {

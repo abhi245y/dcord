@@ -2087,6 +2087,11 @@ void Client::poll_voice()
             voice.replug = text(v["broadcast"], "controller");
             voice.backend = text(v["broadcast"], "backend");
             voice.encoder = text(v["broadcast"], "encoder");
+            voice.encoder_h265 = text(v["broadcast"], "encoder_h265");
+            if (voice.encoder_h265 != "ok" && voice.encoder_h265 != "testing" &&
+                voice.encoder_h265 != "refused" && voice.encoder_h265 != "unknown" &&
+                voice.encoder_h265 != "stuck" && voice.encoder_h265 != "busy" &&
+                voice.encoder_h265 != "unavailable" && voice.encoder_h265 != "untested") voice.encoder_h265.clear();
             voice.encoder_present = v["broadcast"].contains("encoder") && v["broadcast"]["encoder"].is_string();
             voice.encoder_failed = flag(v["broadcast"], "encoder_failed", voice.encoder == "failed");
             if (voice.encoder != "ok" && voice.encoder != "failed" && voice.encoder != "testing" &&
@@ -2734,7 +2739,8 @@ void Client::handle(const Request &request)
     case Request::Kind::set_pref: {
         {
             std::lock_guard<std::mutex> lock(mutex_); // shown at once, not at the next poll
-            snapshot_.prefs.set(request.content, request.value);
+            if (request.content != "golive_h265")
+                snapshot_.prefs.set(request.content, request.value);
             publish();
         }
         const Reply reply = http(port_, "POST", "/api/prefs", json{{request.content, request.value}}.dump());

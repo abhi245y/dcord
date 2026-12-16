@@ -19,6 +19,8 @@ int http_get_url(const char *url, int (*allowed)(const char *host), unsigned lon
     (void)url; (void)allowed; (void)limit; (void)sink; (void)user;
     return -1;
 }
+static int skip_download;
+int bc_encoder_download_skip(void) { return skip_download; }
 void log_printf(const char *fmt, ...) { (void)fmt; }
 
 // Reference legacy build_config() for byte-for-byte equivalence checks against capture/layouts.json.
@@ -88,10 +90,12 @@ static char *read_entire_file(const char *path, size_t *out_len)
     return buf;
 }
 
-static const cap_layout_profile *find_fw(const cap_layout_profile *ps, uint32_t n, uint32_t fw)
+static const cap_layout_profile *find_fw(const cap_layout_profile *ps, uint32_t n, uint32_t fw, int hevc)
 {
+    uint32_t want = hevc ? CAP_LAYOUT_HEVC : 0u;
     for (uint32_t i = 0; i < n; i++)
-        if (fw >= ps[i].fw_min && fw <= ps[i].fw_max) return &ps[i];
+        if ((ps[i].flags & CAP_LAYOUT_HEVC) == want && fw >= ps[i].fw_min && fw <= ps[i].fw_max)
+            return &ps[i];
     return NULL;
 }
 
@@ -132,7 +136,7 @@ int main(void)
         {0x13400000u,  0x08, 0x70, 0},
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
-        const cap_layout_profile *p = find_fw(profiles, count, cases[i].fw);
+        const cap_layout_profile *p = find_fw(profiles, count, cases[i].fw, 0);
         assert(p != NULL);
         assert(p->read_desc_size == cases[i].desc);
         assert(((p->flags & CAP_LAYOUT_VERIFIED) != 0) == cases[i].verified);
@@ -141,6 +145,57 @@ int main(void)
         size_t want_sz = ref_build_config(want, cases[i].shift, 0x30, 4, 1, 15000000u, 60);
         assert(got_sz == want_sz);
         assert(memcmp(got, want, CAP_RECORD_CAPACITY) == 0);
+    }
+
+    // 1b. Validate fw-1300-hevc in capture/layouts.json against the exact FW13 HEVC record
+    //     at both 720p (selector=3 -> 0x40000) and 1080p (selector=4 -> 0x60000).
+    const cap_layout_profile *hevc13 = find_fw(profiles, count, 0x13000040u, 1);
+    assert(hevc13 != NULL);
+    assert((hevc13->flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED | CAP_LAYOUT_READ2)) ==
+           (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED | CAP_LAYOUT_READ2));
+    assert(hevc13->read_desc_size == 0x88u);
+    assert(hevc13->mem_req_size == 0x90u && hevc13->mem_hdr2_size == 0x58u && hevc13->mem_hdr5_off == 0x198u);
+    assert(hevc13->headers_offsets[0] == 0x120u && hevc13->headers_offsets[1] == 0x10u && hevc13->headers_offsets[2] == 0x98u);
+    for (uint32_t sel = 3; sel <= 4; sel++) {
+        uint8_t got[CAP_RECORD_CAPACITY], want[CAP_RECORD_CAPACITY];
+        size_t got_sz = cap_layout_build_record(got, sizeof got, hevc13, 0x30, sel, 1, 15000000u, 60);
+        size_t want_sz = ref_build_config(want, 0, 0x30, sel, 1, 15000000u, 60);
+        ref_put32(want, 0x24, 1);
+        ref_put32(want, 0x44, 1); ref_put32(want, 0x48, 1); want[0x58] = 1;
+        ref_put32(want, 0x5c, 9); ref_put64(want, 0x60, 0x18); want[0x68] = 1;
+        ref_put32(want, 0x98, 1); ref_put32(want, 0xd4, 35); ref_put32(want, 0xd8, 0x33);
+        want[0x108] = 1; ref_put32(want, 0x10c, sel == 4 ? 0x60000u : 0x40000u);
+        want[0x128] = 1; ref_put32(want, 0x12c, 0x19); ref_put64(want, 0x188, 0x10);
+        want[0x190] = 1; ref_put32(want, 0x194, 1);
+        memset(want + 0x220, 0xff, 0x80);
+        ref_put64(want, 0x2b8, 0x10); ref_put32(want, 0x2c0, 1); ref_put32(want, 0x2c4, 0x6e);
+        assert(got_sz == want_sz);
+        assert(memcmp(got, want, CAP_RECORD_CAPACITY) == 0);
+    }
+
+    // 1c. Validate Minimal HEVC profiles (4.03, 9.60, 10.20, 11.40/12.40, 13.60) and 8-bit HEVC QP cap (24/28).
+    static const struct { uint32_t fw; int shift; uint16_t desc; int read2; } hevc_min[] = {
+        {0x04030000u, -0xb0, 0x58, 0},
+        {0x09600000u, -0x20, 0x88, 1},
+        {0x10200000u, -0x18, 0x88, 1},
+        {0x12400000u,  0x00, 0x88, 1},
+        {0x13600000u,  0x08, 0x88, 1},
+    };
+    for (unsigned i = 0; i < sizeof hevc_min / sizeof *hevc_min; i++) {
+        const cap_layout_profile *p = find_fw(profiles, count, hevc_min[i].fw, 1);
+        assert(p != NULL);
+        assert((p->flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) == CAP_LAYOUT_HEVC);
+        assert(((p->flags & CAP_LAYOUT_READ2) != 0) == hevc_min[i].read2);
+        assert(p->read_desc_size == hevc_min[i].desc && p->mem_req_size == 0);
+        uint8_t got[CAP_RECORD_CAPACITY], want[CAP_RECORD_CAPACITY];
+        size_t got_sz = cap_layout_build_record(got, sizeof got, p, 0x30, 4, 1, 25000000u, 60);
+        size_t want_sz = ref_build_config(want, hevc_min[i].shift, 0x30, 4, 1, 25000000u, 60);
+        ref_put32(want, 0x24, 1);
+        if (hevc_min[i].shift < 0 && hevc_min[i].shift != -0xb0) {
+            size_t qp_at = hevc_min[i].shift == -0x20 ? 0xac : 0xc4;
+            ref_put32(want, qp_at, 24); ref_put32(want, qp_at + 4, 28); // HEVC 8-bit SDR caps at QP 24/28
+        }
+        assert(got_sz == want_sz && memcmp(got, want, CAP_RECORD_CAPACITY) == 0);
     }
 
     // 2. Binary pack / unpack round-trip + CRC32 corruption & truncation rejection.
@@ -170,22 +225,28 @@ int main(void)
     assert(cap_layout_unpack_file(wire, wire_len - 1, unpacked, CAP_LAYOUTS_MAX_PROFILES, &ucount) != 0);
 
     // 3. Reject malformed JSON inputs: wrong schema, count mismatch, overlapping ranges, OOB offset.
-    const char *bad_schema = "{\"schema\":2,\"profiles\":[]}";
+    const char *bad_schema = "{\"schema\":99,\"profiles\":[]}";
     assert(capture_layouts_parse_json(bad_schema, strlen(bad_schema), profiles, CAP_LAYOUTS_MAX_PROFILES, &count) != 0);
-    const char *bad_count = "{\"schema\":1,\"count\":99,\"profiles\":[]}";
+    const char *bad_count = "{\"schema\":2,\"count\":99,\"profiles\":[]}";
     assert(capture_layouts_parse_json(bad_count, strlen(bad_count), profiles, CAP_LAYOUTS_MAX_PROFILES, &count) != 0);
     const char *oob =
-        "{\"schema\":1,\"profiles\":[{\"id\":\"oob\",\"fw_min\":\"0x04030000\",\"fw_max\":\"0x0403ffff\","
+        "{\"schema\":2,\"profiles\":[{\"id\":\"oob\",\"fw_min\":\"0x04030000\",\"fw_max\":\"0x0403ffff\","
         "\"config_size\":\"0x230\",\"read_desc_size\":\"0x58\",\"u64\":[[\"0x00\",\"0x230\"],[\"0x22c\",\"0x10\"]],"
         "\"fields\":{\"selector\":\"0x18\",\"fps_flag\":\"0x1c\",\"fps_x10\":\"0x84\",\"output_mode\":\"0x218\","
         "\"rate_mode\":\"bitrate\",\"bitrate_target\":\"0xa0\",\"bitrate_max\":\"0xa4\",\"bitrate_frame\":\"0xa8\"}}]}";
     assert(capture_layouts_parse_json(oob, strlen(oob), profiles, CAP_LAYOUTS_MAX_PROFILES, &count) != 0);
+    const char *bad_mem =
+        "{\"schema\":2,\"profiles\":[{\"id\":\"badmem\",\"codec\":\"hevc\",\"fw_min\":\"0x12000000\",\"fw_max\":\"0x1200ffff\","
+        "\"config_size\":\"0x230\",\"read_desc_size\":\"0x58\",\"mem_reserve\":{\"req_size\":\"0x60\",\"hdr2_size\":\"0x48\",\"hdr5_off\":\"0xf8\"},"
+        "\"u64\":[[\"0x00\",\"0x230\"]],\"fields\":{\"selector\":\"0x18\",\"fps_flag\":\"0x1c\",\"fps_x10\":\"0x84\",\"output_mode\":\"0x218\","
+        "\"rate_mode\":\"bitrate\",\"bitrate_target\":\"0xa0\",\"bitrate_max\":\"0xa4\",\"bitrate_frame\":\"0xa8\"}}]}";
+    assert(capture_layouts_parse_json(bad_mem, strlen(bad_mem), profiles, CAP_LAYOUTS_MAX_PROFILES, &count) != 0);
     // Numbers are plain decimal or one 0x prefix and hex digits, nothing strtoull adds to that.
     static const char *const numbers[] = {"0x10", "16", "0x-1", "0x+10", "0x 10", "0x0x10", "0x", "10h", "-1", ""};
     for (unsigned i = 0; i < sizeof numbers / sizeof *numbers; i++) {
         char one[1024];
         snprintf(one, sizeof one,
-            "{\"schema\":1,\"profiles\":[{\"id\":\"n\",\"fw_min\":\"0x04030000\",\"fw_max\":\"0x0403ffff\","
+            "{\"schema\":2,\"profiles\":[{\"id\":\"n\",\"fw_min\":\"0x04030000\",\"fw_max\":\"0x0403ffff\","
             "\"config_size\":\"0x230\",\"read_desc_size\":\"0x58\",\"u64\":[[\"0x00\",\"0x230\"],[\"0x220\",\"%s\"]],"
             "\"fields\":{\"selector\":\"0x18\",\"fps_flag\":\"0x1c\",\"fps_x10\":\"0x84\",\"output_mode\":\"0x218\","
             "\"rate_mode\":\"bitrate\",\"bitrate_target\":\"0xa0\",\"bitrate_max\":\"0xa4\",\"bitrate_frame\":\"0xa8\"}}]}",
@@ -195,7 +256,7 @@ int main(void)
         if (!rc) assert(profiles[0].u64_writes[1].val == 16);
     }
     const char *overlap =
-        "{\"schema\":1,\"profiles\":["
+        "{\"schema\":2,\"profiles\":["
         "{\"id\":\"a\",\"fw_min\":\"0x04000000\",\"fw_max\":\"0x04050000\",\"config_size\":\"0x230\",\"read_desc_size\":\"0x58\","
         "\"u64\":[[\"0x00\",\"0x230\"]],\"fields\":{\"selector\":\"0x18\",\"fps_flag\":\"0x1c\",\"fps_x10\":\"0x84\",\"output_mode\":\"0x218\","
         "\"rate_mode\":\"bitrate\",\"bitrate_target\":\"0xa0\",\"bitrate_max\":\"0xa4\",\"bitrate_frame\":\"0xa8\"}},"
@@ -214,8 +275,20 @@ int main(void)
     mock_calls = 0;
     mock_fail = 0;
     capture_layouts_set_test_hooks(bin_path, "https://raw.githubusercontent.com/abhi245y/dcord/main/capture/layouts.json", mock_fetch);
+    skip_download = 1;
+    capture_layouts_init(bin_path);
+    capture_layouts_refresh_async();
+    assert(mock_calls == 0);
+    skip_download = 0;
     assert(capture_layouts_sync_now() == 0);
     assert(mock_calls == 1);
+    assert(capture_layouts_has_hevc(0x04030000u) == 1);
+    assert(capture_layouts_has_hevc(0x09600000u) == 1);
+    assert(capture_layouts_has_hevc(0x10200000u) == 1);
+    assert(capture_layouts_has_hevc(0x12400000u) == 1);
+    assert(capture_layouts_has_hevc(0x13000040u) == 1);
+    assert(capture_layouts_has_hevc(0x13600000u) == 1);
+    assert(capture_layouts_has_hevc(0x08600000u) == 0);
 
     size_t bin_len = 0;
     char *bin_data = read_entire_file(bin_path, &bin_len);

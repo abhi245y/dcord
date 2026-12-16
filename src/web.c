@@ -719,7 +719,8 @@ static void api_prefs(int c, const char *body)
     for (cJSON *k = valid ? in->child : NULL; valid && k; k = k->next) {
         valid = k->string && cJSON_IsNumber(k) &&
                 k->valuedouble >= (double)INT_MIN && k->valuedouble <= (double)INT_MAX &&
-                (double)(int)k->valuedouble == k->valuedouble;
+                (double)(int)k->valuedouble == k->valuedouble &&
+                prefs_valid(k->string, (int)k->valuedouble);
         count++;
     }
     int rc = -1;
@@ -729,12 +730,21 @@ static void api_prefs(int c, const char *body)
             rc = -2;
         } else {
             size_t i = 0;
+            int h265_request = -1;
             for (cJSON *k = in->child; k; k = k->next, i++) {
                 updates[i].key = k->string;
                 updates[i].value = (int)k->valuedouble;
+                if (prefs_loaded() && !strcmp(k->string, "golive_h265") &&
+                    (!updates[i].value || !prefs_get("golive_h265")))
+                {
+                    h265_request = updates[i].value;
+                    updates[i].value = 0;
+                }
             }
             rc = prefs_set_many(updates, count);
             free(updates);
+            if (rc == 0 && h265_request >= 0 && bc_encoder_h265_enable(h265_request))
+                rc = prefs_set("golive_h265", 1) == 0 ? 0 : -2;
         }
     }
     cJSON_Delete(in);
@@ -832,6 +842,7 @@ static char *voice_json(void)
     cJSON_AddStringToObject(bc, "pair_state", rp_pair_state());
     cJSON_AddStringToObject(bc, "pair_error", rp_pair_error());
     cJSON_AddStringToObject(bc, "encoder", bc_encoder_state());
+    cJSON_AddStringToObject(bc, "encoder_h265", bc_encoder_h265_state());
     cJSON_AddBoolToObject(bc, "encoder_failed", bc_encoder_failed());
     cJSON_AddStringToObject(bc, "controller", bc_controller());
     cJSON_AddStringToObject(bc, "notice", bc_notice());

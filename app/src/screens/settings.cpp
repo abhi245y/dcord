@@ -228,7 +228,18 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
         if (s.prefs.golive_method == 1)
             rows.push_back(toggle_row("H.265", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
         else
-            rows.push_back(toggle_row("H.265 (experimental)", "", "golive_h265", s.prefs.golive_h265));
+        {
+            const auto &state = v.encoder_h265;
+            const char *desc = state == "testing" ? "Testing H.265. This takes a few seconds."
+                : state == "refused" ? "H.265 didn't work on this firmware. Go Live uses H.264."
+                : state == "unknown" ? "H.265 couldn't be tested. Try again."
+                : state == "untested" ? "Not tested yet, so Go Live uses H.264. Turn it off and on to test it."
+                : state == "busy" && s.voice.active() ? "Leave the call to turn on H.265."
+                : state == "unavailable" ? "There's no H.265 support for this firmware yet. Go Live uses H.264."
+                : state == "stuck" ? "The encoder is stuck. Restart the PS5." : "";
+            rows.push_back(toggle_row("H.265 (experimental)", desc, "golive_h265",
+                                      s.prefs.golive_h265 || state == "testing"));
+        }
         if (discord::golive_remote_play_wanted(s))
         {
             const discord::RemotePlayDummy &d = v.rp_dummy;
@@ -436,7 +447,8 @@ std::vector<Row> rows_for(int section, const discord::Snapshot &s, const hui::Se
         const bool live = row.act == Act::bt_power || row.act == Act::bt_devices || row.act == Act::usb_devices ||
                           row.act == Act::pair || row.act == Act::update || row.act == Act::restore ||
                           row.act == Act::overlay_reload ||
-                          (row.key && (!std::strcmp(row.key, "overlay") || !std::strcmp(row.key, "golive_bitrate"))) ||
+                          (row.key && (!std::strcmp(row.key, "overlay") ||
+                                       !std::strcmp(row.key, "golive_bitrate") || !std::strcmp(row.key, "golive_h265"))) ||
                           (row.title == "Bluetooth") || row.title == "Overlay";
         if (!live) row.desc.clear();
         if (row.act == Act::sign_out) row.desc = s.sign_out_error;

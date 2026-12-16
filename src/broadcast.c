@@ -25,6 +25,7 @@
 #include <time.h>
 
 #include "capture_bc.h"
+#include "capture_layouts.h"
 #include "capture_proto.h"
 #include "encoder_check.h"
 #include "web.h"
@@ -193,12 +194,20 @@ const char *bc_notice(void)
 }
 
 // The H.265 switch Settings shows for the chosen method decides, also when Remote Play falls back
-// to the encoder; the encoder makes H.265 only on firmware 13.00.
+// to the encoder. Remote layouts also need a picture on this firmware.
+static _Atomic int encoder_h265_status;
+
+enum { H265_SWITCH = 1, H265_RP_SWITCH }; // which switch asked for H.265: golive_h265 or golive_rp_hevc
+
 static int codec_h265(int b, int method)
 {
     if (!prefs_get(method == 1 ? "golive_rp_hevc" : "golive_h265"))
         return 0;
-    return b == REMOTE_PLAY || cap_hardware_h265(capture_firmware());
+    if (b == REMOTE_PLAY)
+        return 1;
+    uint32_t fw = capture_firmware();
+    return (cap_hardware_h265(fw) || capture_layouts_has_hevc(fw)) &&
+           (cap_hardware_h265(fw) || encoder_h265_status == ENCODER_WORKS);
 }
 
 // Phase-1 backend choice: allow Remote Play only when a paired managed dummy user is selected;
@@ -234,7 +243,7 @@ static int choose_backend(int log_fallback, int32_t *target_uid, int *target_dum
             "falling back to hardware encoder",
             CONSOLE_DUMMY_NAME);
     if (h265)
-        *h265 = codec_h265(b, method);
+        *h265 = !codec_h265(b, method) ? 0 : method == 1 ? H265_RP_SWITCH : H265_SWITCH;
     return b;
 }
 
@@ -251,9 +260,9 @@ int bc_video_h265(void)
 {
     int h265 = 0;
     if (running_now)
-        return video_h265;
+        return video_h265 != 0;
     choose_backend(0, NULL, NULL, &h265);
-    return h265;
+    return h265 != 0;
 }
 // bc_start's test-and-set of running, and the worker's way out: two presses on two request
 // threads must not both start a session on the one struct of the Remote Play backend.
@@ -263,7 +272,10 @@ static int user_changed; // guarded by run_lock; applies only to the current run
 static unsigned starts; // bc_start calls: one during run()'s teardown runs it again
 
 // Probe and Go Live reserve the same capture runner before launching either backend.
-static encoder_check encoder;
+static encoder_check encoder, encoder_h265;
+static int probe_h265, pending_h265, enable_h265, chain_h265;
+static const char *h265_attempt = "";
+static char encoder_h265_path[1024];
 static char encoder_path[1024], encoder_layouts[1024];
 static uint64_t encoder_version_key;
 // Serializes layout reads and persistence; always acquired outside run_lock.
@@ -282,6 +294,7 @@ static pthread_cond_t probe_done = PTHREAD_COND_INITIALIZER;
 static void encoder_publish(void)
 {
     encoder_status = encoder.state;
+    encoder_h265_status = encoder_h265.state;
 }
 
 void bc_encoder_init(const char *dir, const char *version)
@@ -291,6 +304,13 @@ void bc_encoder_init(const char *dir, const char *version)
     encoder_check_init(&encoder, capture_firmware(), encoder_check_key(version, encoder_layouts));
     encoder_version_key = encoder.key & 0xffffffff00000000ULL;
     encoder_check_load(&encoder, encoder_path);
+    snprintf(encoder_h265_path, sizeof encoder_h265_path, "%s/golive-encoder-h265", dir);
+    encoder_check_init(&encoder_h265, capture_firmware(), encoder.key);
+    encoder_check_load(&encoder_h265, encoder_h265_path);
+    if (encoder_h265.state != ENCODER_WORKS)
+        encoder_check_init(&encoder_h265, capture_firmware(), encoder.key);
+    h265_attempt = "";
+    pending_h265 = enable_h265 = chain_h265 = probe_h265 = 0;
     encoder_publish();
     encoder_initialized = 1;
 }
@@ -308,6 +328,7 @@ static uint64_t encoder_refresh(void)
     encoder_check saved;
     pthread_mutex_lock(&run_lock);
     int changed = encoder_initialized && encoder_check_refresh(&encoder, key);
+    if (encoder_initialized) encoder_check_refresh(&encoder_h265, key);
     encoder_publish();
     saved = encoder;
     pthread_mutex_unlock(&run_lock);
@@ -321,14 +342,14 @@ static uint64_t encoder_refresh(void)
 // (the core can wait a minute for a user at boot), and the test must not come as a surprise.
 static int press_fresh(void)
 {
-    return encoder.manual && probe_clock() - manual_at <= 5;
+    return (encoder.manual || pending_h265) && probe_clock() - manual_at <= 5;
 }
 
 const char *bc_encoder_state(void)
 {
     pthread_mutex_lock(&run_lock);
     const char *state = encoder.stuck_current ? "stuck" :
-        probe_running || press_fresh() ? "testing" :
+        (probe_running && !probe_h265) || (press_fresh() && !pending_h265) ? "testing" :
         encoder.state != ENCODER_NONE ? encoder_check_status(&encoder) :
         encoder.refusals == 1 ? "refused" : "";
     pthread_mutex_unlock(&run_lock);
@@ -340,24 +361,102 @@ int bc_encoder_failed(void)
     return encoder_status == ENCODER_FAILED;
 }
 
+static int h265_layout(void)
+{
+    uint32_t fw = capture_firmware();
+    return cap_hardware_h265(fw) || capture_layouts_has_hevc(fw);
+}
+
+int bc_encoder_download_skip(void)
+{
+    return encoder_status == ENCODER_WORKS && encoder_h265_status == ENCODER_WORKS && h265_layout();
+}
+
+const char *bc_encoder_h265_state(void)
+{
+    int layout = h265_layout();
+    int untested = prefs_get("golive_h265") && prefs_get("golive_method") == 0 &&
+                   encoder_status != ENCODER_FAILED && !cap_hardware_h265(capture_firmware());
+    pthread_mutex_lock(&run_lock);
+    if (layout && !strcmp(h265_attempt, "unavailable")) h265_attempt = ""; // the layout has arrived since
+    const char *state = encoder.stuck_current ? "stuck" :
+        (probe_running && probe_h265) || (pending_h265 && press_fresh()) ? "testing" :
+        encoder_h265.state == ENCODER_WORKS ? "ok" :
+        !*h265_attempt && untested ? (layout ? "untested" : "unavailable") : h265_attempt;
+    pthread_mutex_unlock(&run_lock);
+    return state;
+}
+
+int bc_encoder_h265_enable(int on)
+{
+    if (!on) {
+        pthread_mutex_lock(&encoder_io_lock);
+        pthread_mutex_lock(&run_lock);
+        pending_h265 = enable_h265 = chain_h265 = 0;
+        if (probe_running && probe_h265) probe_cancel = 1;
+        h265_attempt = "";
+        pthread_mutex_unlock(&run_lock);
+        prefs_set("golive_h265", 0);
+        pthread_mutex_unlock(&encoder_io_lock);
+        return 0;
+    }
+    encoder_refresh();
+    int layout = h265_layout();
+    int fallback = encoder_status == ENCODER_FAILED;
+    int call = voice_wanted(), leaving = voice_wait_stopped(0) != 0;
+    pthread_mutex_lock(&run_lock);
+    int usable = fallback || (layout && encoder_h265.state == ENCODER_WORKS);
+    if (usable) {
+        h265_attempt = "";
+        pthread_mutex_unlock(&run_lock);
+        return 1;
+    }
+    if (encoder.stuck_current) h265_attempt = "stuck";
+    else if (call) h265_attempt = "busy"; // tells the user to leave the call
+    else if (leaving || running || want) h265_attempt = "unknown";
+    else if (probe_running) {
+        if (!probe_h265) h265_attempt = "unknown"; // a second press must not hide this test's result
+    }
+    else if (!layout) h265_attempt = "unavailable";
+    else {
+        pending_h265 = enable_h265 = 1;
+        manual_at = probe_clock();
+        h265_attempt = "testing";
+    }
+    pthread_mutex_unlock(&run_lock);
+    if (!bc_encoder_download_skip()) capture_layouts_refresh_async();
+    return 0;
+}
+
 void bc_encoder_check_again(void)
 {
     encoder_refresh();
+    int layout = h265_layout();
+    int pref = prefs_get("golive_h265");
     pthread_mutex_lock(&run_lock);
-    if (encoder_initialized && !probe_running && !encoder_quitting && encoder_check_again(&encoder))
-        manual_at = probe_clock();
+    if (encoder_initialized && !probe_running && !encoder_quitting && !encoder.stuck_current) {
+        chain_h265 = pref && layout && encoder_h265.state != ENCODER_WORKS;
+        if (encoder_check_again(&encoder)) manual_at = probe_clock();
+        else if (chain_h265 && encoder.state == ENCODER_WORKS) {
+            pending_h265 = 1;
+            manual_at = probe_clock();
+            chain_h265 = 0;
+        }
+    }
     pthread_mutex_unlock(&run_lock);
+    if (!bc_encoder_download_skip()) capture_layouts_refresh_async();
 }
 
-static void encoder_result(enum encoder_result result, uint64_t tested_key)
+static void encoder_result(enum encoder_result result, uint64_t tested_key, int h265)
 {
     pthread_mutex_lock(&encoder_io_lock);
     uint64_t key = encoder_initialized ? encoder_layout_key() : 0;
     encoder_check saved;
     pthread_mutex_lock(&run_lock);
-    if (encoder_initialized) encoder_check_refresh(&encoder, key);
+    encoder_check *record = h265 ? &encoder_h265 : &encoder;
+    if (encoder_initialized) encoder_check_refresh(record, key);
     // Nothing new: no disk write at the first picture of every Go Live.
-    if (result == ENCODER_OK && encoder.state == ENCODER_WORKS && !encoder.refusals && !encoder.stuck_current) {
+    if (result == ENCODER_OK && record->state == ENCODER_WORKS && !record->refusals && !encoder.stuck_current) {
         pthread_mutex_unlock(&run_lock);
         pthread_mutex_unlock(&encoder_io_lock);
         return;
@@ -368,11 +467,21 @@ static void encoder_result(enum encoder_result result, uint64_t tested_key)
         if (result == ENCODER_STUCK) encoder.stuck_current = 1;
         result = ENCODER_UNKNOWN;
     }
-    encoder_check_result(&encoder, result, time(NULL));
+    if (h265) {
+        h265_attempt = result == ENCODER_OK ? "ok" : result == ENCODER_REFUSED ? "refused" :
+                       result == ENCODER_STUCK ? "stuck" : "unknown";
+        if (result == ENCODER_REFUSED) {
+            *record = (encoder_check){.firmware = record->firmware, .key = record->key};
+        } else if (result == ENCODER_OK) {
+            encoder_check_result(record, result, time(NULL));
+            encoder.stuck_current = 0;
+        }
+        if (result == ENCODER_STUCK) encoder.stuck_current = 1;
+    } else encoder_check_result(record, result, time(NULL));
     encoder_publish();
-    saved = encoder;
+    saved = *record;
     pthread_mutex_unlock(&run_lock);
-    if (encoder_initialized && encoder_check_save(&saved, encoder_path))
+    if (encoder_initialized && encoder_check_save(&saved, h265 ? encoder_h265_path : encoder_path))
         LOG("encoder check: could not save result");
     pthread_mutex_unlock(&encoder_io_lock);
     LOG("encoder check: %s", result == ENCODER_OK ? "ok" : result == ENCODER_REFUSED ? "refused" :
@@ -408,19 +517,38 @@ static void *encoder_probe(void *arg)
     const uint64_t key = encoder_refresh();
     if (probe_wanted()) {
         const capture_params p = {.width = 1280, .height = 720, .fps = 30, .bitrate = 6000000,
-            .no_audio = 1, .keep_going = probe_wanted, .video = probe_video, .live = probe_live};
-        LOG("encoder check: starting H.264 probe, 1280x720 at 30 fps, 6000000 bit/s");
+            .h265 = probe_h265, .no_audio = 1, .keep_going = probe_wanted, .video = probe_video, .live = probe_live};
+        if (probe_h265) LOG("encoder check: starting H.265 probe, 1280x720 at 30 fps, 6000000 bit/s");
+        else LOG("encoder check: starting H.264 probe, 1280x720 at 30 fps, 6000000 bit/s");
         (void)capture_run(&p);
         // capture_run invokes probe_live synchronously on this thread. All other
         // probe_picture accesses hold run_lock; no next probe starts before we finish.
         int refusal = capture_refusal();
-        encoder_result(refusal == CAPTURE_REFUSED_STUCK ? ENCODER_STUCK : probe_picture ? ENCODER_OK :
-                       refusal == CAPTURE_REFUSED_UNSUPPORTED && probe_wanted() ? ENCODER_REFUSED : ENCODER_UNKNOWN, key);
-    } else encoder_result(ENCODER_UNKNOWN, key);
+        enum encoder_result result = refusal == CAPTURE_REFUSED_STUCK ? ENCODER_STUCK :
+            probe_picture ? ENCODER_OK :
+            refusal == CAPTURE_REFUSED_UNSUPPORTED && probe_wanted() ? ENCODER_REFUSED : ENCODER_UNKNOWN;
+        encoder_result(result, key, probe_h265);
+    } else encoder_result(ENCODER_UNKNOWN, key, probe_h265);
+    pthread_mutex_lock(&encoder_io_lock);
     pthread_mutex_lock(&run_lock);
+    int set_pref = probe_h265 && enable_h265 &&
+                   encoder_h265.state == ENCODER_WORKS;
+    int clear_pref = probe_h265 && (!strcmp(h265_attempt, "refused") || encoder.stuck_current);
+    int next_h265 = !probe_h265 && chain_h265 && encoder.state == ENCODER_WORKS && !probe_cancel;
+    chain_h265 = 0;
+    if (probe_h265) enable_h265 = 0;
+    pthread_mutex_unlock(&run_lock);
+    if (set_pref) prefs_set("golive_h265", 1);
+    else if (clear_pref) prefs_set("golive_h265", 0);
+    pthread_mutex_lock(&run_lock);
+    if (next_h265 && !probe_cancel && !want && !encoder_quitting) {
+        pending_h265 = 1;
+        manual_at = probe_clock();
+    }
     probe_running = 0;
     pthread_cond_broadcast(&probe_done);
     pthread_mutex_unlock(&run_lock);
+    pthread_mutex_unlock(&encoder_io_lock);
     return NULL;
 }
 
@@ -428,17 +556,27 @@ void bc_encoder_tick(void)
 {
     encoder_refresh();
     int32_t user = console_foreground_raw();
-    int eligible = !voice_wanted() && voice_wait_stopped(0) == 0 && user >= 0 &&
+    int call = voice_wanted();
+    int eligible = !call && voice_wait_stopped(0) == 0 && user >= 0 &&
                    !console_is_dummy(user) && web_encoder_available();
     pthread_mutex_lock(&run_lock);
     if (!eligible && probe_running) probe_cancel = 1;
     int pending = press_fresh();
-    encoder.manual = 0; // A click applies only to this tick, never to a later idle moment.
+    int next_h265 = pending_h265;
+    pending_h265 = 0;
+    encoder.manual = 0; // Each click expires at this tick.
     if (!encoder_initialized || !eligible || encoder_quitting || running || want || probe_running ||
         !pending || encoder.stuck_current) {
+        if (next_h265) {
+            // Only a press on the switch is answered; Check again leaves the switch as it was.
+            h265_attempt = !enable_h265 ? "" : encoder.stuck_current ? "stuck" :
+                           call ? "busy" : "unknown";
+            enable_h265 = 0;
+        }
         pthread_mutex_unlock(&run_lock);
         return;
     }
+    probe_h265 = next_h265;
     probe_running = 1;
     probe_cancel = probe_picture = 0;
     probe_started = probe_clock();
@@ -450,6 +588,7 @@ void bc_encoder_tick(void)
     pthread_attr_destroy(&attr);
     if (failed) {
         probe_running = 0;
+        if (probe_h265) { h265_attempt = "unknown"; enable_h265 = 0; }
     }
     pthread_mutex_unlock(&run_lock);
 }
@@ -493,7 +632,7 @@ static void wireless_audio(const uint8_t *opus, size_t n)
 static int wireless_picture;
 static void wireless_live(void)
 {
-    if (!wireless_picture && !video_h265) encoder_result(ENCODER_OK, 0);
+    if (!wireless_picture) encoder_result(ENCODER_OK, 0, video_h265);
     wireless_picture = 1;
     set_state("live", "");
 }
@@ -506,18 +645,24 @@ static const char *run_wireless(void)
                               .height = profiles[profile].h,
                               .fps = profiles[profile].fps,
                               .bitrate = bitrate_for(profile),
-                              .h265 = video_h265,
+                              .h265 = video_h265 != 0,
                               .keep_going = wireless_wanted,
                               .video = wireless_video,
                               .audio = wireless_audio,
                               .live = wireless_live};
     LOG("broadcast: wireless capture, %dx%d at %d fps, %d bit/s", p.width, p.height, p.fps, p.bitrate);
     const char *why = capture_run(&p);
-    const int refusal = p.h265 ? CAPTURE_REFUSED_NONE : capture_refusal();
+    const int refusal = capture_refusal();
     if (refusal == CAPTURE_REFUSED_STUCK)
-        encoder_result(ENCODER_STUCK, tested_key);
+        encoder_result(ENCODER_STUCK, tested_key, p.h265);
     else if (refusal == CAPTURE_REFUSED_UNSUPPORTED && !wireless_picture) // after a picture it is only busy
-        encoder_result(ENCODER_REFUSED, tested_key);
+        encoder_result(ENCODER_REFUSED, tested_key, p.h265);
+    const int h265_error = why && !strcmp(why, CAP_HEVC_ERROR);
+    if (p.h265 && !wireless_picture && (refusal != CAPTURE_REFUSED_NONE || h265_error)) {
+        // Remote Play falling back to the encoder follows its own switch.
+        prefs_set(video_h265 == H265_RP_SWITCH ? "golive_rp_hevc" : "golive_h265", 0);
+        if (h265_error) why = "H.265 didn't work, so it's now off. Go Live again to use H.264.";
+    }
     if (!why && want && !voice_wanted())
         return NULL; // the call ended: Go Live with it
     return why;
