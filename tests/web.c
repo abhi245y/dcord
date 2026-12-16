@@ -357,6 +357,8 @@ static void h265_prefs_api(void)
         h265_enable_value = i == 1;
         int before = h265_enable_calls;
         int sv[2]; assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        struct timeval limit = {.tv_sec = 2};
+        assert(!setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit));
         api_prefs(sv[0], bodies[i]);
         char response[1024]; ssize_t n = read(sv[1], response, sizeof response - 1);
         assert(n > 0); response[n] = 0;

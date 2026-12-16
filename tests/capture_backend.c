@@ -95,8 +95,8 @@ int prefs_get(const char *key)
 }
 int prefs_set(const char *key, int value)
 {
-    assert(!strcmp(key, "golive_h265"));
-    pref_h265 = value;
+    assert(!strcmp(key, "golive_h265") || !strcmp(key, "golive_rp_hevc"));
+    *(!strcmp(key, "golive_h265") ? &pref_h265 : &pref_rp_hevc) = value;
     return 0;
 }
 int32_t rp_used(void)
@@ -978,6 +978,8 @@ static void probe_clean(const char *state, const char *error)
     assert(access(conn_path, F_OK) != 0);
 }
 
+static int started_h265(void) { return (int)__atomic_load_n(&hs.start[6], __ATOMIC_ACQUIRE); }
+
 static int encoder_cases(const char *dir)
 {
     snprintf(encoder_dir, sizeof encoder_dir, "%s", dir);
@@ -996,7 +998,7 @@ static int encoder_cases(const char *dir)
         pref_h265 = bc_encoder_h265_enable(1);
         assert(!pref_h265 && !strcmp(bc_encoder_h265_state(), "testing"));
         bc_encoder_tick(); WAIT(hs.started, 5000);
-        assert(hs.start[6] && hs.start[3] == 1280 && hs.start[4] == 720);
+        assert(started_h265() && hs.start[3] == 1280 && hs.start[4] == 720);
         if (outcome == 2) bc_encoder_h265_enable(0);
         WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
         assert(!strcmp(bc_encoder_state(), outcome == 3 ? "stuck" : ""));
@@ -1007,7 +1009,7 @@ static int encoder_cases(const char *dir)
             bc_encoder_check_again(); bc_encoder_tick();
             WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
             WAIT(!helpers_alive, 5000);
-            assert(!hs.start[6] && bc_encoder_download_skip());
+            assert(!started_h265() && bc_encoder_download_skip());
             bc_encoder_init(dir, "changed-core");
             assert(!strcmp(bc_encoder_h265_state(), "ok") && bc_video_h265());
             core_kernel = 0x11000000u;
@@ -1032,7 +1034,7 @@ static int encoder_cases(const char *dir)
     assert(!strcmp(bc_encoder_h265_state(), "testing"));
     bc_encoder_tick(); WAIT(hs.started, 5000);
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
-    assert(hs.start[6] && pref_h265 && bc_encoder_h265_enable(1));
+    assert(started_h265() && pref_h265 && bc_encoder_h265_enable(1));
     assert(!strcmp(bc_encoder_h265_state(), "ok"));
     // A real H.265 picture also clears the shared current-run H.264 jam.
     reset(H_STUCK); call_on = 0; fresh_encoder(); pref_h265 = 0;
@@ -1041,7 +1043,7 @@ static int encoder_cases(const char *dir)
     assert(!strcmp(bc_encoder_state(), "stuck"));
     reset(H_NORMAL); call_on = 1; pref_h265 = 1;
     WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "live"), 5000);
-    assert(hs.start[6] && !strcmp(bc_encoder_h265_state(), "ok"));
+    assert(started_h265() && !strcmp(bc_encoder_h265_state(), "ok"));
     assert(strcmp(bc_encoder_state(), "stuck"));
     bc_stop(); check_stopped_clean();
     core_kernel = fake_remote_hevc_fw = 0x10200000u;
@@ -1120,7 +1122,7 @@ static int encoder_cases(const char *dir)
         snprintf(error, sizeof error, "%s", bc_error());
         assert(!bc_encoder_h265_enable(1));
         bc_encoder_tick(); WAIT(hs.started, 5000);
-        assert(hs.start[6]);
+        assert(started_h265());
         call_on = 1; bc_encoder_tick();
         probe_clean(state, error);
         assert(!pref_h265 && !bc_video_h265());
@@ -1133,7 +1135,7 @@ static int encoder_cases(const char *dir)
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
     mode = H_PROBE_WAIT;
-    bc_encoder_tick(); WAIT(launches == 2 && hs.start[6], 5000);
+    bc_encoder_tick(); WAIT(launches == 2 && started_h265(), 5000);
     call_on = 1; bc_encoder_tick();
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
     assert(pref_h265 && !strcmp(bc_encoder_h265_state(), "unknown"));
@@ -1141,14 +1143,14 @@ static int encoder_cases(const char *dir)
     // Check again chains H.264 then H.265 when an upgrade preference lacks proof.
     reset(H_NORMAL); call_on = 0; fresh_encoder(); pref_h265 = 1;
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
-    assert(!hs.start[6]);
+    assert(!started_h265());
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
     assert(launches == 1 && !strcmp(bc_encoder_state(), "ok"));
     encoder_check h264_saved = encoder_snapshot();
     mode = H_UNSUPPORTED;
     WAIT((bc_encoder_tick(), launches == 2), 5000);
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
-    assert(hs.start[6] && !pref_h265 && !bc_video_h265());
+    assert(started_h265() && !pref_h265 && !bc_video_h265());
     assert(!strcmp(bc_encoder_h265_state(), "refused") && !strcmp(bc_encoder_state(), "ok"));
     encoder_check h264_after = encoder_snapshot();
     assert(h264_after.state == h264_saved.state && h264_after.key == h264_saved.key &&
@@ -1166,7 +1168,8 @@ static int encoder_cases(const char *dir)
     reset(H_UNSUPPORTED); call_on = 1;
     WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
     check_stopped_clean();
-    assert(hs.start[6] && !pref_h265 && !bc_video_h265());
+    WAIT(!bc_video_h265(), 2000);
+    assert(started_h265() && !pref_h265);
     assert(!strcmp(bc_encoder_h265_state(), "refused") && !strcmp(bc_encoder_state(), "ok"));
     h264_after = encoder_snapshot();
     assert(h264_after.state == h264_saved.state && h264_after.refusals == h264_saved.refusals &&
@@ -1182,6 +1185,9 @@ static int encoder_cases(const char *dir)
     assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "busy"));
     call_on = 0; fake_remote_hevc_fw = 0;
     assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "unavailable"));
+    fake_remote_hevc_fw = core_kernel; // the download arrives
+    assert(!strcmp(bc_encoder_h265_state(), ""));
+    fake_remote_hevc_fw = 0;
     pref_h265 = 0;
 
     // Repeated idle ticks never launch without a manual request; no clock can make one due.
@@ -1225,7 +1231,7 @@ static int encoder_cases(const char *dir)
         assert(refusal_api() == (outcomes[i] == H_UNSUPPORTED ? CAPTURE_REFUSED_UNSUPPORTED :
             outcomes[i] == H_STUCK || outcomes[i] == H_STOP_STUCK ? CAPTURE_REFUSED_STUCK : CAPTURE_REFUSED_NONE));
         expect_start(3, 0, 6000000, 1280, 720, 30);
-        assert(!hs.start[6] && launches == 1);
+        assert(!started_h265() && launches == 1);
         encoder_check saved = encoder_snapshot();
         assert(saved.refusals == (outcomes[i] == H_UNSUPPORTED ? 1u : 0u));
         assert(!strcmp(bc_encoder_state(), outcomes[i] == H_NORMAL ? "ok" : outcomes[i] == H_UNSUPPORTED ? "refused" :
@@ -1826,7 +1832,20 @@ int main(void)
     assert(!bc_start());
     WAIT(!strcmp(bc_state(), "error"), 5000);
     check_stopped_clean();
-    assert(!strcmp(bc_error(), CAP_HEVC_ERROR) && launches == 1 && hs.start[6] == 1);
+    assert(launches == 1 && started_h265() == 1);
+    assert(!pref_h265 && !strcmp(bc_error(), "H.265 didn't work, so it's now off. Go Live again to use H.264."));
+    WAIT(!bc_video_h265(), 2000); // the worker is done
+    // Remote Play's fallback turns its own switch off, so the next start is H.264.
+    reset(H_HEVC_ERROR);
+    pref_method = 1; pref_rp_hevc = 1; pref_h265 = 1; fake_dummy_uid = -1;
+    assert(bc_video_h265() && !bc_start());
+    pref_method = 0; // a change while starting does not move the blame
+    WAIT(!strcmp(bc_state(), "error"), 5000);
+    check_stopped_clean();
+    pref_method = 1;
+    WAIT(!bc_video_h265(), 2000);
+    assert(started_h265() && !pref_rp_hevc && pref_h265);
+    pref_method = 0; pref_rp_hevc = -1;
     cases++;
     for (enum mode malformed = H_HEVC_BAD_KEY; malformed <= H_HEVC_LAYER_LOW; malformed++) {
         reset(malformed);

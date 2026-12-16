@@ -67,7 +67,8 @@ static const struct SettingHelp kSettingHelp[] = {
     {"golive_h265", "H.265 (experimental)",
      "Sharper streams at the same bitrate. Turning it on tests it for a few seconds; if it doesn't work, "
      "it stays off and Go Live uses H.264. Viewers need the Discord desktop app, or a phone or browser "
-     "that plays H.265; others see a stream that never loads. Applies from your next stream."},
+     "that plays H.265; others see a stream that never loads. "
+     "Turn it off if your stream looks wrong or stutters. Applies from your next stream."},
     {"golive_rp_hevc", "H.265",
      "Much sharper than H.264 at Discord's bitrates; also used if Go Live falls back to the hardware "
      "encoder and H.265 works there. Viewers need the Discord desktop app, or a phone or browser that "

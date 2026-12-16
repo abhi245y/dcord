@@ -197,6 +197,8 @@ const char *bc_notice(void)
 // to the encoder. Remote layouts also need a picture on this firmware.
 static _Atomic int encoder_h265_status;
 
+enum { H265_SWITCH = 1, H265_RP_SWITCH }; // which switch asked for H.265: golive_h265 or golive_rp_hevc
+
 static int codec_h265(int b, int method)
 {
     if (!prefs_get(method == 1 ? "golive_rp_hevc" : "golive_h265"))
@@ -241,7 +243,7 @@ static int choose_backend(int log_fallback, int32_t *target_uid, int *target_dum
             "falling back to hardware encoder",
             CONSOLE_DUMMY_NAME);
     if (h265)
-        *h265 = codec_h265(b, method);
+        *h265 = !codec_h265(b, method) ? 0 : method == 1 ? H265_RP_SWITCH : H265_SWITCH;
     return b;
 }
 
@@ -258,9 +260,9 @@ int bc_video_h265(void)
 {
     int h265 = 0;
     if (running_now)
-        return video_h265;
+        return video_h265 != 0;
     choose_backend(0, NULL, NULL, &h265);
-    return h265;
+    return h265 != 0;
 }
 // bc_start's test-and-set of running, and the worker's way out: two presses on two request
 // threads must not both start a session on the one struct of the Remote Play backend.
@@ -376,6 +378,7 @@ const char *bc_encoder_h265_state(void)
     int untested = prefs_get("golive_h265") && prefs_get("golive_method") == 0 &&
                    encoder_status != ENCODER_FAILED && !cap_hardware_h265(capture_firmware());
     pthread_mutex_lock(&run_lock);
+    if (layout && !strcmp(h265_attempt, "unavailable")) h265_attempt = ""; // the layout has arrived since
     const char *state = encoder.stuck_current ? "stuck" :
         (probe_running && probe_h265) || (pending_h265 && press_fresh()) ? "testing" :
         encoder_h265.state == ENCODER_WORKS ? "ok" :
@@ -642,7 +645,7 @@ static const char *run_wireless(void)
                               .height = profiles[profile].h,
                               .fps = profiles[profile].fps,
                               .bitrate = bitrate_for(profile),
-                              .h265 = video_h265,
+                              .h265 = video_h265 != 0,
                               .keep_going = wireless_wanted,
                               .video = wireless_video,
                               .audio = wireless_audio,
@@ -654,7 +657,12 @@ static const char *run_wireless(void)
         encoder_result(ENCODER_STUCK, tested_key, p.h265);
     else if (refusal == CAPTURE_REFUSED_UNSUPPORTED && !wireless_picture) // after a picture it is only busy
         encoder_result(ENCODER_REFUSED, tested_key, p.h265);
-    if (p.h265 && !wireless_picture && refusal != CAPTURE_REFUSED_NONE) prefs_set("golive_h265", 0);
+    const int h265_error = why && !strcmp(why, CAP_HEVC_ERROR);
+    if (p.h265 && !wireless_picture && (refusal != CAPTURE_REFUSED_NONE || h265_error)) {
+        // Remote Play falling back to the encoder follows its own switch.
+        prefs_set(video_h265 == H265_RP_SWITCH ? "golive_rp_hevc" : "golive_h265", 0);
+        if (h265_error) why = "H.265 didn't work, so it's now off. Go Live again to use H.264.";
+    }
     if (!why && want && !voice_wanted())
         return NULL; // the call ended: Go Live with it
     return why;

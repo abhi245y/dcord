@@ -1,0 +1,2 @@
+# False positive: a test comparing two struct fields named "key".
+bd170bc9faa3d968b58e77e770ced46e125048fd:tests/capture_backend.c:generic-api-key:1145
