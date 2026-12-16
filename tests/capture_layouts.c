@@ -157,6 +157,15 @@ int main(void)
     wire[CAP_LAYOUT_HEADER_WIRE_BYTES + 10] ^= 0x01;
     assert(cap_layout_unpack_file(wire, wire_len, unpacked, CAP_LAYOUTS_MAX_PROFILES, &ucount) != 0);
     wire[CAP_LAYOUT_HEADER_WIRE_BYTES + 10] ^= 0x01;
+    // Nothing but the root entry may touch the record's own size (bytes 0-7).
+    cap_layout_profile root = profiles[0];
+    assert(!cap_layout_validate(&root) && root.u8_count < CAP_LAYOUT_MAX_U8);
+    root.u8_writes[root.u8_count++] = (cap_layout_u8){7, 0};
+    assert(cap_layout_validate(&root));
+    root = profiles[0]; root.selector_off = 4;
+    assert(cap_layout_validate(&root));
+    root = profiles[0]; root.u64_writes[1].off = 4;
+    assert(cap_layout_validate(&root));
     // Truncated -> must fail.
     assert(cap_layout_unpack_file(wire, wire_len - 1, unpacked, CAP_LAYOUTS_MAX_PROFILES, &ucount) != 0);
 

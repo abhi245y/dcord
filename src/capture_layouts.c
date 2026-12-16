@@ -342,7 +342,7 @@ int capture_layouts_write_bin(const char *path,
         free(buf);
         return -1;
     }
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_NONBLOCK, 0600);
     if (fd < 0) {
         free(buf);
         return -1;
@@ -388,11 +388,8 @@ static int run_fetch_locked(void)
         uint32_t count = 0;
         if (profiles &&
             capture_layouts_parse_json(body, body_len, profiles, CAP_LAYOUTS_MAX_PROFILES, &count) == 0) {
-            pthread_mutex_lock(&mu);
+            // Outside mu: Go Live's start and stop take it. in_flight keeps this the only writer.
             rc = capture_layouts_write_bin(path, profiles, count);
-            if (rc == 0)
-                last_success_s = mono_sec();
-            pthread_mutex_unlock(&mu);
             if (rc == 0)
                 LOG("capture-layouts: updated %u profiles from GitHub", count);
             else
@@ -407,6 +404,8 @@ static int run_fetch_locked(void)
     free(body);
 
     pthread_mutex_lock(&mu);
+    if (rc == 0)
+        last_success_s = mono_sec();
     return rc;
 }
 

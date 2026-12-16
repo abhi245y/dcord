@@ -122,33 +122,35 @@ static inline int cap_layout_validate(const cap_layout_profile *p)
     for (unsigned i = 0; i < 3; i++) {
         if ((uint32_t)p->headers_offsets[i] + 8u + 0x80u > (uint32_t)p->headers_size) return -1;
     }
-    if ((uint32_t)p->selector_off + 4u > p->config_size) return -1;
-    if ((uint32_t)p->fps_flag_off + 4u > p->config_size) return -1;
-    if ((uint32_t)p->fps_x10_off + 4u > p->config_size) return -1;
-    if ((uint32_t)p->output_mode_off + 4u > p->config_size) return -1;
+    // Bytes 0-7 hold the record size: only the root u64 entry may write them.
+    if (p->selector_off < 8u || (uint32_t)p->selector_off + 4u > p->config_size) return -1;
+    if (p->fps_flag_off < 8u || (uint32_t)p->fps_flag_off + 4u > p->config_size) return -1;
+    if (p->fps_x10_off < 8u || (uint32_t)p->fps_x10_off + 4u > p->config_size) return -1;
+    if (p->output_mode_off < 8u || (uint32_t)p->output_mode_off + 4u > p->config_size) return -1;
     if (p->flags & CAP_LAYOUT_QP_MODE) {
-        if ((uint32_t)p->rate_off[0] + 4u > p->config_size) return -1;
-        if ((uint32_t)p->rate_off[1] + 4u > p->config_size) return -1;
+        if (p->rate_off[0] < 8u || (uint32_t)p->rate_off[0] + 4u > p->config_size) return -1;
+        if (p->rate_off[1] < 8u || (uint32_t)p->rate_off[1] + 4u > p->config_size) return -1;
         if (p->rate_off[2] != 0) return -1;
     } else {
         for (unsigned i = 0; i < 3; i++)
-            if ((uint32_t)p->rate_off[i] + 4u > p->config_size) return -1;
+            if (p->rate_off[i] < 8u || (uint32_t)p->rate_off[i] + 4u > p->config_size) return -1;
     }
     if (p->u64_count > CAP_LAYOUT_MAX_U64 || p->u32_count > CAP_LAYOUT_MAX_U32 ||
         p->u8_count > CAP_LAYOUT_MAX_U8) return -1;
     int saw_root_size = 0;
     for (unsigned i = 0; i < p->u64_count; i++) {
-        if ((uint32_t)p->u64_writes[i].off + 8u > p->config_size) return -1;
         if (p->u64_writes[i].off == 0) {
             if (p->u64_writes[i].val != p->config_size) return -1;
             saw_root_size = 1;
+            continue;
         }
+        if (p->u64_writes[i].off < 8u || (uint32_t)p->u64_writes[i].off + 8u > p->config_size) return -1;
     }
     if (!saw_root_size) return -1;
     for (unsigned i = 0; i < p->u32_count; i++)
-        if ((uint32_t)p->u32_writes[i].off + 4u > p->config_size) return -1;
+        if (p->u32_writes[i].off < 8u || (uint32_t)p->u32_writes[i].off + 4u > p->config_size) return -1;
     for (unsigned i = 0; i < p->u8_count; i++)
-        if ((uint32_t)p->u8_writes[i].off + 1u > p->config_size) return -1;
+        if (p->u8_writes[i].off < 8u || (uint32_t)p->u8_writes[i].off + 1u > p->config_size) return -1;
     return 0;
 }
 
