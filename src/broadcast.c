@@ -660,8 +660,8 @@ static const char *run_wireless(void)
     const int h265_error = why && !strcmp(why, CAP_HEVC_ERROR);
     if (p.h265 && !wireless_picture && (refusal != CAPTURE_REFUSED_NONE || h265_error)) {
         // Remote Play falling back to the encoder follows its own switch.
-        prefs_set(video_h265 == H265_RP_SWITCH ? "golive_rp_hevc" : "golive_h265", 0);
-        if (h265_error) why = "H.265 didn't work, so it's now off. Go Live again to use H.264.";
+        const int off = prefs_set(video_h265 == H265_RP_SWITCH ? "golive_rp_hevc" : "golive_h265", 0) == 0;
+        if (h265_error && off) why = "H.265 didn't work, so it's now off. Go Live again to use H.264.";
     }
     if (!why && want && !voice_wanted())
         return NULL; // the call ended: Go Live with it

@@ -93,8 +93,10 @@ int prefs_get(const char *key)
            : !strcmp(key, "golive_bitrate") ? pref_bitrate
                                             : 0;
 }
+static int prefs_full; // saving fails, as on a full disk
 int prefs_set(const char *key, int value)
 {
+    if (prefs_full) return -1;
     assert(!strcmp(key, "golive_h265") || !strcmp(key, "golive_rp_hevc"));
     *(!strcmp(key, "golive_h265") ? &pref_h265 : &pref_rp_hevc) = value;
     return 0;
@@ -728,12 +730,12 @@ static int launch(void)
 
 #define WAIT(cond, ms)                                                   \
     do {                                                                 \
-        int w_ = 0;                                                      \
-        while (!(cond) && w_++ < (ms) / 5)                               \
+        int w_ = 0, ok_; /* cond may start something: stop at its first success */ \
+        while (!(ok_ = !!(cond)) && w_++ < (ms) / 5)                     \
             usleep(5000);                                                \
-        if (!(cond)) {                                                   \
+        if (!ok_) {                                                      \
             fprintf(stderr, "timeout waiting for: %s (state %s, error '%s')\n", #cond, bc_state(), bc_error()); \
-            assert(cond);                                                \
+            assert(ok_);                                                 \
         }                                                                \
     } while (0)
 
@@ -1835,6 +1837,14 @@ int main(void)
     assert(launches == 1 && started_h265() == 1);
     assert(!pref_h265 && !strcmp(bc_error(), "H.265 didn't work, so it's now off. Go Live again to use H.264."));
     WAIT(!bc_video_h265(), 2000); // the worker is done
+    // The switch could not be saved: the text must not say it is off.
+    reset(H_HEVC_ERROR); pref_h265 = 1; prefs_full = 1;
+    assert(!bc_start());
+    WAIT(!strcmp(bc_state(), "error"), 5000);
+    check_stopped_clean();
+    assert(pref_h265 && !strcmp(bc_error(), CAP_HEVC_ERROR));
+    prefs_full = 0; pref_h265 = 0;
+    WAIT(!bc_video_h265(), 2000);
     // Remote Play's fallback turns its own switch off, so the next start is H.264.
     reset(H_HEVC_ERROR);
     pref_method = 1; pref_rp_hevc = 1; pref_h265 = 1; fake_dummy_uid = -1;
@@ -1962,6 +1972,9 @@ int main(void)
     assert(launches == 0 && usb_probes == 0 && fallback_logs == 0 && bc_holds_controller() == 0);
     assert(!bc_dummy_active() && !strcmp(bc_notice(), ""));
     check_stopped_clean();
+
+    fake_dummy_uid = -1;
+    WAIT(!bc_needs_pairing(), 2000); // the last worker is done: the start below must be the only one
 
     // Target selection changing right after backend approval must not re-read rp_used() or
     // switch a dummy-approved Remote Play start to a real user / USB requirement.
