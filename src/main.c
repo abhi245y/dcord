@@ -477,6 +477,9 @@ int main(void)
     BOOT_STEP("updater ready");
 #endif
     bc_encoder_init(DATA_DIR, CORE_VERSION);
+#ifdef __PROSPERO__
+    console_user_poll(); // before the first request: System check asks who is on screen
+#endif
     // Requests only once TLS, voice and Go Live are set up (the port is ours already).
     pthread_t t;
     if (pthread_create(&t, NULL, control_loop, (void *)(intptr_t)control) != 0) {
@@ -490,7 +493,6 @@ int main(void)
     // their sign-in would be read from token-ffffffff. A minute, in case nobody ever shows.
 #ifdef __PROSPERO__
     int wait_for_real = 0;
-    console_user_poll();
     for (int i = 0; i < 60 && console_effective_user() < 0; i++) {
         if (console_is_dummy(console_foreground_raw())) {
             wait_for_real = 1;
