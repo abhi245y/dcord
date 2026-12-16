@@ -32,6 +32,7 @@
 #include <unistd.h>
 
 #include "capture_proto.h"
+#include "capture_layout_def.h"
 #include "h264_timing.h"
 #ifdef SL_PS5
 #include <sys/sysctl.h>
@@ -405,13 +406,13 @@ static int annexb_ok(const uint8_t *p, size_t n)
 }
 
 // The block carries 64-bit sizes; reject malformed lengths before copying any NAL.
-static int headers_annexb(const uint8_t *h, size_t n, uint8_t *out, size_t cap, size_t *len, int h265)
+static int headers_annexb_at(const uint8_t *h, size_t n, const uint16_t order[3],
+                             uint8_t *out, size_t cap, size_t *len, int h265)
 {
-    static const size_t orders[][3] = {{0x10, 0x98, 0x120}, {0x120, 0x10, 0x98}};
-    const size_t *order = orders[!!h265];
     size_t used = 0;
     if (n < 0x1a8) return -1;
     for (unsigned i = 0; i < 3; i++) {
+        if ((size_t)order[i] + 8u + 0x80u > n) return -1;
         uint64_t count;
         memcpy(&count, h + order[i], sizeof count);
         if (count > 0x80 || (!h265 && i < 2 && count < (i ? 2u : 5u)) ||
@@ -428,6 +429,11 @@ static int headers_annexb(const uint8_t *h, size_t n, uint8_t *out, size_t cap, 
     *len = used;
     return 0;
 }
+static int headers_annexb(const uint8_t *h, size_t n, uint8_t *out, size_t cap, size_t *len, int h265)
+{
+    static const uint16_t orders[][3] = {{0x10, 0x98, 0x120}, {0x120, 0x10, 0x98}};
+    return headers_annexb_at(h, n, orders[!!h265], out, cap, len, h265);
+}
 
 // ---- local encoder and arbitrator --------------------------------------------------------
 
@@ -437,6 +443,9 @@ static int headers_annexb(const uint8_t *h, size_t n, uint8_t *out, size_t cap, 
 #define CAPTURE_STUCK 0xffffffffu
 #define START_LAYOUT_ERROR 0x80c78000u
 #define LAYOUT_CACHE_PATH CAP_DIR "/capture-layout"
+#ifndef LAYOUTS_BIN_PATH
+#define LAYOUTS_BIN_PATH CAP_DIR "/capture-layouts.bin"
+#endif
 #ifndef RA_GRANT_MS
 #define RA_GRANT_MS 6000u
 #endif
@@ -470,7 +479,8 @@ static struct avcap_api avcap;
 static uint32_t firmware_sdk;
 static int api_state;
 static atomic_int granted, refused, revoked, refused_value;
-static const int layout_shifts[] = {0, 8, -0x18, -0x20, 0x10, -8, -0x10, 0x18, 0x20, -0x28, -0x30, -0x38, -0x40};
+#define SHIFT_FW_0403 (-0xb0)
+static const int layout_shifts[] = {0, 8, -0x18, -0x20, 0x10, -8, -0x10, 0x18, 0x20, -0x28, -0x30, -0x38, -0x40, SHIFT_FW_0403};
 struct layout_cache { uint32_t firmware; int32_t shift; };
 static struct layout_cache winner;
 static int have_winner;
@@ -478,6 +488,11 @@ static int have_winner;
 static unsigned layout_attempts;
 // The layout that opened this session; saved only once a real picture (first IDR) came from it.
 static int opened_shift, opened_by_discovery;
+static cap_layout_profile remote_profiles[CAP_LAYOUTS_MAX_PROFILES];
+static uint32_t remote_profile_count;
+static int last_logged_remote_count = -1;
+static cap_layout_profile active_profile;
+static int using_remote_profile;
 
 struct capture {
     intptr_t video;
@@ -610,9 +625,18 @@ static int resolve_api(void)
 
 static int record_shift(uint32_t fw)
 {
+    if (fw >= 0x04000000u && fw < 0x05000000u) return SHIFT_FW_0403;
     if (fw < 0x10000000u) return -0x20;
     if (fw < 0x11000000u) return -0x18;
     return fw >= 0x13400000u && fw < 0x14000000u ? 8 : 0;
+}
+static size_t layout_mode_offset(int shift)
+{
+    return shift == SHIFT_FW_0403 ? 0x218u : (size_t)(0x2a0 + shift);
+}
+static size_t layout_read_desc_size(int shift)
+{
+    return shift == SHIFT_FW_0403 ? 0x58u : 0x70u;
 }
 static int valid_shift(int shift)
 {
@@ -622,6 +646,23 @@ static int valid_shift(int shift)
 }
 static size_t build_config(uint8_t *p, int shift, uint32_t mode, const struct start_req *r)
 {
+    if (shift == SHIFT_FW_0403) {
+        static const struct { size_t at; uint64_t size; } headers_0403[] = {
+            {0x00, 0x230}, {0x08, 0x28}, {0x30, 0x48}, {0x38, 0x18}, {0x50, 0x10},
+            {0x78, 0x18}, {0x90, 0x68}, {0x98, 0x20}, {0xb8, 0x18}, {0xd0, 0x10},
+            {0xe0, 0x18}, {0x148, 0xe8}, {0x150, 0x40}, {0x190, 0x88}, {0x220, 0x10}
+        };
+        memset(p, 0, RECORD_CAPACITY);
+        for (unsigned i = 0; i < sizeof headers_0403 / sizeof *headers_0403; i++)
+            put64(p, headers_0403[i].at, headers_0403[i].size);
+        put32(p, 0x14, 2); put32(p, 0x18, r->selector); put32(p, 0x1c, r->fps_flag);
+        put32(p, 0x28, RESOURCE); put32(p, 0x84, r->fps * 10);
+        put32(p, 0xa0, r->bitrate); put32(p, 0xa4, r->bitrate);
+        put32(p, 0xa8, (uint32_t)((uint64_t)r->bitrate * 1001 / (r->fps * 1000u)));
+        put32(p, 0x218, mode); put32(p, 0x21c, 2);
+        put32(p, 0x228, 1); p[0x22c] = 1;
+        return 0x230;
+    }
     static const struct { size_t at; uint64_t size; } headers[] = {
         {0, 0x2e0}, {8, 0x28}, {0x30, 0x58}, {0x38, 0x18}, {0x50, 0x10}, {0x88, 0x30},
         {0xb8, 0xe0}, {0xc0, 0x20}, {0xe0, 0x20}, {0x100, 0x20}, {0x120, 0x18},
@@ -661,6 +702,51 @@ static size_t build_config(uint8_t *p, int shift, uint32_t mode, const struct st
     return (size_t)(0x2e0 + shift);
 }
 
+static void layouts_bin_load(void)
+{
+    remote_profile_count = 0;
+    int fd = open(LAYOUTS_BIN_PATH, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+    if (fd < 0) return;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        (uint64_t)st.st_size > CAP_LAYOUT_FILE_MAX_BYTES) {
+        close(fd);
+        return;
+    }
+    size_t len = (size_t)st.st_size;
+    uint8_t *buf = malloc(len);
+    if (!buf) { close(fd); return; }
+    size_t got = 0;
+    while (got < len) {
+        ssize_t n = read(fd, buf + got, len - got);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    close(fd);
+    uint32_t count = 0;
+    if (got == len && cap_layout_unpack_file(buf, len, remote_profiles, CAP_LAYOUTS_MAX_PROFILES, &count) == 0) {
+        remote_profile_count = count;
+        if ((int)count != last_logged_remote_count) {
+            log_line("layouts: loaded %u remote profiles from %s", count, LAYOUTS_BIN_PATH);
+            last_logged_remote_count = (int)count;
+        }
+    } else {
+        if (last_logged_remote_count != -2) {
+            log_line("layouts: ignoring invalid %s (using built-in layouts)", LAYOUTS_BIN_PATH);
+            last_logged_remote_count = -2;
+        }
+    }
+    free(buf);
+}
+static const cap_layout_profile *find_remote_profile(uint32_t fw)
+{
+    if (!fw) return NULL;
+    for (uint32_t i = 0; i < remote_profile_count; i++)
+        if (fw >= remote_profiles[i].fw_min && fw <= remote_profiles[i].fw_max)
+            return &remote_profiles[i];
+    return NULL;
+}
 static void cache_load(void)
 {
     have_winner = 0;
@@ -833,37 +919,65 @@ static void cleanup(struct capture *c)
 
 static int measured_layout(void)
 {
-    static const uint32_t firmware[] = {0x13000000u, 0x10200000u};
+    static const uint32_t firmware[] = {0x13000000u, 0x10200000u, 0x04030000u};
     for (unsigned i = 0; i < sizeof firmware / sizeof *firmware; i++)
         if ((firmware_sdk & 0xffff0000u) == firmware[i]) return 1;
     return 0;
 }
 
+static int layout_error_for(uint32_t rc, int start, int is_verified)
+{
+    return start ? rc == START_LAYOUT_ERROR : (rc == OPEN_BUSY && !is_verified) || rc == 0x81950001u || rc == 0x80c70010u;
+}
+#ifdef CAPTURE_NO_MAIN
 static int layout_error(uint32_t rc, int start)
 {
-    return start ? rc == START_LAYOUT_ERROR : (rc == OPEN_BUSY && !measured_layout()) || rc == 0x81950001u || rc == 0x80c70010u;
+    return layout_error_for(rc, start, measured_layout());
 }
+#endif
 
 // A failed service session is fully released before another record is tried.
 static int open_layout(struct capture *c, const struct start_req *req, int paused,
                        uint8_t *annexb, size_t *annexb_len, uint32_t *mode)
 {
-    int plan[15], count = 0;
+    struct layout_candidate { const cap_layout_profile *profile; int shift; };
+    struct layout_candidate plan[sizeof layout_shifts / sizeof *layout_shifts + 1];
+    int count = 0;
+    using_remote_profile = 0;
+    memset(&active_profile, 0, sizeof active_profile);
     if (req->h265) {
-        // Fixed measured FW13 layout. Do not consult the AVC cache or candidate list.
-        plan[count++] = 0;
+        // HEVC uses only the fixed FW13 record, never downloaded layouts or AVC hints.
+        plan[count++] = (struct layout_candidate){NULL, 0};
     } else {
-        if (have_winner) plan[count++] = winner.shift;
+        layouts_bin_load();
+        const cap_layout_profile *remote = find_remote_profile(firmware_sdk);
+        int remote_verified = remote && (remote->flags & CAP_LAYOUT_VERIFIED);
+        if (remote && remote_verified) {
+            plan[count++] = (struct layout_candidate){remote, 0};
+            if (have_winner) plan[count++] = (struct layout_candidate){NULL, winner.shift};
+        } else {
+            if (have_winner) plan[count++] = (struct layout_candidate){NULL, winner.shift};
+            if (remote) plan[count++] = (struct layout_candidate){remote, 0};
+        }
         int table = record_shift(firmware_sdk);
-        if (!count || plan[0] != table) plan[count++] = table;
+        int have_table = 0;
+        for (int j = 0; j < count; j++) if (!plan[j].profile && plan[j].shift == table) have_table = 1;
+        if (!have_table) plan[count++] = (struct layout_candidate){NULL, table};
         for (unsigned i = 0; i < sizeof layout_shifts / sizeof *layout_shifts; i++) {
             int seen = 0;
-            for (int j = 0; j < count; j++) if (plan[j] == layout_shifts[i]) seen = 1;
-            if (!seen) plan[count++] = layout_shifts[i];
+            for (int j = 0; j < count; j++) if (!plan[j].profile && plan[j].shift == layout_shifts[i]) seen = 1;
+            if (!seen) plan[count++] = (struct layout_candidate){NULL, layout_shifts[i]};
         }
     }
+    int built_in_tried = 0;
     for (int candidate = 0; candidate < count; candidate++) {
-        if (candidate && layout_attempts >= 12) break;
+        const cap_layout_profile *prof = plan[candidate].profile;
+        const int cand_shift = plan[candidate].shift;
+        // The expected built-in layout: it waits out a busy encoder and is never skipped, also
+        // when a downloaded one was refused before it.
+        const int first = !prof && !built_in_tried;
+        built_in_tried |= !prof;
+        if (candidate && !first && layout_attempts >= sizeof plan / sizeof *plan) break;
         if (cancelled()) return -1;
         if (now_ms() >= c->startup_deadline) { why("The encoder did not open in time. Try again."); return -1; }
         if (!c->initialized) {
@@ -888,8 +1002,12 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
         }
         c->output_mode = segment.initial_mode = *mode;
         log_line("HDMI output mode=0x%x; display settings will not be changed", *mode);
+        int cand_verified = !prof && cand_shift == record_shift(firmware_sdk) && measured_layout();
         uint8_t record[RECORD_CAPACITY];
-        size_t size = build_config(record, plan[candidate], *mode, req);
+        size_t size = prof
+            ? cap_layout_build_record(record, sizeof record, prof, *mode, req->selector, req->fps_flag, req->bitrate, req->fps)
+            : build_config(record, cand_shift, *mode, req);
+        size_t mode_off = prof ? (size_t)prof->output_mode_off : layout_mode_offset(cand_shift);
         if (req->h265) {
             if (!cap_hardware_h265(firmware_sdk) || !avcap.read2 || !avcap.reserve_memory || !avcap.free_memory) {
                 why(CAP_HEVC_ERROR); return -1;
@@ -913,7 +1031,7 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
         for (;;) {
             if (cancelled() || !owned()) { aborted = 1; break; }
             uint64_t before = now_ms();
-            if (!candidate && attempts && before >= busy_until) break;
+            if (first && attempts && before >= busy_until) break;
             if (before >= c->startup_deadline) {
                 if ((uint32_t)rc == OPEN_BUSY) break;
                 if (!attempts) { why("The encoder did not open in time. Try again."); return -1; }
@@ -921,9 +1039,13 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             }
             attempts++;
             rc = AVCALL(OPEN_VIDEO, open_video, &c->video, record, 0);
-            if (attempts == 1 || (uint32_t)rc != OPEN_BUSY) // busy repeats are summed up below
-                log_line("layout: shift %+d record 0x%x OpenVideo rc=0x%08x", plan[candidate], (unsigned)size, (uint32_t)rc);
-            if ((uint32_t)rc != OPEN_BUSY || candidate) break;
+            if (attempts == 1 || (uint32_t)rc != OPEN_BUSY) { // busy repeats are summed up below
+                if (prof)
+                    log_line("layout: remote %s record 0x%x OpenVideo rc=0x%08x", prof->id, (unsigned)size, (uint32_t)rc);
+                else
+                    log_line("layout: shift %+d record 0x%x OpenVideo rc=0x%08x", cand_shift, (unsigned)size, (uint32_t)rc);
+            }
+            if ((uint32_t)rc != OPEN_BUSY || !first) break;
             saw_busy = 1;
             uint64_t now = now_ms(), until = busy_until < c->startup_deadline ? busy_until : c->startup_deadline;
             if (now >= until) break;
@@ -941,14 +1063,15 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
                 net_state_flags(CAP_RECOVERING, CAP_PAUSED, "");
                 aborted = 1; break;
             }
-            put32(record, (size_t)(0x2a0 + plan[candidate]), *mode);
+            put32(record, mode_off, *mode);
             if (now_ms() >= until) break;
         }
         if (saw_busy)
             log_line("OpenVideo busy: %u retries in %llu ms; rc=0x%08x", attempts - 1,
                      (unsigned long long)(now_ms() - open_begin), (uint32_t)rc);
         if (aborted) return -1;
-        if (!candidate && (uint32_t)rc == OPEN_BUSY && measured_layout()) {
+        // Only the measured built-in record can establish real encoder contention.
+        if ((uint32_t)rc == OPEN_BUSY && cand_verified) {
             why("The console's encoder is busy. Try again.");
             return -1;
         }
@@ -958,33 +1081,50 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             if (cancelled() || !owned() || now_ms() >= c->startup_deadline) return -1;
             rc = AVCALL(START, start, c->video);
             failed_at_start = 1;
-            log_line("layout: shift %+d record 0x%x Start rc=0x%08x", plan[candidate], (unsigned)size, (uint32_t)rc);
+            if (prof)
+                log_line("layout: remote %s record 0x%x Start rc=0x%08x", prof->id, (unsigned)size, (uint32_t)rc);
+            else
+                log_line("layout: shift %+d record 0x%x Start rc=0x%08x", cand_shift, (unsigned)size, (uint32_t)rc);
             if (!rc) {
                 c->started = 1;
+                size_t hdr_size = prof ? (size_t)prof->headers_size : 0x1a8u;
                 for (unsigned i = 0; i < 20; i++) {
                     if (cancelled() || !owned()) return -1;
                     if (now_ms() >= c->startup_deadline) { why("The encoder gave no picture headers."); return -1; }
-                    uint8_t headers[0x1a8] = {0};
-                    put64(headers, 0, sizeof headers);
+                    uint8_t headers[CAP_HEADERS_MAX] = {0};
+                    put64(headers, 0, hdr_size);
                     int hrc = AVCALL(HEADERS, headers, c->video, headers);
                     if (hrc) {
                         rc = hrc;
-                        if (candidate || (uint32_t)rc == CAPTURE_STUCK) goto next_candidate;
+                        if (!first || (uint32_t)rc == CAPTURE_STUCK) goto next_candidate;
                         why("The encoder gave no picture headers."); return -1;
                     }
-                    if (!headers_annexb(headers, sizeof headers, annexb, 512, annexb_len, req->h265)) {
+                    int hdr_ok = prof
+                        ? !headers_annexb_at(headers, hdr_size, prof->headers_offsets, annexb, 512, annexb_len, 0)
+                        : !headers_annexb(headers, hdr_size, annexb, 512, annexb_len, req->h265);
+                    if (hdr_ok) {
                         if (!owned() || cancelled()) return -1;
                         if (now_ms() >= c->startup_deadline) {
-                            if (candidate) goto no_layout;
+                            if (!first) goto no_layout;
                             why("The encoder gave no picture headers."); return -1;
                         }
-                        opened_shift = plan[candidate];
-                        opened_by_discovery = candidate > 0;
+                        if (prof) {
+                            active_profile = *prof;
+                            using_remote_profile = 1;
+                            opened_shift = 0;
+                            opened_by_discovery = 0;
+                            log_line("layout: active remote %s (record 0x%x, read_desc 0x%x) on firmware 0x%08x",
+                                     prof->id, (unsigned)prof->config_size, (unsigned)prof->read_desc_size, firmware_sdk);
+                        } else {
+                            using_remote_profile = 0;
+                            opened_shift = cand_shift;
+                            opened_by_discovery = !first;
+                        }
                         return 0;
                     }
                     usleep(50000); beat();
                 }
-                if (candidate) goto next_candidate;
+                if (!first) goto next_candidate;
                 why("The encoder gave no picture headers."); return -1;
             }
         }
@@ -995,13 +1135,14 @@ next_candidate:
             break;
         }
         if (!owned() || cancelled()) return -1;
-        if (!candidate && !layout_error((uint32_t)rc, failed_at_start)) break;
+        // Downloaded records are hints: every refusal must leave built-in fallback available.
+        if (first && !layout_error_for((uint32_t)rc, failed_at_start, cand_verified)) break;
         cleanup(c);
         if (c->cleanup_failed) return -1;
         paused = 0;
     }
 no_layout:
-    log_line("layout: no shift worked on firmware 0x%08x", firmware_sdk);
+    log_line("layout: no layout worked on firmware 0x%08x", firmware_sdk);
     why("The console's encoder would not open.");
     return -1;
 }
@@ -1140,8 +1281,9 @@ static enum session_end capture_session(const struct start_req *req,
             why("The picture stopped."); goto done;
         }
         if (cancelled() || !owned()) goto done;
-        uint8_t desc[0x88] = {0};
-        put64(desc, 0, req->h265 ? 0x88 : 0x70);
+        uint8_t desc[CAP_READ_DESC_MAX] = {0};
+        size_t desc_size = req->h265 ? 0x88u : using_remote_profile ? (size_t)active_profile.read_desc_size : layout_read_desc_size(opened_shift);
+        put64(desc, 0, desc_size);
         int n = req->h265 ? AVCALL(READ_VIDEO2, read2, c.video, frame + CAP_HEADER_BYTES, FRAME_CAP, desc, 1) :
                             AVCALL(READ_VIDEO, read, c.video, frame + CAP_HEADER_BYTES, FRAME_CAP, desc, 1);
         if (!owned()) {
@@ -1179,7 +1321,7 @@ static enum session_end capture_session(const struct start_req *req,
             if (n < 3000) log_line("warning: picture may be black; send this log");
             // A discovered layout is remembered only once it gave a real picture: a wrong record the
             // service happened to accept must not stick to this console.
-            else if (!req->h265 && (!have_winner || winner.shift != opened_shift)) {
+            else if (!req->h265 && !using_remote_profile && (!have_winner || winner.shift != opened_shift)) {
                 cache_save(opened_shift);
                 if (opened_by_discovery)
                     log_line("layout: found shift %+d (record 0x%x) on firmware 0x%08x; please share this log",
