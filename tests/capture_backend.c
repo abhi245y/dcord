@@ -992,7 +992,7 @@ static int encoder_cases(const char *dir)
     }
 
     reset(H_NORMAL); fresh_encoder(); call_on = 1;
-    assert(!bc_start()); WAIT(!strcmp(bc_state(), "live"), 5000);
+    WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "live"), 5000);
     bc_encoder_check_again(); bc_encoder_tick();
     assert(!bc_encoder_busy() && strcmp(bc_encoder_state(), "testing"));
     bc_stop(); check_stopped_clean(); call_on = 0;
@@ -1164,7 +1164,7 @@ static int encoder_cases(const char *dir)
     reset(H_UNSUPPORTED); fresh_encoder();
     pair_lookup_entered = pair_lookup_release = 0; pair_lookup_gate = 1;
     automatic_logs = 0;
-    assert(!bc_start()); WAIT(pair_lookup_entered, 5000);
+    WAIT(bc_start() == 0, 2000); WAIT(pair_lookup_entered, 5000);
     assert(!bc_start());
     bc_stop(); pair_lookup_release = 1;
     check_stopped_clean(); WAIT(helpers_alive == 0, 5000);

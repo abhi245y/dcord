@@ -1154,7 +1154,8 @@ static void handle(int c, int local)
     }
 
     if (health && (get || post)) {
-        if (post) { health_start(); bc_encoder_check_again(); }
+        if (post) health_start();
+        if (post && keyed) bc_encoder_check_again(); // opens the encoder: only for the app
         reply_json(c, health_json(vau_start_error()));
     } else if (get && strcmp(path, "/api/state") == 0) {
         core_key_keep(); // the app polls this first; a reinstall may have taken its key file

@@ -2,6 +2,7 @@
 // The control API's request helpers (src/web.c, included for its statics): ids, query
 // strings, %-decoding, the image proxy's allowlist, the REST reply wrapper and the core key.
 #define health_start web_health_start
+#define bc_encoder_check_again web_encoder_check_again
 #define health_json web_health_json
 #define http_request web_http_request
 #define vau_routes web_routes
@@ -23,6 +24,7 @@
 #define bc_notice web_bc_notice
 #include "../src/web.c"
 #undef health_start
+#undef bc_encoder_check_again
 #undef health_json
 #undef http_request
 #undef vau_routes
@@ -197,6 +199,8 @@ static void bluetooth_power(void)
 }
 static int health_starts, health_snapshots;
 void web_health_start(void) { ++health_starts; }
+static int encoder_checks;
+void web_encoder_check_again(void) { ++encoder_checks; }
 const char *web_vau_start_error(void) { return "Call audio could not start. Restart Dcord."; }
 char *web_health_json(const char *voice_error)
 {
@@ -738,25 +742,27 @@ static void rest_reply(int status, const char *body, char *out, size_t cap)
 static void health_api(const char *key)
 {
     for (int post = 0; post <= 1; ++post) {
-        for (int variant = 0; variant < 7; ++variant) {
+        for (int variant = 0; variant < 8; ++variant) {
             // Local without headers; remote without/with valid credentials;
-            // local bad Host without/with credentials; local keyed; local no Host.
+            // local bad Host without/with credentials; local keyed; local no Host;
+            // local with the native header but no key.
             int local = variant != 1 && variant != 2;
             int keyed = variant == 2 || variant == 4 || variant == 5;
-            // A POST also needs the native header, which only the keyed variants send.
-            int allowed = local && variant != 3 && variant != 4 && (!post || keyed);
+            // A POST also needs the native header, which only the keyed variants and 7 send.
+            int allowed = local && variant != 3 && variant != 4 && (!post || keyed || variant == 7);
             int sv[2];
             assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
             char request[512], credentials[256] = "", response[1024];
             if (keyed) snprintf(credentials, sizeof credentials,
                 "X-Discord-Native: 1\r\nX-Core-Key: %s\r\n", key);
+            else if (variant == 7) snprintf(credentials, sizeof credentials, "X-Discord-Native: 1\r\n");
             int n = snprintf(request, sizeof request,
                 "%s /api/health HTTP/1.0\r\n%s%sContent-Length: 0\r\n\r\n",
                 post ? "POST" : "GET",
                 variant == 6 ? "" : variant == 3 || variant == 4 ? "Host: attacker.invalid\r\n" :
                 "Host: localhost\r\n", credentials);
             assert(write(sv[1], request, (size_t)n) == n);
-            int starts = health_starts, snapshots = health_snapshots;
+            int starts = health_starts, snapshots = health_snapshots, checks = encoder_checks;
             handle(sv[0], local);
             close(sv[0]);
             ssize_t got = read(sv[1], response, sizeof response - 1);
@@ -766,6 +772,7 @@ static void health_api(const char *key)
             assert(strstr(response, allowed ? "200 OK" : "403 Forbidden"));
             if (variant == 3 || variant == 4) assert(strstr(response, "\r\n\r\nhost"));
             assert(health_starts == starts + (allowed && post));
+            assert(encoder_checks == checks + (allowed && post && keyed));
             assert(health_snapshots == snapshots + allowed);
         }
     }
