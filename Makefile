@@ -35,7 +35,7 @@ OPUS_INCLUDES := -I$(OPUS)/include -I$(OPUS)/celt -I$(OPUS)/silk -I$(OPUS)/silk/
 
 DS5 := tools/ds5-usb-bridge
 APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
-	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/controller_voice.c src/broadcast.c src/capture_bc.c src/golive_opus.c src/rp_pair.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
+	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/controller_voice.c src/broadcast.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
 # Go Live (console only): a loopback Remote Play session (vendored chiaki-ng,
 # third_party/README.md) and the DualSense USB runtime from tools/ds5-usb-bridge.
 CHIAKI := third_party/chiaki-ng
@@ -216,7 +216,7 @@ test: $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BU
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
 		$(HOST_BUILD)/mic-agc-test $(HOST_BUILD)/bt-profile-test $(HOST_BUILD)/resample-test $(HOST_BUILD)/usb-headset-test $(HOST_BUILD)/usb-headset-driver-test $(HOST_BUILD)/call-mix-test $(HOST_BUILD)/uac-desc-test $(HOST_BUILD)/ds5-usb-test \
 		$(HOST_BUILD)/web-test $(HOST_BUILD)/ws-http-test $(HOST_BUILD)/gateway-test $(HOST_BUILD)/update-test $(HOST_DAVE_TEST) $(HOST_BUILD)/golive-opus-test $(HOST_BUILD)/game-audio-test $(HOST_BUILD)/game-audio-tsan-test \
-		$(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test capture-test controller-audio-test
+		$(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/capture-layouts-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test capture-test controller-audio-test
 	./$(HOST_BUILD)/console-user-test
 	./$(HOST_BUILD)/pad-user-test
 	./$(HOST_BUILD)/tls-resolver-test
@@ -262,6 +262,7 @@ test: $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BU
 	./$(HOST_BUILD)/game-audio-tsan-test
 	./$(HOST_BUILD)/capture-test
 	./$(HOST_BUILD)/capture-io-test
+	./$(HOST_BUILD)/capture-layouts-test
 	./$(HOST_BUILD)/stream-test
 	./$(HOST_BUILD)/ds5-usb-test
 	./$(HOST_BUILD)/web-test
@@ -339,6 +340,10 @@ $(HOST_BUILD)/data-logs-test: tests/data_logs.c tests/data_paths_fs.c src/data_p
 $(HOST_BUILD)/usb-owner-test: tests/usb_owner.c $(DS5)/ds5_usb_owner.c $(DS5)/ds5_usb_owner.h $(DS5)/ds5_usb.h
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -DUSB_OWNER_TEST_MAIN -I$(DS5) -o $@ tests/usb_owner.c $(DS5)/ds5_usb_owner.c $(HOST_LDFLAGS)
+
+$(HOST_BUILD)/capture-layouts-test: tests/capture_layouts.c src/capture_layouts.c src/capture_layouts.h src/capture_layout_def.h src/http.h src/log.h capture/layouts.json $(HOST_BUILD)/$(CJSON)/cJSON.o
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -Isrc -I$(CJSON) -pthread -o $@ tests/capture_layouts.c src/capture_layouts.c $(HOST_BUILD)/$(CJSON)/cJSON.o $(HOST_LDFLAGS)
 
 $(HOST_BUILD)/pcm-clients-test: tests/pcm_clients.c tests/socket_deadline.h src/pcm_clients.h
 	@mkdir -p $(@D)

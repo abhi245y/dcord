@@ -44,6 +44,7 @@
 #include "rp_pair.h"
 #include "stream.h"
 #include "tls.h"
+#include "capture_layouts.h"
 #include "update.h"
 
 #ifdef __PROSPERO__
@@ -470,6 +471,7 @@ int main(void)
     // ponytail: the updater still swaps only /data/homebrew installs; other folders refuse in
     // web.c until it can bind its install/staging pair safely (follow-up).
     update_init("/data/homebrew/PPSA99072", "/data/homebrew/.PPSA99072.update", DATA_DIR "/update-bad");
+    capture_layouts_init(DATA_DIR "/capture-layouts.bin");
     BOOT_STEP("updater ready");
 #endif
     // Requests only once TLS, voice and Go Live are set up (the port is ours already).

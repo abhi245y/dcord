@@ -18,12 +18,12 @@ CFLAGS := -std=gnu11 -Wall -Wextra -Werror $(HARDEN) -I../src -Isrc
 .PHONY: all test clean
 all: build/dcord-capture.elf
 
-build/dcord-capture.elf: src/helper.c src/h264_timing.c src/h264_timing.h ../src/capture_proto.h
+build/dcord-capture.elf: src/helper.c src/h264_timing.c src/h264_timing.h ../src/capture_proto.h ../src/capture_layout_def.h
 	@mkdir -p build
 	$(CC_PS5) $(CFLAGS) -O2 -DSL_PS5 -MM -MP -MT $@ src/helper.c src/h264_timing.c > $@.d.tmp && mv $@.d.tmp $@.d
 	$(CC_PS5) $(CFLAGS) -O2 -DSL_PS5 -o $@ src/helper.c src/h264_timing.c
 
-$(HOST_BUILD)/helper-test: tests/helper_test.c src/helper.c src/h264_timing.c src/h264_timing.h ../src/capture_proto.h
+$(HOST_BUILD)/helper-test: tests/helper_test.c src/helper.c src/h264_timing.c src/h264_timing.h ../src/capture_proto.h ../src/capture_layout_def.h
 	@mkdir -p $(@D)
 	$(CC) $(HOST_CFLAGS) $(CFLAGS) -g -O1 $(HOST_LEGACY_ASAN) -fno-omit-frame-pointer -pthread -MM -MP -MT $@ tests/helper_test.c src/h264_timing.c > $@.d.tmp && mv $@.d.tmp $@.d
 	$(CC) $(HOST_CFLAGS) $(CFLAGS) $(HOST_LDFLAGS) -g -O1 $(HOST_LEGACY_ASAN) -fno-omit-frame-pointer -pthread -o $@ tests/helper_test.c src/h264_timing.c

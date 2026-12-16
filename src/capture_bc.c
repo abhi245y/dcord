@@ -23,6 +23,9 @@
 
 #include "capture_proto.h"
 #include "capture_io.h"
+#ifdef __PROSPERO__
+#include "capture_layouts.h"
+#endif
 #include "game_audio.h"
 #include "golive_opus.h"
 #include "log.h"
@@ -275,6 +278,9 @@ const char *capture_run(const capture_params *p)
     pthread_mutex_lock(&lock);
     actual_w = actual_h = actual_fps = 0;
     pthread_mutex_unlock(&lock);
+#ifdef __PROSPERO__
+    capture_layouts_refresh_async();
+#endif
     uint8_t token[CAP_TOKEN_BYTES];
     if (tls_random(NULL, token, sizeof token) != 0)
         return "Capture could not start.";
@@ -556,5 +562,8 @@ out:
     pthread_mutex_lock(&lock);
     actual_w = actual_h = actual_fps = 0;
     pthread_mutex_unlock(&lock);
+#ifdef __PROSPERO__
+    capture_layouts_refresh_async();
+#endif
     return result;
 }
