@@ -15,7 +15,7 @@
 #include "http.h"
 #include "log.h"
 
-#define CAP_LAYOUTS_MAX_JSON (64u * 1024u)
+#define CAP_LAYOUTS_MAX_JSON (128u * 1024u)
 #define CAP_LAYOUTS_OK_TTL_S (6 * 3600)
 #define CAP_LAYOUTS_RETRY_TTL_S (15 * 60)
 
@@ -26,6 +26,9 @@ static capture_layouts_fetcher custom_fetcher;
 static int in_flight;
 static uint64_t last_attempt_s;
 static uint64_t last_success_s;
+static struct { uint32_t fw_min, fw_max; } hevc_ranges[CAP_LAYOUTS_MAX_PROFILES];
+static uint32_t hevc_range_count;
+static int hevc_ranges_loaded;
 
 static uint64_t mono_sec(void)
 {
@@ -162,12 +165,32 @@ static int parse_profile(const cJSON *obj, cap_layout_profile *p)
         parse_u32_item(cJSON_GetObjectItemCaseSensitive(obj, "fw_max"), &p->fw_max) != 0)
         return -1;
 
+    const cJSON *codec = cJSON_GetObjectItemCaseSensitive(obj, "codec");
+    if (codec) {
+        if (!cJSON_IsString(codec) || !codec->valuestring)
+            return -1;
+        if (strcmp(codec->valuestring, "hevc") == 0)
+            p->flags |= CAP_LAYOUT_HEVC;
+        else if (strcmp(codec->valuestring, "avc") != 0)
+            return -1;
+    }
+
     const cJSON *verified = cJSON_GetObjectItemCaseSensitive(obj, "verified");
     if (verified) {
         if (!cJSON_IsBool(verified))
             return -1;
         if (cJSON_IsTrue(verified))
             p->flags |= CAP_LAYOUT_VERIFIED;
+    }
+
+    const cJSON *read_api = cJSON_GetObjectItemCaseSensitive(obj, "read_api");
+    if (read_api) {
+        if (!cJSON_IsString(read_api) || !read_api->valuestring)
+            return -1;
+        if (strcmp(read_api->valuestring, "read2") == 0)
+            p->flags |= CAP_LAYOUT_READ2;
+        else if (strcmp(read_api->valuestring, "read") != 0)
+            return -1;
     }
 
     if (parse_u16_item(cJSON_GetObjectItemCaseSensitive(obj, "config_size"), &p->config_size) != 0 ||
@@ -190,10 +213,33 @@ static int parse_profile(const cJSON *obj, cap_layout_profile *p)
             if (parse_u16_item(cJSON_GetArrayItem(hdr_offs, i), &p->headers_offsets[i]) != 0)
                 return -1;
         }
+    } else if (p->flags & CAP_LAYOUT_HEVC) {
+        p->headers_offsets[0] = 0x120u;
+        p->headers_offsets[1] = 0x10u;
+        p->headers_offsets[2] = 0x98u;
     } else {
         p->headers_offsets[0] = 0x10u;
         p->headers_offsets[1] = 0x98u;
         p->headers_offsets[2] = 0x120u;
+    }
+
+    const cJSON *mem_res = cJSON_GetObjectItemCaseSensitive(obj, "mem_reserve");
+    if (mem_res) {
+        if (!cJSON_IsObject(mem_res))
+            return -1;
+        if (parse_u16_item(cJSON_GetObjectItemCaseSensitive(mem_res, "req_size"), &p->mem_req_size) != 0 ||
+            parse_u16_item(cJSON_GetObjectItemCaseSensitive(mem_res, "hdr2_size"), &p->mem_hdr2_size) != 0 ||
+            parse_u16_item(cJSON_GetObjectItemCaseSensitive(mem_res, "hdr5_off"), &p->mem_hdr5_off) != 0)
+            return -1;
+    }
+
+    const cJSON *fill_ff = cJSON_GetObjectItemCaseSensitive(obj, "fill_ff");
+    if (fill_ff) {
+        if (!cJSON_IsArray(fill_ff) || cJSON_GetArraySize(fill_ff) != 2)
+            return -1;
+        if (parse_u16_item(cJSON_GetArrayItem(fill_ff, 0), &p->fill_ff_off) != 0 ||
+            parse_u16_item(cJSON_GetArrayItem(fill_ff, 1), &p->fill_ff_len) != 0)
+            return -1;
     }
 
     const cJSON *u64_arr = cJSON_GetObjectItemCaseSensitive(obj, "u64");
@@ -257,6 +303,12 @@ static int parse_profile(const cJSON *obj, cap_layout_profile *p)
         parse_u16_item(cJSON_GetObjectItemCaseSensitive(fields, "output_mode"), &p->output_mode_off) != 0)
         return -1;
 
+    const cJSON *bcap = cJSON_GetObjectItemCaseSensitive(fields, "bitrate_cap");
+    if (bcap) {
+        if (parse_u16_item(bcap, &p->bitrate_cap_off) != 0)
+            return -1;
+    }
+
     const cJSON *rate_mode = cJSON_GetObjectItemCaseSensitive(fields, "rate_mode");
     if (!cJSON_IsString(rate_mode) || !rate_mode->valuestring)
         return -1;
@@ -310,8 +362,10 @@ int capture_layouts_parse_json(const char *json, size_t len,
     for (int i = 0; i < n; i++) {
         if (parse_profile(cJSON_GetArrayItem(profiles, i), &out[i]) != 0)
             goto done;
-        // Reject overlapping firmware ranges so profile lookup is unambiguous.
+        // Reject overlapping firmware ranges within the same codec so profile lookup is unambiguous.
         for (int j = 0; j < i; j++) {
+            if ((out[i].flags & CAP_LAYOUT_HEVC) != (out[j].flags & CAP_LAYOUT_HEVC))
+                continue;
             if (out[i].fw_min <= out[j].fw_max && out[j].fw_min <= out[i].fw_max)
                 goto done;
         }
@@ -370,6 +424,60 @@ int capture_layouts_write_bin(const char *path,
     return -1;
 }
 
+static void cache_hevc_ranges_locked(const cap_layout_profile *profiles, uint32_t count)
+{
+    hevc_range_count = 0;
+    for (uint32_t i = 0; i < count && hevc_range_count < CAP_LAYOUTS_MAX_PROFILES; i++) {
+        if ((profiles[i].flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) ==
+            (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) {
+            hevc_ranges[hevc_range_count].fw_min = profiles[i].fw_min;
+            hevc_ranges[hevc_range_count].fw_max = profiles[i].fw_max;
+            hevc_range_count++;
+        }
+    }
+    hevc_ranges_loaded = 1;
+}
+
+static void load_hevc_ranges_from_disk(const char *path)
+{
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+    if (fd < 0)
+        return;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        (uint64_t)st.st_size > CAP_LAYOUT_FILE_MAX_BYTES) {
+        close(fd);
+        return;
+    }
+    size_t len = (size_t)st.st_size;
+    uint8_t *buf = malloc(len);
+    if (!buf) {
+        close(fd);
+        return;
+    }
+    size_t got = 0;
+    while (got < len) {
+        ssize_t n = read(fd, buf + got, len - got);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        got += (size_t)n;
+    }
+    close(fd);
+    cap_layout_profile *profiles = calloc(CAP_LAYOUTS_MAX_PROFILES, sizeof *profiles);
+    uint32_t count = 0;
+    if (profiles && got == len &&
+        cap_layout_unpack_file(buf, len, profiles, CAP_LAYOUTS_MAX_PROFILES, &count) == 0) {
+        pthread_mutex_lock(&mu);
+        if (!hevc_ranges_loaded)
+            cache_hevc_ranges_locked(profiles, count);
+        pthread_mutex_unlock(&mu);
+    }
+    free(profiles);
+    free(buf);
+}
+
 static int run_fetch_locked(void)
 {
     char url[512];
@@ -383,9 +491,10 @@ static int run_fetch_locked(void)
     char *body = NULL;
     size_t body_len = 0;
     int rc = -1;
+    cap_layout_profile *profiles = NULL;
+    uint32_t count = 0;
     if (fn(url, &body, &body_len) == 0 && body && body_len > 0) {
-        cap_layout_profile *profiles = calloc(CAP_LAYOUTS_MAX_PROFILES, sizeof *profiles);
-        uint32_t count = 0;
+        profiles = calloc(CAP_LAYOUTS_MAX_PROFILES, sizeof *profiles);
         if (profiles &&
             capture_layouts_parse_json(body, body_len, profiles, CAP_LAYOUTS_MAX_PROFILES, &count) == 0) {
             // Outside mu: Go Live's start and stop take it. in_flight keeps this the only writer.
@@ -397,15 +506,17 @@ static int run_fetch_locked(void)
         } else {
             LOG("capture-layouts: invalid layouts.json from %s", url);
         }
-        free(profiles);
     } else {
         LOG("capture-layouts: fetch failed from %s (using cached/built-in layouts)", url);
     }
     free(body);
 
     pthread_mutex_lock(&mu);
-    if (rc == 0)
+    if (rc == 0 && profiles) {
         last_success_s = mono_sec();
+        cache_hevc_ranges_locked(profiles, count);
+    }
+    free(profiles);
     return rc;
 }
 
@@ -471,6 +582,33 @@ int capture_layouts_sync_now(void)
     return rc;
 }
 
+int capture_layouts_has_hevc(uint32_t fw)
+{
+    if (!fw)
+        return 0;
+    char path[256];
+    int need_load = 0;
+    pthread_mutex_lock(&mu);
+    if (!hevc_ranges_loaded) {
+        snprintf(path, sizeof path, "%s", bin_file);
+        need_load = 1;
+    }
+    pthread_mutex_unlock(&mu);
+    if (need_load)
+        load_hevc_ranges_from_disk(path);
+
+    int found = 0;
+    pthread_mutex_lock(&mu);
+    for (uint32_t i = 0; i < hevc_range_count; i++) {
+        if (fw >= hevc_ranges[i].fw_min && fw <= hevc_ranges[i].fw_max) {
+            found = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mu);
+    return found;
+}
+
 void capture_layouts_set_test_hooks(const char *path, const char *url,
                                     capture_layouts_fetcher fetcher)
 {
@@ -480,5 +618,7 @@ void capture_layouts_set_test_hooks(const char *path, const char *url,
     custom_fetcher = fetcher;
     last_attempt_s = 0;
     last_success_s = 0;
+    hevc_range_count = 0;
+    hevc_ranges_loaded = 0;
     pthread_mutex_unlock(&mu);
 }

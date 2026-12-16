@@ -371,7 +371,7 @@ static int fake_headers(intptr_t handle, void *block)
     if (scenario == STOP_HEADERS) { send_simple(fake_core_fd, CAP_STOP); return 0; }
     put64(p, 0x10, (scenario == BAD_HEADERS || (layout_test == 3 && attempted_shifts[attempted_count - 1] == 8)) ? 129 : sizeof real_sps); put64(p, 0x98, 2);
     memcpy(p + 0x18, real_sps, sizeof real_sps); p[0xa0] = 0x68; p[0xa1] = 0xee;
-    if (profile.h265 && cap_hardware_h265(firmware_sdk)) {
+    if (profile.h265 && (cap_hardware_h265(firmware_sdk) || fake_open_custom)) {
         for (unsigned i = 0; i < 3; i++) {
             size_t off = (size_t[]){0x120, 0x10, 0x98}[i];
             put64(p, off, scenario == BAD_HEADERS ? 129 : 2);
@@ -429,18 +429,27 @@ static int fake_read(intptr_t handle, void *buffer, size_t capacity, void *desc,
             return (int64_t)(int32_t)0x81950009u;
         if (scenario == VIDEO_OVERSIZE) return FRAME_CAP + 1;
         // an IDR, or (second read on) a P slice, as Annex-B access units
+        if (profile.h265) {
+            memcpy(video_mem, "\0\0\0\1", 4);
+            video_mem[4] = (uint8_t)((19 + (reads_in_session - 1) % 3) << 1);
+            video_mem[5] = 1;
+            if (big_idr) { memset(video_mem + 6, 0x55, 3994); return 4000; }
+            return 6;
+        }
         if (scenario == NO_IDR || (reads_in_session % 2 == 0 && scenario != OK)) memcpy(video_mem, "\0\0\0\1\x41\x80", 6);
         else memcpy(video_mem, "\0\0\0\1\x65\x80", 6);
         if (big_idr && video_mem[4] == 0x65) { memset(video_mem + 6, 0x55, 3994); return 4000; }
         return 6;
 }
 static int reserve_result;
+static uint64_t fake_reserve_req_size;
 static int fake_reserve(const void *request, void *a, void *b)
 {
     hit(RESERVE_MEMORY);
     const uint8_t *r = request;
     uint64_t size; memcpy(&size, r, 8);
-    assert(size == 0x90 && cap_get32(r + 0x24) == 1 && cap_get32(r + 0x20) == 0);
+    uint64_t want = fake_reserve_req_size ? fake_reserve_req_size : 0x90u;
+    assert(size == want && cap_get32(r + 0x24) == 1 && cap_get32(r + 0x20) == 0);
     memset(a, 0x12, 0x20); memset(b, 0x34, 0x20);
     return reserve_result;
 }
@@ -1302,6 +1311,47 @@ static void hevc_cases(void)
         assert(!seen.videos && !sessions && !cache_accesses);
         for (unsigned j = 0; j < FUNCTION_COUNT; j++) assert(!calls[j]);
     }
+    // Remote HEVC profile on a non-FW13 firmware (e.g. 0x12000000 with 0x80 mem request and ReadVideo 0x58).
+    {
+        cap_layout_profile rp;
+        memset(&rp, 0, sizeof rp);
+        snprintf(rp.id, sizeof rp.id, "fw-1200-hevc");
+        rp.fw_min = 0x12000000u; rp.fw_max = 0x1200ffffu;
+        rp.flags = CAP_LAYOUT_VERIFIED | CAP_LAYOUT_HEVC;
+        rp.config_size = 0x230u; rp.read_desc_size = 0x58u; rp.headers_size = 0x1a8u;
+        rp.headers_offsets[0] = 0x120u; rp.headers_offsets[1] = 0x10u; rp.headers_offsets[2] = 0x98u;
+        rp.selector_off = 0x18u; rp.fps_flag_off = 0x1cu; rp.fps_x10_off = 0x84u; rp.output_mode_off = 0x218u;
+        rp.rate_off[0] = 0xa0u; rp.rate_off[1] = 0xa4u; rp.rate_off[2] = 0xa8u;
+        rp.mem_req_size = 0x80u; rp.mem_hdr2_size = 0x48u; rp.mem_hdr5_off = 0xf8u;
+        rp.fill_ff_off = 0x198u; rp.fill_ff_len = 0x80u;
+        rp.u64_count = 3;
+        rp.u64_writes[0] = (cap_layout_u64){0x00, 0x230u};
+        rp.u64_writes[1] = (cap_layout_u64){0x08, 0x28u};
+        rp.u64_writes[2] = (cap_layout_u64){0x30, 0x48u};
+        rp.u32_count = 3;
+        rp.u32_writes[0] = (cap_layout_u32){0x14, 2};
+        rp.u32_writes[1] = (cap_layout_u32){0x24, 1};
+        rp.u32_writes[2] = (cap_layout_u32){0x28, RESOURCE};
+
+        uint8_t wire[CAP_LAYOUT_FILE_MAX_BYTES];
+        size_t wlen = 0;
+        assert(cap_layout_pack_file(wire, sizeof wire, &rp, 1, &wlen) == 0);
+        FILE *f = fopen(LAYOUTS_BIN_PATH, "wb");
+        assert(f != NULL && fwrite(wire, 1, wlen, f) == wlen && fclose(f) == 0);
+
+        reset_fake(); scenario = OK; profile = profiles[0]; profile.h265 = 1; big_idr = 1;
+        firmware_sdk = 0x12000000u;
+        fake_open_custom = 1; fake_custom_size = 0x230u; fake_custom_mode_off = 0x218u;
+        fake_custom_desc_size = 0x58u; fake_reserve_req_size = 0x80u;
+        struct seen seen; int rc;
+        run_helper(&profile, &seen, &rc, 1, 1);
+        assert(!rc && seen.states[CAP_LIVE] == 1 && !seen.states[CAP_ERROR] && seen.videos >= 8);
+        assert(using_remote_profile == 1 && calls[RESERVE_MEMORY] == 1 && calls[FREE_MEMORY] == 1);
+        assert(calls[READ_VIDEO] >= 8 && !calls[READ_VIDEO2]);
+
+        fake_open_custom = 0; fake_reserve_req_size = 0; using_remote_profile = 0;
+        unlink(LAYOUTS_BIN_PATH);
+    }
     reset_fake(); profile = profiles[0];
 }
 
@@ -1720,12 +1770,12 @@ int main(void)
         assert(attempted_count == 4 && !using_remote_profile && opened_shift == 0 && !opened_by_discovery);
         cleanup(&brief); assert(!brief.cleanup_failed);
 
-        // HEVC ignores even a present, matching bin and stale active AVC profile.
+        // HEVC ignores a matching AVC profile in layouts.bin, stale active AVC profile, and AVC shift cache.
         scenario = OK; profile = profiles[0]; profile.h265 = 1; reset_fake(); big_idr = 1;
         fake_open_custom = 0; using_remote_profile = 1; active_profile = rp;
         layouts_bin_accesses = cache_accesses = 0;
         run_helper(&profile, &s, &rc, 1, 1);
-        assert(!rc && s.videos >= 8 && !layouts_bin_accesses && !cache_accesses);
+        assert(!rc && s.videos >= 8 && layouts_bin_accesses > 0 && !cache_accesses);
         assert(!using_remote_profile && !active_profile.id[0]);
         assert(attempted_count == 1 && attempted_shifts[0] == 0 && calls[READ_VIDEO2] && !calls[READ_VIDEO]);
 

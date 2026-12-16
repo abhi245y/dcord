@@ -743,11 +743,14 @@ static void layouts_bin_load(void)
     }
     free(buf);
 }
-static const cap_layout_profile *find_remote_profile(uint32_t fw)
+static const cap_layout_profile *find_remote_profile(uint32_t fw, int h265)
 {
     if (!fw) return NULL;
+    uint32_t want = h265 ? (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED) : 0u;
+    uint32_t mask = h265 ? (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED) : CAP_LAYOUT_HEVC;
     for (uint32_t i = 0; i < remote_profile_count; i++)
-        if (fw >= remote_profiles[i].fw_min && fw <= remote_profiles[i].fw_max)
+        if ((remote_profiles[i].flags & mask) == want &&
+            fw >= remote_profiles[i].fw_min && fw <= remote_profiles[i].fw_max)
             return &remote_profiles[i];
     return NULL;
 }
@@ -954,12 +957,16 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
     int count = 0;
     using_remote_profile = 0;
     memset(&active_profile, 0, sizeof active_profile);
+    layouts_bin_load();
     if (req->h265) {
-        // HEVC uses only the fixed FW13 record, never downloaded layouts or AVC hints.
-        plan[count++] = (struct layout_candidate){NULL, 0};
+        // HEVC uses a matching remote HEVC profile (if present) and/or the built-in FW13 record.
+        // Never use AVC hints or blind shift discovery for HEVC.
+        const cap_layout_profile *remote = find_remote_profile(firmware_sdk, 1);
+        if (remote) plan[count++] = (struct layout_candidate){remote, 0};
+        if (cap_hardware_h265(firmware_sdk)) plan[count++] = (struct layout_candidate){NULL, 0};
+        if (!count) { why(CAP_HEVC_ERROR); return -1; }
     } else {
-        layouts_bin_load();
-        const cap_layout_profile *remote = find_remote_profile(firmware_sdk);
+        const cap_layout_profile *remote = find_remote_profile(firmware_sdk, 0);
         int remote_verified = remote && (remote->flags & CAP_LAYOUT_VERIFIED);
         if (remote && remote_verified) {
             plan[count++] = (struct layout_candidate){remote, 0};
@@ -982,9 +989,8 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
     for (candidate = 0; candidate < count; candidate++) {
         const cap_layout_profile *prof = plan[candidate].profile;
         const int cand_shift = plan[candidate].shift;
-        // The expected built-in layout: it waits out a busy encoder and is never skipped, also
-        // when a downloaded one was refused before it.
-        const int first = !prof && !built_in_tried;
+        // The expected built-in layout (or sole remote HEVC profile): waits out a busy encoder.
+        const int first = req->h265 ? (candidate == count - 1) : (!prof && !built_in_tried);
         built_in_tried |= !prof;
         if (candidate && !first && layout_attempts >= sizeof plan / sizeof *plan) break;
         if (cancelled()) return -1;
@@ -1017,20 +1023,37 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             ? cap_layout_build_record(record, sizeof record, prof, *mode, req->selector, req->fps_flag, req->bitrate, req->fps)
             : build_config(record, cand_shift, *mode, req);
         size_t mode_off = prof ? (size_t)prof->output_mode_off : layout_mode_offset(cand_shift);
+        if (prof && (prof->flags & CAP_LAYOUT_READ2) && !avcap.read2) {
+            if (candidate + 1 < count) { cleanup(c); if (c->cleanup_failed) return -1; paused = 0; continue; }
+            why(req->h265 ? CAP_HEVC_ERROR : "The console's encoder would not open.");
+            return -1;
+        }
         if (req->h265) {
-            if (!cap_hardware_h265(firmware_sdk) || !avcap.read2 || !avcap.reserve_memory || !avcap.free_memory) {
+            const size_t mem_req_sz = prof ? (size_t)prof->mem_req_size : 0x90u;
+            const size_t mem_hdr2_sz = prof ? (size_t)prof->mem_hdr2_size : 0x58u;
+            const size_t mem_hdr5_off = prof ? (size_t)prof->mem_hdr5_off : 0x198u;
+            const int need_read2 = prof ? !!(prof->flags & CAP_LAYOUT_READ2) : 1;
+            if ((!prof && !cap_hardware_h265(firmware_sdk)) || (need_read2 && !avcap.read2) ||
+                (mem_req_sz && (!avcap.reserve_memory || !avcap.free_memory))) {
+                if (candidate + 1 < count) { cleanup(c); if (c->cleanup_failed) return -1; paused = 0; continue; }
                 why(CAP_HEVC_ERROR); return -1;
             }
-            uint8_t request[0x90] = {0};
-            put64(request, 0, sizeof request);
-            memcpy(request + 8, record + 8, 0x28);
-            memcpy(request + 0x30, record + 0x30, 0x58);
-            put64(record, 0x198, 0x50); put32(record, 0x1a0, 1);
-            int rc = AVCALL(RESERVE_MEMORY, reserve_memory, request, record + 0x1a8, record + 0x1c8);
-            if (rc) { why(CAP_HEVC_ERROR); return -1; }
-            memcpy(c->memory, record + 0x1a8, sizeof c->memory);
-            c->has_memory = 1;
-            // Reserve as late as possible. All subsequent exits go through cleanup.
+            if (mem_req_sz > 0) {
+                uint8_t request[CAP_MEM_REQ_MAX] = {0};
+                put64(request, 0, mem_req_sz);
+                memcpy(request + 8, record + 8, 0x28);
+                memcpy(request + 0x30, record + 0x30, mem_hdr2_sz);
+                put64(record, mem_hdr5_off, 0x50); put32(record, mem_hdr5_off + 8, 1);
+                int mrc = AVCALL(RESERVE_MEMORY, reserve_memory, request,
+                                 record + mem_hdr5_off + 0x10, record + mem_hdr5_off + 0x30);
+                if (mrc) {
+                    if (candidate + 1 < count) { cleanup(c); if (c->cleanup_failed) return -1; paused = 0; continue; }
+                    why(CAP_HEVC_ERROR); return -1;
+                }
+                memcpy(c->memory, record + mem_hdr5_off + 0x10, sizeof c->memory);
+                c->has_memory = 1;
+                // Reserve as late as possible. All subsequent exits go through cleanup.
+            }
         }
         int rc = 0, failed_at_start = 0;
         layout_attempts++;
@@ -1110,7 +1133,7 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
                         why("The encoder gave no picture headers."); return -1;
                     }
                     int hdr_ok = prof
-                        ? !headers_annexb_at(headers, hdr_size, prof->headers_offsets, annexb, 512, annexb_len, 0)
+                        ? !headers_annexb_at(headers, hdr_size, prof->headers_offsets, annexb, 512, annexb_len, req->h265)
                         : !headers_annexb(headers, hdr_size, annexb, 512, annexb_len, req->h265);
                     if (hdr_ok) {
                         if (!owned() || cancelled()) return -1;
@@ -1139,7 +1162,7 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             }
         }
 next_candidate:
-        if (req->h265) { why(CAP_HEVC_ERROR); return -1; }
+        if (req->h265 && candidate + 1 >= count) { why(CAP_HEVC_ERROR); return -1; }
         if ((uint32_t)rc == CAPTURE_STUCK) {
             log_line("encoder answers 0xffffffff: capture path stuck, only a console restart frees it");
             segment.error_flags = CAP_STUCK;
@@ -1301,9 +1324,11 @@ static enum session_end capture_session(const struct start_req *req,
         }
         if (cancelled() || !owned()) goto done;
         uint8_t desc[CAP_READ_DESC_MAX] = {0};
-        size_t desc_size = req->h265 ? 0x88u : using_remote_profile ? (size_t)active_profile.read_desc_size : layout_read_desc_size(opened_shift);
+        const int use_read2 = using_remote_profile ? !!(active_profile.flags & CAP_LAYOUT_READ2) : req->h265;
+        size_t desc_size = using_remote_profile ? (size_t)active_profile.read_desc_size
+                                                : (req->h265 ? 0x88u : layout_read_desc_size(opened_shift));
         put64(desc, 0, desc_size);
-        int n = req->h265 ? AVCALL(READ_VIDEO2, read2, c.video, frame + CAP_HEADER_BYTES, FRAME_CAP, desc, 1) :
+        int n = use_read2 ? AVCALL(READ_VIDEO2, read2, c.video, frame + CAP_HEADER_BYTES, FRAME_CAP, desc, 1) :
                             AVCALL(READ_VIDEO, read, c.video, frame + CAP_HEADER_BYTES, FRAME_CAP, desc, 1);
         if (!owned()) {
             goto done;
@@ -1457,7 +1482,12 @@ static int helper_run(void)
         net_close();
         return helper_finish(1);
     }
-    if (req.h265 && !cap_hardware_h265(firmware_sdk)) { net_state(CAP_ERROR, CAP_HEVC_ERROR); net_close(); return helper_finish(1); }
+    if (req.h265) {
+        layouts_bin_load();
+        if (!cap_hardware_h265(firmware_sdk) && !find_remote_profile(firmware_sdk, 1)) {
+            net_state(CAP_ERROR, CAP_HEVC_ERROR); net_close(); return helper_finish(1);
+        }
+    }
     if (!firmware_sdk) { net_state(CAP_ERROR, "The console firmware could not be detected."); net_close(); return helper_finish(1); }
     if (!req.h265) cache_load(); // HEVC never even reads the AVC layout cache.
     log_line("start: %ux%u@%u bitrate=%u", req.width, req.height, req.fps, req.bitrate);

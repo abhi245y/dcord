@@ -77,6 +77,8 @@ void log_printf(const char *fmt, ...)
     va_end(ap);
     fputc('\n', stderr);
 }
+static uint32_t fake_remote_hevc_fw;
+int capture_layouts_has_hevc(uint32_t fw) { return fw && fw == fake_remote_hevc_fw; }
 int voice_wanted(void) { return call_on; }
 int voice_wait_stopped(int timeout_ms) { assert(timeout_ms == 0); return voice_active ? -1 : 0; }
 int web_encoder_available(void) { return app_recent; }
@@ -906,6 +908,9 @@ static void firmware_cases(void)
     core_sdk_size = 8;
     assert(!capture_firmware() && !bc_video_h265());
     core_kernel = 0x10200009u;
+    fake_remote_hevc_fw = 0x10200009u;
+    assert(bc_video_h265());
+    fake_remote_hevc_fw = 0;
     assert(capture_firmware() == core_kernel && !bc_video_h265()); // Kernel wins.
     core_sdk_size = sizeof(uint32_t); core_sdk = 0;
     assert(launches == before && !helpers_alive && access(conn_path, F_OK) != 0);

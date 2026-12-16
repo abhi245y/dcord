@@ -25,6 +25,7 @@
 #include <time.h>
 
 #include "capture_bc.h"
+#include "capture_layouts.h"
 #include "capture_proto.h"
 #include "encoder_check.h"
 #include "web.h"
@@ -193,12 +194,15 @@ const char *bc_notice(void)
 }
 
 // The H.265 switch Settings shows for the chosen method decides, also when Remote Play falls back
-// to the encoder; the encoder makes H.265 only on firmware 13.00.
+// to the encoder; the encoder makes H.265 on firmware 13.00 or any verified remote HEVC layout.
 static int codec_h265(int b, int method)
 {
     if (!prefs_get(method == 1 ? "golive_rp_hevc" : "golive_h265"))
         return 0;
-    return b == REMOTE_PLAY || cap_hardware_h265(capture_firmware());
+    if (b == REMOTE_PLAY)
+        return 1;
+    uint32_t fw = capture_firmware();
+    return cap_hardware_h265(fw) || capture_layouts_has_hevc(fw);
 }
 
 // Phase-1 backend choice: allow Remote Play only when a paired managed dummy user is selected;

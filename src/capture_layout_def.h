@@ -9,24 +9,27 @@
 
 #define CAP_LAYOUTS_BIN_FILE "/data/dcord/capture-layouts.bin"
 #define CAP_LAYOUTS_MAGIC 0x59414C43u // "CLAY" little-endian
-#define CAP_LAYOUTS_VERSION 1u
-#define CAP_LAYOUTS_MAX_PROFILES 32u
+#define CAP_LAYOUTS_VERSION 2u
+#define CAP_LAYOUTS_MAX_PROFILES 64u
 
 #define CAP_RECORD_CAPACITY 0x300u
 #define CAP_READ_DESC_MAX 0x100u
 #define CAP_HEADERS_MAX 0x300u
+#define CAP_MEM_REQ_MAX 0x100u
 
 #define CAP_LAYOUT_ID_LEN 24u
 #define CAP_LAYOUT_MAX_U64 24u
-#define CAP_LAYOUT_MAX_U32 16u
-#define CAP_LAYOUT_MAX_U8 8u
+#define CAP_LAYOUT_MAX_U32 24u
+#define CAP_LAYOUT_MAX_U8 12u
 
 #define CAP_LAYOUT_VERIFIED (1u << 0)
 #define CAP_LAYOUT_QP_MODE (1u << 1)
-#define CAP_LAYOUT_VALID_FLAGS (CAP_LAYOUT_VERIFIED | CAP_LAYOUT_QP_MODE)
+#define CAP_LAYOUT_HEVC (1u << 2)
+#define CAP_LAYOUT_READ2 (1u << 3)
+#define CAP_LAYOUT_VALID_FLAGS (CAP_LAYOUT_VERIFIED | CAP_LAYOUT_QP_MODE | CAP_LAYOUT_HEVC | CAP_LAYOUT_READ2)
 
 #define CAP_LAYOUT_HEADER_WIRE_BYTES 16u
-#define CAP_LAYOUT_PROFILE_WIRE_BYTES 426u
+#define CAP_LAYOUT_PROFILE_WIRE_BYTES 498u
 #define CAP_LAYOUT_FILE_MAX_BYTES (CAP_LAYOUT_HEADER_WIRE_BYTES + CAP_LAYOUTS_MAX_PROFILES * CAP_LAYOUT_PROFILE_WIRE_BYTES)
 
 typedef struct {
@@ -57,7 +60,13 @@ typedef struct {
     uint16_t fps_flag_off;
     uint16_t fps_x10_off;
     uint16_t output_mode_off;
-    uint16_t rate_off[3]; // bitrate: [target, max, frame]; QP: [qp_min, qp_max, 0]
+    uint16_t rate_off[3];      // bitrate: [target, max, frame]; QP: [qp_min, qp_max, 0]
+    uint16_t mem_req_size;     // 0 = no reserve_memory; else request buffer size (e.g. 0x90 on FW13, 0x80 on FW4.03)
+    uint16_t mem_hdr2_size;    // Header 2 bytes copied from record+0x30 into request+0x30
+    uint16_t mem_hdr5_off;     // Header 5 offset in record (0x50 bytes: size, flag=1, mem_a, mem_b)
+    uint16_t fill_ff_off;      // optional 0xff fill start offset (e.g. 0x220 on FW13 HEVC)
+    uint16_t fill_ff_len;      // 0 = none; else length of 0xff fill applied before explicit writes
+    uint16_t bitrate_cap_off;  // 0 = none; else u32 set to (selector == 4 ? 0x60000 : 0x40000)
     uint8_t u64_count;
     uint8_t u32_count;
     uint8_t u8_count;
@@ -116,13 +125,13 @@ static inline int cap_layout_validate(const cap_layout_profile *p)
     if (id_len == 0 || id_len >= CAP_LAYOUT_ID_LEN) return -1;
     if (p->fw_min == 0 || p->fw_min > p->fw_max) return -1;
     if (p->flags & ~CAP_LAYOUT_VALID_FLAGS) return -1;
+    if (!(p->flags & CAP_LAYOUT_HEVC) && ((p->flags & CAP_LAYOUT_READ2) || p->mem_req_size != 0)) return -1;
     if (p->config_size < 0x30u || p->config_size > CAP_RECORD_CAPACITY) return -1;
     if (p->read_desc_size < 8u || p->read_desc_size > CAP_READ_DESC_MAX) return -1;
     if (p->headers_size < 0x1a8u || p->headers_size > CAP_HEADERS_MAX) return -1;
     for (unsigned i = 0; i < 3; i++) {
         if ((uint32_t)p->headers_offsets[i] + 8u + 0x80u > (uint32_t)p->headers_size) return -1;
     }
-    // Bytes 0-7 hold the record size: only the root u64 entry may write them.
     if (p->selector_off < 8u || (uint32_t)p->selector_off + 4u > p->config_size) return -1;
     if (p->fps_flag_off < 8u || (uint32_t)p->fps_flag_off + 4u > p->config_size) return -1;
     if (p->fps_x10_off < 8u || (uint32_t)p->fps_x10_off + 4u > p->config_size) return -1;
@@ -135,16 +144,31 @@ static inline int cap_layout_validate(const cap_layout_profile *p)
         for (unsigned i = 0; i < 3; i++)
             if (p->rate_off[i] < 8u || (uint32_t)p->rate_off[i] + 4u > p->config_size) return -1;
     }
+    if (p->mem_req_size != 0) {
+        if (p->mem_req_size < 0x38u || p->mem_req_size > CAP_MEM_REQ_MAX) return -1;
+        if (p->mem_hdr2_size == 0 || 0x30u + (uint32_t)p->mem_hdr2_size > (uint32_t)p->mem_req_size) return -1;
+        if (0x30u + (uint32_t)p->mem_hdr2_size > (uint32_t)p->config_size) return -1;
+        if (p->mem_hdr5_off < 8u || (uint32_t)p->mem_hdr5_off + 0x50u > (uint32_t)p->config_size) return -1;
+    } else if (p->mem_hdr2_size != 0 || p->mem_hdr5_off != 0) {
+        return -1;
+    }
+    if (p->fill_ff_len != 0) {
+        if (p->fill_ff_off < 8u || (uint32_t)p->fill_ff_off + (uint32_t)p->fill_ff_len > (uint32_t)p->config_size) return -1;
+    } else if (p->fill_ff_off != 0) {
+        return -1;
+    }
+    if (p->bitrate_cap_off != 0 && (p->bitrate_cap_off < 8u || (uint32_t)p->bitrate_cap_off + 4u > (uint32_t)p->config_size)) return -1;
     if (p->u64_count > CAP_LAYOUT_MAX_U64 || p->u32_count > CAP_LAYOUT_MAX_U32 ||
         p->u8_count > CAP_LAYOUT_MAX_U8) return -1;
     int saw_root_size = 0;
     for (unsigned i = 0; i < p->u64_count; i++) {
+        if ((uint32_t)p->u64_writes[i].off + 8u > p->config_size) return -1;
         if (p->u64_writes[i].off == 0) {
             if (p->u64_writes[i].val != p->config_size) return -1;
             saw_root_size = 1;
-            continue;
+        } else if (p->u64_writes[i].off < 8u) {
+            return -1;
         }
-        if (p->u64_writes[i].off < 8u || (uint32_t)p->u64_writes[i].off + 8u > p->config_size) return -1;
     }
     if (!saw_root_size) return -1;
     for (unsigned i = 0; i < p->u32_count; i++)
@@ -172,6 +196,12 @@ static inline void cap_layout_pack_profile(uint8_t out[CAP_LAYOUT_PROFILE_WIRE_B
     cap_le_put16(w, p->fps_x10_off); w += 2;
     cap_le_put16(w, p->output_mode_off); w += 2;
     for (unsigned i = 0; i < 3; i++) { cap_le_put16(w, p->rate_off[i]); w += 2; }
+    cap_le_put16(w, p->mem_req_size); w += 2;
+    cap_le_put16(w, p->mem_hdr2_size); w += 2;
+    cap_le_put16(w, p->mem_hdr5_off); w += 2;
+    cap_le_put16(w, p->fill_ff_off); w += 2;
+    cap_le_put16(w, p->fill_ff_len); w += 2;
+    cap_le_put16(w, p->bitrate_cap_off); w += 2;
     *w++ = p->u64_count;
     *w++ = p->u32_count;
     *w++ = p->u8_count;
@@ -217,6 +247,12 @@ static inline int cap_layout_unpack_profile(const uint8_t in[CAP_LAYOUT_PROFILE_
     p->fps_x10_off = cap_le_get16(r); r += 2;
     p->output_mode_off = cap_le_get16(r); r += 2;
     for (unsigned i = 0; i < 3; i++) { p->rate_off[i] = cap_le_get16(r); r += 2; }
+    p->mem_req_size = cap_le_get16(r); r += 2;
+    p->mem_hdr2_size = cap_le_get16(r); r += 2;
+    p->mem_hdr5_off = cap_le_get16(r); r += 2;
+    p->fill_ff_off = cap_le_get16(r); r += 2;
+    p->fill_ff_len = cap_le_get16(r); r += 2;
+    p->bitrate_cap_off = cap_le_get16(r); r += 2;
     p->u64_count = *r++;
     p->u32_count = *r++;
     p->u8_count = *r++;
@@ -301,6 +337,8 @@ static inline size_t cap_layout_build_record(uint8_t *record, size_t cap,
     if (!record || !p || cap < CAP_RECORD_CAPACITY || cap_layout_validate(p) != 0 || fps == 0)
         return 0;
     memset(record, 0, CAP_RECORD_CAPACITY);
+    if (p->fill_ff_len > 0)
+        memset(record + p->fill_ff_off, 0xff, p->fill_ff_len);
     for (unsigned i = 0; i < p->u64_count; i++)
         cap_le_put64(record + p->u64_writes[i].off, p->u64_writes[i].val);
     for (unsigned i = 0; i < p->u32_count; i++)
@@ -311,7 +349,9 @@ static inline size_t cap_layout_build_record(uint8_t *record, size_t cap,
     cap_le_put32(record + p->fps_flag_off, fps_flag);
     cap_le_put32(record + p->fps_x10_off, fps * 10u);
     if (p->flags & CAP_LAYOUT_QP_MODE) {
-        uint32_t qp = bitrate >= 20000000u ? 21u : bitrate >= 12000000u ? 24u : bitrate >= 8000000u ? 27u : 30u;
+        // HEVC 8-bit SDR stops at QP 24/28 (ProsperoSunshine issue 50: 21/25 drops capture on 10.20).
+        const int hevc_sdr = (p->flags & CAP_LAYOUT_HEVC) != 0;
+        uint32_t qp = (bitrate >= 20000000u && !hevc_sdr) ? 21u : bitrate >= 12000000u ? 24u : bitrate >= 8000000u ? 27u : 30u;
         cap_le_put32(record + p->rate_off[0], qp);
         cap_le_put32(record + p->rate_off[1], qp + 4u);
     } else {
@@ -319,6 +359,8 @@ static inline size_t cap_layout_build_record(uint8_t *record, size_t cap,
         cap_le_put32(record + p->rate_off[1], bitrate);
         cap_le_put32(record + p->rate_off[2], (uint32_t)((uint64_t)bitrate * 1001u / (fps * 1000u)));
     }
+    if (p->bitrate_cap_off > 0)
+        cap_le_put32(record + p->bitrate_cap_off, selector == 4u ? 0x60000u : 0x40000u);
     cap_le_put32(record + p->output_mode_off, mode);
     return p->config_size;
 }

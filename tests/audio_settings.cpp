@@ -990,9 +990,9 @@ int main()
         assert(gl[3].desc.empty());
         const auto *hevc_help = setting_help_entry("golive_h265");
         assert(hevc_help && std::strstr(hevc_help->text, "Discord desktop app") &&
-               std::strstr(hevc_help->text, "firmware 13.00") &&
+               std::strstr(hevc_help->text, "supported firmwares") &&
                std::strstr(hevc_help->text, "never loads") && std::strstr(hevc_help->text, "next stream") &&
-               std::strstr(hevc_help->text, "8-bit SDR") && std::strstr(hevc_help->text, "13.00") &&
+               std::strstr(hevc_help->text, "8-bit SDR") &&
                std::strstr(hevc_help->text, "other firmware uses H.264"));
         assert(gl[3].kind == screens::Kind::toggle && gl[3].act == screens::Act::pref);
         s.prefs.set("golive_rp_hevc", 0);
