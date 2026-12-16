@@ -400,7 +400,7 @@ int bc_encoder_h265_enable(int on)
     encoder_refresh();
     int layout = h265_layout();
     int fallback = encoder_status == ENCODER_FAILED;
-    int busy = voice_wanted() || voice_wait_stopped(0) != 0;
+    int call = voice_wanted(), leaving = voice_wait_stopped(0) != 0;
     pthread_mutex_lock(&run_lock);
     int usable = fallback || (layout && encoder_h265.state == ENCODER_WORKS);
     if (usable) {
@@ -409,7 +409,8 @@ int bc_encoder_h265_enable(int on)
         return 1;
     }
     if (encoder.stuck_current) h265_attempt = "stuck";
-    else if (busy || running || want) h265_attempt = "busy";
+    else if (call) h265_attempt = "busy"; // tells the user to leave the call
+    else if (leaving || running || want) h265_attempt = "unknown";
     else if (probe_running) {
         if (!probe_h265) h265_attempt = "unknown"; // a second press must not hide this test's result
     }
@@ -552,7 +553,8 @@ void bc_encoder_tick(void)
 {
     encoder_refresh();
     int32_t user = console_foreground_raw();
-    int eligible = !voice_wanted() && voice_wait_stopped(0) == 0 && user >= 0 &&
+    int call = voice_wanted();
+    int eligible = !call && voice_wait_stopped(0) == 0 && user >= 0 &&
                    !console_is_dummy(user) && web_encoder_available();
     pthread_mutex_lock(&run_lock);
     if (!eligible && probe_running) probe_cancel = 1;
@@ -565,7 +567,7 @@ void bc_encoder_tick(void)
         if (next_h265) {
             // Only a press on the switch is answered; Check again leaves the switch as it was.
             h265_attempt = !enable_h265 ? "" : encoder.stuck_current ? "stuck" :
-                           !eligible || running || want ? "busy" : "unknown";
+                           call ? "busy" : "unknown";
             enable_h265 = 0;
         }
         pthread_mutex_unlock(&run_lock);

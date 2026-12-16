@@ -1069,6 +1069,15 @@ static int encoder_cases(const char *dir)
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
     assert(!pref_h265);
 
+    // Outside a call the answer is never "busy": Settings would show nothing.
+    reset(H_NORMAL); call_on = 0; fresh_encoder(); pref_h265 = 0;
+    voice_active = 1; // the call is still closing
+    assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "unknown"));
+    voice_active = 0;
+    assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "testing"));
+    fake_fg_raw = -1; bc_encoder_tick(); fake_fg_raw = 5;
+    assert(!launches && !strcmp(bc_encoder_h265_state(), "unknown"));
+
     // An H.264 probe occupying the helper is unknown, never call-busy.
     reset(H_PROBE_WAIT); call_on = 0; fresh_encoder(); pref_h265 = 0;
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
