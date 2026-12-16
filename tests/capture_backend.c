@@ -26,12 +26,17 @@
 #include "../src/capture_bc.h"
 #include "../src/capture_proto.h"
 #include "../src/console_user.h"
+#include "../src/encoder_check.h"
 
 // ---- stubs for the rest of the core -----------------------------------------------------------
 
 static _Atomic int call_on = 1, usb_on, rp_paired = -1;
 static _Atomic int32_t fake_dummy_uid = -1, fake_fg_raw = 5, fake_eff_uid = 5, rp_used_flip_to = -1;
 static _Atomic unsigned fallback_logs, rp_used_calls;
+static _Atomic unsigned automatic_logs, probe_start_logs, encoder_result_logs;
+static _Atomic int retry_h265, retry_start_on_log, retry_start_result;
+static _Atomic int pair_lookup_gate, pair_lookup_entered, pair_lookup_release;
+static _Atomic int rp_account = 1, voice_active, app_recent = 1;
 static int usb_probes;
 static int usb_probe(void) { usb_probes++; return usb_on; }
 static int pref_quality, pref_method, pref_bitrate, pref_h265, pref_rp_hevc = -1;
@@ -49,8 +54,21 @@ uint32_t console_identity_generation(void) { return 1; }
 void log_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void log_printf(const char *fmt, ...)
 {
+    if (!strcmp(fmt, "encoder check: starting H.264 probe, 1280x720 at 30 fps, 6000000 bit/s"))
+        probe_start_logs++;
+    if (!strcmp(fmt, "encoder check: %s")) encoder_result_logs++;
     if (strstr(fmt, "falling back to hardware encoder"))
         fallback_logs++;
+    if (strstr(fmt, "automatically switching to Remote Play")) {
+        automatic_logs++;
+        if (strstr(fmt, "encoder refused;")) {
+            retry_h265 = bc_video_h265();
+            if (retry_start_on_log) {
+                assert(bc_needs_pairing()); // Backend and target published before announcing retry.
+                retry_start_result = bc_start();
+            }
+        }
+    }
     if (!getenv("VERBOSE"))
         return;
     va_list ap;
@@ -60,6 +78,9 @@ void log_printf(const char *fmt, ...)
     fputc('\n', stderr);
 }
 int voice_wanted(void) { return call_on; }
+int voice_wait_stopped(int timeout_ms) { assert(timeout_ms == 0); return voice_active ? -1 : 0; }
+int web_encoder_available(void) { return app_recent; }
+int rp_has_account(int32_t user) { return user >= 0 && rp_account; }
 int prefs_get(const char *key)
 {
     return !strcmp(key, "golive_quality")   ? pref_quality
@@ -72,6 +93,11 @@ int prefs_get(const char *key)
 int32_t rp_used(void)
 {
     rp_used_calls++;
+    if (atomic_exchange(&pair_lookup_gate, 0)) {
+        pair_lookup_entered = 1;
+        for (int i = 0; !pair_lookup_release && i < 1000; ++i) usleep(5000);
+        assert(pair_lookup_release);
+    }
     int32_t cur = rp_paired;
     int32_t flip = atomic_exchange(&rp_used_flip_to, -1);
     if (flip >= 0)
@@ -230,8 +256,9 @@ static void load_sample(void)
 enum mode { H_NORMAL, H_BAD_TOKEN_FIRST, H_RECOVER, H_PAUSE_120HZ, H_DIES, H_ERROR, H_GARBAGE, H_NONE, H_WRONG_PROFILE, H_DEAF, H_FRAGMENTED, H_COALESCED, H_FLOOD, H_SLOW_HELLO,
             H_SILENT, H_PARTIAL, H_NO_IDR, H_NO_PROGRESS, H_RECOVER_HANG,
             H_EOF_HELLO, H_EOF_PROFILE, H_EOF_HEADERS, H_SHORT_COMMANDS, H_COMMAND_STALL, H_STOP_ERROR, H_STOP_OTHER_ERROR, H_RECOVER_ERROR, H_BUSY_FIRST, H_LAUNCH_DELAY, H_BAD_PROFILE_DIM, H_BAD_PROFILE_FPS,
-            H_BAD_PROFILE_FLAGS, H_BAD_HEADERS_FLAGS, H_BAD_VIDEO_FLAGS, H_BAD_STATE_FLAGS, H_BAD_STATE, H_HEVC_ERROR, H_HEVC_BAD_KEY, H_HEVC_ZERO_TEMPORAL, H_HEVC_FORBIDDEN, H_HEVC_LAYER_HIGH, H_HEVC_LAYER_LOW };
-static enum mode mode;
+            H_BAD_PROFILE_FLAGS, H_BAD_HEADERS_FLAGS, H_BAD_VIDEO_FLAGS, H_BAD_STATE_FLAGS, H_BAD_STATE, H_HEVC_ERROR, H_HEVC_BAD_KEY, H_HEVC_ZERO_TEMPORAL, H_HEVC_FORBIDDEN, H_HEVC_LAYER_HIGH, H_HEVC_LAYER_LOW,
+            H_UNSUPPORTED, H_STUCK, H_BUSY, H_PROBE_WAIT, H_PROBE_REFUSED_ON_STOP, H_STOP_STUCK };
+static _Atomic enum mode mode;
 static uint32_t core_kernel = 0x10200000u, core_sdk;
 static size_t core_sdk_size = sizeof(uint32_t);
 static int core_sdk_rc, core_kernel_calls, core_sdk_calls;
@@ -282,6 +309,28 @@ ssize_t capture_test_send(int fd, const void *buf, size_t n, int flags)
     return send(fd, buf, n, flags);
 }
 static char conn_path[200];
+static char encoder_dir[200], encoder_file[240];
+static _Atomic int replace_layout_on_launch;
+
+static void replace_layout(const char *bytes)
+{
+    char path[240], tmp[244];
+    snprintf(path, sizeof path, "%s/capture-layouts.bin", encoder_dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    assert(f && fputs(bytes, f) >= 0 && !fclose(f) && !rename(tmp, path));
+}
+
+static encoder_check encoder_snapshot(void)
+{
+    char layouts[240];
+    snprintf(layouts, sizeof layouts, "%s/capture-layouts.bin", encoder_dir);
+    encoder_check s;
+    encoder_check_init(&s, core_kernel, encoder_check_key("capture-test", layouts));
+    assert(encoder_check_load(&s, encoder_file) == 0);
+    return s;
+}
+
 static _Atomic unsigned launches;
 static struct {
     _Atomic int rejected, started, saw_eof, conn_mode_ok;
@@ -460,6 +509,12 @@ static void *helper_body(void *arg)
     for (int i = 0; i < 6; i++)
         hs.start[i] = cap_get32(body + 4 * i);
     hs.started = 1;
+    if (mode == H_UNSUPPORTED || mode == H_STUCK || mode == H_BUSY) {
+        send_state_flags(fd, CAP_ERROR, mode == H_UNSUPPORTED ? CAP_UNSUPPORTED : mode == H_STUCK ? CAP_STUCK : 0,
+                         mode == H_UNSUPPORTED ? "The console's encoder would not open." :
+                         mode == H_STUCK ? "Capture call timed out." : "The encoder is busy.");
+        close(fd); return NULL;
+    }
     if (mode == H_HEVC_ERROR) {
         assert(hs.start[6] == 1);
         send_state(fd, CAP_ERROR, CAP_HEVC_ERROR);
@@ -547,8 +602,11 @@ static void *helper_body(void *arg)
                 hs.stops++;
                 if (mode == H_DEAF)
                     continue; // never answers: the core must give up on it
+                if (mode == H_STOP_STUCK) send_state_flags(fd, CAP_ERROR, CAP_STUCK, "Capture cleanup failed.");
                 if (mode == H_STOP_ERROR) send_state(fd, CAP_ERROR, "Capture cleanup failed.");
                 if (mode == H_STOP_OTHER_ERROR) send_state(fd, CAP_ERROR, "The encoder could not reopen.");
+                if (mode == H_PROBE_REFUSED_ON_STOP)
+                    send_state_flags(fd, CAP_ERROR, CAP_UNSUPPORTED, "The console's encoder would not open.");
                 usleep(200000); // cleanup takes a moment
                 close(fd);
                 return NULL;
@@ -559,7 +617,8 @@ static void *helper_body(void *arg)
             close(fd);
             return NULL;
         }
-        if (mode == H_NO_IDR || (mode == H_NO_PROGRESS && next >= 4)) {
+        if (mode == H_NO_IDR || mode == H_PROBE_WAIT || mode == H_PROBE_REFUSED_ON_STOP ||
+            (mode == H_NO_PROGRESS && next >= 4)) {
             usleep(1000); continue;
         }
         if (mode == H_RECOVER_ERROR && next >= 4) {
@@ -642,6 +701,7 @@ static int launch_io_fails(void) { launches++; return -1; }
 static int launch(void)
 {
     launches++;
+    if (atomic_exchange(&replace_layout_on_launch, 0)) replace_layout("layout B");
     if (mode == H_NONE || (mode == H_BUSY_FIRST && launches == 1))
         return 0;
     struct stat st;
@@ -884,6 +944,263 @@ static void gap_cases(void)
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++)
         assert(cap_gap_bucket(cases[i].gap, cases[i].period) == cases[i].bucket);
+}
+
+static void fresh_encoder(void)
+{
+    WAIT(!bc_encoder_busy(), 5000);
+    unlink(encoder_file);
+    bc_encoder_init(encoder_dir, "capture-test");
+}
+
+static void probe_clean(const char *state, const char *error)
+{
+    WAIT(!bc_encoder_busy(), 5000);
+    WAIT(helpers_alive == 0, 5000);
+    assert(!strcmp(bc_state(), state) && !strcmp(bc_error(), error));
+    assert(!ga_acquired && !ga_released && !count_videos() && !count_opus());
+    assert(!alerts && !stops_of_stream && !bc_holds_controller());
+    assert(access(conn_path, F_OK) != 0);
+}
+
+static int encoder_cases(const char *dir)
+{
+    snprintf(encoder_dir, sizeof encoder_dir, "%s", dir);
+    snprintf(encoder_file, sizeof encoder_file, "%s/golive-encoder", dir);
+    fake_dummy_uid = 0x200; fake_fg_raw = 5; rp_paired = -1;
+    pref_method = pref_h265 = 0; voice_active = 0; app_recent = rp_account = 1;
+    char state[20], error[160];
+
+    // Repeated idle ticks never launch without a manual request; no clock can make one due.
+    reset(H_NORMAL); call_on = 0; fresh_encoder();
+    for (unsigned i = 0; i < 1000; ++i) bc_encoder_tick();
+    assert(!bc_encoder_busy() && !launches && !strcmp(bc_encoder_state(), ""));
+
+    // Each ineligible next tick consumes the request, so becoming eligible cannot launch later.
+    for (int reason = 0; reason < 5; ++reason) {
+        call_on = reason == 0;
+        voice_active = reason == 1;
+        fake_fg_raw = reason == 2 ? -1 : reason == 3 ? fake_dummy_uid : 5;
+        app_recent = reason != 4;
+        bc_encoder_check_again();
+        assert(!strcmp(bc_encoder_state(), "testing"));
+        bc_encoder_tick();
+        assert(!bc_encoder_busy() && !launches && !strcmp(bc_encoder_state(), ""));
+        call_on = voice_active = 0; fake_fg_raw = 5; app_recent = 1;
+        bc_encoder_tick();
+        assert(!bc_encoder_busy() && !launches);
+    }
+
+    reset(H_NORMAL); fresh_encoder(); call_on = 1;
+    assert(!bc_start()); WAIT(!strcmp(bc_state(), "live"), 5000);
+    bc_encoder_check_again(); bc_encoder_tick();
+    assert(!bc_encoder_busy() && strcmp(bc_encoder_state(), "testing"));
+    bc_stop(); check_stopped_clean(); call_on = 0;
+    bc_encoder_tick(); assert(!bc_encoder_busy() && launches == 1);
+
+    const enum mode outcomes[] = {H_NORMAL, H_UNSUPPORTED, H_BUSY, H_STUCK, H_STOP_STUCK};
+    for (unsigned i = 0; i < sizeof outcomes / sizeof *outcomes; ++i) {
+        reset(outcomes[i]); call_on = 0; fresh_encoder();
+        snprintf(state, sizeof state, "%s", bc_state());
+        snprintf(error, sizeof error, "%s", bc_error());
+        unsigned starts_before = probe_start_logs, results_before = encoder_result_logs;
+        bc_encoder_check_again(); bc_encoder_tick();
+        WAIT(hs.started, 5000);
+        probe_clean(state, error);
+        assert(probe_start_logs == starts_before + 1 && encoder_result_logs == results_before + 1);
+        int (*refusal_api)(void) = capture_refusal;
+        assert(refusal_api() == (outcomes[i] == H_UNSUPPORTED ? CAPTURE_REFUSED_UNSUPPORTED :
+            outcomes[i] == H_STUCK || outcomes[i] == H_STOP_STUCK ? CAPTURE_REFUSED_STUCK : CAPTURE_REFUSED_NONE));
+        expect_start(3, 0, 6000000, 1280, 720, 30);
+        assert(!hs.start[6] && launches == 1);
+        encoder_check saved = encoder_snapshot();
+        assert(saved.refusals == (outcomes[i] == H_UNSUPPORTED ? 1u : 0u));
+        assert(!strcmp(bc_encoder_state(), outcomes[i] == H_NORMAL ? "ok" : outcomes[i] == H_UNSUPPORTED ? "refused" :
+            outcomes[i] == H_STUCK || outcomes[i] == H_STOP_STUCK ? "stuck" : ""));
+        if (outcomes[i] == H_STUCK || outcomes[i] == H_STOP_STUCK) {
+            bc_encoder_check_again(); bc_encoder_tick();
+            assert(!bc_encoder_busy() && launches == 1); // current-run jam cannot be retested
+        }
+    }
+
+    // A refusal from an earlier core run counts again without waiting ten minutes.
+    reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    reset(H_UNSUPPORTED); call_on = 0;
+    bc_encoder_init(dir, "capture-test");
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(!strcmp(bc_encoder_state(), "failed") && encoder_snapshot().refusals == 2);
+    rp_paired = fake_dummy_uid;
+    assert(bc_needs_pairing()); // failed encoder selects ready dummy even with method zero
+    rp_account = 0;
+    assert(!bc_needs_pairing()); // stale pairing has no account id
+    rp_account = 1;
+    reset(H_PROBE_WAIT); call_on = 0;
+    bc_encoder_check_again();
+    assert(!strcmp(bc_encoder_state(), "testing") && bc_encoder_failed() && bc_needs_pairing());
+    bc_encoder_tick(); WAIT(hs.started, 5000);
+    assert(!strcmp(bc_encoder_state(), "testing") && bc_encoder_failed() && bc_needs_pairing());
+    call_on = 1; bc_encoder_tick();
+    WAIT(!bc_encoder_busy(), 5000); WAIT(helpers_alive == 0, 5000);
+    assert(!strcmp(bc_encoder_state(), "failed") && bc_encoder_failed());
+    reset(H_NORMAL); call_on = 0;
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(!strcmp(bc_encoder_state(), "ok") && !bc_encoder_failed() && encoder_snapshot().refusals == 0);
+    rp_paired = -1;
+
+    // Same-run replacements invalidate failure, and never mix refusals.
+    reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
+    replace_layout("layout A");
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(encoder_snapshot().refusals == 1);
+    reset(H_UNSUPPORTED); call_on = 0;
+    replace_layout("layout B");
+    bc_encoder_tick(); assert(!bc_encoder_busy() && !launches);
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(encoder_snapshot().refusals == 1 && !strcmp(bc_encoder_state(), "refused"));
+    // Load the first refusal as an earlier run, then reach failed on the same bytes.
+    reset(H_UNSUPPORTED); call_on = 0;
+    bc_encoder_init(dir, "capture-test");
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(!strcmp(bc_encoder_state(), "failed"));
+    replace_layout("layout C"); call_on = 1;
+    bc_encoder_tick(); // Refresh even while ineligible to probe.
+    assert(!strcmp(bc_encoder_state(), "") && !encoder_snapshot().refusals);
+    reset(H_UNSUPPORTED); call_on = 0;
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(encoder_snapshot().refusals == 1);
+
+    // Replacement after the launch key snapshot makes the in-flight refusal ambiguous.
+    reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
+    replace_layout_on_launch = 1;
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(!encoder_snapshot().refusals);
+    reset(H_NORMAL); call_on = 0;
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    replace_layout("layout C");
+    bc_encoder_tick();
+    assert(!strcmp(bc_encoder_state(), "ok") && !bc_encoder_busy() && launches == 1);
+    reset(H_STUCK); call_on = 0; fresh_encoder();
+    replace_layout_on_launch = 1;
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(!encoder_snapshot().refusals);
+    bc_encoder_check_again(); bc_encoder_tick();
+    assert(!bc_encoder_busy() && launches == 1); // Old-layout jam retains only live-run safety.
+    // An ambiguous real Go Live refusal cannot schedule a probe.
+    replace_layout("layout C");
+    reset(H_UNSUPPORTED); fresh_encoder(); call_on = 1;
+    replace_layout_on_launch = 1;
+    WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
+    check_stopped_clean();
+    assert(!encoder_snapshot().refusals && !strcmp(bc_encoder_state(), ""));
+    call_on = 0;
+    bc_encoder_tick();
+    assert(!bc_encoder_busy() && launches == 1);
+    char layout_path[240];
+    snprintf(layout_path, sizeof layout_path, "%s/capture-layouts.bin", dir);
+    assert(!unlink(layout_path));
+
+    // A call arriving after launch cancels quietly, without touching broadcast reporting.
+    for (int refused = 0; refused < 2; ++refused) {
+        reset(refused ? H_PROBE_REFUSED_ON_STOP : H_PROBE_WAIT); call_on = 0; fresh_encoder();
+        snprintf(state, sizeof state, "%s", bc_state()); snprintf(error, sizeof error, "%s", bc_error());
+        bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
+        call_on = 1; bc_encoder_tick();
+        probe_clean(state, error);
+        assert(!encoder_snapshot().refusals);
+    }
+
+    // Go Live returns promptly, then waits for probe cleanup; Stop during that wait wins.
+    for (int stop = 0; stop < 2; ++stop) {
+        reset(H_PROBE_WAIT); call_on = 0; fresh_encoder();
+        pref_quality = 3;
+        pthread_mutex_lock(&stop_mu);
+        gate_stop = 1; stop_entered = release_stop = 0;
+        pthread_mutex_unlock(&stop_mu);
+        bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
+        call_on = 1;
+        uint64_t before = test_ms();
+        WAIT(bc_start() == 0, 2000);
+        assert(test_ms() - before < 500);
+        pthread_mutex_lock(&stop_mu); wait_stop_flag(&stop_entered); pthread_mutex_unlock(&stop_mu);
+        assert(bc_encoder_busy() && launches == 1 && ga_acquired == 0);
+        int w, h, fps;
+        bc_profile(&w, &h, &fps); // the Go Live's own quality, not the check's 720p30
+        assert(w == 1920 && h == 1080 && fps == 60);
+        if (stop) bc_stop();
+        // The old helper has received no STOP yet; neither backend may start meanwhile.
+        usleep(50000); assert(launches == 1 && ga_acquired == 0);
+        mode = H_NORMAL;
+        pthread_mutex_lock(&stop_mu);
+        release_stop = 1; pthread_cond_broadcast(&stop_cv);
+        pthread_mutex_unlock(&stop_mu);
+        WAIT(!bc_encoder_busy(), 5000);
+        if (!stop) {
+            WAIT(!strcmp(bc_state(), "live"), 5000);
+            assert(launches == 2 && ga_acquired == 1);
+            assert(!strcmp(bc_encoder_state(), "ok"));
+            bc_stop();
+        }
+        check_stopped_clean(); WAIT(helpers_alive == 0, 5000);
+        assert(launches == (stop ? 1u : 2u) && !alerts && !stops_of_stream);
+        pthread_mutex_lock(&stop_mu); gate_stop = 0; pthread_mutex_unlock(&stop_mu);
+        pref_quality = 0;
+    }
+
+    // Only pre-picture H.264 exhaustion retries once through Remote Play in the same worker.
+    reset(H_UNSUPPORTED); fresh_encoder();
+    rp_paired = fake_dummy_uid; automatic_logs = 0; retry_h265 = -1; pref_rp_hevc = 1;
+    retry_start_on_log = 1; retry_start_result = -2;
+    WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
+    check_stopped_clean(); WAIT(alerts == 1, 1000);
+    retry_start_on_log = 0;
+    assert(retry_start_result == 0);
+    assert(launches == 1 && automatic_logs == 1 && retry_h265 == 0 && stops_of_stream == 1 &&
+           !strcmp(bc_error(), "Broadcasting needs the console."));
+    assert(encoder_snapshot().refusals == 1 && !strcmp(bc_encoder_state(), "refused"));
+    assert(!bc_video_h265());
+
+    // Stop during pairing file lookup wins; a repeat Start sees the old complete tuple.
+    reset(H_UNSUPPORTED); fresh_encoder();
+    pair_lookup_entered = pair_lookup_release = 0; pair_lookup_gate = 1;
+    automatic_logs = 0;
+    assert(!bc_start()); WAIT(pair_lookup_entered, 5000);
+    assert(!bc_start());
+    bc_stop(); pair_lookup_release = 1;
+    check_stopped_clean(); WAIT(helpers_alive == 0, 5000);
+    assert(automatic_logs == 0);
+
+    // A real stuck H.264 start blocks retesting this run; H.265 never feeds encoder health.
+    reset(H_STUCK); fresh_encoder(); rp_paired = -1;
+    WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
+    check_stopped_clean();
+    assert(!encoder_snapshot().refusals && !strcmp(bc_encoder_state(), "stuck"));
+    core_kernel = 0x13000000u; pref_h265 = 1;
+    reset(H_NORMAL); fresh_encoder();
+    WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "live"), 5000);
+    assert(!strcmp(bc_encoder_state(), ""));
+    bc_stop(); check_stopped_clean();
+    reset(H_HEVC_ERROR); fresh_encoder();
+    WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
+    check_stopped_clean();
+    assert(!strcmp(bc_encoder_state(), "") && !encoder_snapshot().refusals);
+    core_kernel = 0x10200000u; pref_h265 = 0; pref_rp_hevc = -1;
+
+    // User changes and shutdown cancel a probe, without a stream stop or user-facing error.
+    for (int shutdown = 0; shutdown < 2; ++shutdown) {
+        reset(H_PROBE_WAIT); call_on = 0; rp_paired = -1; fresh_encoder();
+        snprintf(state, sizeof state, "%s", bc_state()); snprintf(error, sizeof error, "%s", bc_error());
+        bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
+        if (shutdown) bc_encoder_shutdown(); else bc_stop_user_changed();
+        probe_clean(state, error);
+        assert(strcmp(bc_encoder_state(), "testing"));
+        if (shutdown) {
+            bc_encoder_check_again(); bc_encoder_tick();
+            assert(!bc_encoder_busy() && strcmp(bc_encoder_state(), "testing") && launches == 1);
+        }
+    }
+    call_on = 1;
+    return 21;
 }
 
 int main(void)
@@ -1361,7 +1678,7 @@ int main(void)
     bc_stop();
     check_stopped_clean();
 
-    // No automatic fallback-on-failure in Phase 1: hardware encoder failure stays an error.
+    // A mid-stream error is not an unsupported startup: it stays an encoder error.
     pref_method = 0;
     fake_dummy_uid = 0x200;
     rp_paired = 0x200;
@@ -1439,6 +1756,7 @@ int main(void)
     rp_paired = -1;
     cases += 9;
 
+    cases += encoder_cases(dir);
     printf("PASS: wireless backend: %d scenarios against a replayed console recording\n", cases);
     return 0;
 }

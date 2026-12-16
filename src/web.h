@@ -18,3 +18,5 @@ void core_quit(int forget_token); // main.c: teardown; only the web_begin_quit w
 int web_begin_quit(void);         // publish quitting atomically; 1 for the sole teardown owner
 void web_drain_requests(int timeout_ms); // wait for in-flight request handlers before teardown
 void core_end_calls(void);        // main.c: stops Go Live (controller back) and leaves the call
+
+int web_encoder_available(void); // recent app heartbeat, core not quitting

@@ -203,6 +203,8 @@ int rp_unpair(int32_t user)
 }
 
 #ifndef __PROSPERO__
+int rp_has_account(int32_t user) { (void)user; return 0; }
+
 int rp_users(rp_user *out, int max)
 {
     (void)out;
@@ -299,6 +301,8 @@ static uint64_t account_of(int32_t user)
         acct(user, &id);
     return id;
 }
+
+int rp_has_account(int32_t user) { return user >= 0 && account_of(user) != 0; }
 
 // The first pairing (one per console) belongs to the user named in its .txt, or else
 // to whoever is on screen.

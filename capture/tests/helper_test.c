@@ -15,7 +15,8 @@
 #define MODE_PAUSE_POLL_US 10000u
 #define PAUSE_HEARTBEAT_MS 5000u
 #define RECOVERY_ZERO_PAUSE_MS 12000u
-#define START_WAIT_MS 600u
+// Refusing every candidate must reach exhaustion, rather than the short timeout fixture.
+#define START_WAIT_MS (test_refuse ? 10000u : 600u)
 #define WATCHDOG_SOFT_MS 50u
 #define WATCHDOG_HARD_MS 100u
 #define TERM_GRACE_MS 50u
@@ -35,6 +36,8 @@ struct recovery_window;
 static int test_capture_session(const struct start_req *, const struct recovery_window *, int);
 #define RUN_CAPTURE_SESSION test_capture_session
 static int session_stop_race, fail_busy_mode, expire_before_open;
+static int test_refuse;
+#define CAPTURE_TEST_REFUSE test_refuse
 static atomic_int flock_interrupts, flock_calls;
 static int test_flock(int fd, int operation)
 {
@@ -203,7 +206,7 @@ static int fake_terminate(void) { return hit(TERMINATE); }
 static int fake_mode(int *output)
 {
     hit(MODE);
-    if (fail_busy_mode && calls[OPEN_VIDEO]) return -1;
+    if (fail_busy_mode && calls[OPEN_VIDEO]) return -2;
     if (pause_race && arbitrator_running && calls[OPEN_VIDEO] && reads_in_session >= pause_after_reads) {
         *output = forced_pause_mode;
         if (preserve_stable == 1 || preserve_stable == 3) { segment.paused_display = 1; segment.stable_mode = 0; }
@@ -229,9 +232,9 @@ static int fake_mode(int *output)
         mode_calls_in_session++;
         // R7-6: teardown's output-mode read is diagnostic, after the encoder closes.
         if (scenario == CLEANUP_MODE_QUERY_FAIL && vclose)
-            return -1;
+            return -2;
         if (calls[READ_VIDEO] && !vstop && (scenario == MODE_QUERY_FAIL || (scenario == MODE_QUERY_ONCE && !error_fired))) {
-            error_fired = 1; return -1;
+            error_fired = 1; return -2;
         }
         if (calls[MODE] == 2 && scenario == STOP_MODE) send_simple(fake_core_fd, CAP_STOP);
         if (calls[MODE] == 2 && scenario == EOF_MODE) shutdown(fake_core_fd, SHUT_WR);
@@ -318,7 +321,7 @@ static int fake_open(intptr_t *handle, const void *config, uint8_t flags)
     }
     opened_mode = cap_get32(record + layout_mode_offset(shift));
     assert(opened_mode != 0x40);
-    if (cancel_open && calls[OPEN_VIDEO] == 2) {
+    if (cancel_open && (calls[OPEN_VIDEO] == 2 || (uint32_t)open_result == CAPTURE_STUCK)) {
         if (cancel_open == 1) quit = 1;
         else if (cancel_open == 2) stop_requested = 1;
         else if (cancel_open == 3) resource_event(RESOURCE, 2, NULL);
@@ -326,6 +329,7 @@ static int fake_open(intptr_t *handle, const void *config, uint8_t flags)
     }
     if (layout_test == 3 && shift == 0) return (int32_t)0x81950001u;
     if (layout_test == 3 && shift == -0x18) return -2;
+    if (layout_test == 4) return shift == 8 ? -2 : (int32_t)0x81950001u;
     if (layout_test == 1 && shift != accept_shift) return open_result;
     if (busy_for_ms && sessions == 1) {
         if (!busy_started_ms) busy_started_ms = now_ms();
@@ -464,6 +468,7 @@ static int fake_read2(intptr_t handle, void *buffer, size_t cap, void *desc, uin
 static const uint8_t token[CAP_TOKEN_BYTES] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0xfe};
 struct seen {
     unsigned videos, keys, headers, profiles, states[8], paused_states;
+    unsigned error_flags;
     int last_state, hello;
     char error[128];
     uint8_t headers_bytes[64];
@@ -574,7 +579,7 @@ static int run_helper(const struct start_req *req, struct seen *s, int *rc_out, 
                 s->last_state = buf[0];
                 s->states[buf[0]]++;
                 if (buf[0] == CAP_RECOVERING && (hh.flags & CAP_PAUSED)) s->paused_states++;
-                if (buf[0] == CAP_ERROR) { memcpy(s->error, buf + 1, hh.len - 1); s->error[hh.len - 1] = 0; }
+                if (buf[0] == CAP_ERROR) { s->error_flags = hh.flags; memcpy(s->error, buf + 1, hh.len - 1); s->error[hh.len - 1] = 0; }
                 if (scenario == MODE_120HZ_STOP && buf[0] == CAP_RECOVERING && !stopped) {
                     stopped = 1;
                     send_simple(fd, CAP_STOP);
@@ -604,7 +609,7 @@ static int run_helper(const struct start_req *req, struct seen *s, int *rc_out, 
 
 static void reset_fake(void)
 {
-    session_stop_race = fail_busy_mode = expire_before_open = 0;
+    session_stop_race = fail_busy_mode = expire_before_open = test_refuse = 0;
     force_read_pause = layout_test = busy_left = error_fired = arbitrator_running = cancel_open = 0;
     pause_race = pause_gate = pause_samples = stop_after_reads = busy_mode = preserve_stable = 0;
     pause_after_reads = opened_mode = busy_step_ms = 0;
@@ -905,6 +910,9 @@ static void direct_cases(void)
         }
         if (test == 2) assert(attempted_count == sizeof layout_shifts / sizeof *layout_shifts &&
                               layout_attempts == attempted_count);
+        if (test == 2) assert(segment.error_flags == CAP_UNSUPPORTED);
+        else if (test == 3) assert(segment.error_flags == CAP_STUCK);
+        else assert(!segment.error_flags);
         if (test == 3) assert(attempted_count == 1 && sessions == 1);
         if (test == 5) assert(attempted_count == 3 && layout_attempts == 1);
         cleanup(&c); assert(!c.cleanup_failed);
@@ -929,7 +937,7 @@ static void direct_cases(void)
         layout_test = 1; accept_shift = 100; cancel_open = action;
         struct capture c = {.startup_deadline = now_ms() + 100000}; uint32_t mode = 0;
         assert(open_layout(&c, &profile, 0, annexb, &length, &mode));
-        assert(attempted_count == 2 && sessions == 2);
+        assert(attempted_count == 2 && sessions == 2 && !segment.error_flags);
         cleanup(&c); assert(!c.cleanup_failed && unregistered == 2);
     }
     // Every teardown stage reports failure through the same public session result.
@@ -1297,12 +1305,76 @@ static void hevc_cases(void)
     reset_fake(); profile = profiles[0];
 }
 
+// Flags are facts, never inferred from the user-facing error sentence.
+static void encoder_fact_cases(void)
+{
+    for (int test = 0; test < 16; test++) {
+        reset_fake(); scenario = OK; profile = profiles[0]; net_fd = -1;
+        net_dead = stop_requested = quit = 0; inbox_len = 0;
+        memset(&segment, 0, sizeof segment);
+        layout_test = 1; accept_shift = 100;
+        struct capture c = {.startup_deadline = now_ms() + 100000};
+        uint8_t annexb[512]; size_t length = 0; uint32_t mode = 0;
+        if (test == 0) test_refuse = 1; // Even the fake OpenVideo must not be called.
+        if (test == 1) layout_attempts = 100; // The shared attempt budget is not exhaustion.
+        if (test == 2) c.startup_deadline = now_ms();
+        if (test == 3) open_result = -2; // Unexpected first-candidate error.
+        if (test == 4) { scenario = BAD_HEADERS; accept_shift = 0; }
+        if (test == 5) { scenario = RA_REFUSED; }
+        if (test == 6) { open_result = (int32_t)OPEN_BUSY; busy_step_ms = 2000; }
+        if (test == 7) firmware_sdk = 0;
+        if (test == 8) { profile.h265 = 1; }
+        if (test == 9) { open_result = (int32_t)CAPTURE_STUCK; }
+        if (test == 10) { cleanup_function = TERMINATE; cleanup_error = -2; }
+        if (test == 11) { layout_test = 2; start_result = (int32_t)START_LAYOUT_ERROR; }
+        if (test == 12) fail_busy_mode = 1; // Cleanup display-query failure is inconclusive.
+        if (test == 13) scenario = RA_LIST_FAIL;
+        if (test == 14) scenario = RA_RUNNING_FAIL;
+        if (test == 15) scenario = CALLBACK_FAIL;
+        assert(open_layout(&c, &profile, 0, annexb, &length, &mode));
+        if (test == 9) assert(calls[OPEN_VIDEO] == 1 && attempted_count == 1);
+        if (test == 0 || test == 11) assert(segment.error_flags == CAP_UNSUPPORTED);
+        else if (test == 9) assert(segment.error_flags == CAP_STUCK);
+        else assert(!segment.error_flags);
+        if (test == 0) assert(!calls[OPEN_VIDEO] && layout_attempts == sizeof layout_shifts / sizeof *layout_shifts);
+        cleanup(&c);
+    }
+    reset_fake(); scenario = OK; profile = profiles[0]; test_refuse = 1;
+    struct seen seen; int result;
+    run_helper(&profile, &seen, &result, 1, 1);
+    assert(result == 1 && seen.states[CAP_ERROR] == 1 && seen.error_flags == CAP_UNSUPPORTED);
+    assert(!strcmp(seen.error, "The console's encoder would not open.") && !calls[OPEN_VIDEO]);
+    // Stop or quit racing an exact stuck answer must still leave the core's safety marker.
+    for (int cancel = 1; cancel <= 2; ++cancel) {
+        reset_fake(); scenario = OK; profile = profiles[0];
+        layout_test = 1; accept_shift = 100;
+        open_result = (int32_t)CAPTURE_STUCK; cancel_open = cancel;
+        run_helper(&profile, &seen, &result, 1, 1);
+        assert(result == 1 && seen.states[CAP_ERROR] == 1 && seen.error_flags == CAP_STUCK);
+        assert(!strcmp(seen.error, "The console's encoder would not open."));
+    }
+    // A later unrelated error or missing headers prevents refusal even at natural exhaustion.
+    for (int test = 0; test < 2; test++) {
+        reset_fake(); scenario = OK; profile = profiles[0]; net_fd = -1;
+        net_dead = stop_requested = quit = 0; inbox_len = 0;
+        memset(&segment, 0, sizeof segment);
+        layout_test = 4; accept_shift = 100;
+        struct capture c = {.startup_deadline = now_ms() + 100000};
+        uint8_t annexb[512]; size_t length = 0; uint32_t mode = 0;
+        if (test) { scenario = BAD_HEADERS; layout_test = 1; accept_shift = 8; }
+        assert(open_layout(&c, &profile, 0, annexb, &length, &mode));
+        assert(!segment.error_flags);
+        cleanup(&c);
+    }
+}
+
 int main(void)
 {
     char dir[] = "/tmp/capture-helper-XXXXXX";
     assert(mkdtemp(dir) && !chdir(dir));
     FILE *initial_log = fopen(LOG_PATH, "w"); assert(initial_log && !fclose(initial_log));
     direct_cases();
+    encoder_fact_cases();
     hevc_cases();
     busy_cases();
     startup_error_cases();
@@ -1436,7 +1508,11 @@ int main(void)
             assert(rc == 0 && s.states[CAP_RECOVERING] >= 1 && s.paused_states >= 1 && !s.states[CAP_LIVE] && !s.states[CAP_ERROR] && !calls[OPEN_VIDEO] && !s.videos);
         if (scenario == READ_NOTHING_START) assert(!s.videos && !s.states[CAP_RECOVERING] && sessions == 1);
         if (scenario == NO_IDR) assert(s.videos == 0 && !s.states[CAP_LIVE] && calls[KEYFRAME] >= 2);
-        if (scenario == BAD_HEADERS) assert(s.headers == 0 && s.videos == 0);
+        if (scenario == BAD_HEADERS) assert(s.headers == 0 && s.videos == 0 && !s.error_flags);
+        if (scenario == VIDEO_OPEN_FAIL) assert(s.error_flags == CAP_STUCK);
+        if (scenario == VIDEO_START_FAIL || scenario == NO_IDR || scenario == READ_NOTHING_START ||
+            scenario == RA_TIMEOUT || scenario == RA_REFUSED || scenario == RA_REVOKED ||
+            scenario == SLOW_SETUP) assert(!s.error_flags);
         if (scenario == VIDEO_OVERSIZE) assert(sessions == 1 && s.videos == 0);
         if (scenario == CLOSE_FAIL) assert(s.states[CAP_ERROR] == 1 && strstr(s.error, "cleanup failed"));
         cases++;

@@ -2087,7 +2087,10 @@ void Client::poll_voice()
             voice.replug = text(v["broadcast"], "controller");
             voice.backend = text(v["broadcast"], "backend");
             voice.encoder = text(v["broadcast"], "encoder");
-            if (voice.encoder != "ok" && voice.encoder != "failed") voice.encoder.clear();
+            voice.encoder_present = v["broadcast"].contains("encoder") && v["broadcast"]["encoder"].is_string();
+            voice.encoder_failed = flag(v["broadcast"], "encoder_failed", voice.encoder == "failed");
+            if (voice.encoder != "ok" && voice.encoder != "failed" && voice.encoder != "testing" &&
+                voice.encoder != "refused" && voice.encoder != "stuck") voice.encoder.clear();
             voice.paired = flag(v["broadcast"], "paired", false);
             voice.pair_state = text(v["broadcast"], "pair_state");
             voice.pair_error = text(v["broadcast"], "pair_error");

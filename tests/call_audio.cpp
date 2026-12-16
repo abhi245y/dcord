@@ -248,12 +248,21 @@ int main()
         {
             s.prefs.golive_method = method;
             s.voice.encoder = method == 0 ? "failed" : "ok";
+            s.voice.encoder_failed = method == 0;
             s.voice.backend = "wireless";
             s.voice.broadcast = "off";
             s.voice.paired = true; // legacy pairing does not make the dummy backend ready
             share();
             press(hui::Action::confirm);
             assert(Relay::pairing(room) && requests.empty());
+            if (method == 0)
+            {
+                s.voice.encoder = "testing";
+                room.update(s, {}, 0.0f, feedback, requests);
+                assert(Relay::pairing(room) && requests.empty());
+                share(); press(hui::Action::confirm); // opening mid-retest keeps setup
+                assert(Relay::pairing(room) && requests.empty());
+            }
             press(hui::Action::back);
             assert(!Relay::pairing(room) && requests.empty() && !room.take_settings());
             press(hui::Action::confirm);
@@ -297,6 +306,7 @@ int main()
         for (const char *encoder : {"", "testing", "ok"})
         {
             s.voice.encoder = encoder;
+            s.voice.encoder_failed = false;
             share(); press(hui::Action::confirm);
             assert(!Relay::pairing(room) && requests.size() == 1 && requests[0].on);
         }

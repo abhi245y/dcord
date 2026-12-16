@@ -228,7 +228,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             rows.push_back(toggle_row("H.265", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
         else
             rows.push_back(toggle_row("H.265 (experimental)", "", "golive_h265", s.prefs.golive_h265));
-        if (s.prefs.golive_method == 1 || v.encoder == "failed")
+        if (discord::golive_remote_play_wanted(s))
         {
             const discord::RemotePlayDummy &d = v.rp_dummy;
             const bool ready = discord::golive_remote_play_ready(s);

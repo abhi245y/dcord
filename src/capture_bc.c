@@ -66,6 +66,9 @@ static int conn_fd = -1;                                 // the authenticated he
 static int actual_w, actual_h, actual_fps;
 static uint64_t last_key_ms;
 static int key_pending;
+static _Atomic int refusal;
+
+int capture_refusal(void) { return atomic_load(&refusal); }
 static int first_media_ms = CAP_FIRST_MEDIA_MS, media_ms = CAP_MEDIA_MS, recovery_ms = CAP_RECOVERY_MS;
 _Static_assert(CAP_FIRST_MEDIA_MS > CAP_STARTUP_MS + CAP_PICTURE_MS, "first-media budget too short");
 _Static_assert(CAP_MEDIA_MS > CAP_PICTURE_MS, "media-progress budget too short");
@@ -275,6 +278,7 @@ const char *capture_run(const capture_params *p)
 {
     static char why_text[128];
     why_text[0] = 0;
+    refusal = CAPTURE_REFUSED_NONE;
     pthread_mutex_lock(&lock);
     actual_w = actual_h = actual_fps = 0;
     pthread_mutex_unlock(&lock);
@@ -298,8 +302,8 @@ const char *capture_run(const capture_params *p)
         close(listener);
         return "Capture could not start.";
     }
-    struct audio audio;
-    audio_start(&audio, p); // opens in the background while the helper loads
+    struct audio audio = {0};
+    if (!p->no_audio) audio_start(&audio, p); // opens in the background while the helper loads
     const char *result = "Capture did not start.";
     int fd = -1, launches = 0, launched_ok = 0, helper_missing = 0;
     uint64_t begin = mono_ms(), next_launch = begin;
@@ -466,9 +470,11 @@ const char *capture_run(const capture_params *p)
                 break;
             const uint8_t *body = in + CAP_HEADER_BYTES;
             if ((h.type == CAP_VIDEO && (h.flags & ~CAP_KEY)) ||
-                (h.type == CAP_STATE && ((h.flags & ~CAP_PAUSED) || !h.len ||
+                (h.type == CAP_STATE && ((h.flags & ~(CAP_PAUSED | CAP_UNSUPPORTED | CAP_STUCK)) || !h.len ||
                     body[0] < CAP_STARTING || body[0] > CAP_ERROR ||
-                    (h.flags && body[0] != CAP_RECOVERING))) ||
+                    ((h.flags & CAP_PAUSED) && body[0] != CAP_RECOVERING) ||
+                    ((h.flags & (CAP_UNSUPPORTED | CAP_STUCK)) && body[0] != CAP_ERROR) ||
+                    ((h.flags & (CAP_UNSUPPORTED | CAP_STUCK)) == (CAP_UNSUPPORTED | CAP_STUCK)))) ||
                 (h.type != CAP_VIDEO && h.type != CAP_STATE && h.flags)) {
                 bad = 1;
                 break;
@@ -523,6 +529,8 @@ const char *capture_run(const capture_params *p)
                     profile_seen = headers_seen = idr_seen = 0;
                     media_at = mono_ms();
                 } else if (h.len >= 1 && body[0] == CAP_ERROR) {
+                    refusal = h.flags & CAP_STUCK ? CAPTURE_REFUSED_STUCK :
+                              h.flags & CAP_UNSUPPORTED ? CAPTURE_REFUSED_UNSUPPORTED : CAPTURE_REFUSED_NONE;
                     size_t t = h.len - 1 < sizeof why_text - 1 ? h.len - 1 : sizeof why_text - 1;
                     for (size_t i = 0; i < t; i++) // text from another process: printable ASCII only
                         why_text[i] = body[1 + i] >= 32 && body[1 + i] < 127 ? (char)body[1 + i] : '?';
@@ -558,7 +566,7 @@ out:
     if (listener >= 0)
         close(listener);
     unlink(conn_file);
-    audio_stop(&audio);
+    if (!p->no_audio) audio_stop(&audio);
     pthread_mutex_lock(&lock);
     actual_w = actual_h = actual_fps = 0;
     pthread_mutex_unlock(&lock);

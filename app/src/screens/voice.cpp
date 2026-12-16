@@ -771,7 +771,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                       discord::golive_problem(s),
                       card.x + 58.0f, card.y + 150.0f, 26.0f, card.w - 116.0f, 38.0f, kDim, 6, gfx::Align::left);
         const ui::Hint pair_hints[] = {{ui::Button::cross, "Open Settings"},
-                                      {ui::Button::triangle, v.encoder == "failed" ? "Try anyway" : "Use the encoder"},
+                                      {ui::Button::triangle, v.encoder_failed ? "Try anyway" : "Use the encoder"},
                                       {ui::Button::circle, "Close"}};
         ui::HintLayout l = layout;
         l.cy = card.y + card.h - 44.0f;

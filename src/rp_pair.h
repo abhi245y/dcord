@@ -32,6 +32,7 @@ int rp_unpair(int32_t user);           // forgets it here (the console lists it 
 int rp_use(int32_t user);              // the user Go Live runs as (may be the dummy uid); must be paired
 int32_t rp_used(void);                 // -1 when nobody is paired
 int rp_is_paired(int32_t user);        // 1 when user's own remoteplay-<uid>.bin exists
+int rp_has_account(int32_t user);      // reads this user's account id without enumerating pairings
 const char *rp_pair_state(void);       // "idle", "pairing", "paired", "need_pin" or "error"
 const char *rp_pair_error(void);
 // Error message when user has a zero NP account id (offline activation + reboot for the dummy).

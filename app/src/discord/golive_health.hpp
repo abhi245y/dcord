@@ -6,7 +6,7 @@ namespace discord
 {
 inline bool golive_remote_play_wanted(const Snapshot &s)
 {
-    return s.prefs.golive_method == 1 || s.voice.encoder == "failed";
+    return s.prefs.golive_method == 1 || s.voice.encoder_failed;
 }
 
 inline bool golive_remote_play_ready(const Snapshot &s)
@@ -37,8 +37,23 @@ inline std::string golive_problem(const Snapshot &s)
 inline std::vector<HealthCheck> golive_health(const Snapshot &s)
 {
     if (!s.prefs_loaded) return {};
-    if (s.prefs.golive_method != 1 && s.voice.encoder != "ok" && s.voice.encoder != "failed") return {};
-    const auto problem = golive_problem(s);
-    return {{"golive", problem.empty() ? HealthStatus::ok : HealthStatus::warn, problem, ""}};
+    if (s.prefs.golive_method != 1 && !s.voice.encoder_present) return {};
+    if (s.prefs.golive_method == 0)
+    {
+        const auto &state = s.voice.encoder;
+        if (state == "testing")
+            return {{"golive", HealthStatus::running, "Testing the encoder. This takes a few seconds.", ""}};
+        if (state == "refused")
+            return {{"golive", HealthStatus::warn, "The encoder didn't work this time. Check again in 10 minutes.", ""}};
+        if (state == "stuck")
+            return {{"golive", HealthStatus::warn, "The encoder is stuck. Restart the PS5.", ""}};
+        if (state != "ok" && state != "failed")
+            return {{"golive", HealthStatus::info, "Not tested yet. Leave any call, then press Check again.", ""}};
+    }
+    auto problem = golive_problem(s);
+    const bool warn = !problem.empty();
+    if (s.prefs.golive_method == 0 && s.voice.encoder_failed && golive_remote_play_ready(s))
+        problem = "Go Live uses Remote Play because the encoder didn't work. Check again to retest.";
+    return {{"golive", warn ? HealthStatus::warn : HealthStatus::ok, problem, ""}};
 }
 } // namespace discord

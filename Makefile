@@ -35,7 +35,7 @@ OPUS_INCLUDES := -I$(OPUS)/include -I$(OPUS)/celt -I$(OPUS)/silk -I$(OPUS)/silk/
 
 DS5 := tools/ds5-usb-bridge
 APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
-	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/controller_voice.c src/broadcast.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
+	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
 # Go Live (console only): a loopback Remote Play session (vendored chiaki-ng,
 # third_party/README.md) and the DualSense USB runtime from tools/ds5-usb-bridge.
 CHIAKI := third_party/chiaki-ng
@@ -216,7 +216,7 @@ test: $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BU
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
 		$(HOST_BUILD)/mic-agc-test $(HOST_BUILD)/bt-profile-test $(HOST_BUILD)/resample-test $(HOST_BUILD)/usb-headset-test $(HOST_BUILD)/usb-headset-driver-test $(HOST_BUILD)/call-mix-test $(HOST_BUILD)/uac-desc-test $(HOST_BUILD)/ds5-usb-test \
 		$(HOST_BUILD)/web-test $(HOST_BUILD)/ws-http-test $(HOST_BUILD)/gateway-test $(HOST_BUILD)/update-test $(HOST_DAVE_TEST) $(HOST_BUILD)/golive-opus-test $(HOST_BUILD)/game-audio-test $(HOST_BUILD)/game-audio-tsan-test \
-		$(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/capture-layouts-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test capture-test controller-audio-test
+		$(HOST_BUILD)/encoder-check-test $(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/capture-layouts-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test capture-test controller-audio-test
 	./$(HOST_BUILD)/console-user-test
 	./$(HOST_BUILD)/pad-user-test
 	./$(HOST_BUILD)/tls-resolver-test
@@ -260,6 +260,7 @@ test: $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BU
 	./$(HOST_BUILD)/golive-opus-test
 	./$(HOST_BUILD)/game-audio-test
 	./$(HOST_BUILD)/game-audio-tsan-test
+	./$(HOST_BUILD)/encoder-check-test
 	./$(HOST_BUILD)/capture-test
 	./$(HOST_BUILD)/capture-io-test
 	./$(HOST_BUILD)/capture-layouts-test
@@ -480,11 +481,18 @@ $(HOST_BUILD)/game-audio-tsan-test: $(GA_TEST_SRC) src/bt/game_audio.cpp src/gam
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_CXXFLAGS) $(GA_TEST_FLAGS) $(HOST_LEGACY_TSAN) -o $@ $(GA_TEST_SRC) $(HOST_LDFLAGS)
 # broadcast.c and capture_bc.c as built for the host, with the rest of the core stubbed in the test.
-$(HOST_BUILD)/capture-test: $(HOST_BUILD)/tests/capture_backend.o $(HOST_BUILD)/src/broadcast.o $(HOST_BUILD)/tests/capture_bc_fault.o \
+$(HOST_BUILD)/capture-test: $(HOST_BUILD)/src/encoder_check.o $(HOST_BUILD)/tests/capture_backend.o $(HOST_BUILD)/src/broadcast.o $(HOST_BUILD)/tests/capture_bc_fault.o \
 		$(HOST_BUILD)/src/golive_opus.o $(patsubst %.c,$(HOST_BUILD)/%.o,$(OPUS_SRC))
 	@mkdir -p $(@D)
 	@echo "  LD    $@"
 	@$(HOST_CC) -o $@ $^ -lpthread -lm $(HOST_LDFLAGS)
+
+# Pure encoder-health state and persistence; no console SDK or capture runner.
+$(HOST_BUILD)/encoder-check-test: tests/encoder_check.c src/encoder_check.c src/encoder_check.h
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) -Werror -MMD -MP -MF $@.d -o $@ tests/encoder_check.c src/encoder_check.c $(HOST_LDFLAGS)
+
+$(HOST_BUILD)/src/broadcast.o $(HOST_BUILD)/tests/capture_backend.o: src/encoder_check.h src/capture_bc.h src/capture_proto.h src/broadcast.h src/rp_pair.h src/web.h
 
 # Deterministic short writes/backpressure in the real session writer, leaving helper sends intact.
 $(HOST_BUILD)/tests/capture_bc_fault.o: src/capture_bc.c src/capture_bc.h src/capture_io.h src/capture_proto.h src/game_audio.h src/golive_opus.h
@@ -666,7 +674,7 @@ clean:
 HOST_TEST_OBJ = $(HOST_BUILD)/tests/selftest.o $(HOST_BUILD)/tests/web-lan.o $(HOST_BUILD)/tests/web.o $(HOST_BUILD)/tests/gateway.o \
 	$(HOST_BUILD)/tests/update.o $(HOST_BUILD)/tests/capture_backend.o $(HOST_BUILD)/tests/pcm_engine.o $(HOST_BUILD)/tests/crash_hook.o \
 	$(HOST_BUILD)/$(ZLIB)/deflate.o $(HOST_BUILD)/$(ZLIB)/trees.o
--include $(PS5_OBJ:.o=.d) $(HOST_OBJ:.o=.d) $(HOST_TEST_OBJ:.o=.d) $(HOST_BUILD)/overlay-account-test.d
+-include $(PS5_OBJ:.o=.d) $(HOST_OBJ:.o=.d) $(HOST_TEST_OBJ:.o=.d) $(HOST_BUILD)/overlay-account-test.d $(HOST_BUILD)/encoder-check-test.d
 
 # Analyze first-party translation units with console flags so __PROSPERO__ paths
 # are visible. Third-party headers are inputs; third-party sources are excluded.

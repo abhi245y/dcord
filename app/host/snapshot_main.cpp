@@ -318,6 +318,21 @@ int main(int argc, char **argv)
         snapshot.health = ready.health;
         settle();
         render("00-system-check-ok");
+        const discord::Snapshot before_golive = snapshot;
+        snapshot.prefs_loaded = true;
+        snapshot.prefs.golive_method = 0;
+        snapshot.voice.encoder_present = true;
+        hui::InputFrame to_end = idle;
+        to_end.nav = hui::Direction::down;
+        for (const char *encoder : {"", "testing", "stuck"})
+        {
+            snapshot.voice.encoder = encoder;
+            for (int press = 0; press < 12; ++press)
+                shell.update(to_end, kDt);
+            settle();
+            render(std::string("00-system-check-golive-") + (*encoder ? encoder : "untested"));
+        }
+        snapshot = before_golive;
         snapshot.health.checks[4].status = discord::HealthStatus::warn;
         snapshot.health.checks[4].detail = "Dcord can't save to its data folder, so sign-in won't be remembered.";
         settle();
@@ -331,6 +346,8 @@ int main(int argc, char **argv)
         snapshot.audio_output_startup = discord::AudioOutputStartup::failed;
         snapshot.prefs.golive_method = 0;
         snapshot.voice.encoder = "failed";
+        snapshot.voice.encoder_present = true;
+        snapshot.voice.encoder_failed = true;
         snapshot.voice.backend = "wireless";
         snapshot.voice.rp_dummy = {};
         snapshot.prefs.speaker = 3;

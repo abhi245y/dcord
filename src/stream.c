@@ -1365,21 +1365,20 @@ static void *stream_main(void *arg)
     conn *c = arg;
     pthread_t video_thread;
     int video_started = 0;
-    if (!bc_paced()) {
-        pthread_mutex_lock(&video_lock);
-        video_id = video_seq = video_loss_seq = 0;
-        video_head = video_count = video_dropped = 0;
-        video_active = 1;
-        if (pthread_create(&video_thread, NULL, video_main, NULL) == 0)
-            video_started = 1;
-        else
-            video_active = 0;
-        pthread_mutex_unlock(&video_lock);
-    }
+    // Also for the encoder, where it idles: Go Live can switch to Remote Play on this connection.
+    pthread_mutex_lock(&video_lock);
+    video_id = video_seq = video_loss_seq = 0;
+    video_head = video_count = video_dropped = 0;
+    video_active = 1;
+    if (pthread_create(&video_thread, NULL, video_main, NULL) == 0)
+        video_started = 1;
+    else
+        video_active = 0;
+    pthread_mutex_unlock(&video_lock);
     char url[400];
     snprintf(url, sizeof url, "wss://%s/?v=8", c->endpoint);
     int code = -1;
-    if (!bc_paced() && !video_started) {
+    if (!video_started) {
         code = fatal(c, "Could not start the video sender.");
     } else if (ws_open_cancel(&c->ws, url, stream_cancelled, c) == 0) {
         code = serve(c);

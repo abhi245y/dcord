@@ -9,6 +9,7 @@
 typedef struct {
     int width, height, fps, bitrate;  // what to ask the encoder for
     int h265;                        // actual codec selected before Discord negotiation
+    int no_audio;                    // encoder checks never open game-audio capture
     int (*keep_going)(void);          // 0: end Go Live (checked every 100 ms)
     void (*video)(const uint8_t *annexb, size_t n, int keyframe); // the sink's, copy and return
     void (*audio)(const uint8_t *opus, size_t n);
@@ -18,6 +19,9 @@ typedef struct {
 // Runs one Go Live: launches the helper, serves the socket, ends when keep_going says so or the
 // helper goes. NULL when it ended as asked, else why (a user-facing sentence).
 const char *capture_run(const capture_params *p);
+enum capture_refusal { CAPTURE_REFUSED_NONE, CAPTURE_REFUSED_UNSUPPORTED, CAPTURE_REFUSED_STUCK };
+// The helper's terminal fact for the last run; reset before every capture_run.
+int capture_refusal(void);
 // A viewer lost the picture; the encoder emits IDRs only when asked. Any thread, never blocks.
 void capture_request_keyframe(void);
 // The profile the encoder reported; 0 until it did (then the requested one stands).

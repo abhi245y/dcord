@@ -756,6 +756,8 @@ int main()
         snapshot.prefs_loaded = true;
         snapshot.prefs.golive_method = method;
         snapshot.voice.encoder = "failed";
+        snapshot.voice.encoder_present = true;
+        snapshot.voice.encoder_failed = true;
         const auto detail = discord::golive_problem(snapshot);
         auto app = make_app();
         g_toasts.clear();

@@ -163,7 +163,7 @@ static void end_calls(void)
     vau_usb_release();
     stream_stop();
     bc_stop();
-    for (int i = 0; i < 300 && (cv_holds_controller() || bc_holds_controller() || (i < 100 && strcmp(bc_state(), "off") != 0 &&
+    for (int i = 0; i < 300 && (cv_holds_controller() || bc_holds_controller() || bc_encoder_busy() || (i < 100 && strcmp(bc_state(), "off") != 0 &&
                                                              strcmp(bc_state(), "error") != 0));
          i++)
         usleep(100000);
@@ -187,6 +187,7 @@ void core_end_calls(void)
 
 void core_quit(int forget_token)
 {
+    bc_encoder_shutdown();
     core_end_calls();
     if (cv_shutdown(3000) != 0)
         LOG("quit: controller audio supervisor still stopping");
@@ -250,6 +251,7 @@ static void *watch_user(void *arg)
         sleep(2);
         console_user_poll();
         check_user(console_effective_user());
+        bc_encoder_tick();
         web_app_close_tick();
     }
     return NULL;
@@ -474,6 +476,7 @@ int main(void)
     capture_layouts_init(DATA_DIR "/capture-layouts.bin");
     BOOT_STEP("updater ready");
 #endif
+    bc_encoder_init(DATA_DIR, CORE_VERSION);
     // Requests only once TLS, voice and Go Live are set up (the port is ours already).
     pthread_t t;
     if (pthread_create(&t, NULL, control_loop, (void *)(intptr_t)control) != 0) {
