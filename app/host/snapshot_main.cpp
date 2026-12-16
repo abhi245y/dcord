@@ -310,6 +310,25 @@ int main(int argc, char **argv)
                 shaper.upload(renderer.batch());
             }
         };
+        const auto step = [&](hui::Direction nav, std::uint32_t pressed = 0) {
+            hui::InputFrame input;
+            input.connected = true;
+            input.nav = nav;
+            input.pressed = pressed;
+            shell.update(input, kDt);
+            settle();
+        };
+        step(hui::Direction::none, hui::action_bit(hui::Action::menu));
+        for (int i = 0; i < 8; ++i) step(hui::Direction::down); // About
+        step(hui::Direction::right);
+        step(hui::Direction::down); // Updates
+        step(hui::Direction::down); // System check
+        render("00-settings-about-system-check");
+        step(hui::Direction::none, hui::action_bit(hui::Action::confirm));
+        render("00-system-check-manual");
+        step(hui::Direction::none, hui::action_bit(hui::Action::back)); // same Settings row
+        step(hui::Direction::none, hui::action_bit(hui::Action::back)); // sections
+        step(hui::Direction::none, hui::action_bit(hui::Action::back)); // Home
         snapshot.connection = discord::Connection::signing_in;
         snapshot.health.running = true;
         snapshot.health.checks[3].status = discord::HealthStatus::running;

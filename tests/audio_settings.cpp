@@ -80,6 +80,32 @@ struct SettingsTestAccess
 
 int main()
 {
+    // Encoder advice follows call activity only for the encoder method.
+    for (bool active : {false, true})
+    {
+        discord::Snapshot s;
+        s.prefs_loaded = true;
+        s.voice.encoder_present = true;
+        s.voice.state = active ? discord::VoiceState::connected : discord::VoiceState::idle;
+        s.voice.channel_id = active ? "call" : "";
+        s.voice.rp_dummy = {true, true, true, true, false, "dummy"};
+        s.voice.rp_use = "dummy";
+        for (const char *state : {"", "refused", "failed"})
+        {
+            s.voice.encoder = state;
+            s.voice.encoder_failed = s.voice.encoder == "failed";
+            const auto detail = discord::golive_health(s)[0].detail;
+            const std::string expected = !*state
+                ? (active ? "Not tested yet. Leave the call, then press Check again." : "Not tested yet. Press Check again.")
+                : s.voice.encoder == "refused"
+                ? (active ? "The encoder didn't work this time. Leave the call, then check again in 10 minutes." : "The encoder didn't work this time. Check again in 10 minutes.")
+                : (active ? "Go Live uses Remote Play because the encoder didn't work. Leave the call, then check again to retest." : "Go Live uses Remote Play because the encoder didn't work. Check again to retest.");
+            assert(detail == expected);
+            s.prefs.golive_method = 1;
+            assert(discord::golive_health(s)[0].detail.empty());
+            s.prefs.golive_method = 0;
+        }
+    }
     {
         discord::Snapshot s;
         for (int method : {0, 1})
@@ -111,7 +137,7 @@ int main()
                         const char *detail = s.voice.encoder == "testing" ? "Testing the encoder. This takes a few seconds." :
                             s.voice.encoder == "refused" ? "The encoder didn't work this time. Check again in 10 minutes." :
                             s.voice.encoder == "stuck" ? "The encoder is stuck. Restart the PS5." :
-                            "Not tested yet. Leave any call, then press Check again.";
+                            "Not tested yet. Press Check again.";
                         assert(rows[0].detail == detail);
                         continue;
                     }
@@ -485,6 +511,24 @@ int main()
         };
         auto cross = [&] { step(Direction::none, hui::action_bit(Action::confirm)); };
         auto back = [&] { step(Direction::none, hui::action_bit(Action::back)); };
+        // About keeps section and row focus when its shell-owned screen returns.
+        snapshot.update.state = "none";
+        screen.open();
+        for (int i = 0; i < 8; ++i) step(Direction::down);
+        step(Direction::right);
+        step(Direction::down); // Updates
+        step(Direction::down); // System check, immediately after Updates
+        cross();
+        assert(requests.empty() && screen.take_system_check() && !screen.take_system_check());
+        cross(); // no open() on return: the same row still owns Cross
+        assert(requests.empty() && screen.take_system_check());
+        back(); // still About: right returns to its first row
+        step(Direction::right);
+        step(Direction::down);
+        step(Direction::down);
+        cross();
+        assert(requests.empty() && screen.take_system_check());
+        snapshot.update = {};
         auto has_cue = [&](hui::audio::Cue cue) {
             return std::any_of(feedback.cues.begin(), feedback.cues.end(),
                                [&](const auto &event) { return event.cue == cue; });

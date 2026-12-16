@@ -128,7 +128,7 @@ SystemCheck::Action SystemCheck::update(const discord::Health &health, const hui
     return Action::none;
 }
 
-void SystemCheck::draw(const discord::Health &health, DrawList &list) const
+void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manual) const
 {
     list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
     ui::text(list, ink_.fonts.display, "System check", kLeft, 112.0f, 66.0f, kText);
@@ -200,7 +200,7 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list) const
         if (on)
             focus_outline(list, button, 33.0f, 1.0f);
     }
-    const ui::Hint hints[] = {{ui::Button::cross, "Select"}, {ui::Button::circle, "Quit"}};
+    const ui::Hint hints[] = {{ui::Button::cross, "Select"}, {ui::Button::circle, manual ? "Back" : "Quit"}};
     ui::HintLayout hint_layout;
     hint_layout.size = 34.0f;
     hint_layout.text_size = 23.0f;

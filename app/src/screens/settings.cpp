@@ -39,6 +39,7 @@ enum class Act
     pair,
     sign_out,
     quit,
+    system_check,
     update, // Check for updates, or open the update dialog
     restore, // the previous version back (asks first)
     pref, // a console-side setting (Row::key, discord::Prefs)
@@ -381,10 +382,11 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                                : !u.check_error.empty()   ? u.check_error
                                                           : "Up to date";
             rows.push_back({Kind::button, "Updates", desc, open ? "Open" : "Check", 0, false, false, Act::update});
-            if (!u.previous.empty() && u.state == "none")
-                rows.push_back({Kind::button, "Previous version", "Roll back to " + u.previous, "Roll back", 0, false,
-                                false, Act::restore});
         }
+        rows.push_back({Kind::button, "System check", "", "Open", 0, false, false, Act::system_check});
+        if (!u.previous.empty() && u.state == "none")
+            rows.push_back({Kind::button, "Previous version", "Roll back to " + u.previous, "Roll back", 0, false,
+                            false, Act::restore});
         rows.insert(rows.end(), {
             {Kind::value, "License", "", "AGPL-3.0"},
             {Kind::value, "Source", "", "github.com/abhi245y/dcord"},
@@ -620,6 +622,7 @@ SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink), version_(app_version
 
 void SettingsScreen::open()
 {
+    system_check_ = update_dialog_ = false;
     section_ = 0;
     row_ = 0;
     in_rows_ = false;
@@ -1219,6 +1222,10 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
                 dropdown_.begin(row.key, row.count, row.level);
                 feedback.play(hui::audio::Cue::modal_open);
             }
+            break;
+        case Act::system_check:
+            system_check_ = true;
+            feedback.play(hui::audio::Cue::select);
             break;
         case Act::update:
             if (row.value == "Open")

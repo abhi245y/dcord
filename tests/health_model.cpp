@@ -55,7 +55,7 @@ int main()
     assert(checks_running(parse_health(value)));
 
     // Manual Go Live diagnostics must not hold Continue or hide other startup warnings.
-    for (const char *detail : {"Not tested yet. Leave any call, then press Check again.",
+    for (const char *detail : {"Not tested yet. Press Check again.",
                                "Testing the encoder. This takes a few seconds."})
     {
         health = parse_health(good);
