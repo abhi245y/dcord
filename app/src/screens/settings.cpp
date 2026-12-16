@@ -409,6 +409,7 @@ const char *row_help_id(const Row &row)
     case Act::usb_devices: return "usb_device";
     case Act::overlay_reload: return "reload_overlay";
     case Act::update: return "updates";
+    case Act::system_check: return "system_check";
     case Act::restore: return "previous_version";
     case Act::ui_volume: return "ui_volume";
     case Act::sfx_volume: return "sfx_volume";

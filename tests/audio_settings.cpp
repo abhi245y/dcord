@@ -904,6 +904,21 @@ int main()
     const char *sections[] = {"Account", "Voice", "Headsets", "Go Live", "Overlay", "Notifications",
                               "Sounds and controls", "Privacy", "About"};
     for (int i=0;i<screens::kSectionCount;++i) assert(!std::strcmp(screens::kSections[i].name,sections[i]));
+    auto every = s; // with the rows that only show sometimes
+    every.prefs.usb_headset = 2;
+    every.bt.state = "idle";
+    every.bt.on = true;
+    every.update.state = "none";
+    every.update.previous = "0.1";
+    every.prefs.golive_method = 1;
+    assert(screens::rows_for(2, every, app, "test").size() > screens::rows_for(2, s, app, "test").size());
+    assert(screens::rows_for(8, every, app, "test").size() == screens::rows_for(8, s, app, "test").size() + 2);
+    for (int i=0;i<screens::kSectionCount;++i)
+        for (const auto &row : screens::rows_for(i, every, app, "test"))
+            if (!setting_help_text(row.help_id)) {
+                std::fprintf(stderr, "no help text: %s > %s\n", sections[i], row.title.c_str());
+                assert(false);
+            }
     const auto preview = screens::settings_layout(false), focused = screens::settings_layout(true);
     assert(focused.section_width == 96 && focused.row_width > preview.row_width);
     auto voice_rows = screens::rows_for(1, s, app, "test");
