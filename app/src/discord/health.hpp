@@ -17,6 +17,7 @@ enum class HealthStatus : std::uint8_t
     ok,
     warn,
     block,
+    info, // nothing to fix and nothing running, e.g. a test nobody has started
 };
 
 struct HealthCheck
@@ -43,7 +44,7 @@ struct Health
 Health parse_health(const std::string &body);
 bool blocks(const Health &health);         // any block row; an unread reply is not a block
 bool warns(const Health &health);          // any warning row
-bool checks_running(const Health &health); // not read yet, envelope or any row still running
+bool checks_running(const Health &health); // unread, envelope or any non-Go-Live row still running
 
 std::string health_check_title(const std::string &id);
 // Only explicit failures block; unread health remains in progress.

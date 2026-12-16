@@ -252,16 +252,16 @@ static int net_state_flags(enum cap_state s, uint8_t flags, const char *text)
     if (t > 120) t = 120;
     m[0] = (uint8_t)s;
     if (t) memcpy(m + 1, text, t);
-    return net_send(CAP_STATE, flags, m, (uint32_t)(1 + t));
+    // The core must learn why capture ended (e.g. a failed cleanup) even after a quit.
+    final_send = s == CAP_ERROR;
+    int rc = net_send(CAP_STATE, flags, m, (uint32_t)(1 + t));
+    final_send = 0;
+    return rc;
 }
 
 static int net_state(enum cap_state s, const char *text)
 {
-    // The core must learn why capture ended (e.g. a failed cleanup) even after a quit.
-    final_send = s == CAP_ERROR;
-    int rc = net_state_flags(s, 0, text);
-    final_send = 0;
-    return rc;
+    return net_state_flags(s, 0, text);
 }
 
 struct start_req { uint32_t selector, fps_flag, bitrate, width, height, fps, h265; };
@@ -441,6 +441,9 @@ static int headers_annexb(const uint8_t *h, size_t n, uint8_t *out, size_t cap, 
 #define RECORD_CAPACITY 0x300
 #define OPEN_BUSY 0x81950008u
 #define CAPTURE_STUCK 0xffffffffu
+#ifndef CAPTURE_TEST_REFUSE
+#define CAPTURE_TEST_REFUSE 0
+#endif
 #define START_LAYOUT_ERROR 0x80c78000u
 #define LAYOUT_CACHE_PATH CAP_DIR "/capture-layout"
 #ifndef LAYOUTS_BIN_PATH
@@ -508,6 +511,7 @@ struct session_result {
     unsigned frames;
     uint32_t api_error, initial_mode, final_mode, stable_mode;
     int cleanup_ok, paused_display;
+    uint8_t error_flags;
     char why[100];
 };
 static struct session_result segment;
@@ -894,8 +898,9 @@ static int acquire(struct capture *c)
     return 0;
 }
 
-static void cleanup(struct capture *c)
+static int cleanup(struct capture *c)
 {
+    int display_ok = 1;
     c->cleaning = 1;
 #define CLEAN(flag, id, field, ...) do { if (c->flag) { \
     int rc = AVCALL(id, field, __VA_ARGS__); log_line("%s rc=%#x", symbols[id], rc); \
@@ -906,7 +911,10 @@ static void cleanup(struct capture *c)
     CLEAN(has_memory, FREE_MEMORY, free_memory, c->memory, c->memory + 0x20);
     if (c->output_mode) {
         uint32_t after = 0;
-        if (read_mode(c, &after)) log_line("HDMI mode before=0x%x after=unavailable", c->output_mode);
+        if (read_mode(c, &after)) {
+            display_ok = 0;
+            log_line("HDMI mode before=0x%x after=unavailable", c->output_mode);
+        }
         else { c->final_mode = after; log_line("HDMI mode before=0x%x after=0x%x", c->output_mode, after); }
     }
     c->output_mode = 0;
@@ -915,6 +923,7 @@ static void cleanup(struct capture *c)
     CLEAN(registered, RA_UNREGISTER, unreg, RESOURCE);
 #undef CLEAN
     c->video = 0; c->cleaning = c->had_grant = c->mode_valid = 0;
+    return display_ok && !c->cleanup_failed;
 }
 
 static int measured_layout(void)
@@ -969,8 +978,8 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
             if (!seen) plan[count++] = (struct layout_candidate){NULL, layout_shifts[i]};
         }
     }
-    int built_in_tried = 0;
-    for (int candidate = 0; candidate < count; candidate++) {
+    int built_in_tried = 0, all_refused = 1, candidate;
+    for (candidate = 0; candidate < count; candidate++) {
         const cap_layout_profile *prof = plan[candidate].profile;
         const int cand_shift = plan[candidate].shift;
         // The expected built-in layout: it waits out a busy encoder and is never skipped, also
@@ -1038,7 +1047,7 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
                 goto no_layout;
             }
             attempts++;
-            rc = AVCALL(OPEN_VIDEO, open_video, &c->video, record, 0);
+            rc = CAPTURE_TEST_REFUSE ? (int32_t)0x81950001u : AVCALL(OPEN_VIDEO, open_video, &c->video, record, 0);
             if (attempts == 1 || (uint32_t)rc != OPEN_BUSY) { // busy repeats are summed up below
                 if (prof)
                     log_line("layout: remote %s record 0x%x OpenVideo rc=0x%08x", prof->id, (unsigned)size, (uint32_t)rc);
@@ -1087,6 +1096,7 @@ static int open_layout(struct capture *c, const struct start_req *req, int pause
                 log_line("layout: shift %+d record 0x%x Start rc=0x%08x", cand_shift, (unsigned)size, (uint32_t)rc);
             if (!rc) {
                 c->started = 1;
+                all_refused = 0; // Missing headers are not a layout refusal.
                 size_t hdr_size = prof ? (size_t)prof->headers_size : 0x1a8u;
                 for (unsigned i = 0; i < 20; i++) {
                     if (cancelled() || !owned()) return -1;
@@ -1132,15 +1142,24 @@ next_candidate:
         if (req->h265) { why(CAP_HEVC_ERROR); return -1; }
         if ((uint32_t)rc == CAPTURE_STUCK) {
             log_line("encoder answers 0xffffffff: capture path stuck, only a console restart frees it");
+            segment.error_flags = CAP_STUCK;
             break;
         }
         if (!owned() || cancelled()) return -1;
         // Downloaded records are hints: every refusal must leave built-in fallback available.
-        if (first && !layout_error_for((uint32_t)rc, failed_at_start, cand_verified)) break;
-        cleanup(c);
+        if (!layout_error_for((uint32_t)rc, failed_at_start, cand_verified)) {
+            all_refused = 0;
+            if (first) break;
+        }
+        if (!cleanup(c)) all_refused = 0;
         if (c->cleanup_failed) return -1;
         paused = 0;
     }
+    // Only natural exhaustion proves refusal; bounds, display and cancellation stay unknown.
+    if (candidate == count && all_refused && !req->h265 && firmware_sdk &&
+        !cancelled() && !atomic_load(&revoked) && !atomic_load(&refused) &&
+        !segment.paused_display && now_ms() < c->startup_deadline && !segment.error_flags)
+        segment.error_flags = CAP_UNSUPPORTED;
 no_layout:
     log_line("layout: no layout worked on firmware 0x%08x", firmware_sdk);
     why("The console's encoder would not open.");
@@ -1376,11 +1395,16 @@ done:
         }
     }
     free(frame);
-    cleanup(&c);
+    if (!cleanup(&c)) segment.error_flags &= ~CAP_UNSUPPORTED;
     segment.final_mode = c.final_mode;
     segment.cleanup_ok = !c.cleanup_failed;
-    if (!segment.cleanup_ok) snprintf(segment.why, sizeof segment.why, "Capture cleanup failed.");
+    if (!segment.cleanup_ok) {
+        segment.error_flags &= ~CAP_UNSUPPORTED;
+        snprintf(segment.why, sizeof segment.why, "Capture cleanup failed.");
+    }
     else if (!segment.why[0] && atomic_load(&revoked)) why("The encoder resource was revoked.");
+    // A stuck API call remains unsafe even when Stop raced its answer.
+    if (segment.error_flags & CAP_STUCK) return SESS_FAILED;
     // A stop (the core's, or its disappearance, or ours) is the normal end whatever stopped
     // the setup; only a failed cleanup makes it a failure.
     if (end == SESS_STOPPED || quit || net_dead || stop_requested)
@@ -1452,7 +1476,8 @@ static int helper_run(void)
         if (e == SESS_PAUSED && !net_dead && !quit && !stop_requested) {
             paused = 1;
             log_line("paused for display switch; waiting to resume");
-            if (segment.cleanup_ok && (quit || stop_requested || net_dead)) { rc = 0; break; }
+            if (segment.cleanup_ok && !(segment.error_flags & CAP_STUCK) &&
+                (quit || stop_requested || net_dead)) { rc = 0; break; }
             continue;
         }
         paused = 0;
@@ -1460,11 +1485,13 @@ static int helper_run(void)
             unsigned recent = recovery_record(&reopens, now_ms());
             log_line("recovery %u of %d in a minute: fresh session (mode 0x%x)", recent, RECOVERY_MAX,
                      segment.stable_mode);
-            if (segment.cleanup_ok && (quit || stop_requested || net_dead)) { rc = 0; break; }
+            if (segment.cleanup_ok && !(segment.error_flags & CAP_STUCK) &&
+                (quit || stop_requested || net_dead)) { rc = 0; break; }
             continue;
         }
-        if (segment.cleanup_ok && (quit || stop_requested || net_dead)) { rc = 0; break; }
-        net_state(CAP_ERROR, segment.why[0] ? segment.why : "Capture failed.");
+        if (segment.cleanup_ok && !(segment.error_flags & CAP_STUCK) &&
+                (quit || stop_requested || net_dead)) { rc = 0; break; }
+        net_state_flags(CAP_ERROR, segment.error_flags, segment.why[0] ? segment.why : "Capture failed.");
         break;
     }
     net_close();

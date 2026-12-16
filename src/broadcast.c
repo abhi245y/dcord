@@ -26,6 +26,8 @@
 
 #include "capture_bc.h"
 #include "capture_proto.h"
+#include "encoder_check.h"
+#include "web.h"
 #include "chat.h"
 #include "console_user.h"
 #include "controller_voice.h"
@@ -120,6 +122,7 @@ static int bitrate_for(int prof)
 
 enum { WIRELESS = 1, REMOTE_PLAY = 2 };
 static _Atomic int backend; // of the running (or last) Go Live
+static _Atomic int probe_running; // the encoder check holds the capture helper; written under run_lock
 static _Atomic int running_now; // a Go Live is running: bc_profile reads the encoder's own numbers
 static _Atomic int32_t rp_target_uid = -1; // approved Remote Play target uid for the active run
 static _Atomic int rp_target_dummy; // 1 when the active run was approved for dummy transport
@@ -128,7 +131,8 @@ static _Atomic int dummy_session; // 1 while a dummy Remote Play session is conn
 
 void bc_profile(int *w, int *h, int *fps)
 {
-    if (running_now && backend == WIRELESS && capture_actual_profile(w, h, fps))
+    // While a Go Live waits for the encoder check to end, the numbers are still the check's.
+    if (running_now && !probe_running && backend == WIRELESS && capture_actual_profile(w, h, fps))
         return;
     // Not live: the quality the next Go Live will use (the overlay's call page shows it).
     int p = running_now ? profile : prefs_get("golive_quality");
@@ -200,6 +204,14 @@ static int codec_h265(int b, int method)
 // Phase-1 backend choice: allow Remote Play only when a paired managed dummy user is selected;
 // otherwise fall back to the hardware encoder. Snapshots the approved target uid in one read,
 // and the codec from the same read of the method, so backend and codec always agree.
+static _Atomic int encoder_status; // 1 works, 2 failed; status reads never perform file IO
+
+static int32_t ready_dummy(void)
+{
+    int32_t user = rp_used();
+    return user >= 0 && console_is_dummy(user) && rp_has_account(user) ? user : -1;
+}
+
 static int choose_backend(int log_fallback, int32_t *target_uid, int *target_dummy, int *h265)
 {
     if (target_uid)
@@ -208,13 +220,15 @@ static int choose_backend(int log_fallback, int32_t *target_uid, int *target_dum
         *target_dummy = 0;
     const int method = prefs_get("golive_method");
     int b = WIRELESS;
-    const int32_t user = method == 1 ? rp_used() : -1;
-    if (user >= 0 && console_is_dummy(user)) {
+    const int32_t user = method == 1 || encoder_status == ENCODER_FAILED ? ready_dummy() : -1;
+    if (user >= 0) {
         if (target_uid)
             *target_uid = user;
         if (target_dummy)
             *target_dummy = 1;
         b = REMOTE_PLAY;
+        if (method != 1 && log_fallback)
+            LOG("broadcast: encoder failed; automatically switching to Remote Play");
     } else if (method == 1 && log_fallback)
         LOG("broadcast: Remote Play requested, but no paired dummy user (%s) is selected; "
             "falling back to hardware encoder",
@@ -248,6 +262,213 @@ static int exiting; // the worker is past run(): a start now would find nothing 
 static int user_changed; // guarded by run_lock; applies only to the current run
 static unsigned starts; // bc_start calls: one during run()'s teardown runs it again
 
+// Probe and Go Live reserve the same capture runner before launching either backend.
+static encoder_check encoder;
+static char encoder_path[1024], encoder_layouts[1024];
+static uint64_t encoder_version_key;
+// Serializes layout reads and persistence; always acquired outside run_lock.
+static pthread_mutex_t encoder_io_lock = PTHREAD_MUTEX_INITIALIZER;
+static int encoder_initialized, probe_cancel, encoder_quitting;
+static int probe_picture;
+static uint64_t probe_started, manual_at;
+static uint64_t probe_clock(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec;
+}
+static pthread_cond_t probe_done = PTHREAD_COND_INITIALIZER;
+
+static void encoder_publish(void)
+{
+    encoder_status = encoder.state;
+}
+
+void bc_encoder_init(const char *dir, const char *version)
+{
+    snprintf(encoder_path, sizeof encoder_path, "%s/golive-encoder", dir);
+    snprintf(encoder_layouts, sizeof encoder_layouts, "%s/capture-layouts.bin", dir);
+    encoder_check_init(&encoder, capture_firmware(), encoder_check_key(version, encoder_layouts));
+    encoder_version_key = encoder.key & 0xffffffff00000000ULL;
+    encoder_check_load(&encoder, encoder_path);
+    encoder_publish();
+    encoder_initialized = 1;
+}
+
+// Caller holds encoder_io_lock, never run_lock. Hash actual bytes, not file metadata.
+static uint64_t encoder_layout_key(void)
+{
+    return encoder_version_key | (uint32_t)encoder_check_key("", encoder_layouts);
+}
+
+static uint64_t encoder_refresh(void)
+{
+    pthread_mutex_lock(&encoder_io_lock);
+    uint64_t key = encoder_initialized ? encoder_layout_key() : 0;
+    encoder_check saved;
+    pthread_mutex_lock(&run_lock);
+    int changed = encoder_initialized && encoder_check_refresh(&encoder, key);
+    encoder_publish();
+    saved = encoder;
+    pthread_mutex_unlock(&run_lock);
+    if (changed && encoder_check_save(&saved, encoder_path))
+        LOG("encoder check: could not save layout change");
+    pthread_mutex_unlock(&encoder_io_lock);
+    return key;
+}
+
+// run_lock held. A press counts for a few seconds: the tick that reads it may start late
+// (the core can wait a minute for a user at boot), and the test must not come as a surprise.
+static int press_fresh(void)
+{
+    return encoder.manual && probe_clock() - manual_at <= 5;
+}
+
+const char *bc_encoder_state(void)
+{
+    pthread_mutex_lock(&run_lock);
+    const char *state = encoder.stuck_current ? "stuck" :
+        probe_running || press_fresh() ? "testing" :
+        encoder.state != ENCODER_NONE ? encoder_check_status(&encoder) :
+        encoder.refusals == 1 ? "refused" : "";
+    pthread_mutex_unlock(&run_lock);
+    return state;
+}
+
+int bc_encoder_failed(void)
+{
+    return encoder_status == ENCODER_FAILED;
+}
+
+void bc_encoder_check_again(void)
+{
+    encoder_refresh();
+    pthread_mutex_lock(&run_lock);
+    if (encoder_initialized && !probe_running && !encoder_quitting && encoder_check_again(&encoder))
+        manual_at = probe_clock();
+    pthread_mutex_unlock(&run_lock);
+}
+
+static void encoder_result(enum encoder_result result, uint64_t tested_key)
+{
+    pthread_mutex_lock(&encoder_io_lock);
+    uint64_t key = encoder_initialized ? encoder_layout_key() : 0;
+    encoder_check saved;
+    pthread_mutex_lock(&run_lock);
+    if (encoder_initialized) encoder_check_refresh(&encoder, key);
+    // Nothing new: no disk write at the first picture of every Go Live.
+    if (result == ENCODER_OK && encoder.state == ENCODER_WORKS && !encoder.refusals && !encoder.stuck_current) {
+        pthread_mutex_unlock(&run_lock);
+        pthread_mutex_unlock(&encoder_io_lock);
+        return;
+    }
+    // The helper opens layouts itself. Never charge ambiguous failures to
+    // the new bytes. A live jam still forbids another probe in this core run.
+    if (tested_key != key && result != ENCODER_OK) {
+        if (result == ENCODER_STUCK) encoder.stuck_current = 1;
+        result = ENCODER_UNKNOWN;
+    }
+    encoder_check_result(&encoder, result, time(NULL));
+    encoder_publish();
+    saved = encoder;
+    pthread_mutex_unlock(&run_lock);
+    if (encoder_initialized && encoder_check_save(&saved, encoder_path))
+        LOG("encoder check: could not save result");
+    pthread_mutex_unlock(&encoder_io_lock);
+    LOG("encoder check: %s", result == ENCODER_OK ? "ok" : result == ENCODER_REFUSED ? "refused" :
+        result == ENCODER_STUCK ? "stuck" : "unknown");
+}
+
+static int probe_wanted(void)
+{
+    pthread_mutex_lock(&run_lock);
+    int go = !probe_cancel && !probe_picture && !want && !encoder_quitting &&
+             probe_clock() - probe_started < 45;
+    pthread_mutex_unlock(&run_lock);
+    int32_t user = console_foreground_raw();
+    return go && !voice_wanted() && voice_wait_stopped(0) == 0 &&
+           user >= 0 && !console_is_dummy(user) && web_encoder_available();
+}
+
+static void probe_live(void)
+{
+    pthread_mutex_lock(&run_lock);
+    probe_picture = 1;
+    pthread_mutex_unlock(&run_lock);
+}
+
+static void probe_video(const uint8_t *p, size_t n, int key)
+{
+    (void)p; (void)n; (void)key;
+}
+
+static void *encoder_probe(void *arg)
+{
+    (void)arg;
+    const uint64_t key = encoder_refresh();
+    if (probe_wanted()) {
+        const capture_params p = {.width = 1280, .height = 720, .fps = 30, .bitrate = 6000000,
+            .no_audio = 1, .keep_going = probe_wanted, .video = probe_video, .live = probe_live};
+        LOG("encoder check: starting H.264 probe, 1280x720 at 30 fps, 6000000 bit/s");
+        (void)capture_run(&p);
+        // capture_run invokes probe_live synchronously on this thread. All other
+        // probe_picture accesses hold run_lock; no next probe starts before we finish.
+        int refusal = capture_refusal();
+        encoder_result(refusal == CAPTURE_REFUSED_STUCK ? ENCODER_STUCK : probe_picture ? ENCODER_OK :
+                       refusal == CAPTURE_REFUSED_UNSUPPORTED && probe_wanted() ? ENCODER_REFUSED : ENCODER_UNKNOWN, key);
+    } else encoder_result(ENCODER_UNKNOWN, key);
+    pthread_mutex_lock(&run_lock);
+    probe_running = 0;
+    pthread_cond_broadcast(&probe_done);
+    pthread_mutex_unlock(&run_lock);
+    return NULL;
+}
+
+void bc_encoder_tick(void)
+{
+    encoder_refresh();
+    int32_t user = console_foreground_raw();
+    int eligible = !voice_wanted() && voice_wait_stopped(0) == 0 && user >= 0 &&
+                   !console_is_dummy(user) && web_encoder_available();
+    pthread_mutex_lock(&run_lock);
+    if (!eligible && probe_running) probe_cancel = 1;
+    int pending = press_fresh();
+    encoder.manual = 0; // A click applies only to this tick, never to a later idle moment.
+    if (!encoder_initialized || !eligible || encoder_quitting || running || want || probe_running ||
+        !pending || encoder.stuck_current) {
+        pthread_mutex_unlock(&run_lock);
+        return;
+    }
+    probe_running = 1;
+    probe_cancel = probe_picture = 0;
+    probe_started = probe_clock();
+    pthread_t t;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    int failed = pthread_create(&t, &attr, encoder_probe, NULL);
+    pthread_attr_destroy(&attr);
+    if (failed) {
+        probe_running = 0;
+    }
+    pthread_mutex_unlock(&run_lock);
+}
+
+int bc_encoder_busy(void)
+{
+    pthread_mutex_lock(&run_lock);
+    int busy = probe_running;
+    pthread_mutex_unlock(&run_lock);
+    return busy;
+}
+
+void bc_encoder_shutdown(void)
+{
+    pthread_mutex_lock(&run_lock);
+    encoder_quitting = probe_cancel = 1;
+    pthread_mutex_unlock(&run_lock);
+}
+
 // ---- the wireless backend ----------------------------------------------------------------------
 
 static int wireless_wanted(void)
@@ -269,13 +490,18 @@ static void wireless_audio(const uint8_t *opus, size_t n)
         s->audio(opus, n);
 }
 
+static int wireless_picture;
 static void wireless_live(void)
 {
+    if (!wireless_picture && !video_h265) encoder_result(ENCODER_OK, 0);
+    wireless_picture = 1;
     set_state("live", "");
 }
 
 static const char *run_wireless(void)
 {
+    const uint64_t tested_key = encoder_refresh();
+    wireless_picture = 0;
     const capture_params p = {.width = profiles[profile].w,
                               .height = profiles[profile].h,
                               .fps = profiles[profile].fps,
@@ -287,6 +513,11 @@ static const char *run_wireless(void)
                               .live = wireless_live};
     LOG("broadcast: wireless capture, %dx%d at %d fps, %d bit/s", p.width, p.height, p.fps, p.bitrate);
     const char *why = capture_run(&p);
+    const int refusal = p.h265 ? CAPTURE_REFUSED_NONE : capture_refusal();
+    if (refusal == CAPTURE_REFUSED_STUCK)
+        encoder_result(ENCODER_STUCK, tested_key);
+    else if (refusal == CAPTURE_REFUSED_UNSUPPORTED && !wireless_picture) // after a picture it is only busy
+        encoder_result(ENCODER_REFUSED, tested_key);
     if (!why && want && !voice_wanted())
         return NULL; // the call ended: Go Live with it
     return why;
@@ -732,13 +963,37 @@ static void *worker(void *arg)
         const int b = backend;
         const int32_t target_uid = rp_target_uid;
         const int target_dummy = rp_target_dummy;
+        while (probe_running) {
+            probe_cancel = 1;
+            pthread_cond_wait(&probe_done, &run_lock);
+        }
+        const int proceed = want && voice_wanted();
         pthread_mutex_unlock(&run_lock);
         // A stop/start during teardown can select Remote Play for the next run. Check
         // USB there too (skipped for dummy transport), after the previous run has released it.
-        if (b == REMOTE_PLAY && !target_dummy && !usb_pad())
+        if (!proceed)
+            why = NULL;
+        else if (b == REMOTE_PLAY && !target_dummy && !usb_pad())
             why = "Remote Play needs a DualSense connected by USB.";
         else
             why = b == WIRELESS ? run_wireless() : run(target_uid, target_dummy);
+        if (proceed && b == WIRELESS && !video_h265 && !wireless_picture &&
+            capture_refusal() == CAPTURE_REFUSED_UNSUPPORTED && want && voice_wanted()) {
+            int32_t fallback = ready_dummy();
+            pthread_mutex_lock(&run_lock);
+            const int retry = fallback >= 0 && want && !user_changed && voice_wanted();
+            if (retry) {
+                backend = REMOTE_PLAY;
+                rp_target_uid = fallback;
+                rp_target_dummy = 1;
+            }
+            pthread_mutex_unlock(&run_lock);
+            if (retry) {
+                LOG("broadcast: encoder refused; automatically switching to Remote Play");
+                // Keep the H.264 stream already negotiated with Discord.
+                why = run(fallback, 1);
+            }
+        }
         pthread_mutex_lock(&run_lock);
         // A user switch can invalidate the borrowed capture process during cleanup.
         // Keep other failures visible; cleanup diagnostics remain in the helper log.
@@ -749,19 +1004,26 @@ static void *worker(void *arg)
         const int again = !why && want && starts != seen && voice_wanted();
         if (!again)
             exiting = 1;
-        else {
-            int32_t next_uid = -1;
-            int next_dummy = 0;
-            profile = prefs_get("golive_quality");
-            int next_h265 = 0;
-            backend = choose_backend(1, &next_uid, &next_dummy, &next_h265);
-            video_h265 = next_h265;
-            rp_target_uid = next_uid;
-            rp_target_dummy = next_dummy;
-        }
         pthread_mutex_unlock(&run_lock);
         if (!again)
             break;
+        int32_t next_uid = -1;
+        int next_dummy = 0, next_h265 = 0;
+        // Pairing lookup reads files; recheck Stop after it, outside arbitration.
+        int next_backend = choose_backend(1, &next_uid, &next_dummy, &next_h265);
+        pthread_mutex_lock(&run_lock);
+        if (!want || user_changed || !voice_wanted()) {
+            why = user_changed ? "The console user changed." : NULL;
+            exiting = 1;
+            pthread_mutex_unlock(&run_lock);
+            break;
+        }
+        profile = prefs_get("golive_quality");
+        backend = next_backend;
+        video_h265 = next_h265;
+        rp_target_uid = next_uid;
+        rp_target_dummy = next_dummy;
+        pthread_mutex_unlock(&run_lock);
         LOG("broadcast: started again while stopping");
         set_state("starting", "");
     }
@@ -785,15 +1047,25 @@ static void *worker(void *arg)
 
 int bc_start(void)
 {
+    encoder_refresh();
     if (!voice_wanted()) {
         set_state("error", "Join a call first.");
         return -1;
     }
+    int32_t rp_user_id = -1;
+    int dummy = 0, h265 = 0;
+    int selected = 0;
     pthread_mutex_lock(&run_lock);
-    int32_t rp_user_id = rp_target_uid;
-    int dummy = rp_target_dummy;
-    int h265 = 0;
-    const int b = running ? (int)backend : choose_backend(1, &rp_user_id, &dummy, &h265);
+    if (!running) {
+        pthread_mutex_unlock(&run_lock);
+        selected = choose_backend(1, &rp_user_id, &dummy, &h265);
+        pthread_mutex_lock(&run_lock);
+    }
+    const int b = running ? (int)backend : selected;
+    if (running) {
+        rp_user_id = rp_target_uid;
+        dummy = rp_target_dummy;
+    }
 #ifdef __PROSPERO__
     if (!running && b == REMOTE_PLAY && !dummy && vau_remote_play_reserved()) {
         pthread_mutex_unlock(&run_lock);
@@ -820,6 +1092,7 @@ int bc_start(void)
         return -1;
     }
     want = 1;
+    probe_cancel = 1;
     starts++;
     if (running) {
         pthread_mutex_unlock(&run_lock);
@@ -855,13 +1128,17 @@ int bc_start(void)
 
 void bc_stop(void)
 {
+    pthread_mutex_lock(&run_lock);
+    probe_cancel = 1;
     want = 0;
+    pthread_mutex_unlock(&run_lock);
     rp_stop();
 }
 
 void bc_stop_user_changed(void)
 {
     pthread_mutex_lock(&run_lock);
+    probe_cancel = 1;
     if (running && !exiting)
         user_changed = 1;
     want = 0;

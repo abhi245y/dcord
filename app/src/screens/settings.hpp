@@ -78,7 +78,8 @@ class SettingsScreen
                 hui::ui::Feedback &feedback, std::vector<discord::Request> &requests,
                 hui::Settings &app_settings, bool &changed);
     void draw(const discord::Snapshot &snapshot, const hui::Settings &app_settings, DrawList &list) const;
-    // The Updates row asked for the update dialog (once per call).
+    // Shell-owned screens leave section and row focus intact.
+    bool take_system_check() { return std::exchange(system_check_, false); }
     bool take_update_dialog() { return std::exchange(update_dialog_, false); }
 
   private:
@@ -100,6 +101,7 @@ class SettingsScreen
         overlay_reload, // restarts the PS5 home screen
     };
     bool update_dialog_ = false;
+    bool system_check_ = false;
     Confirm confirm_ = Confirm::none; // the question that is up
     int quality_ = 0;                 // Confirm::quality: the one asked for
     // The pairing dialog: the console's users, one user's actions (use, pair again, remove),

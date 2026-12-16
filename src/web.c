@@ -831,6 +831,8 @@ static char *voice_json(void)
     cJSON_AddStringToObject(bc, "backend", needs_pairing ? "remote_play" : "wireless");
     cJSON_AddStringToObject(bc, "pair_state", rp_pair_state());
     cJSON_AddStringToObject(bc, "pair_error", rp_pair_error());
+    cJSON_AddStringToObject(bc, "encoder", bc_encoder_state());
+    cJSON_AddBoolToObject(bc, "encoder_failed", bc_encoder_failed());
     cJSON_AddStringToObject(bc, "controller", bc_controller());
     cJSON_AddStringToObject(bc, "notice", bc_notice());
     cJSON *dummy = cJSON_AddObjectToObject(bc, "dummy");
@@ -910,6 +912,12 @@ static void api_dlsym(int c, const char *query)
 static _Atomic time_t app_seen;
 static _Atomic int app_front = 1; // its last X-App-Front: 0 on the home screen or under the PS menu
 #define APP_SEEN_TIMEOUT 8
+
+int web_encoder_available(void)
+{
+    return app_seen && time(NULL) - app_seen <= APP_SEEN_TIMEOUT &&
+           atomic_load(&quitting) == QUIT_NONE;
+}
 
 int web_app_on_screen(void)
 {
@@ -1147,6 +1155,7 @@ static void handle(int c, int local)
 
     if (health && (get || post)) {
         if (post) health_start();
+        if (post && keyed) bc_encoder_check_again(); // opens the encoder: only for the app
         reply_json(c, health_json(vau_start_error()));
     } else if (get && strcmp(path, "/api/state") == 0) {
         core_key_keep(); // the app polls this first; a reinstall may have taken its key file

@@ -48,3 +48,12 @@ const char *bc_notice(void);
 // Who says whether a DualSense is on USB (default on the console: ds5_usb_present; none on the host).
 void bc_set_usb_probe(int (*probe)(void));
 
+
+// Encoder health is separate from the broadcast state and media sink.
+void bc_encoder_init(const char *dir, const char *version);
+void bc_encoder_tick(void);
+const char *bc_encoder_state(void);
+int bc_encoder_failed(void);
+void bc_encoder_check_again(void);
+int bc_encoder_busy(void);
+void bc_encoder_shutdown(void);

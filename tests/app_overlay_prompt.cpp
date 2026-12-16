@@ -24,6 +24,9 @@ int g_home_drawn = 0;
 int g_server_drawn = 0, g_chat_drawn = 0, g_settings_drawn = 0;
 std::optional<screens::HomeOpen> g_home_next_open;
 std::optional<discord::Request::Kind> g_settings_request;
+bool g_settings_system_check = false;
+int g_settings_opens = 0, g_incoming_drawn = 0;
+std::vector<std::string> g_hints;
 int g_toast_pushes = 0;
 struct ToastRecord
 {
@@ -95,9 +98,11 @@ const Theme &default_theme()
     return t;
 }
 void draw_status_icon(Canvas &, const Theme &, StatusKind, float, float, float) {}
-float draw_hints(gfx::DrawList &, const Fonts &, const GlyphStyle &, const Hint *, int, float, bool,
+float draw_hints(gfx::DrawList &, const Fonts &, const GlyphStyle &, const Hint *hints, int count, float, bool,
                  const HintLayout &)
 {
+    g_hints.clear();
+    for (int i = 0; i < count; ++i) g_hints.emplace_back(hints[i].label);
     return 0.0f;
 }
 } // namespace hui::ui
@@ -134,7 +139,7 @@ void busy_card(DrawList &, const Ink &, const std::string &title, const std::str
 void draw_sign_in(DrawList &, const Ink &, const discord::Snapshot &, float) { ++g_sign_in_drawn; }
 void draw_waiting(DrawList &, const Ink &, const discord::Snapshot &, float) { ++g_waiting_drawn; }
 void draw_reconnecting(DrawList &, const Ink &, const discord::Snapshot &, float, int) {}
-void draw_incoming(DrawList &, const Ink &, const discord::Snapshot &, const discord::Call &) {}
+void draw_incoming(DrawList &, const Ink &, const discord::Snapshot &, const discord::Call &) { ++g_incoming_drawn; }
 std::string room_title(const discord::Snapshot &, const std::string &channel) { return channel; }
 
 void Home::enter() {}
@@ -181,10 +186,11 @@ bool VoiceRoom::update(const discord::Snapshot &, const hui::InputFrame &, float
 void VoiceRoom::draw(const discord::Snapshot &, DrawList &) const { ++g_voice_drawn; }
 
 SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink) {}
-void SettingsScreen::open() {}
+void SettingsScreen::open() { ++g_settings_opens; }
 bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &,
                             std::vector<discord::Request> &requests, hui::Settings &, bool &)
 {
+    system_check_ = std::exchange(g_settings_system_check, false);
     if (g_settings_request)
     {
         discord::Request request;
@@ -258,6 +264,136 @@ int main()
         app.update(right, 0.016f, feedback);
         app.update(confirm, 0.016f, feedback);
     };
+
+    // Manual diagnostics uses Settings ownership, without acknowledging startup checks.
+    for (int exit = 0; exit < 12; ++exit)
+    {
+        const auto saved = snapshot;
+        snapshot.voice = {};
+        snapshot.prefs.overlay = false;
+        auto app = make_app();
+        hui::InputFrame menu;
+        menu.pressed = hui::action_bit(hui::Action::menu);
+        app->update(menu, 0.016f, feedback);
+        const int opens = g_settings_opens;
+        submitted.clear();
+        g_settings_system_check = true;
+        app->update(confirm, 0.016f, feedback);
+        app->update({}, 1.0f, feedback); // ready must not autoexit, even after .3 seconds
+        draw_app(*app);
+        assert(has_text("System check") && submitted.empty());
+        assert(std::find(g_hints.begin(), g_hints.end(), "Back") != g_hints.end());
+        if (exit == 0 || exit == 1)
+        {
+            if (exit == 1)
+            {
+                snapshot.health.checks[0].status = discord::HealthStatus::block;
+                app->update(right, 0.016f, feedback);
+                app->update(confirm, 0.016f, feedback); // blocked Continue cannot escape
+                draw_app(*app);
+                assert(has_text("System check") && g_settings_drawn == 0);
+                assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::recheck_health);
+                submitted.clear();
+            }
+            app->update(exit == 0 ? confirm : back, 0.016f, feedback);
+            draw_app(*app);
+            assert(g_settings_drawn == 1 && g_settings_opens == opens && submitted.empty());
+            snapshot.health = all_ok;
+            snapshot.connection = discord::Connection::signing_in;
+            app->update({}, 0.016f, feedback);
+            draw_app(*app);
+            assert(has_text("System check")); // manual Continue never acknowledges sign-in
+        }
+        else if (exit == 2)
+        {
+            discord::Call ring;
+            ring.channel_id = "incoming";
+            ring.ringing = {snapshot.me.id};
+            snapshot.calls = {ring};
+            g_incoming_drawn = 0;
+            draw_app(*app);
+            assert(g_incoming_drawn == 1);
+            app->update(confirm, 0.016f, feedback);
+            assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::voice_answer);
+            snapshot.calls.clear();
+            snapshot.voice.channel_id = "incoming";
+            snapshot.voice.state = discord::VoiceState::connected;
+            app->update({}, 0.016f, feedback);
+            draw_app(*app);
+            assert(g_voice_drawn == 1);
+            snapshot.voice = {};
+            app->update({}, 0.016f, feedback);
+            draw_app(*app);
+            assert(g_settings_drawn == 1);
+        }
+        else if (exit == 3 || exit == 4 || exit == 11)
+        {
+            snapshot.connection = discord::Connection::reconnecting;
+            if (exit == 11)
+            {
+                snapshot.connection = discord::Connection::starting;
+                snapshot.health.checks[0].status = discord::HealthStatus::block;
+            }
+            else
+                snapshot.core_error = "Core disappeared.";
+            app->update({}, 0.016f, feedback);
+            app->update(back, 0.016f, feedback);
+            draw_app(*app);
+            assert(has_text("System check") && !g_confirm_titles.empty());
+            assert(std::find(g_hints.begin(), g_hints.end(), "Quit") != g_hints.end());
+            snapshot.core_error.clear();
+            snapshot.health = all_ok;
+            snapshot.connection = discord::Connection::ready;
+            if (exit == 4) ++snapshot.account;
+            app->update({}, 0.016f, feedback);
+            draw_app(*app);
+            assert(!has_text("System check"));
+            assert(exit == 4 ? g_home_drawn == 1 : g_settings_drawn == 1);
+        }
+        else if (exit == 8)
+        {
+            snapshot.connection = discord::Connection::reconnecting;
+            app->update({}, 0.016f, feedback);
+            app->update(back, 0.016f, feedback);
+            draw_app(*app);
+            assert(g_settings_drawn == 1 && submitted.empty());
+        }
+        else if (exit == 9)
+        {
+            discord::Notice notice;
+            notice.seq = 1;
+            notice.channel_id = "banner-chat";
+            snapshot.notices = {notice};
+            app->update({}, 0.016f, feedback);
+            hui::InputFrame touch;
+            touch.pressed = hui::action_bit(hui::Action::touch);
+            app->update(touch, 0.016f, feedback);
+            draw_app(*app);
+            assert(g_chat_drawn == 1 && !has_text("System check"));
+        }
+        else if (exit == 10)
+        {
+            snapshot.update.state = "available";
+            snapshot.update.version = "9.9.9";
+            app->update({}, 0.016f, feedback);
+            draw_app(*app);
+            assert(has_text("A new version is available") && has_text("System check"));
+            app->update(back, 0.016f, feedback); // dismiss update, not diagnostics
+            draw_app(*app);
+            assert(has_text("System check") && !has_text("A new version is available"));
+        }
+        else
+        {
+            if (exit == 5) ++snapshot.account;
+            else snapshot.connection = exit == 6 ? discord::Connection::starting : discord::Connection::signing_in;
+            app->update({}, 0.016f, feedback);
+            draw_app(*app);
+            assert(exit == 7 ? has_text("System check") : !has_text("System check"));
+            if (exit == 5) assert(g_home_drawn == 1);
+            if (exit == 6) assert(g_waiting_drawn == 1);
+        }
+        snapshot = saved;
+    }
 
     // Cold launch and normal transitions never turn missing health into a takeover.
     {
@@ -741,6 +877,39 @@ int main()
         snapshot.connection = discord::Connection::ready;
         app->update({}, 0.25f, feedback);
         assert(g_toasts.empty()); // overlay/headset do not consume the one-per-run toast
+        snapshot.health.checks.push_back({"voice", discord::HealthStatus::warn, "Call audio could not start. Restart Dcord.", "restart"});
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.size() == 1 && g_toasts[0].body == "Call audio could not start. Restart Dcord.");
+        snapshot = saved;
+    }
+
+    for (int method : {0, 1})
+    {
+        const auto saved = snapshot;
+        snapshot = discord::Snapshot{};
+        snapshot.connection = discord::Connection::ready;
+        snapshot.health = all_ok;
+        snapshot.prefs_loaded = true;
+        snapshot.prefs.golive_method = method;
+        snapshot.voice.encoder = "failed";
+        snapshot.voice.encoder_present = true;
+        snapshot.voice.encoder_failed = true;
+        const auto detail = discord::golive_problem(snapshot);
+        auto app = make_app();
+        g_toasts.clear();
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.empty());
+        snapshot.connection = discord::Connection::signing_in;
+        app->update({}, 0.0f, feedback);
+        draw_app(*app);
+        assert(has_text("Go Live") && has_text(detail.c_str()));
+        assert(has_text("Some features may not work.") && has_text("Continue"));
+        acknowledge(*app);
+        draw_app(*app);
+        assert(!has_text("System check") && g_sign_in_drawn == 1);
+        snapshot.connection = discord::Connection::ready;
+        app->update({}, 0.25f, feedback);
+        assert(g_toasts.empty());
         snapshot.health.checks.push_back({"voice", discord::HealthStatus::warn, "Call audio could not start. Restart Dcord.", "restart"});
         app->update({}, 0.25f, feedback);
         assert(g_toasts.size() == 1 && g_toasts[0].body == "Call audio could not start. Restart Dcord.");

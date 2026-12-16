@@ -760,6 +760,7 @@ static void test_r14_12_stream_cancel_and_wait(void)
     fake_ws_entered = 0;
     fake_ws_release = 0;
     fake_ws_open_rc = -1;
+    fake_bc_paced = 1; // started on the encoder
     assert(stream_start() == 0);
     dispatch_json("STREAM_CREATE", "{\"stream_key\":\"guild:100:200:42\",\"rtc_server_id\":\"999\"}");
     dispatch_json("STREAM_SERVER_UPDATE",
@@ -770,6 +771,12 @@ static void test_r14_12_stream_cancel_and_wait(void)
     void *ctx = fake_ws_cancel_ctx;
     pthread_mutex_unlock(&ws_mu);
     assert(cancel && !cancel(ctx));
+    // The encoder was refused and Remote Play took over: its pictures reach the sender.
+    fake_bc_paced = 0;
+    const uint8_t p[] = {0, 0, 0, 1, 0x41, 0x22};
+    const uint64_t queued = video_seq;
+    on_video(p, sizeof p, 0);
+    assert(video_seq == queued + 1);
     stream_stop();
     assert(cancel(ctx)); // cancel predicate fires immediately on stop
     assert(stream_wait_stopped(20) == -1); // still running while gated

@@ -529,6 +529,29 @@ int main()
     poll("ready", ",\"session\":3");
     assert(client.snapshot_.account == first + 7);
 
+    // Encoder field presence differs from an old core; failure survives display-only testing.
+    for (const char *encoder : {"", "testing", "refused", "stuck", "ok", "failed"})
+    {
+        const std::string body = std::string("{\"state\":\"idle\",\"broadcast\":{\"encoder\":\"") + encoder + "\"}}";
+        exchange(body, 200, [&] { client.poll_voice(); });
+        assert(client.snapshot_.voice.encoder_present && client.snapshot_.voice.encoder == encoder);
+        assert(client.snapshot_.voice.encoder_failed == (std::string(encoder) == "failed"));
+    }
+    for (const char *body : {
+        R"({"state":"idle","broadcast":{"encoder":"testing","encoder_failed":true}})",
+        R"({"state":"idle","broadcast":{"encoder":"testing","encoder_failed":false}})",
+        R"({"state":"idle","broadcast":{"encoder":"failed","encoder_failed":false}})",
+        R"({"state":"idle","broadcast":{"encoder":"future"}})",
+        R"({"state":"idle","broadcast":{}})"})
+    {
+        exchange(body, 200, [&] { client.poll_voice(); });
+        const auto parsed = nlohmann::json::parse(body);
+        const auto &b = parsed["broadcast"];
+        assert(client.snapshot_.voice.encoder_present == b.contains("encoder"));
+        assert(client.snapshot_.voice.encoder_failed == (b.contains("encoder_failed") && b["encoder_failed"] == true));
+        if (b.value("encoder", "") == "future") assert(client.snapshot_.voice.encoder.empty());
+    }
+
     // Failed or malformed observations must not close a running call. Confirmed
     // idle observations still end it.
     exchange(R"({"state":"connected","channel":"call"})", 200, [&] { client.poll_voice(); });

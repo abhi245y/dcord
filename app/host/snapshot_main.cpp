@@ -310,6 +310,25 @@ int main(int argc, char **argv)
                 shaper.upload(renderer.batch());
             }
         };
+        const auto step = [&](hui::Direction nav, std::uint32_t pressed = 0) {
+            hui::InputFrame input;
+            input.connected = true;
+            input.nav = nav;
+            input.pressed = pressed;
+            shell.update(input, kDt);
+            settle();
+        };
+        step(hui::Direction::none, hui::action_bit(hui::Action::menu));
+        for (int i = 0; i < 8; ++i) step(hui::Direction::down); // About
+        step(hui::Direction::right);
+        step(hui::Direction::down); // Updates
+        step(hui::Direction::down); // System check
+        render("00-settings-about-system-check");
+        step(hui::Direction::none, hui::action_bit(hui::Action::confirm));
+        render("00-system-check-manual");
+        step(hui::Direction::none, hui::action_bit(hui::Action::back)); // same Settings row
+        step(hui::Direction::none, hui::action_bit(hui::Action::back)); // sections
+        step(hui::Direction::none, hui::action_bit(hui::Action::back)); // Home
         snapshot.connection = discord::Connection::signing_in;
         snapshot.health.running = true;
         snapshot.health.checks[3].status = discord::HealthStatus::running;
@@ -318,6 +337,21 @@ int main(int argc, char **argv)
         snapshot.health = ready.health;
         settle();
         render("00-system-check-ok");
+        const discord::Snapshot before_golive = snapshot;
+        snapshot.prefs_loaded = true;
+        snapshot.prefs.golive_method = 0;
+        snapshot.voice.encoder_present = true;
+        hui::InputFrame to_end = idle;
+        to_end.nav = hui::Direction::down;
+        for (const char *encoder : {"", "testing", "stuck"})
+        {
+            snapshot.voice.encoder = encoder;
+            for (int press = 0; press < 12; ++press)
+                shell.update(to_end, kDt);
+            settle();
+            render(std::string("00-system-check-golive-") + (*encoder ? encoder : "untested"));
+        }
+        snapshot = before_golive;
         snapshot.health.checks[4].status = discord::HealthStatus::warn;
         snapshot.health.checks[4].detail = "Dcord can't save to its data folder, so sign-in won't be remembered.";
         settle();
@@ -329,6 +363,12 @@ int main(int argc, char **argv)
                                           "Call audio could not start. Restart Dcord.", "restart"});
         snapshot.prefs_loaded = true;
         snapshot.audio_output_startup = discord::AudioOutputStartup::failed;
+        snapshot.prefs.golive_method = 0;
+        snapshot.voice.encoder = "failed";
+        snapshot.voice.encoder_present = true;
+        snapshot.voice.encoder_failed = true;
+        snapshot.voice.backend = "wireless";
+        snapshot.voice.rp_dummy = {};
         snapshot.prefs.speaker = 3;
         snapshot.voice.speaker = {3, "app", true};
         snapshot.prefs.microphone = 1;
@@ -520,6 +560,27 @@ int main(int argc, char **argv)
         {
             discord::sample_picture(snapshot, tour.capture()); // states only the input cannot reach
             render(tour.capture());
+            if (tour.capture() == "01-Dcord-voice-room")
+            {
+                const auto before_golive = snapshot;
+                snapshot.voice.backend = "wireless";
+                snapshot.voice.rp_dummy = {};
+                hui::InputFrame input;
+                input.connected = true;
+                input.nav = hui::Direction::right;
+                for (int press = 0; press < 3; ++press) shell.update(input, kDt);
+                input.nav = hui::Direction::none;
+                snapshot.prefs.golive_method = 1;
+                input.pressed = hui::action_bit(hui::Action::confirm);
+                shell.update(input, kDt);
+                render("01-Dcord-golive-setup");
+                input.pressed = hui::action_bit(hui::Action::back);
+                shell.update(input, kDt);
+                input.pressed = 0;
+                input.nav = hui::Direction::left;
+                for (int press = 0; press < 3; ++press) shell.update(input, kDt);
+                snapshot = before_golive;
+            }
             if (tour.capture() == "01-Dcord-settings-overlay-dropdown")
                 settings_dropdown_captured = true;
             tour.capture_done();

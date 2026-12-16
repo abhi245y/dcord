@@ -118,7 +118,10 @@ bool checks_running(const Health &health)
 {
     return health.running || !health.valid ||
            std::any_of(health.checks.begin(), health.checks.end(),
-                       [](const HealthCheck &c) { return c.status == HealthStatus::running; });
+                       [](const HealthCheck &c) {
+                           // The user's own encoder test must not hold Continue.
+                           return c.id != "golive" && c.status == HealthStatus::running;
+                       });
 }
 
 std::string health_check_title(const std::string &id)
@@ -143,6 +146,8 @@ std::string health_check_title(const std::string &id)
         return "Overlay";
     if (id == "headset")
         return "Headset";
+    if (id == "golive")
+        return "Go Live";
     if (id == "checks")
         return "System checks";
     return id.empty() ? "System check" : id;

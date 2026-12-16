@@ -54,6 +54,25 @@ int main()
     value["checks"][0]["status"] = "running";
     assert(checks_running(parse_health(value)));
 
+    // Manual Go Live diagnostics must not hold Continue or hide other startup warnings.
+    for (const char *detail : {"Not tested yet. Press Check again.",
+                               "Testing the encoder. This takes a few seconds."})
+    {
+        health = parse_health(good);
+        health.checks.push_back({"golive", *detail == 'N' ? HealthStatus::info : HealthStatus::running, detail, ""});
+        assert(!warns(health) && !blocks(health) && !checks_running(health));
+        health.checks[4].status = HealthStatus::warn;
+        assert(warns(health) && !blocks(health) && !checks_running(health));
+        health.checks[0].status = HealthStatus::running;
+        assert(checks_running(health));
+        health.checks[0].status = HealthStatus::ok;
+        health.running = true;
+        assert(checks_running(health));
+        health.running = false;
+        health.valid = false;
+        assert(checks_running(health));
+    }
+
     value = good;
     value["checks"].push_back({{"id", "future_check"},
                                {"status", "future_status"},

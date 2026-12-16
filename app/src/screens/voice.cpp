@@ -19,6 +19,7 @@
 
 #include "screens/style.hpp"
 #include "discord/audio_devices.hpp"
+#include "discord/golive_health.hpp"
 #include "ui/glyphs.hpp"
 
 namespace screens
@@ -258,6 +259,7 @@ void VoiceRoom::open(const std::string &channel_id)
     channel_ = channel_id;
     focus_ = kMute;
     audio_open_ = audio_list_ = relay_prompt_ = false;
+    need_pair_ = open_settings_ = false;
     audio_focus_ = {};
 }
 
@@ -266,6 +268,10 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
 {
     const discord::Voice &v = s.voice;
     const bool live = v.active();
+    // The overlay can start Go Live while the card is open.
+    if (!live || v.broadcast == "live" || v.broadcast == "starting" ||
+        !discord::golive_remote_play_wanted(s) || discord::golive_remote_play_ready(s))
+        need_pair_ = false;
     relay_notice_ = std::max(0.0f, relay_notice_ - dt);
     if (!live) {
         relay_prompt_ = relay_wait_ = relay_pending_ = relay_uncertain_ = relay_error_ = false;
@@ -418,14 +424,25 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
         }
         return true;
     }
-    if (v.backend != "remote_play")
-        need_pair_ = need_replug_ = false;
-    if (need_pair_) // the note over the room: Cross opens Settings, Circle closes it
+    if (v.backend != "remote_play") need_replug_ = false;
+    auto go_live = [&](bool on) {
+        discord::Request r;
+        r.kind = discord::Request::Kind::voice_broadcast;
+        r.on = on;
+        requests.push_back(r);
+    };
+    if (need_pair_)
     {
         if (input.is_pressed(Action::confirm))
         {
             need_pair_ = false;
             open_settings_ = true;
+        }
+        else if (input.is_pressed(Action::north))
+        {
+            need_pair_ = false;
+            go_live(true);
+            feedback.play(hui::audio::Cue::toggle);
         }
         else if (input.is_pressed(Action::back))
         {
@@ -434,12 +451,6 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
         }
         return true;
     }
-    auto go_live = [&](bool on) {
-        discord::Request r;
-        r.kind = discord::Request::Kind::voice_broadcast;
-        r.on = on;
-        requests.push_back(r);
-    };
     if (need_replug_) // the question over the room: Cross goes live anyway, Circle waits
     {
         if (input.is_pressed(Action::confirm))
@@ -505,7 +516,8 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
             audio_row_ = 0;
             feedback.play(hui::audio::Cue::modal_open);
         }
-        else if (focus_ == kShare && live && v.backend == "remote_play" && !v.paired &&
+        else if (focus_ == kShare && live && discord::golive_remote_play_wanted(s) &&
+                 !discord::golive_remote_play_ready(s) &&
                  v.broadcast != "live" && v.broadcast != "starting")
         {
             need_pair_ = true;
@@ -747,22 +759,23 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                      "To capture your mic and send call audio to the TV or controller while the app is paused or a game is running, "
                      "the app loads the in-game overlay. The home screen restarts.", "Load overlay", "Dismiss");
 
-    if (need_pair_ && v.backend == "remote_play") // Remote Play needs pairing: Cross goes there
+    if (need_pair_ && v.active() && discord::golive_remote_play_wanted(s) &&
+        !discord::golive_remote_play_ready(s))
     {
         list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.78f));
         const Rect card{510.0f, 300.0f, 900.0f, 440.0f};
         list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
         list.rounded_rect(card, 28.0f, kRaised);
-        ui::text(list, ink_.fonts.display, "Pair Go Live first", card.x + 56.0f, card.y + 92.0f, 48.0f, kText);
+        ui::text(list, ink_.fonts.display, "Set up Remote Play", card.x + 56.0f, card.y + 92.0f, 48.0f, kText);
         ui::paragraph(list, ink_.fonts.regular,
-                      "Remote Play needs pairing once with this console. Open "
-                      "Settings, Go Live, Pairing, and enter the PIN from the PS5's Link Device "
-                      "screen. Remote Play must be on for a console user signed in to PSN.",
+                      discord::golive_problem(s),
                       card.x + 58.0f, card.y + 150.0f, 26.0f, card.w - 116.0f, 38.0f, kDim, 6, gfx::Align::left);
-        const ui::Hint pair_hints[] = {{ui::Button::cross, "Open Settings"}, {ui::Button::circle, "Close"}};
+        const ui::Hint pair_hints[] = {{ui::Button::cross, "Open Settings"},
+                                      {ui::Button::triangle, v.encoder_failed ? "Try anyway" : "Use the encoder"},
+                                      {ui::Button::circle, "Close"}};
         ui::HintLayout l = layout;
         l.cy = card.y + card.h - 44.0f;
-        ui::draw_hints(list, ink_.fonts, hint_glyphs(), pair_hints, 2, card.x + card.w - 48.0f, true, l);
+        ui::draw_hints(list, ink_.fonts, hint_glyphs(), pair_hints, 3, card.x + card.w - 48.0f, true, l);
     }
     if (need_replug_ && v.backend == "remote_play") // Includes the controller-audio worker's handback.
         confirm_card(list, ink_, "Replug your controller",

@@ -334,6 +334,15 @@ static void lifecycle(void)
     assert(launches == 5); // the next GET started it
     wait_entered(); finish_worker();
     j = snapshot(0); cJSON_Delete(j);
+    // The account row follows the console without a rerun.
+    for (int there = 0; there < 2; ++there) {
+        const int32_t was = effective;
+        if (!there) effective = -1;
+        char *text = health_json(NULL);
+        assert(text && !!strstr(text, "Waiting for the console user.") == !there && launches == 5);
+        free(text);
+        effective = was;
+    }
 }
 int main(void)
 {

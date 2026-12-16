@@ -18,6 +18,7 @@
 
 #include "core/save_file.hpp"
 #include "core/version.hpp"
+#include "discord/golive_health.hpp"
 #include "screens/style.hpp"
 
 namespace screens
@@ -38,6 +39,7 @@ enum class Act
     pair,
     sign_out,
     quit,
+    system_check,
     update, // Check for updates, or open the update dialog
     restore, // the previous version back (asks first)
     pref, // a console-side setting (Row::key, discord::Prefs)
@@ -227,24 +229,22 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             rows.push_back(toggle_row("H.265", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
         else
             rows.push_back(toggle_row("H.265 (experimental)", "", "golive_h265", s.prefs.golive_h265));
-        if (s.prefs.golive_method == 1)
+        if (discord::golive_remote_play_wanted(s))
         {
             const discord::RemotePlayDummy &d = v.rp_dummy;
-            const std::string val = d.paired && d.in_use     ? "Paired (dummy)"
-                                    : d.paired               ? "Dummy paired"
-                                    : d.exists && !d.activated ? "Needs activation"
-                                    : d.exists               ? "Not paired"
-                                                             : "No dummy user";
+            const bool ready = discord::golive_remote_play_ready(s);
+            // Activation before pairing: a pairing file can outlive the account ID.
+            const std::string val = ready          ? "Paired (dummy)"
+                                    : !d.exists    ? "No dummy user"
+                                    : !d.activated ? "Needs activation"
+                                    : d.paired     ? "Dummy paired"
+                                                   : "Not paired";
             const std::string desc =
-                d.paired && d.in_use
-                    ? "Remote Play runs as dcord-live-dummy; your controller stays yours."
-                    : d.paired
-                          ? "Select dcord-live-dummy for Go Live; otherwise the hardware encoder runs."
-                          : d.exists && !d.activated
-                                ? "Offline-activate dcord-live-dummy and reboot the PS5 before pairing."
-                                : d.exists
-                                      ? "Pair dcord-live-dummy to enable Remote Play fallback."
-                                      : "Create and offline-activate dcord-live-dummy; otherwise the hardware encoder runs.";
+                ready          ? "Remote Play runs as dcord-live-dummy; your controller stays yours."
+                : !d.exists    ? "Create and offline-activate dcord-live-dummy."
+                : !d.activated ? "Offline-activate dcord-live-dummy and reboot the PS5 before pairing."
+                : d.paired     ? "Select dcord-live-dummy for Go Live."
+                               : "Pair dcord-live-dummy to use Remote Play.";
             rows.push_back({Kind::value, "Pairing", desc, val, 0, false, false, Act::pair});
         }
         return rows;
@@ -382,10 +382,11 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                                : !u.check_error.empty()   ? u.check_error
                                                           : "Up to date";
             rows.push_back({Kind::button, "Updates", desc, open ? "Open" : "Check", 0, false, false, Act::update});
-            if (!u.previous.empty() && u.state == "none")
-                rows.push_back({Kind::button, "Previous version", "Roll back to " + u.previous, "Roll back", 0, false,
-                                false, Act::restore});
         }
+        rows.push_back({Kind::button, "System check", "", "Open", 0, false, false, Act::system_check});
+        if (!u.previous.empty() && u.state == "none")
+            rows.push_back({Kind::button, "Previous version", "Roll back to " + u.previous, "Roll back", 0, false,
+                            false, Act::restore});
         rows.insert(rows.end(), {
             {Kind::value, "License", "", "AGPL-3.0"},
             {Kind::value, "Source", "", "github.com/abhi245y/dcord"},
@@ -408,6 +409,7 @@ const char *row_help_id(const Row &row)
     case Act::usb_devices: return "usb_device";
     case Act::overlay_reload: return "reload_overlay";
     case Act::update: return "updates";
+    case Act::system_check: return "system_check";
     case Act::restore: return "previous_version";
     case Act::ui_volume: return "ui_volume";
     case Act::sfx_volume: return "sfx_volume";
@@ -621,6 +623,7 @@ SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink), version_(app_version
 
 void SettingsScreen::open()
 {
+    system_check_ = update_dialog_ = false;
     section_ = 0;
     row_ = 0;
     in_rows_ = false;
@@ -1220,6 +1223,10 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
                 dropdown_.begin(row.key, row.count, row.level);
                 feedback.play(hui::audio::Cue::modal_open);
             }
+            break;
+        case Act::system_check:
+            system_check_ = true;
+            feedback.play(hui::audio::Cue::select);
             break;
         case Act::update:
             if (row.value == "Open")

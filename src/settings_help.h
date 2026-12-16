@@ -141,6 +141,10 @@ static const struct SettingHelp kSettingHelp[] = {
     {"updates", "Updates",
      "Checks Dcord's releases on GitHub. An update downloads in the background and installs when "
      "you restart Dcord."},
+    {"system_check", "System check",
+     "Shows whether Dcord, your connection and Go Live are ready. Check again repeats the checks. If "
+     "Go Live's encoder isn't known to work, it is tested too: leave any call first. The test takes a "
+     "few seconds and streams nothing."},
     {"previous_version", "Previous version",
      "Puts back the version you had before the last update. Available until the next update."},
     {"license", "License", "Dcord is free software under the AGPL 3.0."},

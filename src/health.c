@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
@@ -244,6 +245,9 @@ char *health_json(const char *voice_error)
     int64_t finished = health_pending ? 0 : health_finished_ms; // no finished result while a rerun waits
     for (int i = 0; i < HEALTH_CHECK_COUNT; ++i) snapshot[i] = health_checks[i];
     pthread_mutex_unlock(&health_lock);
+    // Who is on screen changes without a rerun, and costs nothing to look up. "retry": no check ran.
+    if (strcmp(snapshot[0].status, "running") != 0 && strcmp(snapshot[0].fix, "retry") != 0)
+        snapshot[0] = health_console();
 
     cJSON *j = cJSON_CreateObject();
     if (!j) return NULL;

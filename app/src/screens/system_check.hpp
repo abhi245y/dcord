@@ -27,7 +27,7 @@ class SystemCheck
     void enter();
     Action update(const discord::Health &health, const hui::InputFrame &input, float dt,
                   hui::ui::Feedback &feedback);
-    void draw(const discord::Health &health, DrawList &list) const;
+    void draw(const discord::Health &health, DrawList &list, bool manual = false) const;
 
   private:
     const Ink &ink_;

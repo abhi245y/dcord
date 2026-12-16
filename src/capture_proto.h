@@ -91,6 +91,8 @@ enum cap_type {
 #define CAP_START_H265 1u // CAP_START only; absent means AVC
 #define CAP_KEY 1u
 #define CAP_PAUSED 2u // CAP_STATE(CAP_RECOVERING): intentionally paused (e.g. 120 Hz mode)
+#define CAP_UNSUPPORTED 4u // CAP_STATE(CAP_ERROR): all H.264 layouts refused
+#define CAP_STUCK 8u // CAP_STATE(CAP_ERROR): capture API returned CAPTURE_STUCK
 
 enum cap_state { CAP_STARTING = 1, CAP_LIVE = 2, CAP_RECOVERING = 3, CAP_ERROR = 4 };
 
