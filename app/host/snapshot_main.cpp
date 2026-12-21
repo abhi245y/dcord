@@ -325,6 +325,25 @@ int main(int argc, char **argv)
             shell.update(input, kDt);
             settle();
         };
+        // Recent and the chat it opens: three others in voice, a second group quiet.
+        snapshot.voice = {};
+        snapshot.recent[0] = {"crew", "", "Night Crew", "New messages", "", snapshot.now_ms - 240000, 2, false,
+                              3, {"ana", "kenji", "mira"}};
+        snapshot.recent[1] = {"weekend", "", "Weekend Plans", "Sam: Saturday works", "", snapshot.now_ms - 720000,
+                              0, false, 3, {"jo", "sam"}};
+        snapshot.calls = {{"crew", "", {}}};
+        snapshot.seats["crew"] = {{"ana"}, {"kenji"}, {"mira"}};
+        snapshot.messages["crew"] = snapshot.messages.at("gamenight");
+        for (auto &message : discord::edit_messages(snapshot, "crew"))
+            message.channel_id = "crew";
+        step(hui::Direction::down);
+        render("00-home-group-calls");
+        step(hui::Direction::none, hui::action_bit(hui::Action::confirm));
+        render("00-chat-group-join");
+        step(hui::Direction::none, hui::action_bit(hui::Action::back));
+        step(hui::Direction::up);
+        snapshot = ready;
+
         step(hui::Direction::none, hui::action_bit(hui::Action::menu));
         for (int i = 0; i < 3; ++i) step(hui::Direction::down); // Go Live
         step(hui::Direction::right);

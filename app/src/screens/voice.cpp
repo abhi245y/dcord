@@ -88,14 +88,6 @@ discord::User person_for(const discord::Snapshot &s, const std::string &id)
     return u;
 }
 
-const discord::Call *call_in(const discord::Snapshot &s, const std::string &channel)
-{
-    for (const discord::Call &call : s.calls)
-        if (call.channel_id == channel)
-            return &call;
-    return nullptr;
-}
-
 // Everyone in the room: those in voice, then those a call still rings.
 std::vector<Face> faces_in(const discord::Snapshot &s, const std::string &channel)
 {
@@ -122,7 +114,11 @@ std::string calling_who(const discord::Snapshot &s, const std::string &channel)
         return {};
     for (const std::string &id : call->ringing)
         if (id != s.me.id)
+        {
+            if (const auto *group = discord::find_group(s, channel))
+                return group->title;
             return person_for(s, id).name;
+        }
     return {};
 }
 
@@ -240,6 +236,8 @@ std::string room_title(const discord::Snapshot &s, const std::string &channel)
 {
     if (s.voice.active() && s.voice.channel_id == channel && !s.voice.room_name.empty())
         return s.voice.room_name;
+    if (const auto *group = discord::find_group(s, channel))
+        return group->title;
     for (const discord::Guild &g : s.guilds)
         for (const discord::Room &r : g.rooms)
             if (r.id == channel)
@@ -771,7 +769,8 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     const std::string calling = calling_who(s, channel);
     const bool here = v.active() && v.channel_id == channel;
     if (!calling.empty())
-        ui::text(list, ink_.fonts.regular, "Calling " + calling + "…", kMargin, 150.0f, 28.0f, kDim);
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, "Calling " + calling + "…", 28.0f, 1200.0f),
+                 kMargin, 150.0f, 28.0f, kDim);
     else if (here)
     {
         list.circle(kMargin + 9.0f, 140.0f, 9.0f, kCoral);
@@ -1036,16 +1035,27 @@ void draw_incoming(DrawList &list, const Ink &ink, const discord::Snapshot &s, c
     const Rect card{560.0f, 268.0f, 800.0f, 520.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
-    const discord::User caller = person_for(s, call.peer_id);
+    const auto *group = discord::find_group(s, call.channel_id);
     const float cx = card.cx(), cy = card.y + 136.0f;
     list.ring(cx, cy, 104.0f, 5.0f, kCoral);
-    discord::User face = caller;
-    face.voice_room.clear();
-    avatar(list, ink, face, cx, cy, 94.0f, false);
+    std::string title;
+    if (group)
+    {
+        title = group->title;
+        group_avatar(list, ink, s, *group, cx, cy, 94.0f);
+    }
+    else
+    {
+        discord::User face = person_for(s, call.peer_id);
+        title = face.name;
+        face.voice_room.clear();
+        avatar(list, ink, face, cx, cy, 94.0f, false);
+    }
     ui::text(list, ink.fonts.semibold, "Incoming call", cx, card.y + 292.0f, 26.0f, kCoral, gfx::Align::center);
-    ui::text(list, ink.fonts.display, fit(ink.fonts.display, caller.name, 52.0f, card.w - 80.0f), cx, card.y + 364.0f,
+    ui::text(list, ink.fonts.display, fit(ink.fonts.display, title, 52.0f, card.w - 80.0f), cx, card.y + 364.0f,
              52.0f, kText, gfx::Align::center);
-    ui::text(list, ink.fonts.regular, "Direct voice call", cx, card.y + 410.0f, 25.0f, kDim, gfx::Align::center);
+    ui::text(list, ink.fonts.regular, group ? "Group voice call" : "Direct voice call", cx, card.y + 410.0f,
+             25.0f, kDim, gfx::Align::center);
     const ui::Hint hints[] = {{ui::Button::cross, "Answer"}, {ui::Button::circle, "Decline"}};
     ui::HintLayout layout;
     layout.size = 32.0f;

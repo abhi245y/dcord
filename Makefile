@@ -592,11 +592,12 @@ $(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/scre
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT)
 
-# Chat's action menu, linked with the keyboard and emoji picker it opens (fonts and lookups faked).
+# Recent navigation and chat actions (fonts and lookups faked).
 CHAT_ACTIONS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/discord/emoji.cpp \
-	app/src/screens/keyboard.cpp app/src/screens/emoji_picker.cpp
+	app/src/screens/keyboard.cpp app/src/screens/emoji_picker.cpp \
+	app/src/screens/home.cpp app/src/screens/home_tabs.cpp app/src/screens/draw.cpp
 
-$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT)
+$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/screens/home.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(CHAT_ACTIONS_TEST_SUPPORT)

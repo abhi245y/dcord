@@ -5,6 +5,7 @@
 #define _GLIBCXX_ASSERTIONS 1
 #endif
 #include "../app/src/screens/chat.cpp"
+#include "screens/home.hpp"
 #include <cassert>
 #include <cstdio>
 
@@ -112,6 +113,43 @@ int main()
     requests.clear();
     confirm();
     assert(reacts().empty());
+
+    // The ninth card is reachable. Cross on the very frame a call moves it
+    // to the front (or back again) still opens the same conversation.
+    screens::Home home(ink);
+    s.live_rooms.resize(1);
+    s.recent.resize(9);
+    for (int i = 0; i < 9; ++i)
+        s.recent[i].channel_id = "dm" + std::to_string(i);
+    s.recent.back().type = 3;
+    auto recent = [&](hui::Direction nav, bool press) {
+        hui::InputFrame input;
+        input.nav = nav;
+        if (press)
+            input.pressed = hui::action_bit(hui::Action::confirm);
+        home.update(s, input, 0.016f, feedback);
+        if (press)
+        {
+            const auto open = home.take_open();
+            assert(open && open->channel_id == "dm8");
+        }
+    };
+    recent(hui::Direction::down, false);
+    for (int i = 0; i < 8; ++i)
+        recent(hui::Direction::right, false);
+    recent(hui::Direction::none, true);
+    std::rotate(s.recent.begin(), s.recent.end() - 1, s.recent.end());
+    s.calls = {{"dm8", "", {}}};
+    recent(hui::Direction::none, true);
+    assert(std::string(screens::call_label(s, "dm8")) == "Join");
+    s.voice.state = discord::VoiceState::connected;
+    s.voice.channel_id = "dm8";
+    assert(std::string(screens::call_label(s, "dm8")) == "Open call");
+    s.voice = {};
+    s.calls.clear();
+    std::rotate(s.recent.begin(), s.recent.begin() + 1, s.recent.end());
+    recent(hui::Direction::none, true);
+    assert(std::string(screens::call_label(s, "dm8")) == "Call");
 
     puts("Chat actions: removed focused reaction clamps the menu focus, no out-of-range react passed");
     return 0;

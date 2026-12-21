@@ -747,6 +747,15 @@ static void test_voice_state(void)
     voice_take_request(&op);
 }
 
+static void unexpected_alert(const char *title, const char *body, const char *icon, int urgent)
+{
+    (void)title;
+    (void)body;
+    (void)icon;
+    (void)urgent;
+    assert(0 && "unexpected call alert");
+}
+
 static void test_calls(void)
 {
     cJSON *c = cJSON_Parse("{\"channel_id\":\"20\",\"message_id\":\"77\",\"ringing\":[\"2\"],"
@@ -780,6 +789,18 @@ static void test_calls(void)
     cJSON_Delete(c);
     t = chat_tree_json();
     assert(strstr(t, "\"calls\":{}") && !chat_call_active("20"));
+    free(t);
+
+    c = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"calls\":[{\"channel_id\":\"21\",\"message_id\":\"78\",\"ringing\":[],"
+                    "\"voice_states\":[{\"user_id\":\"2\",\"channel_id\":\"21\"}]},{\"channel_id\":\"22\",\"ringing\":[\"3\"]}]}");
+    chat_set_alert(unexpected_alert);
+    chat_dispatch("READY", c);
+    chat_set_alert(NULL);
+    cJSON_Delete(c);
+    assert(chat_call_active("21") && chat_call_active("22"));
+    t = chat_tree_json();
+    assert(strstr(t, "\"21\":{\"ringing\":[],\"message_id\":\"78\",\"caller\":\"\"}"));
+    assert(strstr(t, "\"21\":[{\"user_id\":\"2\""));
     free(t);
 }
 

@@ -137,6 +137,27 @@ void avatar(DrawList &list, const Ink &ink, const discord::User &user, float cx,
         list.circle(bx - r * 0.45f, by - r * 0.45f, r * 0.62f, kGround);
 }
 
+void group_avatar(DrawList &list, const Ink &ink, const discord::Snapshot &s, const discord::Conversation &group,
+                  float cx, float cy, float radius)
+{
+    const auto &ids = group.recipient_ids;
+    const float r = ids.size() > 1 ? radius * 0.68f : radius;
+    const float offset = radius - r;
+    auto face = [&](std::size_t i, float shift) {
+        const auto *u = i < ids.size() ? discord::find_user(s, ids[i]) : nullptr;
+        if (u)
+            art_circle(list, ink, u->art, initial(u->name), cx + shift, cy + shift, r, u->avatar_url);
+        else
+            art_circle(list, ink, 0, initial(group.title), cx + shift, cy + shift, r);
+    };
+    face(0, -offset);
+    if (ids.size() > 1)
+    {
+        list.circle(cx + offset, cy + offset, r + 3.0f, kGround);
+        face(1, offset);
+    }
+}
+
 void scene(DrawList &list, const Ink &ink, discord::ArtIndex art, const Rect &r, float radius, const std::string &url)
 {
     hui::app::ArtSet::Remote real;
@@ -330,10 +351,10 @@ float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, fl
 {
     if (!voice.active())
         return 0.0f;
-    const std::string text = voice_status(voice) + ((voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected ? " · muted" : "");
+    const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
+    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f) + (muted ? " · muted" : "");
     const float right = 1920.0f - style::kMargin;
     const float tw = ink.fonts.regular.measure(text, 24.0f);
-    const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
     const float w = tw + (muted ? 120.0f : 84.0f);
     const Rect pill{right - w, y, w, h};
     list.rounded_rect(pill, pill.h * 0.5f, kRaised);
@@ -406,7 +427,7 @@ void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, floa
     const discord::Voice &voice = s.voice;
     if (!voice.active())
         return;
-    const std::string text = voice_status(voice);
+    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f);
     const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
     const auto seats = s.seats.find(voice.channel_id);
     const std::size_t people = seats == s.seats.end() ? 0 : seats->second.size();

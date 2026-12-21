@@ -480,6 +480,43 @@ int main()
     assert(snap.dm_by_user.count("2") == 0);
     assert(snap.dm_by_user.at("3") == "dm2");
 
+    // An old group stays reachable beyond eight, even with no last message.
+    json groups = json::parse(R"({
+        "me":{"id":"1"}, "users":{"2":{"id":"2","username":"Bob"},"3":{"id":"3","global_name":"Cara"}},
+        "dms":[{"id":"old","type":3,"recipient_ids":["3","2","1","2"]},
+               {"id":"old","type":3,"recipient_ids":["2","3"]},
+               {"id":"party","type":3,"name":"Party","last_message_id":"83886080"},
+               {"id":"crew","type":3,"name":"Crew","last_message_id":"8388608"}]
+    })");
+    for (int i = 0; i < 9; ++i)
+        groups["dms"].push_back({{"id", "d" + std::to_string(i)}, {"type", 1},
+                                 {"last_message_id", std::to_string((10 + i) << 22)}});
+    discord::Snapshot home;
+    auto order = [&] {
+        discord::apply_tree(home, groups);
+        std::vector<std::string> ids;
+        for (const auto &c : home.recent)
+            ids.push_back(c.channel_id);
+        return ids;
+    };
+    const std::vector<std::string> quiet{"party", "d8", "d7", "d6", "d5", "d4", "d3", "d2", "crew", "old"};
+    assert(order() == quiet);
+    assert(home.recent.back().type == 3 && home.recent.back().title == "Bob, Cara");
+    assert(home.recent.back().recipient_ids == std::vector<std::string>({"2", "3"}));
+    assert(home.dm_by_user.empty());
+
+    // Newest call first, latest message breaks ties. All eight ordinary slots remain.
+    groups["calls"] = json::parse(R"({"old":{"message_id":"8388608"},"party":{"message_id":"4194304"},
+                                     "crew":{"message_id":"4194304"}})");
+    const std::vector<std::string> live{"old", "party", "crew", "d8", "d7", "d6", "d5", "d4", "d3", "d2", "d1"};
+    assert(order() == live);
+    groups["calls"].clear();
+    assert(order() == quiet);
+    // An unread chat still comes before newer read ones.
+    groups["reads"] = json::parse(R"({"d0":{"last_read":"1","mentions":1}})");
+    assert(order().front() == "d0");
+    groups.erase("reads");
+
     // message_from with out-of-range type, sticker format_type and reaction count.
     const json msg = json::parse(R"({
         "id": "100",

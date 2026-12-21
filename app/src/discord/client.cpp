@@ -963,7 +963,7 @@ VoiceState voice_state_of(const std::string &state)
 }
 
 // The room's name, server and member count for the voice screens: a guild room
-// by its channel id, a DM call by the other person's name.
+// by its channel id, a DM call by the group or the other person's name.
 void resolve_voice(Snapshot &s)
 {
     Voice &v = s.voice;
@@ -988,6 +988,8 @@ void resolve_voice(Snapshot &s)
                 v.room_name = r.name;
                 v.guild_name = g.name;
             }
+    if (const Conversation *group = find_group(s, v.channel_id))
+        v.room_name = group->title;
     if (v.room_name.empty())
         for (const auto &[user_id, channel] : s.dm_by_user)
             if (channel == v.channel_id)
@@ -1018,7 +1020,7 @@ void apply_tree(Snapshot &s, const json &t)
     std::map<std::string, RoomRef> rooms;
     s.guilds.clear();
     s.live_rooms.clear();
-    std::vector<Conversation> unread;
+    std::vector<Conversation> recent;
     s.unread_total = 0;
     auto read_of = [&reads](const std::string &channel, const std::string &last_message) {
         std::pair<bool, int> out{false, 0};
@@ -1104,8 +1106,8 @@ void apply_tree(Snapshot &s, const json &t)
                     guild.unread += mentions;
                     if (has_unread || mentions > 0)
                     {
-                        ++s.unread_total;
                         Conversation conv;
+                        conv.type = type;
                         conv.channel_id = ch.id;
                         conv.guild_id = guild.id;
                         conv.title = mentions > 0 ? "@you in #" + ch.name : "#" + ch.name;
@@ -1113,7 +1115,7 @@ void apply_tree(Snapshot &s, const json &t)
                         conv.time_ms = snowflake_ms(last);
                         conv.unread = mentions;
                         conv.mention = mentions > 0;
-                        unread.push_back(conv);
+                        recent.push_back(std::move(conv));
                     }
                     ordered.emplace_back(std::make_pair(category_pos, num(c, "position", 0.0)), ch);
                 }
@@ -1191,48 +1193,43 @@ void apply_tree(Snapshot &s, const json &t)
         }
     }
 
-    // Direct messages: by recency, unread ones counted.
-    std::vector<Conversation> dms;
+    // Direct messages, including every group even when it has no messages.
     if (t.contains("dms") && t["dms"].is_array())
         for (const json &d : t["dms"])
         {
             Conversation conv;
             conv.channel_id = text(d, "id");
+            conv.type = clamp_num(num(d, "type", 1.0), 1);
             const std::string last = text(d, "last_message_id");
             conv.time_ms = snowflake_ms(last);
             std::string name = text(d, "name");
-            if (d.contains("recipient_ids") && d["recipient_ids"].is_array() && !d["recipient_ids"].empty())
-            {
-                conv.user_id = d["recipient_ids"][0].is_string() ? d["recipient_ids"][0].get<std::string>() : "";
-                if (name.empty())
-                    for (const json &rid : d["recipient_ids"])
-                        if (rid.is_string() && users.count(rid.get<std::string>()))
-                            name += (name.empty() ? "" : ", ") + users[rid.get<std::string>()].name;
-            }
+            if (d.contains("recipient_ids") && d["recipient_ids"].is_array())
+                for (const json &rid : d["recipient_ids"])
+                {
+                    if (!rid.is_string())
+                        continue;
+                    const std::string id = rid.get<std::string>();
+                    if (!id.empty() && id != s.me.id)
+                        conv.recipient_ids.push_back(id);
+                }
+            auto &ids = conv.recipient_ids;
+            std::sort(ids.begin(), ids.end());
+            ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+            if (name.empty())
+                for (const std::string &id : ids)
+                    if (users.count(id) && !users[id].name.empty())
+                        name += (name.empty() ? "" : ", ") + users[id].name;
             conv.title = name.empty() ? std::string("Direct message") : name;
-            if (clamp_num(num(d, "type", 1.0), 1) == 1 && !conv.user_id.empty())
+            if (conv.type == 1 && !ids.empty())
+            {
+                conv.user_id = ids.front();
                 s.dm_by_user[conv.user_id] = conv.channel_id;
+            }
             const auto [has_unread, mentions] = read_of(conv.channel_id, last);
             conv.unread = has_unread ? std::max(1, mentions) : 0;
             conv.preview = has_unread ? "New messages" : "Direct message";
-            if (has_unread)
-                ++s.unread_total;
-            dms.push_back(conv);
+            recent.push_back(std::move(conv));
         }
-
-    // Recent: unread channels and DMs first by time, then the latest DMs.
-    std::vector<Conversation> recent = unread;
-    for (const Conversation &d : dms)
-        if (d.unread > 0)
-            recent.push_back(d);
-    std::sort(recent.begin(), recent.end(), [](const auto &a, const auto &b) { return a.time_ms > b.time_ms; });
-    std::sort(dms.begin(), dms.end(), [](const auto &a, const auto &b) { return a.time_ms > b.time_ms; });
-    for (const Conversation &d : dms)
-        if (d.unread == 0 && recent.size() < 8)
-            recent.push_back(d);
-    if (recent.size() > 8)
-        recent.resize(8);
-    s.recent = recent;
 
     // Who is in each voice channel and DM call, for the voice screens.
     s.seats.clear();
@@ -1250,6 +1247,7 @@ void apply_tree(Snapshot &s, const json &t)
         {
             Call call;
             call.channel_id = channel;
+            call.time_ms = snowflake_ms(text(c, "message_id"));
             for (const auto &[user_id, dm] : s.dm_by_user)
                 if (dm == channel)
                     call.peer_id = user_id;
@@ -1259,6 +1257,35 @@ void apply_tree(Snapshot &s, const json &t)
                         call.ringing.push_back(id.get<std::string>());
             s.calls.push_back(call);
         }
+
+    // Live groups first, then eight ordinary conversations (unread ones first) and all remaining groups.
+    auto started = [&s](const Conversation &c) -> std::int64_t {
+        if (c.type == 3)
+            if (const Call *call = call_in(s, c.channel_id))
+                return call->time_ms; // zero still means a known call
+        return -1;
+    };
+    auto waiting = [](const Conversation &c) { return !c.guild_id.empty() || c.unread > 0; };
+    std::stable_sort(recent.begin(), recent.end(), [&](const Conversation &a, const Conversation &b) {
+        const auto left = started(a), right = started(b);
+        if (left != right)
+            return left > right;
+        return waiting(a) != waiting(b) ? waiting(a) : a.time_ms > b.time_ms;
+    });
+    s.recent.clear();
+    std::set<std::string> seen;
+    int ordinary = 0;
+    for (Conversation &c : recent)
+    {
+        if (c.channel_id.empty() || !seen.insert(c.channel_id).second)
+            continue;
+        if (waiting(c)) // only unread guild channels are candidates
+            ++s.unread_total;
+        if (started(c) < 0)
+            ++ordinary;
+        if (ordinary <= 8 || c.type == 3)
+            s.recent.push_back(std::move(c));
+    }
     // The voice state itself comes from /api/voice (poll_voice); here only its names.
     resolve_voice(s);
 }

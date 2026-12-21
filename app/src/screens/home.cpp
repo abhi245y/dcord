@@ -209,6 +209,20 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
     for (int z = 0; z < kZones; ++z)
         index_[z] = std::clamp(index_[z], 0, std::max(0, row_count(s, z) - 1));
 
+    // Restore before handling Cross, including a press on the frame a call moves.
+    bool lost_recent = false;
+    if (zone_ == kRecent && !recent_id_.empty())
+    {
+        const auto it = std::find_if(s.recent.begin(), s.recent.end(),
+                                     [&](const auto &c) { return c.channel_id == recent_id_; });
+        lost_recent = it == s.recent.end();
+        if (!lost_recent && it - s.recent.begin() != index_[kRecent])
+        {
+            index_[kRecent] = static_cast<int>(it - s.recent.begin());
+            placed_ = false; // snap scroll and focus together, even across many cards
+        }
+    }
+
     if (input.is_pressed(Action::page_next) || input.is_pressed(Action::page_prev))
     {
         const int n = static_cast<int>(HomeTab::count);
@@ -262,7 +276,7 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         {
             if (zone_ == kChips)
                 tab_ = static_cast<HomeTab>(index_[kChips]);
-            else if (zone_ == kRecent && index_[kRecent] < static_cast<int>(s.recent.size()))
+            else if (zone_ == kRecent && !lost_recent && index_[kRecent] < static_cast<int>(s.recent.size()))
             {
                 const discord::Conversation &c = s.recent[static_cast<std::size_t>(index_[kRecent])];
                 open_ = HomeOpen{c.guild_id, c.channel_id, {}};
@@ -287,10 +301,15 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         }
 
     }
+    if (zone_ == kRecent && !s.recent.empty())
+        recent_id_ = s.recent[static_cast<std::size_t>(index_[kRecent])].channel_id;
+    else
+        recent_id_.clear();
+
     // Scroll each row so its focused item is fully on screen, with a peek of the next.
     for (int z = kFriends; z < kZones; ++z)
     {
-        const float item_x = item_rect(s, z, index_[z]).x + scroll_[z].target;
+        const float item_x = item_rect(s, z, index_[z]).x + scroll_[z].value;
         const float item_w = item_rect(s, z, index_[z]).w;
         float target = scroll_[z].target;
         if (item_x - target < kMargin)
@@ -456,8 +475,9 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
         list.rounded_rect(r, 16.0f, c.mention ? kMentionTint : kRaised);
         const float icx = r.x + 54.0f;
         const float icy = r.cy();
-        const discord::User *person = c.guild_id.empty() ? discord::find_user(s, c.user_id) : nullptr;
-        if (person)
+        if (c.type == 3)
+            group_avatar(list, ink_, s, c, icx, icy, 32.0f);
+        else if (const auto *person = c.guild_id.empty() ? discord::find_user(s, c.user_id) : nullptr)
         {
             discord::User face = *person;
             face.voice_room.clear();
@@ -479,8 +499,24 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
         float badge_w = 0.0f;
         if (c.unread > 0)
             badge_w = count_badge(list, ink_, c.unread, r.x + r.w - 22.0f, r.y + 84.0f, 36.0f) + 12.0f;
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, c.preview, 23.0f, r.w - 102.0f - 22.0f - badge_w), tx,
-                 r.y + 92.0f, 23.0f, Color::rgb(0xc9cdd6));
+        const bool joined = s.voice.state == discord::VoiceState::connected && s.voice.channel_id == c.channel_id;
+        const bool live = c.type == 3 && (joined || discord::call_in(s, c.channel_id));
+        std::string preview = c.preview;
+        float x = tx;
+        if (live)
+        {
+            list.circle(x + 6.0f, r.y + 84.0f, 6.0f, kOnline);
+            x += 22.0f;
+            preview = joined ? "You're in the call" : "In call";
+            const auto seats = s.seats.find(c.channel_id);
+            if (!joined && seats != s.seats.end() && !seats->second.empty())
+            {
+                const auto n = seats->second.size();
+                preview += " · " + std::to_string(n) + (n == 1 ? " person" : " people");
+            }
+        }
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, preview, 23.0f, r.x + r.w - x - 22.0f - badge_w),
+                 x, r.y + 92.0f, 23.0f, live ? kText : Color::rgb(0xc9cdd6));
     }
 }
 

@@ -145,6 +145,8 @@ struct Conversation // a row in Recent conversations
     std::int64_t time_ms = 0;
     int unread = 0;
     bool mention = false;
+    int type = 0; // 1 = DM, 3 = group DM
+    std::vector<std::string> recipient_ids = {}; // other people, in stable avatar order
 };
 
 struct Mention
@@ -370,6 +372,7 @@ struct Call
     std::string channel_id; // the DM
     std::string peer_id;    // the other person in the DM, empty if unknown
     std::vector<std::string> ringing; // user ids the call still rings
+    std::int64_t time_ms = 0; // from the call message
 };
 
 enum class Connection : std::uint8_t
@@ -634,6 +637,23 @@ struct Snapshot
     int unread_total = 0;
     int mention_count = 0; // unread mentions
 };
+
+// Recent keeps every group DM, including those beyond the ordinary eight.
+inline const Conversation *find_group(const Snapshot &s, const std::string &channel)
+{
+    for (const Conversation &c : s.recent)
+        if (c.type == 3 && c.channel_id == channel)
+            return &c;
+    return nullptr;
+}
+
+inline const Call *call_in(const Snapshot &s, const std::string &channel)
+{
+    for (const Call &call : s.calls)
+        if (call.channel_id == channel)
+            return &call;
+    return nullptr;
+}
 
 const User *find_user(const Snapshot &snapshot, const std::string &id);
 // A channel's loaded history to change: a fresh copy, so snapshots already handed out stay as they were.

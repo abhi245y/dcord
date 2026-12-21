@@ -899,6 +899,9 @@ void chat_dispatch(const char *type, cJSON *d)
         cJSON_Delete(tree);
         tree = NULL;
         load_ready(d);
+        cJSON *call;
+        cJSON_ArrayForEach(call, cJSON_GetObjectItem(d, "calls"))
+            call_changed(call, 0);
         tree_version = (long)time(NULL) << 16;
     }
     else if (!tree)

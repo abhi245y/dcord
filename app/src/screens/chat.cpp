@@ -57,6 +57,16 @@ int g_text_level = 1;
 constexpr const char *kTextSizePath = "/download0/hui/text_size";
 const char *const kTextLevelNames[] = {"Small", "Medium", "Large"};
 
+const char *call_label(const discord::Snapshot &s, const std::string &channel)
+{
+    const bool here = s.voice.channel_id == channel;
+    if (!discord::find_group(s, channel))
+        return here && s.voice.active() ? "In call" : "Call";
+    if (here && s.voice.state == discord::VoiceState::connected)
+        return "Open call";
+    return discord::call_in(s, channel) ? "Join" : "Call";
+}
+
 // Emoji alone (up to 30, as Discord does) are drawn large: its text size and line height.
 bool jumbo(const discord::Message &m)
 {
@@ -280,6 +290,8 @@ std::vector<const discord::Channel *> Chat::chips(const discord::Snapshot &s) co
 // The other person in this DM: from the DM list, else from their messages.
 const discord::User *Chat::dm_person(const discord::Snapshot &s) const
 {
+    if (discord::find_group(s, channel_id_))
+        return nullptr;
     for (const auto &[user_id, channel] : s.dm_by_user)
         if (channel == channel_id_)
             if (const discord::User *u = discord::find_user(s, user_id))
@@ -298,7 +310,9 @@ bool Chat::start_typing(const discord::Snapshot &s, hui::ui::Feedback &feedback)
     for (const discord::Channel *c : chips(s))
         if (c->id == channel_id_)
             title = "Message #" + c->name;
-    if (const discord::User *other = dm() ? dm_person(s) : nullptr)
+    if (const auto *group = discord::find_group(s, channel_id_))
+        title = "Message " + group->title;
+    else if (const discord::User *other = dm() ? dm_person(s) : nullptr)
         title = "Message " + other->name;
     for (const discord::Message &m : messages(s))
         if (!reply_to_.empty() && m.id == reply_to_)
@@ -1133,8 +1147,20 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
 {
     if (dm())
     {
-        const discord::User *other = dm_person(s);
-        if (other)
+        const auto *group = discord::find_group(s, channel_id_);
+        const Rect profile{kRight - 220.0f, kHeaderY + 4.0f, 220.0f, 64.0f};
+        const Rect call = group ? profile : Rect{profile.x - 186.0f, profile.y, 170.0f, 64.0f};
+        if (group)
+        {
+            group_avatar(list, ink_, s, *group, kMargin + 56.0f, kHeaderY + 40.0f, 54.0f);
+            const float x = kMargin + 136.0f;
+            const float width = s.voice.active() ? 620.0f : call.x - x - 24.0f;
+            ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, group->title, 56.0f, width), x,
+                     kHeaderY + 50.0f, 56.0f, kText);
+            ui::text(list, ink_.fonts.regular, std::to_string(group->recipient_ids.size() + 1) + " people",
+                     x, kHeaderY + 95.0f, 25.0f, kDim);
+        }
+        else if (const discord::User *other = dm_person(s))
         {
             avatar(list, ink_, *other, kMargin + 56.0f, kHeaderY + 40.0f, 54.0f);
             ui::text(list, ink_.fonts.display, other->name, kMargin + 136.0f, kHeaderY + 50.0f, 56.0f, kText);
@@ -1147,15 +1173,15 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
             ui::text(list, ink_.fonts.regular, line, kMargin + 164.0f, kHeaderY + 95.0f, 25.0f, kDim);
         }
         // Call (Square) and Profile (Options). The call's state sits to its left.
-        const Rect profile{kRight - 220.0f, kHeaderY + 4.0f, 220.0f, 64.0f};
-        const Rect call{profile.x - 186.0f, kHeaderY + 4.0f, 170.0f, 64.0f};
         const bool calling = s.voice.active() && s.voice.channel_id == channel_id_;
         list.rounded_rect(call, 32.0f, kRaised);
         ui::draw_button(list, ink_.fonts, hint_glyphs(), ui::Button::square, call.x + 40.0f, call.cy(), 34.0f);
-        ui::text(list, ink_.fonts.semibold, calling ? "In call" : "Call", call.x + 84.0f, call.cy() + 9.0f, 26.0f,
+        ui::text(list, ink_.fonts.semibold, call_label(s, channel_id_), call.x + 84.0f, call.cy() + 9.0f, 26.0f,
                  calling ? kOnline : kText);
         if (s.voice.active())
             voice_dock(list, ink_, s, kHeaderY, kHeaderH, call.x - 16.0f);
+        if (group)
+            return;
         list.rounded_rect(profile, 32.0f, kRaised);
         ui::draw_button(list, ink_.fonts, hint_glyphs(), ui::Button::options, profile.x + 40.0f, profile.cy(),
                         34.0f);
@@ -1380,7 +1406,9 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
     std::string placeholder = "Message ";
     if (dm())
     {
-        if (const discord::User *other = dm_person(s))
+        if (const auto *group = discord::find_group(s, channel_id_))
+            placeholder += group->title;
+        else if (const discord::User *other = dm_person(s))
             placeholder += other->name;
         else
         for (const discord::Message &m : messages(s))
@@ -1410,7 +1438,8 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
                     next);
     }
     else
-        ui::text(list, ink_.fonts.regular, placeholder, bar.x + 112.0f, bar.cy() + 10.0f, 28.0f, kDim);
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, placeholder, 28.0f, bar.w - 112.0f - 180.0f),
+                 bar.x + 112.0f, bar.cy() + 10.0f, 28.0f, kDim);
 
     ui::GlyphStyle glyphs = hint_glyphs();
     const ui::Hint type_hint[] = {{ui::Button::triangle, "Type"}};
@@ -1636,7 +1665,7 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
         if (!dm())
             hints[count++] = {ui::Button::options, "Channels"};
         if (dm())
-            hints[count++] = {ui::Button::square, s.voice.active() && s.voice.channel_id == channel_id_ ? "In call" : "Call"};
+            hints[count++] = {ui::Button::square, call_label(s, channel_id_)};
         else if (s.voice.active())
             hints[count++] = {ui::Button::square, "Voice"};
     }

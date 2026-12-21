@@ -38,6 +38,8 @@ void focus_outline(DrawList &list, const Rect &r, float radius, float strength);
 // (speaking bars, playing, idle, online dot).
 void avatar(DrawList &list, const Ink &ink, const discord::User &user, float cx, float cy, float radius,
             bool show_status = true);
+void group_avatar(DrawList &list, const Ink &ink, const discord::Snapshot &s, const discord::Conversation &group,
+                  float cx, float cy, float radius);
 
 // The same circle for something that is not a user (a server icon).
 // url: the real picture (avatar, server icon) when it has loaded; art and letter until then.
