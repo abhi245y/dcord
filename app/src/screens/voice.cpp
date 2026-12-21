@@ -920,7 +920,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     {
         if (target || (!audio_open_ && std::any_of(people.begin(), people.end(), selectable)))
             hints[hint_count++] = {ui::Button::dpad, target ? "Move" : "People"};
-        hints[hint_count++] = {ui::Button::cross, target ? "Audio" : "Select"};
+        hints[hint_count++] = {ui::Button::cross, target ? "Volume" : "Select"};
         hints[hint_count++] = {ui::Button::circle, target ? "Controls" : "Back"};
         hints[hint_count++] = {ui::Button::square, "Mute"};
         hints[hint_count++] = {ui::Button::triangle, "Deafen"};
