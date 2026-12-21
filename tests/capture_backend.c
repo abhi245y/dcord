@@ -1357,6 +1357,22 @@ static int encoder_cases(const char *dir)
     bc_encoder_tick();
     assert(!bc_encoder_failed() && !strcmp(bc_encoder_state(), ""));
 
+    // A recheck cut short by a call, while the download is away, leaves the saved failure alone.
+    fresh_encoder();
+    for (int i = 0; i < 2; ++i) {
+        bc_encoder_init(dir, "capture-test");
+        reset(H_UNSUPPORTED); call_on = 0;
+        bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    }
+    assert(bc_encoder_failed() && !unlink(lost));
+    reset(H_PROBE_WAIT); call_on = 0;
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
+    call_on = 1; bc_encoder_tick(); WAIT(!bc_encoder_busy(), 5000);
+    call_on = 0;
+    replace_layout(7, 1, 1);
+    bc_encoder_tick();
+    assert(bc_encoder_failed());
+
     // Same-run replacements invalidate failure, and never mix refusals.
     reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
     replace_layout(1, 1, 1);
@@ -1520,7 +1536,7 @@ static int encoder_cases(const char *dir)
         }
     }
     call_on = 1;
-    return 29;
+    return 30;
 }
 
 int main(void)

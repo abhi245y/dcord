@@ -505,7 +505,7 @@ static int32_t encoder_result(enum encoder_result result, uint64_t tested_key, i
         if (result == ENCODER_STUCK) encoder.stuck_current = 1;
     } else {
         encoder_check_result(record, result, time(NULL));
-        record->key = key; // what was tested: a layout that comes back gets its own chance
+        if (result != ENCODER_UNKNOWN) record->key = key; // what was tested: a layout that comes back gets its own chance
         if (fallback >= 0) encoder_check_paired(record);
     }
     encoder_publish();
