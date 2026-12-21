@@ -212,7 +212,7 @@ $(HOST_BUILD)/%.o: %.c
 
 test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BUILD)/app-path-test $(HOST_BUILD)/login-error-test $(HOST_BUILD)/health-model-test $(HOST_BUILD)/tls-resolver-test $(HOST_BUILD)/bt-radio-test $(HOST_BUILD)/bt-storage-test $(HOST_BUILD)/aacp-decoder-test $(HOST_BUILD)/bt-session-test $(HOST_BUILD)/overlay-launch-test $(HOST_BUILD)/app-mic-owner-test $(HOST_BUILD)/sce-module-test $(HOST_BUILD)/mic-owner-test $(HOST_BUILD)/relay-mic-test $(HOST_BUILD)/png-decode-test $(HOST_BUILD)/sdp-server-test $(HOST_BUILD)/data-logs-test $(HOST_BUILD)/aacp-control-test $(HOST_BUILD)/selftest $(HOST_BUILD)/overlay-account-test $(HOST_BUILD)/controller-holds-test \
 		$(HOST_BUILD)/browser-storage-test $(HOST_BUILD)/web-lan-test $(HOST_BUILD)/health-test $(HOST_BUILD)/remote-auth-test $(HOST_BUILD)/client-read-state-test $(HOST_BUILD)/client-core-connection-test $(HOST_BUILD)/client-num-test $(HOST_BUILD)/gif-frames-test \
-		$(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/bt-bounds-test $(HOST_BUILD)/crash-hook-test $(HOST_BUILD)/release-test $(HOST_BUILD)/usb-headset-rescue-test $(HOST_BUILD)/client-core-launch-test $(HOST_BUILD)/app-overlay-prompt-test \
+		$(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/bt-bounds-test $(HOST_BUILD)/crash-hook-test $(HOST_BUILD)/release-test $(HOST_BUILD)/usb-headset-rescue-test $(HOST_BUILD)/client-core-launch-test $(HOST_BUILD)/app-overlay-prompt-test \
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
 		$(HOST_BUILD)/mic-agc-test $(HOST_BUILD)/bt-profile-test $(HOST_BUILD)/resample-test $(HOST_BUILD)/usb-headset-test $(HOST_BUILD)/usb-headset-driver-test $(HOST_BUILD)/call-mix-test $(HOST_BUILD)/uac-desc-test $(HOST_BUILD)/ds5-usb-test \
 		$(HOST_BUILD)/web-test $(HOST_BUILD)/ws-http-test $(HOST_BUILD)/gateway-test $(HOST_BUILD)/update-test $(HOST_DAVE_TEST) $(HOST_BUILD)/golive-opus-test $(HOST_BUILD)/game-audio-test $(HOST_BUILD)/game-audio-tsan-test \
@@ -283,6 +283,7 @@ test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUIL
 	./$(HOST_BUILD)/client-session-test
 	./$(HOST_BUILD)/ime-reset-test
 	./$(HOST_BUILD)/gif-frames-test
+	./$(HOST_BUILD)/golive-setup-test
 	./$(HOST_BUILD)/audio-settings-test
 	./$(HOST_BUILD)/call-audio-test
 	./$(HOST_BUILD)/app-overlay-prompt-test
@@ -563,10 +564,18 @@ $(HOST_BUILD)/gif-frames-test: tests/gif_frames.cpp app/src/discord/gif.hpp
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_CXXFLAGS) -std=c++17 -Wall -Wextra -Iapp/src -isystem .deps/src -o $@ $< $(HOST_LDFLAGS)
 
-AUDIO_SETTINGS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/core/version.cpp \
+GOLIVE_SETUP_SUPPORT = app/src/screens/golive_setup.cpp app/src/screens/pair_pin.cpp
+GOLIVE_SETUP_HEADERS = app/src/screens/golive_setup.hpp app/src/screens/pair_pin.hpp app/src/discord/golive_setup.hpp
+
+$(HOST_BUILD)/golive-setup-test: tests/golive_setup.cpp $(GOLIVE_SETUP_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/model.hpp app/src/discord/request.hpp app/src/core/settings.hpp app/src/core/settings.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $(filter %.cpp,$^)
+
+AUDIO_SETTINGS_TEST_SUPPORT = app/src/screens/pair_pin.cpp app/src/core/save_file.cpp app/src/core/version.cpp \
 	app/src/ui/theme.cpp app/src/ui/components/component.cpp app/src/ui/components/scroll_area.cpp
 
-$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp
+$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(AUDIO_SETTINGS_TEST_SUPPORT)
@@ -576,9 +585,9 @@ $(HOST_BUILD)/call-audio-test: tests/call_audio.cpp app/src/screens/voice.cpp ap
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $<
 
-APP_OVERLAY_PROMPT_TEST_SUPPORT = app/src/screens/system_check.cpp app/src/discord/health.cpp
+APP_OVERLAY_PROMPT_TEST_SUPPORT = $(GOLIVE_SETUP_SUPPORT) app/src/screens/system_check.cpp app/src/discord/health.cpp
 
-$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp
+$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT)

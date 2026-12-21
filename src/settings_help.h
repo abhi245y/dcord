@@ -73,9 +73,10 @@ static const struct SettingHelp kSettingHelp[] = {
      "Much sharper than H.264 at Discord's bitrates; also used if Go Live falls back to the hardware "
      "encoder and H.265 works there. Viewers need the Discord desktop app, or a phone or browser that "
      "plays H.265; others see a stream that never loads. Turn it off if they can't watch."},
-    {"golive_pairing", "Pairing",
-     "Pairs the console's Remote Play service for Go Live. Offline-activate dcord-live-dummy, reboot "
-     "the PS5, then pair it here to enable Remote Play fallback."},
+    {"golive_pairing", "Remote Play setup",
+     "Lets Go Live stream through the PS5's own Remote Play when the hardware encoder can't be used. It "
+     "runs as a second local user, dcord-live-dummy, so your controller stays yours. The guide "
+     "takes you through it, with one PS5 restart."},
 
     // Overlay
     {"overlay", "Overlay",

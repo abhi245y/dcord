@@ -13,6 +13,7 @@
 #include "core/settings.hpp"
 #include "discord/request.hpp"
 #include "screens/draw.hpp"
+#include "screens/pair_pin.hpp"
 #include "ui/components/scroll_area.hpp"
 
 namespace screens
@@ -79,6 +80,7 @@ class SettingsScreen
                 hui::Settings &app_settings, bool &changed);
     void draw(const discord::Snapshot &snapshot, const hui::Settings &app_settings, DrawList &list) const;
     // Shell-owned screens leave section and row focus intact.
+    bool take_setup() { return std::exchange(setup_, false); }
     bool take_system_check() { return std::exchange(system_check_, false); }
     bool take_update_dialog() { return std::exchange(update_dialog_, false); }
 
@@ -101,6 +103,7 @@ class SettingsScreen
         overlay_reload, // restarts the PS5 home screen
     };
     bool update_dialog_ = false;
+    bool setup_ = false;
     bool system_check_ = false;
     Confirm confirm_ = Confirm::none; // the question that is up
     int quality_ = 0;                 // Confirm::quality: the one asked for
@@ -120,8 +123,7 @@ class SettingsScreen
     int menu_at_ = 0;
     float sent_time_ = 9.0f; // since the last pairing request
     bool pin_sent_ = false;
-    int pin_[8] = {}; // -1 while empty
-    int pin_at_ = 0;
+    PairPin pin_;
 
     // The headset dialog: paired and found headsets; connect, disconnect, forget, search.
     bool bt_open_ = false;

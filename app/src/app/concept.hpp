@@ -103,6 +103,7 @@ struct Context
     // applies the change (volumes, button swap, ...) and saves it.
     Settings &settings;
     bool settings_changed = false;
+    bool close_requested = false; // leave the app without stopping the core or call
 };
 
 // One frame of a design, back to front:

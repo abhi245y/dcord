@@ -1322,6 +1322,14 @@ void Client::submit(const Request &incoming)
     std::lock_guard<std::mutex> lock(mutex_);
     if (account_owned(incoming.kind) && incoming.account != account_)
         return;
+    if (incoming.kind == Request::Kind::remoteplay_activate)
+    {
+        if (snapshot_.activation == Activation::running)
+            return;
+        snapshot_.activation = Activation::running;
+        snapshot_.activation_error.clear();
+        publish();
+    }
     if (incoming.kind == Request::Kind::recheck_health)
     {
         // Coalesce console-side reruns; update_health prioritizes them after startup.
@@ -1379,6 +1387,15 @@ std::int32_t Client::console_user()
 {
     std::lock_guard<std::mutex> lock(mutex_);
     return snapshot_.console_user;
+}
+
+void Client::replace_snapshot(Snapshot &&next)
+{
+    // These belong to the console. A request can also arrive while poll_chat builds its copy.
+    next.health = std::move(snapshot_.health);
+    next.activation = snapshot_.activation;
+    next.activation_error = std::move(snapshot_.activation_error);
+    snapshot_ = std::move(next);
 }
 
 void Client::publish()
@@ -1595,6 +1612,18 @@ void Client::run()
                 poll_state();
                 last_state = now;
             }
+            // /api/voice also supplies Remote Play setup before System check and sign-in.
+            // Poll quickly in a call (the speaking window is ~300 ms) or during setup.
+            const Voice &voice = snapshot_.voice;
+            const std::string &bt = snapshot_.bt.state;
+            const std::string &ov = snapshot_.overlay_state;
+            const bool busy = voice.active() || voice.pair_state == "pairing" ||
+                              bt == "scanning" || bt == "connecting" || snapshot_.overlay_pick.result == "pending" ||
+                              ov == "starting" || ov == "reloading";
+            const std::int64_t voice_every = voice.state == VoiceState::connected ? 250 : busy ? 1000 : 4000;
+            if (core_connection_.has_state() &&
+                (!last_voice_ms_ || now - last_voice_ms_ >= voice_every))
+                poll_voice();
             update_health();
             if (ready_)
             {
@@ -1604,18 +1633,6 @@ void Client::run()
                 if (now - last_mentions_ms_ >= 30000)
                     poll_mentions();
             }
-            // Quick while connected (the core's speaking window is ~300 ms, so rings follow it),
-            // quick while joining, slower otherwise.
-            const std::string &bt = snapshot_.bt.state; // a search or a connect shows soon
-            const std::string &ov = snapshot_.overlay_state;
-            const std::int64_t voice_every = snapshot_.voice.state == VoiceState::connected ? 250
-                                             : snapshot_.voice.active() || bt == "scanning" ||
-                                                       bt == "connecting" || snapshot_.overlay_pick.result == "pending" ||
-                                                       ov == "starting" ||
-                                                       ov == "reloading"                    ? 1000
-                                                                                            : 4000;
-            if (core_connection_.has_state() && now - last_voice_ms_ >= voice_every)
-                poll_voice();
             for (;;)
             {
                 Request request;
@@ -1857,9 +1874,7 @@ void Client::poll_state()
     if (session_changed || (before == Connection::ready && (signing_in || s == "starting")) ||
         (before == Connection::reconnecting && signing_in))
     {
-        Health health = std::move(snapshot_.health);
-        snapshot_ = Snapshot{};
-        snapshot_.health = std::move(health);
+        replace_snapshot(Snapshot{});
         events_next_ = -1;
         banner_freshness_.reset();
         chat_version_ = -1;
@@ -1980,13 +1995,12 @@ void Client::poll_chat()
         if (!snapshot_.me.id.empty() && me != snapshot_.me.id)
         {
             Snapshot fresh;
-            fresh.health = std::move(snapshot_.health);
             fresh.core_error = snapshot_.core_error;
             fresh.connection = snapshot_.connection;
             fresh.reinstall_needed = snapshot_.reinstall_needed;
             fresh.console_user = snapshot_.console_user;
             fresh.console_generation = snapshot_.console_generation;
-            snapshot_ = std::move(fresh);
+            replace_snapshot(std::move(fresh));
             prefetched_ = false;
             events_next_ = -1;
             banner_freshness_.reset();
@@ -2001,12 +2015,11 @@ void Client::poll_chat()
     refresh_mentions(next);
     std::lock_guard<std::mutex> lock(mutex_);
     // What the events thread changed meanwhile is newer than the copy: carry it over.
-    next.health = std::move(snapshot_.health); // submit may have marked a rerun pending during apply_tree
     next.messages = std::move(snapshot_.messages);
     next.notices = std::move(snapshot_.notices);
     next.history_start = std::move(snapshot_.history_start);
     next.load_failed = std::move(snapshot_.load_failed);
-    snapshot_ = std::move(next);
+    replace_snapshot(std::move(next));
     for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
         if (std::any_of(list->begin(), list->end(),
                         [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
@@ -2108,11 +2121,26 @@ void Client::poll_voice()
             {
                 const json &d = v["broadcast"]["dummy"];
                 voice.rp_dummy.exists = flag(d, "exists", false);
-                voice.rp_dummy.activated = flag(d, "activated", false);
                 voice.rp_dummy.paired = flag(d, "paired", false);
                 voice.rp_dummy.in_use = flag(d, "in_use", false);
                 voice.rp_dummy.active = flag(d, "active", false);
                 voice.rp_dummy.id = text(d, "id");
+                voice.rp_dummy.restart_needed = flag(d, "restart_needed", false);
+                // A pending restart confirms the saved account before User Service reloads it.
+                voice.rp_dummy.activated = flag(d, "activated", false) || voice.rp_dummy.restart_needed;
+                voice.rp_dummy.in_front = flag(d, "in_front", false);
+                voice.rp_dummy.loaded = true;
+                const std::string remote = text(d, "remote_play");
+                if (remote == "on" || remote == "off")
+                    voice.rp_dummy.remote_play = remote;
+                // An old failure ends when the user is activated, gone or on screen.
+                const bool retryable = snapshot_.activation == Activation::failed ||
+                                       snapshot_.activation == Activation::error;
+                if (retryable && (voice.rp_dummy.activated || !voice.rp_dummy.exists || voice.rp_dummy.in_front))
+                {
+                    snapshot_.activation = Activation::idle;
+                    snapshot_.activation_error.clear();
+                }
             }
             if (v["broadcast"].contains("users") && v["broadcast"]["users"].is_array())
                 for (const json &u : v["broadcast"]["users"])
@@ -2685,6 +2713,33 @@ void Client::handle(const Request &request)
         last_voice_ms_ = 0; // the new state comes on the next poll
         break;
     }
+    case Request::Kind::remoteplay_activate: {
+        const Reply reply = http(port_, "POST", "/api/remoteplay/activate");
+        last_voice_ms_ = 0;
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (reply.status == 202)
+        {
+            // Accepted means it is done and the PS5 needs a restart; the next poll says the same.
+            snapshot_.activation = Activation::idle;
+            snapshot_.activation_error.clear();
+            snapshot_.voice.rp_dummy.activated = snapshot_.voice.rp_dummy.restart_needed = true;
+        }
+        else
+        {
+            // api_activate reports both rollback outcomes as plain-text 409s.
+            if (reply.status == 409 && reply.body.find("couldn't be restored") != std::string::npos)
+                snapshot_.activation = Activation::restore_failed;
+            else if (reply.status == 409 && reply.body.find("were restored") != std::string::npos)
+                snapshot_.activation = Activation::failed;
+            else
+                snapshot_.activation = Activation::error;
+            snapshot_.activation_error = reply.status == 409 && !reply.body.empty() ? reply.body
+                                         : reply.status <= 0 ? "Dcord core is not responding."
+                                                             : "Dcord couldn't activate the user.";
+        }
+        publish();
+        break;
+    }
     case Request::Kind::remoteplay_pair:
     case Request::Kind::remoteplay_unpair:
     case Request::Kind::remoteplay_use: {
@@ -2797,9 +2852,8 @@ void Client::handle(const Request &request)
             break;
         }
         const bool reinstall = snapshot_.reinstall_needed;
-        Health health = std::move(snapshot_.health);
-        snapshot_ = Snapshot{};
-        snapshot_.health = std::move(health);
+        replace_snapshot(Snapshot{});
+        last_voice_ms_ = 0;
         ++account_;
         snapshot_.reinstall_needed = reinstall;
         snapshot_.waiting_title = "Signing out…";

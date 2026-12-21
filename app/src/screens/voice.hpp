@@ -34,11 +34,11 @@ class VoiceRoom
     bool update(const discord::Snapshot &snapshot, const hui::InputFrame &input, float dt,
                 hui::ui::Feedback &feedback, std::vector<discord::Request> &requests);
     void draw(const discord::Snapshot &snapshot, DrawList &list) const;
-    // The user asked to open Settings (to pair Go Live); reading clears it.
-    bool take_settings()
+    // The user asked to open the Remote Play guide; reading clears it.
+    bool take_setup()
     {
-        const bool v = open_settings_;
-        open_settings_ = false;
+        const bool v = open_setup_;
+        open_setup_ = false;
         return v;
     }
 
@@ -49,7 +49,7 @@ class VoiceRoom
     int focus_ = 0; // index into the controls: Mute, Deafen, Audio, Go Live, Leave
     bool need_pair_ = false;     // the note: Go Live is not paired yet
     bool need_replug_ = false;   // the question: the controller should be replugged first
-    bool open_settings_ = false;
+    bool open_setup_ = false;
     bool audio_open_ = false, audio_list_ = false;
     bool relay_prompt_ = false, relay_input_ = false, relay_wait_ = false, relay_pending_ = false;
     bool relay_uncertain_ = false, relay_error_ = false;

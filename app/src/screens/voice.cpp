@@ -259,7 +259,7 @@ void VoiceRoom::open(const std::string &channel_id)
     channel_ = channel_id;
     focus_ = kMute;
     audio_open_ = audio_list_ = relay_prompt_ = false;
-    need_pair_ = open_settings_ = false;
+    need_pair_ = open_setup_ = false;
     audio_focus_ = {};
 }
 
@@ -436,7 +436,7 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
         if (input.is_pressed(Action::confirm))
         {
             need_pair_ = false;
-            open_settings_ = true;
+            open_setup_ = true;
         }
         else if (input.is_pressed(Action::north))
         {
@@ -768,9 +768,9 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         list.rounded_rect(card, 28.0f, kRaised);
         ui::text(list, ink_.fonts.display, "Set up Remote Play", card.x + 56.0f, card.y + 92.0f, 48.0f, kText);
         ui::paragraph(list, ink_.fonts.regular,
-                      discord::golive_problem(s),
+                      v.encoder_failed ? "Go Live can’t use this PS5’s encoder." : "Leave the call to finish setup.",
                       card.x + 58.0f, card.y + 150.0f, 26.0f, card.w - 116.0f, 38.0f, kDim, 6, gfx::Align::left);
-        const ui::Hint pair_hints[] = {{ui::Button::cross, "Open Settings"},
+        const ui::Hint pair_hints[] = {{ui::Button::cross, "Open guide"},
                                       {ui::Button::triangle, v.encoder_failed ? "Try anyway" : "Use the encoder"},
                                       {ui::Button::circle, "Close"}};
         ui::HintLayout l = layout;

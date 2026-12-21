@@ -188,7 +188,7 @@ int main()
                     const std::string prefix = method == 1 ? "Remote Play isn't set up. "
                                                           : "Go Live can't use this PS5's encoder. ";
                     const bool automatic = method == 0 && s.voice.encoder == "failed" && ready;
-                    assert(rows[0].detail == (warn ? prefix + "Create the local user dcord-live-dummy." : automatic ?
+                    assert(rows[0].detail == (warn ? prefix + "Open Settings > Go Live > Set up Remote Play." : automatic ?
                         "Go Live uses Remote Play because the encoder didn't work. Check again to retest." : ""));
                 }
         s.prefs.golive_method = 0;
@@ -206,19 +206,25 @@ int main()
         assert(!discord::golive_problem(s).empty()); // retained failure still needs setup
         s.prefs.golive_method = 1;
         s.voice.rp_dummy = {};
-        s.voice.rp_dummy.id = "00000200";
+        const auto needs_setup = [&] {
+            assert(discord::golive_next_step(s) == "Open Settings > Go Live > Set up Remote Play.");
+        };
+        needs_setup();
+        auto &dummy = s.voice.rp_dummy;
+        dummy.id = "00000200";
+        dummy.exists = dummy.activated = dummy.paired = true;
         s.voice.rp_use = "00000100";
-        assert(discord::golive_next_step(s) == "Create the local user dcord-live-dummy.");
-        s.voice.rp_dummy.exists = true;
-        assert(discord::golive_next_step(s) == "Activate dcord-live-dummy, then restart the PS5.");
-        s.voice.rp_dummy.activated = true;
-        assert(discord::golive_next_step(s) == "Pair dcord-live-dummy in Settings > Go Live.");
-        s.voice.rp_dummy.paired = true;
-        assert(discord::golive_next_step(s) == "Select dcord-live-dummy in Settings > Go Live > Pairing.");
-        s.voice.rp_use = "00000200";
+        needs_setup();
+        s.voice.rp_use = dummy.id;
         assert(discord::golive_next_step(s).empty());
-        s.voice.rp_dummy.activated = false; // a pairing file can outlive the account ID
-        assert(discord::golive_next_step(s) == "Activate dcord-live-dummy, then restart the PS5.");
+        dummy.remote_play = "off";
+        needs_setup();
+        dummy.remote_play.clear();
+        dummy.restart_needed = true;
+        needs_setup();
+        dummy.restart_needed = false;
+        dummy.activated = false; // a pairing file can outlive the account ID
+        needs_setup();
         s.prefs.golive_method = 0;
         s.voice.encoder.clear();
         s.voice.encoder_failed = false;
@@ -867,7 +873,13 @@ int main()
             step(Direction::down);  // Bitrate
             step(Direction::down);  // Capture method
             step(Direction::down);  // H.265 (experimental)
-            step(Direction::down);  // Pairing
+            step(Direction::down);  // Set up Remote Play
+            cross();
+            assert(screen.take_setup());
+            snapshot.voice.rp_dummy.activated = snapshot.voice.rp_dummy.paired = true;
+            snapshot.voice.rp_dummy.loaded = true;
+            snapshot.voice.rp_use = snapshot.voice.rp_dummy.id;
+            snapshot.voice.rp_users.back().account = snapshot.voice.rp_users.back().paired = true;
             cross();                // open pairing dialog (focus lands on dummy at index 4)
             assert(screens::SettingsTestAccess::pair_user_at(screen) == 4);
             g_focus_outlines = 0;
@@ -888,6 +900,11 @@ int main()
             assert(std::find(g_drawn_texts.begin(), g_drawn_texts.end(), "1 / 5") != g_drawn_texts.end());
             step(Direction::up); // wrap back to index 4
             assert(screens::SettingsTestAccess::pair_user_at(screen) == 4);
+            snapshot.voice.pair_state = "paired";
+            cross(); // a saved success must not consume Remove pairing
+            cross();
+            assert(requests.size() == 1 && requests.front().kind == discord::Request::Kind::remoteplay_unpair &&
+                   requests.front().user_id == "00000200");
             snapshot.voice.rp_users.resize(2);
             g_focus_outlines = 0;
             g_drawn_texts.clear();
@@ -956,7 +973,7 @@ int main()
     assert(screens::rows_for(8, every, app, "test").size() == screens::rows_for(8, s, app, "test").size() + 2);
     for (int i=0;i<screens::kSectionCount;++i)
         for (const auto &row : screens::rows_for(i, every, app, "test"))
-            if (!setting_help_text(row.help_id)) {
+            if (row.act != screens::Act::setup && row.act != screens::Act::pair && !setting_help_text(row.help_id)) {
                 std::fprintf(stderr, "no help text: %s > %s\n", sections[i], row.title.c_str());
                 assert(false);
             }
@@ -1007,7 +1024,8 @@ int main()
         assert(gl.size() == 4 && !std::strcmp(gl[2].key, "golive_method") && gl[2].value == "Hardware encoder");
         assert(!std::strcmp(gl[3].key, "golive_h265") && gl[3].kind == screens::Kind::toggle);
         assert(gl[3].title == "H.265 (experimental)" && !gl[3].on); // encoder H.265 defaults off
-        assert(setting_help_entry("golive_method") && setting_help_entry("golive_pairing"));
+        assert(setting_help_entry("golive_method"));
+        s.voice.rp_dummy.loaded = true;
     }
     for (const char *encoder : {"", "ok", "failed", "testing"})
     {
@@ -1016,11 +1034,12 @@ int main()
         const auto gl = screens::rows_for(3, s, app, "test");
         assert(gl.size() == (s.voice.encoder_failed ? 5u : 4u));
         assert(!std::strcmp(gl[3].key, "golive_h265"));
-        if (gl.size() == 5) assert(gl[4].title == "Pairing" && gl[4].value == "No dummy user");
+        if (gl.size() == 5) assert(gl[4].title == "Set up Remote Play" && gl[4].value == "Create user");
     }
     s.voice.encoder.clear();
     s.prefs.golive_method = 1;
     s.voice.rp_dummy = {true, false, false, false, false, "00000200"};
+    s.voice.rp_dummy.loaded = true;
     {
         auto gl = screens::rows_for(3, s, app, "test");
         assert(gl.size() == 5 && !std::strcmp(gl[2].key, "golive_method") && gl[2].value == "Remote Play");
@@ -1038,16 +1057,17 @@ int main()
         s.prefs.set("golive_rp_hevc", 0);
         assert(!screens::rows_for(3, s, app, "test")[3].on);
         s.prefs.set("golive_rp_hevc", 1);
-        assert(gl[4].title == "Pairing" && gl[4].value == "Needs activation" &&
-               !std::strcmp(gl[4].help_id, "golive_pairing"));
+        assert(gl[4].title == "Set up Remote Play" && gl[4].value == "Activate" &&
+               gl[4].act == screens::Act::setup && gl[4].help_id);
     }
     s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+    s.voice.rp_dummy.loaded = true;
     s.voice.rp_use = "00000100";
-    assert(screens::rows_for(3, s, app, "test")[4].value == "Dummy paired");
+    assert(screens::rows_for(3, s, app, "test")[4].value == "Pair");
     s.voice.rp_use = "00000200";
-    assert(screens::rows_for(3, s, app, "test")[4].value == "Paired (dummy)");
+    assert(screens::rows_for(3, s, app, "test")[4].value == "Ready");
     s.voice.rp_dummy.activated = false;
-    assert(screens::rows_for(3, s, app, "test")[4].value == "Needs activation");
+    assert(screens::rows_for(3, s, app, "test")[4].value == "Activate");
     s.voice.rp_use.clear();
     s.voice.rp_dummy = {};
     s.prefs.golive_method = 0;

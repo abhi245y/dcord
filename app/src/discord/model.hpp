@@ -265,6 +265,19 @@ struct RemotePlayDummy
     bool in_use = false;    // selected for Remote Play or currently live
     bool active = false;    // dummy Remote Play session is live right now
     std::string id;         // hex console uid, empty if missing
+    bool restart_needed = false;
+    bool in_front = false;  // the dummy is the user on screen
+    bool loaded = false;    // the core reported dummy status, even if the user is missing
+    std::string remote_play = {}; // "on", "off", or empty if unknown
+};
+
+enum class Activation
+{
+    idle,
+    running,        // queued or activating
+    restore_failed, // the previous settings could not be restored
+    failed,         // activation failed, previous settings restored
+    error,          // other refusal or transport failure
 };
 
 struct AudioRoute
@@ -577,6 +590,8 @@ struct Snapshot
     bool prefs_loaded = false; // the core has read this user's settings; until then prefs are defaults
     Update update;
     Voice voice;
+    Activation activation = Activation::idle;
+    std::string activation_error = {};
     Bluetooth bt;
     struct BtConnectReply
     {

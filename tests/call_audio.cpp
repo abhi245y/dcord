@@ -264,11 +264,11 @@ int main()
                 assert(Relay::pairing(room) && requests.empty());
             }
             press(hui::Action::back);
-            assert(!Relay::pairing(room) && requests.empty() && !room.take_settings());
+            assert(!Relay::pairing(room) && requests.empty() && !room.take_setup());
             press(hui::Action::confirm);
             press(hui::Action::confirm);
-            assert(!Relay::pairing(room) && requests.empty() && room.take_settings());
-            assert(!room.take_settings());
+            assert(!Relay::pairing(room) && requests.empty() && room.take_setup());
+            assert(!room.take_setup());
             press(hui::Action::confirm);
             press(hui::Action::north);
             assert(!Relay::pairing(room) && requests.size() == 1);

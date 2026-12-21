@@ -24,7 +24,7 @@ int g_home_drawn = 0;
 int g_server_drawn = 0, g_chat_drawn = 0, g_settings_drawn = 0;
 std::optional<screens::HomeOpen> g_home_next_open;
 std::optional<discord::Request::Kind> g_settings_request;
-bool g_settings_system_check = false;
+bool g_settings_system_check = false, g_settings_setup = false;
 int g_settings_opens = 0, g_incoming_drawn = 0;
 std::vector<std::string> g_hints;
 int g_toast_pushes = 0;
@@ -45,6 +45,8 @@ void log(const char *, ...) {}
 namespace hui::gfx
 {
 void DrawList::clear() {}
+void DrawList::line(float, float, float, float, float, Color) {}
+void DrawList::circle(float, float, float, Color) {}
 void DrawList::rounded_rect(const Rect &, float, Color) {}
 void DrawList::shadow(const Rect &, float, float, Color) {}
 void DrawList::push_opacity(float) {}
@@ -138,7 +140,7 @@ void busy_card(DrawList &, const Ink &, const std::string &title, const std::str
 }
 void draw_sign_in(DrawList &, const Ink &, const discord::Snapshot &, float) { ++g_sign_in_drawn; }
 void draw_waiting(DrawList &, const Ink &, const discord::Snapshot &, float) { ++g_waiting_drawn; }
-void draw_reconnecting(DrawList &, const Ink &, const discord::Snapshot &, float, int) {}
+void draw_reconnecting(DrawList &, const Ink &, const discord::Snapshot &, float, int, bool) {}
 void draw_incoming(DrawList &, const Ink &, const discord::Snapshot &, const discord::Call &) { ++g_incoming_drawn; }
 std::string room_title(const discord::Snapshot &, const std::string &channel) { return channel; }
 
@@ -190,6 +192,7 @@ void SettingsScreen::open() { ++g_settings_opens; }
 bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &,
                             std::vector<discord::Request> &requests, hui::Settings &, bool &)
 {
+    setup_ = std::exchange(g_settings_setup, false);
     system_check_ = std::exchange(g_settings_system_check, false);
     if (g_settings_request)
     {
@@ -264,6 +267,53 @@ int main()
         app.update(right, 0.016f, feedback);
         app.update(confirm, 0.016f, feedback);
     };
+
+    {
+        const auto saved = snapshot;
+        snapshot.voice = {};
+        auto &d = snapshot.voice.rp_dummy;
+        d.loaded = d.exists = d.activated = d.in_front = true;
+        d.id = "00000001";
+        for (auto connection : {discord::Connection::signing_in, discord::Connection::ready})
+        {
+            snapshot.connection = connection;
+            auto app = make_app();
+            app->update(confirm, 0.016f, feedback);
+            draw_app(*app);
+            assert(has_text("Pair this PS5") && !has_text("System check") && !g_home_drawn && !g_sign_in_drawn);
+            app->update(back, 0.016f, feedback);
+            assert(context.close_requested && submitted.empty());
+            context.close_requested = false;
+        }
+        d.in_front = false;
+        d.restart_needed = true;
+        auto app = make_app();
+        hui::InputFrame menu;
+        menu.pressed = hui::action_bit(hui::Action::menu);
+        app->update(menu, 0.016f, feedback);
+        g_settings_setup = true;
+        app->update(confirm, 0.016f, feedback);
+        draw_app(*app);
+        assert(has_text("Restart your PS5") && settings.golive_restart);
+        app->update(back, 0.016f, feedback);
+        draw_app(*app);
+        assert(g_settings_drawn == 1 && submitted.empty());
+        app = make_app(); // same boot
+        app->update({}, 0.016f, feedback);
+        draw_app(*app);
+        assert(g_home_drawn && settings.golive_restart);
+        d.restart_needed = false;
+        app = make_app();
+        app->update({}, 0.016f, feedback);
+        draw_app(*app);
+        assert(has_text("Switch users") && !settings.golive_restart);
+        app->update(back, 0.016f, feedback);
+        app = make_app();
+        app->update({}, 0.016f, feedback);
+        draw_app(*app);
+        assert(g_home_drawn && submitted.empty());
+        snapshot = saved;
+    }
 
     // Manual diagnostics uses Settings ownership, without acknowledging startup checks.
     for (int exit = 0; exit < 12; ++exit)

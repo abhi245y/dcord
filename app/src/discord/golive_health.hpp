@@ -13,17 +13,14 @@ inline bool golive_remote_play_ready(const Snapshot &s)
 {
     // Not voice.backend: it names the running stream's backend, and lags a method change.
     const auto &d = s.voice.rp_dummy;
-    return d.exists && d.activated && d.paired && !d.id.empty() && s.voice.rp_use == d.id;
+    return d.exists && d.activated && !d.restart_needed && d.remote_play != "off" && d.paired &&
+           !d.id.empty() && s.voice.rp_use == d.id;
 }
 
 inline std::string golive_next_step(const Snapshot &s)
 {
     if (!golive_remote_play_wanted(s) || golive_remote_play_ready(s)) return {};
-    const auto &d = s.voice.rp_dummy;
-    if (!d.exists) return "Create the local user dcord-live-dummy.";
-    if (!d.activated) return "Activate dcord-live-dummy, then restart the PS5.";
-    if (!d.paired) return "Pair dcord-live-dummy in Settings > Go Live.";
-    return "Select dcord-live-dummy in Settings > Go Live > Pairing.";
+    return "Open Settings > Go Live > Set up Remote Play.";
 }
 
 inline std::string golive_problem(const Snapshot &s)
