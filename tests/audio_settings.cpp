@@ -6,6 +6,7 @@
 #include "../app/src/discord/audio_health.hpp"
 #include "../app/src/discord/golive_health.hpp"
 #include <cassert>
+#include <utility>
 #include <cmath>
 #include <cstdio>
 
@@ -125,6 +126,7 @@ int main()
     for (bool active : {false, true})
     {
         discord::Snapshot s;
+        const hui::Settings app;
         s.prefs_loaded = true;
         s.voice.encoder_present = true;
         s.voice.state = active ? discord::VoiceState::connected : discord::VoiceState::idle;
@@ -139,9 +141,20 @@ int main()
             const std::string expected = !*state
                 ? (active ? "Not tested yet. Leave the call, then press Check again." : "Not tested yet. Press Check again.")
                 : s.voice.encoder == "refused"
-                ? (active ? "The encoder didn't work this time. Leave the call, then check again in 10 minutes." : "The encoder didn't work this time. Check again in 10 minutes.")
+                ? "Remote Play is ready. To always use it, choose it in Settings > Go Live > Capture method."
                 : (active ? "Go Live uses Remote Play because the encoder didn't work. Leave the call, then check again to retest." : "Go Live uses Remote Play because the encoder didn't work. Check again to retest.");
             assert(detail == expected);
+            if (s.voice.encoder == "refused") // one refusal is enough to offer Remote Play, not to switch
+            {
+                const auto dummy = std::exchange(s.voice.rp_dummy, {});
+                const auto row = discord::golive_health(s)[0];
+                assert(row.status == discord::HealthStatus::warn);
+                assert(row.detail == (active ? "The encoder didn't work. Leave the call to check again or set up Remote Play."
+                                             : "The encoder didn't work. Check again, or set up Remote Play instead."));
+                assert(discord::golive_remote_play_offered(s) && !discord::golive_remote_play_wanted(s));
+                assert(screens::rows_for(3, s, app, "test").back().title == "Set up Remote Play");
+                s.voice.rp_dummy = dummy;
+            }
             s.prefs.golive_method = 1;
             assert(discord::golive_health(s)[0].detail.empty());
             s.prefs.golive_method = 0;
@@ -171,12 +184,14 @@ int main()
                     assert(rows.size() == 1);
                     if (method == 0 && s.voice.encoder != "ok" && s.voice.encoder != "failed")
                     {
-                        const bool bad = s.voice.encoder == "refused" || s.voice.encoder == "stuck";
+                        const bool bad = (s.voice.encoder == "refused" && !ready) || s.voice.encoder == "stuck";
                         assert(rows[0].id == "golive" && rows[0].fix.empty());
                         assert(rows[0].status == (bad ? discord::HealthStatus::warn : s.voice.encoder == "testing" ?
-                            discord::HealthStatus::running : discord::HealthStatus::info));
+                            discord::HealthStatus::running : s.voice.encoder == "refused" ?
+                            discord::HealthStatus::ok : discord::HealthStatus::info));
                         const char *detail = s.voice.encoder == "testing" ? "Testing the encoder. This takes a few seconds." :
-                            s.voice.encoder == "refused" ? "The encoder didn't work this time. Check again in 10 minutes." :
+                            s.voice.encoder == "refused" ? (ready ? "Remote Play is ready. To always use it, choose it in Settings > Go Live > Capture method."
+                                : "The encoder didn't work. Check again, or set up Remote Play instead.") :
                             s.voice.encoder == "stuck" ? "The encoder is stuck. Restart the PS5." :
                             "Not tested yet. Press Check again.";
                         assert(rows[0].detail == detail);

@@ -976,6 +976,13 @@ int main()
             draw_app(*app);
             assert(has_text("System check") && !has_text("Set up Remote Play") && submitted.empty());
             snapshot.voice = unset;
+            // One refusal offers the guide too, without waiting for a second.
+            snapshot.voice.encoder = "refused";
+            snapshot.voice.encoder_failed = false;
+            app->update({}, 0.016f, feedback);
+            draw_app(*app);
+            assert(has_text("Set up Remote Play"));
+            snapshot.voice = unset;
             // The same when the checks start again under it.
             app->update(right, 0.016f, feedback);
             snapshot.health.running = true;

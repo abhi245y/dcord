@@ -242,7 +242,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             rows.push_back(toggle_row("H.265 (experimental)", desc, "golive_h265",
                                       s.prefs.golive_h265 || state == "testing"));
         }
-        if (discord::golive_remote_play_wanted(s))
+        if (discord::golive_remote_play_offered(s))
         {
             const auto page = discord::setup_page(s);
             rows.push_back({Kind::value, "Set up Remote Play", "", discord::setup_value(page), 0, false, false,

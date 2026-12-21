@@ -17,6 +17,12 @@ inline bool golive_remote_play_ready(const Snapshot &s)
            !d.id.empty() && s.voice.rp_use == d.id;
 }
 
+// One refusal can be a busy encoder, so Dcord doesn't switch by itself yet, but the user may.
+inline bool golive_remote_play_offered(const Snapshot &s)
+{
+    return golive_remote_play_wanted(s) || s.voice.encoder == "refused";
+}
+
 inline std::string golive_problem(const Snapshot &s)
 {
     if (!golive_remote_play_wanted(s) || golive_remote_play_ready(s)) return {};
@@ -33,9 +39,11 @@ inline std::vector<HealthCheck> golive_health(const Snapshot &s)
         const auto &state = s.voice.encoder;
         if (state == "testing" || s.voice.encoder_h265 == "testing")
             return {{"golive", HealthStatus::running, "Testing the encoder. This takes a few seconds.", ""}};
+        if (state == "refused" && golive_remote_play_ready(s))
+            return {{"golive", HealthStatus::ok, "Remote Play is ready. To always use it, choose it in Settings > Go Live > Capture method.", ""}};
         if (state == "refused")
-            return {{"golive", HealthStatus::warn, s.voice.active() ? "The encoder didn't work this time. Leave the call, then check again in 10 minutes."
-                                                       : "The encoder didn't work this time. Check again in 10 minutes.", ""}};
+            return {{"golive", HealthStatus::warn, s.voice.active() ? "The encoder didn't work. Leave the call to check again or set up Remote Play."
+                                                       : "The encoder didn't work. Check again, or set up Remote Play instead.", ""}};
         if (state == "stuck")
             return {{"golive", HealthStatus::warn, "The encoder is stuck. Restart the PS5.", ""}};
         if (state != "ok" && state != "failed")

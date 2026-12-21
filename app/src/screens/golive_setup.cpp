@@ -172,6 +172,8 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     ui::text(list, fonts.regular,
              s.voice.encoder_failed
                  ? "Go Live can't use this PS5's encoder, so it streams through Remote Play as a second local user."
+             : s.voice.encoder == "refused" && s.prefs.golive_method == 0
+                 ? "The encoder didn't work, so Go Live can stream through Remote Play as a second local user."
              : s.prefs.golive_method == 1
                  ? "Go Live is set to Remote Play, which streams as a second local user."
                  : "Go Live can stream through Remote Play as a second local user.",

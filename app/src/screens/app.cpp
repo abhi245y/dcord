@@ -1108,7 +1108,8 @@ class DiscordApp final : public app::Concept
     bool setup_offered() const
     {
         const auto &s = context_.snapshot;
-        return !discord::golive_health(s).empty() && !discord::golive_problem(s).empty();
+        return !discord::golive_health(s).empty() && discord::golive_remote_play_offered(s) &&
+               !discord::golive_remote_play_ready(s);
     }
 
     discord::Health system_health() const
