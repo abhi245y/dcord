@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "discord/client.hpp"
+#include "discord/golive_setup.hpp"
 #include "discord/login_error.hpp"
 #include "discord/emoji.hpp"
 #include "discord/stickers.hpp"
@@ -1330,6 +1331,13 @@ void Client::submit(const Request &incoming)
         snapshot_.activation_error.clear();
         publish();
     }
+    if (incoming.kind == Request::Kind::remoteplay_enable)
+    {
+        if (snapshot_.remoteplay_enabling)
+            return;
+        snapshot_.remoteplay_enabling = true;
+        publish();
+    }
     if (incoming.kind == Request::Kind::recheck_health)
     {
         // Coalesce console-side reruns; update_health prioritizes them after startup.
@@ -1395,6 +1403,7 @@ void Client::replace_snapshot(Snapshot &&next)
     next.health = std::move(snapshot_.health);
     next.activation = snapshot_.activation;
     next.activation_error = std::move(snapshot_.activation_error);
+    next.remoteplay_enabling = snapshot_.remoteplay_enabling;
     snapshot_ = std::move(next);
 }
 
@@ -2726,7 +2735,7 @@ void Client::handle(const Request &request)
         }
         else
         {
-            // api_activate reports both rollback outcomes as plain-text 409s.
+            // Activation reports both rollback outcomes as plain-text 409s.
             if (reply.status == 409 && reply.body.find("couldn't be restored") != std::string::npos)
                 snapshot_.activation = Activation::restore_failed;
             else if (reply.status == 409 && reply.body.find("were restored") != std::string::npos)
@@ -2737,6 +2746,22 @@ void Client::handle(const Request &request)
                                          : reply.status <= 0 ? "Dcord core is not responding."
                                                              : "Dcord couldn't activate the user.";
         }
+        publish();
+        break;
+    }
+    case Request::Kind::remoteplay_enable: {
+        // A poll may have changed the setup step while this request was queued.
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (setup_page(snapshot_) == SetupPage::remote_play && snapshot_.voice.rp_dummy.remote_play == "off" &&
+            !setup_lock(snapshot_.voice))
+        {
+            lock.unlock();
+            const Reply reply = http(port_, "POST", "/api/remoteplay/enable");
+            if (reply.status == 202)
+                poll_voice(); // Only the reported switch can advance the guide.
+            lock.lock();
+        }
+        snapshot_.remoteplay_enabling = false;
         publish();
         break;
     }

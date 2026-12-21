@@ -273,6 +273,7 @@ int main()
         snapshot.voice = {};
         auto &d = snapshot.voice.rp_dummy;
         d.loaded = d.exists = d.activated = d.in_front = true;
+        d.remote_play = "on";
         d.id = "00000001";
         for (auto connection : {discord::Connection::signing_in, discord::Connection::ready})
         {
@@ -303,7 +304,29 @@ int main()
         draw_app(*app);
         assert(g_home_drawn && settings.golive_restart);
         d.restart_needed = false;
+        d.remote_play.clear();
         app = make_app();
+        app->update({}, 0.016f, feedback);
+        draw_app(*app);
+        assert(has_text("Turn on Remote Play") && has_text("Settings > System > Remote Play") &&
+               has_text("Enable Remote Play") && has_text("dcord-live-dummy"));
+        assert(has_text("Setup continues automatically when Remote Play is on."));
+        assert(submitted.empty());
+        d.remote_play = "off";
+        app->update({}, 0.016f, feedback);
+        assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::remoteplay_enable);
+        draw_app(*app);
+        assert(has_text("Turning on Remote Play…"));
+        submitted.clear();
+        snapshot.remoteplay_enabling = true;
+        app->update({}, 0.016f, feedback);
+        draw_app(*app);
+        assert(has_text("Turning on Remote Play…") && !has_text("Turn on Remote Play"));
+        snapshot.remoteplay_enabling = false;
+        app->update({}, 0.016f, feedback);
+        draw_app(*app);
+        assert(has_text("Turn on Remote Play") && submitted.empty());
+        d.remote_play = "on";
         app->update({}, 0.016f, feedback);
         draw_app(*app);
         assert(has_text("Switch users") && !settings.golive_restart);
@@ -971,6 +994,7 @@ int main()
             const auto unset = snapshot.voice;
             auto &d = snapshot.voice.rp_dummy;
             d.exists = d.activated = d.paired = true;
+            d.remote_play = "on";
             d.id = snapshot.voice.rp_use = "00000200";
             app->update(confirm, 0.016f, feedback);
             draw_app(*app);

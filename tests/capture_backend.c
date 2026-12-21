@@ -911,7 +911,7 @@ static void firmware_cases(void)
         assert(!bc_video_h265());
         fake_dummy_uid = rp_paired = -1;
     }
-    // Remote Play has its own switch; the one shown for the chosen method decides, fallback too.
+    // The backend in use decides which H.265 switch to read, even on fallback.
     core_kernel = 0x13000009u; core_sdk = 0;
     pref_method = 1; fake_dummy_uid = rp_paired = 0x200;
     pref_h265 = 1; pref_rp_hevc = 0;
@@ -919,9 +919,9 @@ static void firmware_cases(void)
     pref_h265 = 0; pref_rp_hevc = 1;
     assert(bc_video_h265());
     fake_dummy_uid = rp_paired = -1; // no paired dummy: falls back to the encoder
-    assert(!bc_needs_pairing() && bc_video_h265());
+    assert(!bc_needs_pairing() && !bc_video_h265());
     pref_h265 = 1; pref_rp_hevc = 0;
-    assert(!bc_video_h265());
+    assert(bc_video_h265());
     pref_method = 0;
     assert(bc_video_h265());
     pref_h265 = 0; pref_rp_hevc = 1;
@@ -1325,10 +1325,10 @@ static int encoder_cases(const char *dir)
     bc_encoder_init(dir, "capture-test");
     assert(!bc_needs_pairing() && !strcmp(bc_encoder_state(), "ok"));
 
-    // Remote Play turned off, or still waiting for the restart, is no default yet.
-    for (int off = 0; off < 2; ++off) {
+    // Remote Play unreadable, turned off, or still waiting for the restart is no default yet.
+    for (int on = -1; on <= 1; ++on) {
         reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
-        rp_remote_on = off; rp_restart = off;
+        rp_remote_on = on; rp_restart = on == 1;
         bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
         assert(!strcmp(bc_encoder_state(), "refused") && !bc_needs_pairing());
         rp_remote_on = 1; rp_restart = 0;
@@ -1494,7 +1494,12 @@ static int encoder_cases(const char *dir)
     assert(launches == 1 && automatic_logs == 1 && retry_h265 == 0 && stops_of_stream == 1 &&
            !strcmp(bc_error(), "Broadcasting needs the console."));
     assert(encoder_snapshot().refusals == 1 && !strcmp(bc_encoder_state(), "failed"));
+    // The retry kept H.264. The next Automatic start uses Remote Play's own switch.
+    WAIT(bc_video_h265(), 2000);
+    assert(!pref_method && !pref_h265 && bc_needs_pairing());
+    pref_h265 = 1; pref_rp_hevc = 0;
     assert(bc_needs_pairing() && !bc_video_h265());
+    pref_h265 = 0;
 
     // Stop during pairing file lookup wins; a repeat Start sees the old complete tuple.
     reset(H_UNSUPPORTED); fresh_encoder();
@@ -1957,7 +1962,7 @@ int main(void)
     assert(pref_h265 && !strcmp(bc_error(), CAP_HEVC_ERROR));
     prefs_full = 0; pref_h265 = 0;
     WAIT(!bc_video_h265(), 2000);
-    // Remote Play's fallback turns its own switch off, so the next start is H.264.
+    // Remote Play fell back to the encoder, so only the encoder switch turns off.
     reset(H_HEVC_ERROR);
     pref_method = 1; pref_rp_hevc = 1; pref_h265 = 1; fake_dummy_uid = -1;
     assert(bc_video_h265() && !bc_start());
@@ -1966,8 +1971,8 @@ int main(void)
     check_stopped_clean();
     pref_method = 1;
     WAIT(!bc_video_h265(), 2000);
-    assert(started_h265() && !pref_rp_hevc && pref_h265);
-    pref_method = 0; pref_rp_hevc = -1;
+    assert(started_h265() && pref_rp_hevc && !pref_h265);
+    pref_method = 0; pref_rp_hevc = -1; pref_h265 = 1;
     cases++;
     for (enum mode malformed = H_HEVC_BAD_KEY; malformed <= H_HEVC_LAYER_LOW; malformed++) {
         reset(malformed);

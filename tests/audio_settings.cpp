@@ -132,6 +132,7 @@ int main()
         s.voice.state = active ? discord::VoiceState::connected : discord::VoiceState::idle;
         s.voice.channel_id = active ? "call" : "";
         s.voice.rp_dummy = {true, true, true, true, false, "dummy"};
+        s.voice.rp_dummy.remote_play = "on";
         s.voice.rp_use = "dummy";
         for (const char *state : {"", "refused", "failed"})
         {
@@ -174,6 +175,7 @@ int main()
                     s.voice.backend = ready ? "wireless" : "remote_play"; // the running stream never decides
                     s.voice.rp_dummy = {};
                     if (ready) s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+                    s.voice.rp_dummy.remote_play = ready ? "on" : "";
                     s.voice.rp_use = ready ? "00000200" : "";
                     const bool wanted = method == 1 || s.voice.encoder == "failed";
                     assert(discord::golive_remote_play_wanted(s) == wanted);
@@ -181,6 +183,11 @@ int main()
                     s.prefs_loaded = false;
                     assert(discord::golive_health(s).empty());
                     s.prefs_loaded = true;
+                    const bool remote = method == 1 || (s.voice.encoder_failed && ready);
+                    const auto codec = screens::rows_for(3, s, {}, "test")[3];
+                    assert(codec.title == (remote ? "H.265 (Remote Play)" : "H.265 (encoder, experimental)"));
+                    assert(!std::strcmp(codec.key, remote ? "golive_rp_hevc" : "golive_h265"));
+                    assert(codec.on == remote);
                     const auto rows = discord::golive_health(s);
                     assert(rows.size() == 1);
                     if (method == 0 && s.voice.encoder != "ok" && s.voice.encoder != "failed")
@@ -228,6 +235,7 @@ int main()
         auto &dummy = s.voice.rp_dummy;
         dummy.id = "00000200";
         dummy.exists = dummy.activated = dummy.paired = true;
+        dummy.remote_play = "on";
         s.voice.rp_use = "00000100";
         needs_setup();
         s.voice.rp_use = dummy.id;
@@ -235,6 +243,8 @@ int main()
         dummy.remote_play = "off";
         needs_setup();
         dummy.remote_play.clear();
+        needs_setup();
+        dummy.remote_play = "on";
         dummy.restart_needed = true;
         needs_setup();
         dummy.restart_needed = false;
@@ -887,12 +897,13 @@ int main()
             step(Direction::right); // Stream quality
             step(Direction::down);  // Bitrate
             step(Direction::down);  // Capture method
-            step(Direction::down);  // H.265 (experimental)
+            step(Direction::down);  // H.265 (Remote Play)
             step(Direction::down);  // Set up Remote Play
             cross();
             assert(screen.take_setup());
             snapshot.voice.rp_dummy.activated = snapshot.voice.rp_dummy.paired = true;
             snapshot.voice.rp_dummy.loaded = true;
+            snapshot.voice.rp_dummy.remote_play = "on";
             snapshot.voice.rp_use = snapshot.voice.rp_dummy.id;
             snapshot.voice.rp_users.back().account = snapshot.voice.rp_users.back().paired = true;
             cross();                // open pairing dialog (focus lands on dummy at index 4)
@@ -1038,7 +1049,7 @@ int main()
         auto gl = screens::rows_for(3, s, app, "test");
         assert(gl.size() == 4 && !std::strcmp(gl[2].key, "golive_method") && gl[2].value == "Automatic");
         assert(!std::strcmp(gl[3].key, "golive_h265") && gl[3].kind == screens::Kind::toggle);
-        assert(gl[3].title == "H.265 (experimental)" && !gl[3].on); // encoder H.265 defaults off
+        assert(gl[3].title == "H.265 (encoder, experimental)" && !gl[3].on); // encoder H.265 defaults off
         assert(setting_help_entry("golive_method"));
         s.voice.rp_dummy.loaded = true;
     }
@@ -1059,7 +1070,7 @@ int main()
         auto gl = screens::rows_for(3, s, app, "test");
         assert(gl.size() == 5 && !std::strcmp(gl[2].key, "golive_method") && gl[2].value == "Remote Play");
         // Remote Play shows its own H.265 switch, on by default.
-        assert(gl[3].title == "H.265" && !std::strcmp(gl[3].key, "golive_rp_hevc") && gl[3].on);
+        assert(gl[3].title == "H.265 (Remote Play)" && !std::strcmp(gl[3].key, "golive_rp_hevc") && gl[3].on);
         assert(setting_help_entry("golive_rp_hevc") &&
                std::strstr(setting_help_entry("golive_rp_hevc")->text, "Turn it off"));
         assert(gl[3].desc.empty());
@@ -1077,6 +1088,7 @@ int main()
     }
     s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
     s.voice.rp_dummy.loaded = true;
+    s.voice.rp_dummy.remote_play = "on";
     s.voice.rp_use = "00000100";
     assert(screens::rows_for(3, s, app, "test")[4].value == "Pair");
     s.voice.rp_use = "00000200";

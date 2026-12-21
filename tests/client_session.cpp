@@ -178,6 +178,44 @@ int main()
         assert(setup.snapshot_.activation == discord::Activation::restore_failed);
     }
     {
+        discord::Client setup(ntohs(address.sin_port));
+        discord::Request r;
+        r.kind = discord::Request::Kind::remoteplay_enable;
+        auto &d = setup.snapshot_.voice.rp_dummy;
+        d.loaded = d.exists = true;
+        d.remote_play = "off";
+        setup.handle(r);
+        d.activated = d.restart_needed = true;
+        setup.handle(r);
+        d.restart_needed = false;
+        d.remote_play.clear();
+        setup.handle(r);
+        no_connection();
+
+        d.remote_play = "off";
+        setup.submit(r);
+        setup.submit(r);
+        assert(setup.queue_.size() == 1 && setup.snapshot_.remoteplay_enabling);
+        setup.queue_.clear();
+        exchange("Unavailable", 409, [&] { setup.handle(r); });
+        assert(!setup.snapshot_.remoteplay_enabling && d.remote_play == "off");
+        for (const char *value : {"off", "on"})
+        {
+            std::string post, poll;
+            std::thread server([&] {
+                serve_one("{}", 202, &post);
+                serve_one(std::string(R"({"state":"idle","broadcast":{"dummy":{"exists":true,"activated":true,"remote_play":")") +
+                          value + R"("}}})", 200, &poll);
+            });
+            setup.handle(r);
+            server.join();
+            assert(post.starts_with("POST /api/remoteplay/enable ") && poll.starts_with("GET /api/voice "));
+            assert(!setup.snapshot_.remoteplay_enabling && d.remote_play == value);
+        }
+        setup.handle(r);
+        no_connection();
+    }
+    {
         discord::Client health(ntohs(address.sin_port));
         static std::int64_t health_now = 100;
         health.steady_clock_ = []() -> std::int64_t { return health_now; };

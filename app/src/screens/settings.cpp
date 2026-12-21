@@ -220,17 +220,16 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                 toggle_row("Mute TV when using a headset", "", "mute_tv", s.prefs.mute_tv)};
     }
     case 3: {
+        const bool auto_remote = s.prefs.golive_method == 0 && v.encoder_failed && discord::golive_remote_play_ready(s);
         std::vector<Row> rows = {
             choice_row("Stream quality", "From the next Go Live on. Above 720p · 30 fps may need Nitro.",
                        "golive_quality", kQualities, s.prefs.golive_quality),
             bitrate_row(s.prefs.golive_quality, s.prefs.golive_bitrate),
-            choice_row("Capture method", s.prefs.golive_method == 0 && v.encoder_failed &&
-                       discord::golive_remote_play_ready(s) ? "Using Remote Play." : "",
+            choice_row("Capture method", auto_remote ? "Using Remote Play." : "",
                        "golive_method", kMethods, s.prefs.golive_method),
         };
-        // One H.265 row, for the selected capture method: Remote Play defaults on, the encoder off.
-        if (s.prefs.golive_method == 1)
-            rows.push_back(toggle_row("H.265", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
+        if (s.prefs.golive_method == 1 || auto_remote)
+            rows.push_back(toggle_row("H.265 (Remote Play)", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
         else
         {
             const auto &state = v.encoder_h265;
@@ -241,7 +240,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                 : state == "busy" && s.voice.active() ? "Leave the call to turn on H.265."
                 : state == "unavailable" ? "There's no H.265 support for this firmware yet. Go Live uses H.264."
                 : state == "stuck" ? "The encoder is stuck. Restart the PS5." : "";
-            rows.push_back(toggle_row("H.265 (experimental)", desc, "golive_h265",
+            rows.push_back(toggle_row("H.265 (encoder, experimental)", desc, "golive_h265",
                                       s.prefs.golive_h265 || state == "testing"));
         }
         if (discord::golive_remote_play_offered(s))

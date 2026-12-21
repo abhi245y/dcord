@@ -510,8 +510,8 @@ static const char *body_channel(int c, cJSON *in)
     return NULL;
 }
 
-// Held while a user is activated, and while a call or a pairing starts, so neither begins on
-// half-written account values. Go Live needs a call, so it is covered too.
+// Hold off calls and pairing while changing the dummy account or its Remote Play switch.
+// Go Live needs a call, so it is covered too.
 static pthread_mutex_t setup_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void join_call(const char *guild, const char *channel)
@@ -678,21 +678,21 @@ static int32_t body_user(cJSON *in)
 static pthread_mutex_t rp_status_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
     int64_t next;
-    int refreshing, activating, restart, remote;
+    int refreshing, writing, restart, remote;
     unsigned generation;
 } rp_status = {.remote = -1};
 
 static void remoteplay_status(cJSON *dummy)
 {
     pthread_mutex_lock(&rp_status_lock);
-    if (!rp_status.refreshing && !rp_status.activating && web_mono_ms() >= rp_status.next) {
+    if (!rp_status.refreshing && !rp_status.writing && web_mono_ms() >= rp_status.next) {
         unsigned generation = rp_status.generation;
         rp_status.refreshing = 1;
         pthread_mutex_unlock(&rp_status_lock);
         int restart = rp_activate_restart_needed();
         int remote = rp_activate_remote_play_on();
         pthread_mutex_lock(&rp_status_lock);
-        if (generation == rp_status.generation) { // else read before an activation
+        if (generation == rp_status.generation) { // else read before a setup change
             rp_status.restart = restart;
             rp_status.remote = remote;
             rp_status.next = web_mono_ms() + 5000;
@@ -710,18 +710,21 @@ static int golive_busy(const char *state)
     return !strcmp(state, "live") || !strcmp(state, "starting");
 }
 
-static void activate_locked(int c)
+static void rp_setup_locked(int c, int enable)
 {
     if (golive_busy(bc_state()) || golive_busy(stream_state())) {
-        refuse(c, "409 Conflict", "Stop Go Live before activating the user.");
+        refuse(c, "409 Conflict", enable ? "Stop Go Live before turning on Remote Play." :
+                                           "Stop Go Live before activating the user.");
         return;
     }
     if (voice_wanted() || voice_wait_stopped(0) != 0) { // or a call still ending
-        refuse(c, "409 Conflict", "Leave the call before activating the user.");
+        refuse(c, "409 Conflict", enable ? "Leave the call before turning on Remote Play." :
+                                           "Leave the call before activating the user.");
         return;
     }
     if (!strcmp(rp_pair_state(), "pairing")) {
-        refuse(c, "409 Conflict", "Wait for pairing to finish before activating the user.");
+        refuse(c, "409 Conflict", enable ? "Wait for pairing to finish before turning on Remote Play." :
+                                           "Wait for pairing to finish before activating the user.");
         return;
     }
     static const char *const errors[] = {
@@ -734,25 +737,26 @@ static void activate_locked(int c)
     };
     pthread_mutex_lock(&rp_status_lock);
     ++rp_status.generation; // a poll that is still reading must not publish old values
-    rp_status.activating = 1; // nor a new one values that may be undone
+    rp_status.writing = 1; // nor a new one values that may be undone
     pthread_mutex_unlock(&rp_status_lock);
-    rp_activate_result result = rp_activate_dummy();
+    rp_activate_result result = enable ? rp_enable_remote_play() : rp_activate_dummy();
+    int ok = result == RP_ACT_OK || (!enable && result == RP_ACT_ALREADY);
     pthread_mutex_lock(&rp_status_lock);
-    rp_status.activating = 0;
+    rp_status.writing = 0;
     rp_status.next = 0;
-    if (result == RP_ACT_OK || result == RP_ACT_ALREADY) rp_status.restart = 1;
-    if (result == RP_ACT_OK) rp_status.remote = 1;
+    if (!enable && ok) rp_status.restart = 1;
+    rp_status.remote = enable && ok ? 1 : -1;
     pthread_mutex_unlock(&rp_status_lock);
-    if (result == RP_ACT_OK || result == RP_ACT_ALREADY)
+    if (ok)
         reply_ok(c);
     else
-        refuse(c, "409 Conflict", errors[result]);
+        refuse(c, "409 Conflict", enable ? "Dcord couldn't turn on Remote Play." : errors[result]);
 }
 
-static void api_activate(int c)
+static void api_rp_setup(int c, int enable)
 {
     pthread_mutex_lock(&setup_lock);
-    activate_locked(c);
+    rp_setup_locked(c, enable);
     pthread_mutex_unlock(&setup_lock);
 }
 
@@ -1351,7 +1355,9 @@ static void handle(int c, int local)
         else
             reply(c, "404 Not Found", "text/plain", "not found", 9);
     } else if (post && strcmp(path, "/api/remoteplay/activate") == 0) {
-        api_activate(c);
+        api_rp_setup(c, 0);
+    } else if (post && strcmp(path, "/api/remoteplay/enable") == 0) {
+        api_rp_setup(c, 1);
     } else if (post && (strcmp(path, "/api/remoteplay/pair") == 0 || strcmp(path, "/api/remoteplay/unpair") == 0 ||
                         strcmp(path, "/api/remoteplay/use") == 0)) {
         api_remoteplay(c, path, body);

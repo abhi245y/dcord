@@ -302,9 +302,7 @@ static uint64_t account_of(int32_t user)
     int (*acct)(int32_t, uint64_t *) =
         lib ? (int (*)(int32_t, uint64_t *))dlsym(lib, "sceUserServiceGetNpAccountId") : NULL;
     uint64_t id = 0;
-    if (acct)
-        acct(user, &id);
-    return id;
+    return acct && acct(user, &id) == 0 ? id : 0;
 }
 
 int rp_has_account(int32_t user) { return user >= 0 && account_of(user) != 0; }

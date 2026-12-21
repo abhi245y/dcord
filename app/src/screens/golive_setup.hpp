@@ -28,5 +28,6 @@ class GoLiveSetup
     std::string target_;
     std::uint64_t pair_poll_ = 0;
     bool pair_sent_ = false;
+    bool enable_sent_ = false, enabling_ = false;
 };
 } // namespace screens

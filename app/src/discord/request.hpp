@@ -26,6 +26,7 @@ struct Request
         remove,       // delete message_id (the account's own message)
         load_sticker_packs, // Discord's own sticker packs, for the picker (Snapshot::sticker_packs)
         remoteplay_activate, // activate the managed local user (no arguments)
+        remoteplay_enable, // turn on Remote Play for the activated user after restart
         remoteplay_pair, // pair Go Live's Remote Play for console user user_id ("" on screen): content = the PIN or ""
         remoteplay_unpair, // forget user_id's pairing
         remoteplay_use, // Go Live runs as console user user_id

@@ -2,6 +2,7 @@
 #include "rp_activate.h"
 #include "console_user.h"
 #include "log.h"
+#include "rp_pair.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -9,10 +10,24 @@
 
 // Slot keys from offact and linkdev (John Tornblom), checked by tools/regmgr-probe.
 enum { USER_ID = 125829376, USER_NAME = 125829632, ACCOUNT = 125830400,
-       TYPE = 125874183, FLAG = 125831168, REMOTE_PLAY = 125859841 };
+       TYPE = 125874183, FLAG = 125831168 };
 static pthread_mutex_t activation = PTHREAD_MUTEX_INITIALIZER;
+static int (*get_allowed)(int32_t, void *);
+static int (*set_allowed)(int32_t, int32_t);
 
 #ifdef __PROSPERO__
+#include <dlfcn.h>
+
+static pthread_once_t remote_once = PTHREAD_ONCE_INIT;
+
+static void remote_init(void)
+{
+    void *lib = dlopen("libSceUserService.sprx", RTLD_LAZY);
+    if (!lib) return;
+    get_allowed = (int (*)(int32_t, void *))dlsym(lib, "sceUserServiceGetIsRemotePlayAllowed");
+    set_allowed = (int (*)(int32_t, int32_t))dlsym(lib, "sceUserServiceSetIsRemotePlayAllowed");
+}
+
 static const char *marker = "/data/dcord/rp-activated";
 int sceRegMgrGetInt(long, int *);
 int sceRegMgrGetStr(long, char *, int);
@@ -34,10 +49,13 @@ static int access_reg(long key, void *data, int size, int writing)
 static const char *marker;
 static int (*fake_reg)(long, void *, int, int);
 
-void rp_activate_test_init(int (*reg)(long, void *, int, int), const char *path)
+void rp_activate_test_init(int (*reg)(long, void *, int, int), const char *path,
+                           int (*get)(int32_t, void *), int (*set)(int32_t, int32_t))
 {
     fake_reg = reg;
     marker = path;
+    get_allowed = get;
+    set_allowed = set;
 }
 
 static int access_reg(long key, void *data, int size, int writing)
@@ -120,16 +138,24 @@ int rp_activate_restart_needed(void)
     return boot_id(&now) || now == saved;
 }
 
+static int remote_play(int32_t uid)
+{
+#ifdef __PROSPERO__
+    pthread_once(&remote_once, remote_init);
+#endif
+    unsigned char value[16] = {0}; // UserService writes only the first byte.
+    if (!get_allowed || !set_allowed || get_allowed(uid, value) || value[0] > 1) return -1;
+    return value[0];
+}
+
 int rp_activate_remote_play_on(void)
 {
     target dummy;
     if (lookup(&dummy, 0) != RP_ACT_OK) return -1;
-    int on = 0;
-    int rc = access_reg(REMOTE_PLAY + dummy.offset, &on, sizeof on, 0);
-    return rc || (on != 0 && on != 1) ? -1 : on;
+    return remote_play(dummy.uid);
 }
 
-typedef struct { char type[17]; int flag, remote; uint64_t id; } settings;
+typedef struct { char type[17]; int flag; uint64_t id; } settings;
 
 static rp_activate_result read_settings(long offset, settings *v, int initial)
 {
@@ -138,17 +164,15 @@ static rp_activate_result read_settings(long offset, settings *v, int initial)
     if (initial && ar) return RP_ACT_AMBIGUOUS;
     int tr = access_reg(TYPE + offset, v->type, sizeof v->type, 0);
     int fr = access_reg(FLAG + offset, &v->flag, sizeof v->flag, 0);
-    int rr = access_reg(REMOTE_PLAY + offset, &v->remote, sizeof v->remote, 0);
-    LOG("activation: read type rc=%d flag rc=%d remote play rc=%d", tr, fr, rr);
-    if (initial && v->remote != 0 && v->remote != 1) return RP_ACT_AMBIGUOUS;
-    return ar || tr || fr || rr || !memchr(v->type, 0, sizeof v->type) ? RP_ACT_AMBIGUOUS : RP_ACT_OK;
+    LOG("activation: read type rc=%d flag rc=%d", tr, fr);
+    return ar || tr || fr || !memchr(v->type, 0, sizeof v->type) ? RP_ACT_AMBIGUOUS : RP_ACT_OK;
 }
 
 static int matches(long offset, const settings *want)
 {
     settings got = {0};
     int ok = read_settings(offset, &got, 0) == RP_ACT_OK && !strcmp(got.type, want->type) &&
-             got.flag == want->flag && got.remote == want->remote && got.id == want->id;
+             got.flag == want->flag && got.id == want->id;
     LOG("activation: verify rc=%d", ok ? 0 : -1);
     return ok;
 }
@@ -166,13 +190,42 @@ static int owned(target t)
     return ok;
 }
 
+static rp_activate_result enable_remote_play(void)
+{
+    target t, check;
+    rp_activate_result result = lookup(&t, 1);
+    if (result != RP_ACT_OK) return result;
+    uint64_t id = 0, current = 0;
+    if (rp_activate_restart_needed() || !rp_has_account(t.uid) ||
+        access_reg(ACCOUNT + t.offset, &id, sizeof id, 0) || !id) return RP_ACT_NOT_READY;
+
+    int on = remote_play(t.uid);
+    if (on < 0) return RP_ACT_NOT_READY;
+    if (on) return RP_ACT_OK;
+    if (lookup(&check, 1) != RP_ACT_OK || t.uid != check.uid || t.offset != check.offset ||
+        !rp_has_account(t.uid) || !owned(t) ||
+        access_reg(ACCOUNT + t.offset, &current, sizeof current, 0) || current != id)
+        return RP_ACT_AMBIGUOUS;
+
+    int rc = set_allowed(t.uid, 1);
+    LOG("activation: enable remote play rc=%d", rc);
+    return !rc && owned(t) && remote_play(t.uid) == 1 ? RP_ACT_OK : RP_ACT_NOT_READY;
+}
+
+rp_activate_result rp_enable_remote_play(void)
+{
+    if (pthread_mutex_trylock(&activation)) return RP_ACT_BUSY;
+    rp_activate_result result = enable_remote_play();
+    pthread_mutex_unlock(&activation);
+    return result;
+}
+
 static int write_field(target t, settings *v, int field)
 {
     // The account comes last, so an interrupted activation never looks finished.
     const struct { long key; void *data; int size; } fields[] = {
         {TYPE, v->type, sizeof v->type},
         {FLAG, &v->flag, sizeof v->flag},
-        {REMOTE_PLAY, &v->remote, sizeof v->remote},
         {ACCOUNT, &v->id, sizeof v->id}
     };
     int rc = access_reg(fields[field].key + t.offset, fields[field].data, fields[field].size, 1);
@@ -192,7 +245,7 @@ static int may_write(target t, uint64_t ours)
 static int restore(target t, settings *old, int written, uint64_t ours)
 {
     LOG("activation: restoring %d values", written);
-    if (written < 4) ours = 0; // the account was never written
+    if (written < 3) ours = 0; // the account was never written
     int ok = 1;
     while (written--) {
         if (!may_write(t, ours)) return 0;
@@ -206,7 +259,7 @@ static rp_activate_result activate(void)
     target t, check;
     rp_activate_result result = lookup(&t, 1);
     if (result != RP_ACT_OK) return result;
-    settings old = {0}, active = {"np", 0x1002, 1, UINT64_C(0x140fa1eeae988537)};
+    settings old = {0}, active = {"np", 0x1002, UINT64_C(0x140fa1eeae988537)};
     result = read_settings(t.offset, &old, 1);
     if (result != RP_ACT_OK) return result;
     if (old.id) {
@@ -222,7 +275,7 @@ static rp_activate_result activate(void)
     if (save_marker(t.uid)) return RP_ACT_NOT_READY;
 
     int written = 0, ok = 1;
-    while (ok && written < 4) {
+    while (ok && written < 3) {
         ok = may_write(t, 0);
         if (ok) ok = write_field(t, &active, written++);
     }

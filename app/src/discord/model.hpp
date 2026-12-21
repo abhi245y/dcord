@@ -592,6 +592,7 @@ struct Snapshot
     Voice voice;
     Activation activation = Activation::idle;
     std::string activation_error = {};
+    bool remoteplay_enabling = false;
     Bluetooth bt;
     struct BtConnectReply
     {

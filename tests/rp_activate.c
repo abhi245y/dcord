@@ -4,6 +4,7 @@
 #include "../src/console_user_test.h"
 #include "../src/log.h"
 #include "../src/rp_activate.h"
+#include "../src/rp_pair.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -15,11 +16,11 @@ enum {
     UID = 125829376, NAME = 125829632, ACCOUNT = 125830400,
     TYPE = 125874183, FLAG = 125831168, STRIDE = 65536,
     TARGET = 6, DUMMY = 0x300,
-    BOOT = 17235968, REMOTE = 125859841
+    BOOT = 17235968
 };
 
 struct slot {
-    int uid, flag, remote;
+    int uid, flag;
     char name[17], type[17];
     uint64_t account;
 };
@@ -28,17 +29,27 @@ static struct slot slots[16], before[16];
 static char marker[128];
 static struct {
     int boot, recurse, changed, identity_reads;
-    long unreadable, wrong, writes[8];
+    long unreadable, wrong, writes[6];
     int count, fail_write, wrong_restore, steal, adopt;
 } reg;
+static struct {
+    int account, on, reads, writes, ignore, fail;
+} remote;
 
 void log_printf(const char *fmt, ...) { (void)fmt; }
+
+int rp_has_account(int32_t uid)
+{
+    assert(uid == DUMMY);
+    return remote.account;
+}
 
 static int access_reg(long key, void *data, int size, int writing)
 {
     if (reg.recurse) {
         reg.recurse = 0;
         assert(rp_activate_dummy() == RP_ACT_BUSY);
+        assert(rp_enable_remote_play() == RP_ACT_BUSY);
     }
     if (key == reg.unreadable) return -1;
     if (key == BOOT) {
@@ -58,14 +69,13 @@ static int access_reg(long key, void *data, int size, int writing)
     case ACCOUNT: value = &s->account; assert(size == 8); break;
     case TYPE:    value = s->type;     assert(size == 17); break;
     case FLAG:    value = &s->flag;    assert(size == 4); break;
-    case REMOTE:  value = &s->remote;  assert(size == 4); break;
     default: assert(0); return -1;
     }
     if (writing) {
-        assert(n == TARGET && (field == TYPE || field == FLAG || field == REMOTE || field == ACCOUNT));
-        assert(reg.count < 8);
+        assert(n == TARGET && (field == TYPE || field == FLAG || field == ACCOUNT));
+        assert(reg.count < 6);
         reg.writes[reg.count++] = field;
-        if (reg.count == reg.fail_write && reg.count > 4) return -1;
+        if (reg.count == reg.fail_write && reg.count > 3) return -1;
         memcpy(value, data, size); // Even a failed write may have taken effect.
         if (reg.count == reg.steal) { // deleted; the slot now belongs to someone else
             s->uid = 0x777; strcpy(s->name, "Bob"); s->account = 99; s->flag = 5;
@@ -76,9 +86,27 @@ static int access_reg(long key, void *data, int size, int writing)
         memcpy(data, value, size);
         if (n == TARGET && field == reg.changed && ++reg.identity_reads == 2)
             ((unsigned char *)data)[0] ^= 1;
-        if (n == TARGET && field == reg.wrong && (reg.count == 4 || (reg.wrong_restore && reg.count == 8)))
+        if (n == TARGET && field == reg.wrong && (reg.count == 3 || (reg.wrong_restore && reg.count == 6)))
             ((unsigned char *)data)[0] ^= 1;
     }
+    return 0;
+}
+
+static int get_allowed(int32_t uid, void *out)
+{
+    assert(uid == DUMMY && !memcmp(out, (unsigned char[4]){0}, 4));
+    ++remote.reads;
+    if (remote.on < 0) return -1;
+    *(unsigned char *)out = remote.on;
+    return 0;
+}
+
+static int set_allowed(int32_t uid, int32_t on)
+{
+    assert(uid == DUMMY && on == 1);
+    ++remote.writes;
+    if (remote.fail) return -1;
+    if (!remote.ignore) remote.on = on;
     return 0;
 }
 
@@ -97,12 +125,13 @@ static void setup(void)
     unlink(marker);
     users(CONSOLE_DUMMY_NAME, 0);
     memset(&reg, 0, sizeof reg);
+    memset(&remote, 0, sizeof remote);
     reg.boot = 42;
     for (int i = 0; i < 16; ++i)
-        slots[i] = (struct slot){0x100 + i, 7, 0, "Alice", "local", 1234 + i};
-    slots[TARGET] = (struct slot){DUMMY, 2, 0, CONSOLE_DUMMY_NAME, "local", 0};
+        slots[i] = (struct slot){0x100 + i, 7, "Alice", "local", 1234 + i};
+    slots[TARGET] = (struct slot){DUMMY, 2, CONSOLE_DUMMY_NAME, "local", 0};
     memcpy(before, slots, sizeof slots);
-    rp_activate_test_init(access_reg, marker);
+    rp_activate_test_init(access_reg, marker, get_allowed, set_allowed);
 }
 
 static void success(void)
@@ -111,9 +140,9 @@ static void success(void)
     assert(!rp_activate_restart_needed());
     reg.recurse = 1;
     assert(rp_activate_dummy() == RP_ACT_OK && !reg.recurse);
-    assert(reg.count == 4 && reg.writes[0] == TYPE && reg.writes[1] == FLAG &&
-           reg.writes[2] == REMOTE && reg.writes[3] == ACCOUNT);
-    assert(!memcmp(slots[TARGET].type, "np", 3) && slots[TARGET].flag == 0x1002 && slots[TARGET].remote == 1);
+    assert(reg.count == 3 && reg.writes[0] == TYPE && reg.writes[1] == FLAG && reg.writes[2] == ACCOUNT);
+    assert(!remote.reads && !remote.writes);
+    assert(!memcmp(slots[TARGET].type, "np", 3) && slots[TARGET].flag == 0x1002);
     assert(slots[TARGET].account == UINT64_C(0x140fa1eeae988537));
     for (int i = 0; i < 16; ++i)
         if (i != TARGET) assert(!memcmp(&slots[i], &before[i], sizeof slots[i]));
@@ -123,17 +152,29 @@ static void success(void)
     assert(f && fscanf(f, "%d %d", &uid, &boot) == 2 && !fclose(f));
     assert(uid == DUMMY && boot == reg.boot);
     assert(rp_activate_restart_needed());
-    rp_activate_test_init(access_reg, marker);
+    rp_activate_test_init(access_reg, marker, get_allowed, set_allowed);
     assert(rp_activate_restart_needed());
+    remote.account = 1;
+    assert(rp_enable_remote_play() == RP_ACT_NOT_READY && !remote.writes);
     ++reg.boot;
     reg.unreadable = BOOT;
     assert(rp_activate_restart_needed());
     reg.unreadable = 0;
     assert(!rp_activate_restart_needed());
 
+    assert(rp_activate_remote_play_on() == 0);
+    remote.on = -1;
+    assert(rp_activate_remote_play_on() == -1);
+    assert(rp_enable_remote_play() == RP_ACT_NOT_READY && !remote.writes);
+    remote.on = 0;
+    reg.recurse = 1;
+    assert(rp_enable_remote_play() == RP_ACT_OK && !reg.recurse && remote.writes == 1);
+    assert(rp_activate_remote_play_on() == 1);
+    assert(rp_enable_remote_play() == RP_ACT_OK && remote.writes == 1 && reg.count == 3);
+
     f = fopen(marker, "w");
     assert(f && fprintf(f, "%d %d\n", 0x100, reg.boot) > 0 && !fclose(f));
-    rp_activate_test_init(access_reg, marker);
+    rp_activate_test_init(access_reg, marker, get_allowed, set_allowed);
     assert(!rp_activate_restart_needed());
 }
 
@@ -186,15 +227,15 @@ static void identity(void)
 
 static void check_restore(int written)
 {
-    const long fields[] = {TYPE, FLAG, REMOTE, ACCOUNT};
-    assert(reg.count == 2 * written);
+    const long fields[] = {TYPE, FLAG, ACCOUNT};
+    assert(reg.count == 2 * written && !remote.reads && !remote.writes);
     for (int i = 0; i < written; ++i) assert(reg.writes[written + i] == fields[written - 1 - i]);
 }
 
 static void failures(void)
 {
-    const long fields[] = {TYPE, FLAG, REMOTE, ACCOUNT};
-    for (int i = 0; i < 4; ++i) {
+    const long fields[] = {TYPE, FLAG, ACCOUNT};
+    for (int i = 0; i < 3; ++i) {
         setup();
         reg.unreadable = fields[i] + TARGET * STRIDE;
         refused(RP_ACT_AMBIGUOUS);
@@ -209,31 +250,31 @@ static void failures(void)
         setup();
         reg.wrong = fields[i];
         if (fields[i] == ACCOUNT) { // not the id Dcord wrote: could be someone else's, so it stays
-            assert(rp_activate_dummy() == RP_ACT_NOT_RESTORED && reg.count == 4);
+            assert(rp_activate_dummy() == RP_ACT_NOT_RESTORED && reg.count == 3);
             assert(!rp_activate_restart_needed());
             continue;
         }
         assert(rp_activate_dummy() == RP_ACT_RESTORED);
-        check_restore(4);
+        check_restore(3);
         assert(!memcmp(before, slots, sizeof slots));
     }
     setup();
     reg.wrong = FLAG;
-    reg.fail_write = 5;
+    reg.fail_write = 4;
     assert(rp_activate_dummy() == RP_ACT_NOT_RESTORED);
-    check_restore(4);
+    check_restore(3);
     assert(slots[TARGET].account != 0 && !rp_activate_restart_needed());
     assert(rp_activate_dummy() == RP_ACT_NOT_RESTORED); // still says so after a core restart
-    assert(slots[TARGET].flag == 2 && !slots[TARGET].remote && !strcmp(slots[TARGET].type, "local"));
+    assert(slots[TARGET].flag == 2 && !strcmp(slots[TARGET].type, "local"));
 
     setup();
     reg.wrong = FLAG;
     reg.wrong_restore = 1;
     assert(rp_activate_dummy() == RP_ACT_NOT_RESTORED);
-    check_restore(4);
+    check_restore(3);
 
     // Another user in the slot after any write: nothing more is written, not even to undo.
-    for (int n = 1; n <= 4; ++n) {
+    for (int n = 1; n <= 3; ++n) {
         setup();
         reg.steal = n;
         assert(rp_activate_dummy() == RP_ACT_NOT_RESTORED && reg.count == n);
@@ -242,7 +283,7 @@ static void failures(void)
         assert(!rp_activate_restart_needed());
     }
     // An account that appears meanwhile is neither replaced nor cleared.
-    for (int n = 1; n <= 4; ++n) {
+    for (int n = 1; n <= 3; ++n) {
         setup();
         reg.adopt = n;
         assert(rp_activate_dummy() == RP_ACT_NOT_RESTORED && reg.count == n);
@@ -256,11 +297,6 @@ static void failures(void)
     slots[TARGET].account = 0;
     assert(!rp_activate_restart_needed());
 
-    // A Remote Play value Dcord doesn't know is left alone.
-    setup();
-    slots[TARGET].remote = 2;
-    refused(RP_ACT_AMBIGUOUS);
-
     // The restart note comes first: without it nothing is written.
     setup();
     reg.unreadable = BOOT;
@@ -268,7 +304,7 @@ static void failures(void)
     setup();
     char bad_path[160];
     snprintf(bad_path, sizeof bad_path, "%s/missing/marker", marker);
-    rp_activate_test_init(access_reg, bad_path);
+    rp_activate_test_init(access_reg, bad_path, get_allowed, set_allowed);
     refused(RP_ACT_NOT_READY);
 
     // A failed user lookup does not hide a needed restart; a deleted user does.
@@ -281,6 +317,50 @@ static void failures(void)
     unlink(marker);
 }
 
+static void remote_play(void)
+{
+    setup();
+    remote.account = 1;
+    assert(rp_enable_remote_play() == RP_ACT_NOT_READY); // no registry account
+    slots[TARGET].account = 123;
+    remote.account = 0;
+    assert(rp_enable_remote_play() == RP_ACT_NOT_READY); // no UserService account
+    remote.account = 1;
+    remote.on = 2;
+    assert(rp_activate_remote_play_on() == -1);
+    assert(rp_enable_remote_play() == RP_ACT_NOT_READY);
+    remote.on = 0;
+    rp_activate_test_init(access_reg, marker, NULL, set_allowed);
+    assert(rp_activate_remote_play_on() == -1 && rp_enable_remote_play() == RP_ACT_NOT_READY);
+    rp_activate_test_init(access_reg, marker, get_allowed, NULL);
+    assert(rp_activate_remote_play_on() == -1 && rp_enable_remote_play() == RP_ACT_NOT_READY);
+    assert(!remote.writes && !reg.count);
+
+    rp_activate_test_init(access_reg, marker, get_allowed, set_allowed);
+    remote.ignore = 1; // A successful setter alone is not enough.
+    assert(rp_enable_remote_play() == RP_ACT_NOT_READY && remote.writes == 1);
+    remote.fail = 1;
+    assert(rp_enable_remote_play() == RP_ACT_NOT_READY && remote.writes == 2);
+    assert(!reg.count && access(marker, F_OK) != 0);
+
+    setup();
+    remote.account = 1;
+    slots[TARGET].account = 123;
+    slots[15].uid = DUMMY;
+    assert(rp_activate_remote_play_on() == -1 && rp_enable_remote_play() == RP_ACT_AMBIGUOUS);
+    slots[15].uid = 0x10f;
+    users(NULL, 0);
+    assert(rp_enable_remote_play() == RP_ACT_NO_USER);
+    users(CONSOLE_DUMMY_NAME, 0);
+    const int fields[] = {UID, NAME, ACCOUNT};
+    for (int i = 0; i < 3; ++i) {
+        reg.changed = fields[i];
+        reg.identity_reads = 0;
+        assert(rp_enable_remote_play() == RP_ACT_AMBIGUOUS);
+    }
+    assert(!remote.writes && !reg.count);
+}
+
 int main(void)
 {
     char dir[] = "/tmp/dcord-activate-XXXXXX";
@@ -289,19 +369,7 @@ int main(void)
     success();
     identity();
     failures();
-    setup();
-    slots[TARGET].remote = 1;
-    assert(rp_activate_remote_play_on() == 1);
-    slots[TARGET].remote = 0;
-    assert(rp_activate_remote_play_on() == 0);
-    slots[TARGET].remote = 2;
-    assert(rp_activate_remote_play_on() == -1);
-    reg.unreadable = REMOTE + TARGET * STRIDE;
-    assert(rp_activate_remote_play_on() == -1);
-    reg.unreadable = 0;
-    slots[15].uid = DUMMY;
-    assert(rp_activate_remote_play_on() == -1);
-    assert(!reg.count);
+    remote_play();
     assert(!rmdir(dir));
     puts("offline activation: ok");
     return 0;

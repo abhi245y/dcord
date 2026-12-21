@@ -194,26 +194,23 @@ const char *bc_notice(void)
     return dummy_session ? DUMMY_HINT : "";
 }
 
-// The H.265 switch Settings shows for the chosen method decides, also when Remote Play falls back
-// to the encoder. Remote layouts also need a picture on this firmware.
+// Each backend has its own H.265 switch. Downloaded encoder layouts need a picture on this firmware.
 static _Atomic int encoder_h265_status;
 
-enum { H265_SWITCH = 1, H265_RP_SWITCH }; // which switch asked for H.265: golive_h265 or golive_rp_hevc
-
-static int codec_h265(int b, int method)
+static int codec_h265(int b)
 {
-    if (!prefs_get(method == 1 ? "golive_rp_hevc" : "golive_h265"))
-        return 0;
     if (b == REMOTE_PLAY)
-        return 1;
+        return prefs_get("golive_rp_hevc");
+    if (!prefs_get("golive_h265"))
+        return 0;
     uint32_t fw = capture_firmware();
     return (cap_hardware_h265(fw) || capture_layouts_has_hevc(fw)) &&
            (cap_hardware_h265(fw) || encoder_h265_status == ENCODER_WORKS);
 }
 
 // Phase-1 backend choice: allow Remote Play only when a paired managed dummy user is selected;
-// otherwise fall back to the hardware encoder. Snapshots the approved target uid in one read,
-// and the codec from the same read of the method, so backend and codec always agree.
+// otherwise fall back to the hardware encoder. Snapshot the approved target uid and the
+// chosen backend's codec together.
 static _Atomic int encoder_status; // 1 works, 2 failed; status reads never perform file IO
 
 static int32_t ready_dummy(void)
@@ -227,7 +224,7 @@ static int32_t ready_dummy(void)
 static int32_t usable_dummy(void)
 {
     int32_t user = ready_dummy();
-    return user >= 0 && !rp_activate_restart_needed() && rp_activate_remote_play_on() != 0 ? user : -1;
+    return user >= 0 && !rp_activate_restart_needed() && rp_activate_remote_play_on() == 1 ? user : -1;
 }
 
 static int choose_backend(int log_fallback, int32_t *target_uid, int *target_dummy, int *h265)
@@ -252,7 +249,7 @@ static int choose_backend(int log_fallback, int32_t *target_uid, int *target_dum
             "falling back to hardware encoder",
             CONSOLE_DUMMY_NAME);
     if (h265)
-        *h265 = !codec_h265(b, method) ? 0 : method == 1 ? H265_RP_SWITCH : H265_SWITCH;
+        *h265 = codec_h265(b);
     return b;
 }
 
@@ -692,8 +689,7 @@ static const char *run_wireless(int32_t *fallback)
         *fallback = encoder_result(ENCODER_REFUSED, tested_key, p.h265);
     const int h265_error = why && !strcmp(why, CAP_HEVC_ERROR);
     if (p.h265 && !wireless_picture && (refusal != CAPTURE_REFUSED_NONE || h265_error)) {
-        // Remote Play falling back to the encoder follows its own switch.
-        const int off = prefs_set(video_h265 == H265_RP_SWITCH ? "golive_rp_hevc" : "golive_h265", 0) == 0;
+        const int off = prefs_set("golive_h265", 0) == 0;
         if (h265_error && off) why = "H.265 didn't work, so it's now off. Go Live again to use H.264.";
     }
     if (!why && want && !voice_wanted())
@@ -741,14 +737,16 @@ static const char *rp_controller(void)
 #include "voice_audio.h"
 
 static ChiakiSession session;
-static _Atomic int connected, quit, ds5_done, live;
+static _Atomic int connected, quit, ds5_done, live, remote_play_off;
 static _Atomic ChiakiQuitReason quit_reason;
 static unsigned frames, audio_frames, keyframes, lost_frames;
 
 static void rp_log(ChiakiLogLevel level, const char *msg, void *user)
 {
-    (void)level;
     (void)user;
+    // Chiaki logs the application reason but reports this one as SESSION_REQUEST_UNKNOWN.
+    if (level == CHIAKI_LOG_ERROR && strstr(msg, "Reported Application Reason: 0x80108b12 ("))
+        remote_play_off = 1;
     LOG("remote play: %s", msg);
 }
 
@@ -979,7 +977,7 @@ static const char *run_once(int32_t target_uid, int is_dummy, int *retry)
     for (int i = 0; i < 8; i++)
         info.psn_account_id[i] = (uint8_t)(id >> (8 * i));
 
-    connected = quit = ds5_done = dummy_session = 0;
+    connected = quit = ds5_done = dummy_session = remote_play_off = 0;
     quit_reason = CHIAKI_QUIT_REASON_NONE;
     frames = audio_frames = keyframes = lost_frames = 0;
     if (chiaki_session_init(&session, &info, &log) != CHIAKI_ERR_SUCCESS)
@@ -1003,8 +1001,12 @@ static const char *run_once(int32_t target_uid, int is_dummy, int *retry)
         why = "Remote Play could not start.";
     for (int i = 0; !why && !connected && !quit && want && i < 200; i++) // 20 s
         usleep(100000);
-    if (!why && !connected)
-        why = quit ? "Remote Play refused the session." : want ? "Remote Play did not answer." : NULL;
+    if (!why && !connected && quit)
+        why = is_dummy && (remote_play_off || rp_activate_remote_play_on() == 0)
+            ? "Remote Play is off for " CONSOLE_DUMMY_NAME ". Turn it on in Settings > System > Remote Play."
+            : "Remote Play refused the session.";
+    else if (!why && !connected && want)
+        why = "Remote Play did not answer.";
 
     *retry = started && !connected && quit && want &&
              quit_reason == CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE;

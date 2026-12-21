@@ -79,6 +79,8 @@ void GoLiveSetup::enter(const discord::Snapshot &s, bool restarted)
     show_restart_ = restarted || s.voice.rp_dummy.restart_needed || !s.voice.rp_dummy.activated;
     locked_ = discord::setup_lock(s.voice) != nullptr;
     pair_sent_ = confirm_ = entering_pin_ = false;
+    enable_sent_ = s.remoteplay_enabling;
+    enabling_ = enable_sent_ || (!locked_ && s.voice.rp_dummy.remote_play == "off");
     focus_ = 0;
 }
 
@@ -96,6 +98,7 @@ GoLiveSetup::Action GoLiveSetup::update(const discord::Snapshot &s, const hui::I
     const bool changed = next != page_ || target_ != d.id || locked != locked_;
     if (changed)
     {
+        if (next != page_) enable_sent_ = false;
         page_ = next;
         target_ = d.id;
         locked_ = locked;
@@ -110,6 +113,19 @@ GoLiveSetup::Action GoLiveSetup::update(const discord::Snapshot &s, const hui::I
         if (!confirm_ && !entering_pin_) return d.in_front ? Action::close : Action::back;
         confirm_ = entering_pin_ = false;
         focus_ = 0;
+        return Action::none;
+    }
+    if (page_ == Page::remote_play)
+    {
+        enabling_ = s.remoteplay_enabling;
+        enable_sent_ |= enabling_;
+        if (!locked && !enable_sent_ && d.remote_play == "off")
+        {
+            discord::Request request;
+            request.kind = discord::Request::Kind::remoteplay_enable;
+            requests.push_back(request);
+            enabling_ = enable_sent_ = true; // Show progress before the next client snapshot.
+        }
         return Action::none;
     }
     // The press belongs to the previous page, including an expired confirmation or PIN.
@@ -201,8 +217,8 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     if (confirm_)
     {
         heading("Activate dcord-live-dummy?");
-        note = "Dcord will activate this user and turn on Remote Play for it, on this PS5 only. "
-               "Your own account isn't touched. No PSN sign-in.";
+        note = "Dcord will activate this user on this PS5 only. After the restart, Dcord also turns on "
+               "Remote Play for this user. Your own account isn't touched. No PSN sign-in.";
     }
     else if (entering_pin_)
     {
@@ -258,11 +274,17 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
         note = "Rest mode isn't enough.";
         break;
     case Page::remote_play:
+        if (enabling_)
+        {
+            heading("Turning on Remote Play…");
+            break;
+        }
         heading("Turn on Remote Play");
         action("Open ", menus.remote);
         action("Choose ", menus.enable);
         action("Select the user below");
         username();
+        note = "Setup continues automatically when Remote Play is on.";
         break;
     case Page::switch_user:
         heading("Switch users");

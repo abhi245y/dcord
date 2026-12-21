@@ -13,7 +13,7 @@ inline bool golive_remote_play_ready(const Snapshot &s)
 {
     // Not voice.backend: it names the running stream's backend, and lags a method change.
     const auto &d = s.voice.rp_dummy;
-    return d.exists && d.activated && !d.restart_needed && d.remote_play != "off" && d.paired &&
+    return d.exists && d.activated && !d.restart_needed && d.remote_play == "on" && d.paired &&
            !d.id.empty() && s.voice.rp_use == d.id;
 }
 

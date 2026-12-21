@@ -64,15 +64,14 @@ static const struct SettingHelp kSettingHelp[] = {
      "Automatic starts with the hardware encoder. If it fails, Go Live uses Remote Play once you set it up. "
      "Use Check again in System check to retest the encoder. Choose Remote Play to prefer it even when "
      "the encoder works."},
-    {"golive_h265", "H.265 (experimental)",
+    {"golive_h265", "H.265 (encoder, experimental)",
      "Sharper streams at the same bitrate. Turning it on tests it for a few seconds; if it doesn't work, "
      "it stays off and Go Live uses H.264. Viewers need the Discord desktop app, or a phone or browser "
      "that plays H.265; others see a stream that never loads. "
      "Turn it off if your stream looks wrong or stutters. Applies from your next stream."},
-    {"golive_rp_hevc", "H.265",
-     "Much sharper than H.264 at Discord's bitrates; also used if Go Live falls back to the hardware "
-     "encoder and H.265 works there. Viewers need the Discord desktop app, or a phone or browser that "
-     "plays H.265; others see a stream that never loads. Turn it off if they can't watch."},
+    {"golive_rp_hevc", "H.265 (Remote Play)",
+     "Much sharper than H.264 at Discord's bitrates. Viewers need the Discord desktop app, or a phone "
+     "or browser that plays H.265. Others see a stream that never loads. Turn it off if they can't watch."},
     {"golive_pairing", "Remote Play setup",
      "Lets Go Live stream through the PS5's own Remote Play when the hardware encoder can't be used. It "
      "runs as a second local user, dcord-live-dummy, so your controller stays yours. The guide "

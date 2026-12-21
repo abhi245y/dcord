@@ -366,6 +366,9 @@ int main(int argc, char **argv)
         capture_setup("restart");
         dummy.restart_needed = false;
         dummy.remote_play = "off";
+        snapshot.remoteplay_enabling = true;
+        capture_setup("remote-play-enabling");
+        snapshot.remoteplay_enabling = false;
         capture_setup("remote-play");
         dummy.remote_play = "on";
         capture_setup("switch");
@@ -382,6 +385,11 @@ int main(int argc, char **argv)
         capture_setup("switch-back");
         dummy.in_front = false;
         settle(); // ready returns to the Go Live row
+        snapshot.prefs.golive_method = 0;
+        voice.encoder = "failed";
+        voice.encoder_failed = voice.encoder_present = true;
+        step(hui::Direction::up);
+        render("00-settings-h265-auto-remote-play");
         snapshot = ready;
         step(hui::Direction::none, hui::action_bit(hui::Action::back)); // sections
         for (int i = 0; i < 5; ++i) step(hui::Direction::down); // About

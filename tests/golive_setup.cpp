@@ -53,6 +53,8 @@ static void pages()
     d.restart_needed = false;
     expect(Page::remote_play);
     d.remote_play = "";
+    expect(Page::remote_play);
+    d.remote_play = "on";
     expect(Page::switch_back);
     d.in_front = false;
     expect(Page::ready);
@@ -68,8 +70,6 @@ static void pages()
     v.pair_state = "pairing";
     expect(Page::pairing);
     v.pair_state = "idle";
-    expect(Page::pair);
-    d.remote_play = "on";
     expect(Page::pair);
     d.paired = true;
     v.rp_use = d.id;
@@ -121,14 +121,49 @@ static void input()
     assert(requests.size() == 1 && requests.back().kind == Kind::remoteplay_activate);
     requests.clear();
     d.activated = d.restart_needed = true;
-    press(cross);
-    assert(guide.waiting_restart());
-    d.restart_needed = false;
-    d.in_front = true;
     d.remote_play = "off";
     press(cross);
-    press(cross);
+    assert(guide.waiting_restart() && requests.empty());
+    d.restart_needed = false;
+    hui::InputFrame back;
+    back.pressed = hui::action_bit(hui::Action::back);
+    assert(press(back) == screens::GoLiveSetup::Action::back && requests.empty());
+    guide.enter(s);
+    s.voice.state = discord::VoiceState::connected;
+    press({});
+    assert(requests.empty());
+    s.voice.state = discord::VoiceState::idle;
+    press({});
+    assert(requests.size() == 1 && requests.back().kind == Kind::remoteplay_enable);
+    requests.clear();
+    press({}); // stale poll
+    s.remoteplay_enabling = true;
+    press({});
+    s.remoteplay_enabling = false;
+    ++s.voice_seq; // still off after the attempt
+    press({});
+    s.voice.broadcast = "live";
+    press({});
+    s.voice.broadcast = "off";
+    press({});
+    assert(requests.empty());
+    assert(press(back) == screens::GoLiveSetup::Action::back);
+    guide.enter(s);
+    press({});
+    assert(requests.size() == 1 && requests.back().kind == Kind::remoteplay_enable);
+    requests.clear();
+    d.remote_play = "on";
+    press({}); // switch users
+    d.in_front = true;
     d.remote_play = "";
+    press(cross);
+    press(cross);
+    assert(requests.empty());
+    d.remote_play = "off";
+    press({});
+    assert(requests.size() == 1 && requests.back().kind == Kind::remoteplay_enable);
+    requests.clear();
+    d.remote_play = "on";
     press(cross); // remote play -> pair
     assert(requests.empty());
     s.voice.broadcast = "starting";

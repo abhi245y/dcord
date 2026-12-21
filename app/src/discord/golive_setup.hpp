@@ -44,7 +44,7 @@ inline SetupPage setup_page(const Snapshot &s)
     if (!d.exists) return similar_user(v).empty() ? P::create : P::wrong_name;
     if (!d.activated) return d.in_front ? P::return_to_activate : P::activate;
     if (d.restart_needed) return P::restart;
-    if (d.remote_play == "off") return P::remote_play;
+    if (d.remote_play != "on") return P::remote_play;
     // Saving a dummy pairing also selects it. A legacy, unselected pairing can be paired again.
     if (d.paired && !d.id.empty() && v.rp_use == d.id)
         return d.in_front ? P::switch_back : P::ready;

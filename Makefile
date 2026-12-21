@@ -549,7 +549,7 @@ $(HOST_BUILD)/client-num-test: tests/client_num.cpp app/src/discord/client.cpp a
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $<
 
-$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp app/src/discord/login_error.hpp app/src/discord/health.cpp app/src/discord/health.hpp app/src/discord/json_log.hpp
+$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp app/src/discord/login_error.hpp app/src/discord/health.cpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/golive_setup.hpp
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Wno-unknown-pragmas -Wno-missing-field-initializers \
@@ -723,7 +723,7 @@ $(HOST_BUILD)/core-key-path-test: tests/core_key_path.c src/core_key.c src/core_
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g -Isrc -o $@ $< -lpthread $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/rp-activate-test: tests/rp_activate.c src/rp_activate.c src/rp_activate.h src/console_user.c src/console_user.h src/console_user_test.h src/log.h
+$(HOST_BUILD)/rp-activate-test: tests/rp_activate.c src/rp_activate.c src/rp_activate.h src/rp_pair.h src/console_user.c src/console_user.h src/console_user_test.h src/log.h
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=c11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -Isrc -o $@ $(filter %.c,$^) -lpthread $(HOST_LDFLAGS)
 
