@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace discord
@@ -39,6 +40,7 @@ struct Request
         voice_decline,// stop ringing us in channel_id
         voice_leave,  // leave whatever we are in
         voice_set,    // self mute and deafen: mute, deaf
+        voice_person, // local playback: user_id, value (0..200 percent), mute
         voice_output, // the call's audio while the app is on screen: tv, or the USB controller
         voice_broadcast, // Go Live on or off: on
         set_pref,     // a console-side setting (Prefs): content = its key, value
@@ -59,9 +61,9 @@ struct Request
     std::string reply_to; // message id this answers, or empty
     std::string message_id;
     std::string emoji;    // a Unicode emoji, for react
-    std::string user_id;  // for open_dm
+    std::string user_id;  // open_dm, voice_person
     std::string nonce;    // set by the client for send: matches the gateway's echo
-    bool mute = false;    // voice_set
+    bool mute = false;    // voice_set, voice_person
     bool deaf = false;    // voice_set
     bool tv = false;      // voice_output
     bool on = false;      // voice_broadcast
@@ -69,7 +71,8 @@ struct Request
     std::string sticker_id;   // send: a sticker instead of text
     std::string sticker_name;
     int sticker_format = 1;
-    int value = 0;        // set_pref
+    int value = 0;        // set_pref, voice_person
+    std::uint64_t person_seq = 0; // voice_person: match a local edit to its reply
 };
 
 } // namespace discord

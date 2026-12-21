@@ -33,6 +33,7 @@
 #include "broadcast.h"
 #endif
 #include "prefs.h"
+#include "voice_people.h"
 #include "voice_proto.h"
 #include "voice.h"
 
@@ -219,10 +220,15 @@ int vau_fifo_pop(vau_fifo *f, int16_t *stereo)
     return 1;
 }
 
-void vau_mix_add(int32_t *acc, const int16_t *stereo)
+void vau_mix_add(int32_t *acc, const int16_t *stereo, int percent)
 {
-    for (int i = 0; i < 2 * VAU_FRAME; i++)
-        acc[i] += stereo[i];
+    if (percent == 100) {
+        for (int i = 0; i < 2 * VAU_FRAME; i++)
+            acc[i] += stereo[i];
+    } else {
+        for (int i = 0; i < 2 * VAU_FRAME; i++)
+            acc[i] += stereo[i] * percent / 100;
+    }
 }
 
 static audio_limiter voice_limiter;
@@ -1578,9 +1584,12 @@ static void play(void)
     int any = 0;
     for (int i = 0; i < MAX_PEERS; i++)
         if (peers[i].used && vau_fifo_pop(&peers[i].fifo, f)) {
-            vau_mix_add(acc, f);
-            any = 1;
+            any = 1; // Even an all-muted tick must send silence.
+            voice_person person = voice_people_get(peers[i].user);
+            if (!person.muted)
+                vau_mix_add(acc, f, person.volume);
         }
+    // Peak magnitude before / 5: 99 speakers * 32768 * 2 * 10 = 64,880,640 (fits int32_t).
     const int volume = prefs_get("call_volume"); // 5 = as received
     if (any && volume != 5)
         for (int i = 0; i < 2 * VAU_FRAME; i++)

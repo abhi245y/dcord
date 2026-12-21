@@ -348,6 +348,13 @@ struct Voice
     }
 };
 
+// Local playback, independent of the other person's own microphone.
+struct PersonAudio
+{
+    int volume = 100;
+    bool muted = false;
+};
+
 // Someone in a voice channel (or a DM call).
 struct VoiceSeat
 {
@@ -602,6 +609,10 @@ struct Snapshot
         std::uint64_t voice_seq = 0;
     } bt_connect;
     std::uint64_t voice_seq = 0;
+    std::map<std::string, PersonAudio> people; // saved overrides by Discord user id
+    std::uint64_t person_reply = 0;  // last completed voice_person, including failures
+    std::uint64_t person_failed = 0; // keep failures visible across later replies
+    std::string person_failed_id;
     bool overlay_relay = false;
     struct RelayPick
     {

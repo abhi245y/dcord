@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../src/prefs.h"
+#include "../src/voice_people.h"
 #include "../src/controller_voice.h"
 #include <assert.h>
 #include <errno.h>
@@ -49,9 +50,50 @@ void prefs_test_save_hook(void)
 
 static void *slow_save_writer(void *arg)
 {
-    (void)arg;
-    assert(prefs_set("call_volume", 6) == 0);
+    if (arg)
+        assert(voice_people_set("42", 75, 1, NULL) == 0);
+    else
+        assert(prefs_set("call_volume", 6) == 0);
     return NULL;
+}
+
+static void people_prefs(const char *directory)
+{
+    char path[256], tmp[256];
+    snprintf(path, sizeof path, "%s/people-00000001", directory);
+    snprintf(tmp, sizeof tmp, "%s/people-00000001.tmp", directory);
+    struct stat st;
+    assert(!stat(path, &st) && (st.st_mode & 0777) == 0600);
+    prefs_load(directory, 2);
+    voice_person p = voice_people_get("42");
+    assert(p.volume == 100 && !p.muted);
+    prefs_load(directory, 1);
+    p = voice_people_get("42");
+    assert(p.volume == 75 && p.muted);
+    assert(symlink(path, tmp) == 0);
+    assert(voice_people_set("42", 0, 0, NULL) == -2);
+    assert(voice_people_get("42").volume == 75);
+    prefs_load(directory, 1);
+    assert(voice_people_get("42").volume == 75);
+    prefs_load(directory, -1);
+    assert(!voice_people_get("42").muted && voice_people_set("42", 0, 1, NULL) == -2);
+
+    FILE *f = fopen(path, "w");
+    assert(f);
+    fputs("1 -1 1\n2 201 0\n3 33 2\n4 10\n5 80 1 junk\n6x 40 0\n"
+          "123456789012345678901 50 0\n7 1.5 1\n8 100 0\n9 10 0\n9 100 0\n", f);
+    fputs("10 10 1", f);fputc(0, f);fputs("junk\n", f);
+    fprintf(f, "%0300d 11 1\n12345678901234567890 200 1", 1);
+    assert(!fclose(f));
+    prefs_load(directory, 1);
+    cJSON *people = voice_people_json();
+    assert(cJSON_IsObject(people) && cJSON_GetArraySize(people) == 1);
+    cJSON_Delete(people);
+    p = voice_people_get("12345678901234567890");
+    assert(p.volume == 200 && p.muted);
+    assert(voice_people_set("12345678901234567890", 100, 0, NULL) == 0);
+    assert(!stat(path, &st) && !st.st_size);
+    assert(!unlink(path));
 }
 
 int main(void)
@@ -270,8 +312,8 @@ int main(void)
         assert(prefs_get("call_volume") == 3);
         assert(unlink(large) == 0);
     }
-    // R1-9: prefs_get must not block while prefs_set is doing disk I/O.
-    {
+    // Neither playback lookup waits for a writer doing disk I/O.
+    for (int person = 1; person >= 0; person--) {
         prefs_load(directory, 1);
         assert(prefs_get("call_volume") == 7);
         pthread_mutex_lock(&hook_mu);
@@ -280,13 +322,14 @@ int main(void)
         hook_release = 0;
         pthread_mutex_unlock(&hook_mu);
         pthread_t w;
-        assert(pthread_create(&w, NULL, slow_save_writer, NULL) == 0);
+        assert(pthread_create(&w, NULL, slow_save_writer, person ? directory : NULL) == 0);
         pthread_mutex_lock(&hook_mu);
         while (!hook_entered)
             pthread_cond_wait(&hook_cv, &hook_mu);
         pthread_mutex_unlock(&hook_mu);
         alarm(2);
         assert(prefs_get("call_volume") == 7);
+        assert(voice_people_get("42").volume == 100);
         alarm(0);
         pthread_mutex_lock(&hook_mu);
         hook_release = 1;
@@ -294,7 +337,10 @@ int main(void)
         pthread_cond_broadcast(&hook_cv);
         pthread_mutex_unlock(&hook_mu);
         assert(pthread_join(w, NULL) == 0);
-        assert(prefs_get("call_volume") == 6);
+        if (person)
+            people_prefs(directory);
+        else
+            assert(prefs_get("call_volume") == 6);
     }
     // A directory sync failure after rename must not reject published settings.
     {

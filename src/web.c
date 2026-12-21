@@ -33,6 +33,7 @@
 #include "update.h"
 #include "voice.h"
 #include "voice_audio.h"
+#include "voice_people.h"
 #include "controller_voice.h"
 #include "broadcast.h"
 #include "prefs.h"
@@ -490,16 +491,6 @@ static void refuse(int c, const char *status, const char *why)
     reply(c, status, "text/plain", why, strlen(why));
 }
 
-// The routes need a signed-in account: 409 until READY.
-static int signed_in(int c)
-{
-    char me[32];
-    if (chat_me_id(me, sizeof me))
-        return 1;
-    refuse(c, "409 Conflict", "Sign in first.");
-    return 0;
-}
-
 // The body's "channel" (a snowflake), or NULL after a 400.
 static const char *body_channel(int c, cJSON *in)
 {
@@ -630,6 +621,36 @@ static void api_voice_set(int c, const char *body)
         reply_ok(c);
     else
         refuse(c, "409 Conflict", "Not in a call.");
+}
+
+// Local playback only. Preserve whichever field the caller omitted.
+static void api_voice_person(int c, const char *body, const char *me)
+{
+    cJSON *in = cJSON_ParseWithOpts(body, NULL, 1);
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(in, "user"));
+    cJSON *v = cJSON_GetObjectItemCaseSensitive(in, "volume");
+    cJSON *m = cJSON_GetObjectItemCaseSensitive(in, "muted");
+    voice_person person;
+    int rc = -1;
+    // Reject duplicate/unknown keys and embedded NULs (cJSON strings end at the first NUL).
+    if (id && strcmp(id + strspn(id, "0"), me + strspn(me, "0")) && (v || m) &&
+        cJSON_GetArraySize(in) == 1 + !!v + !!m && !strstr(body, "\\u0000") &&
+        (!v || (cJSON_IsNumber(v) && v->valuedouble == v->valueint && v->valueint >= 0)) &&
+        (!m || cJSON_IsBool(m)))
+        rc = voice_people_set(id, v ? v->valueint : -1, m ? cJSON_IsTrue(m) : -1, &person);
+    if (rc == 0) {
+        char json[96];
+        int n = snprintf(json, sizeof json, "{\"user\":\"%s\",\"volume\":%d,\"muted\":%s}",
+                         id, person.volume, person.muted ? "true" : "false");
+        voice_refuse("");
+        reply(c, "200 OK", "application/json", json, (size_t)n);
+    } else if (rc == -3)
+        refuse(c, "507 Insufficient Storage", "Already saved settings for 256 people.");
+    else if (rc == -2)
+        refuse(c, "503 Service Unavailable", "Could not save this person's voice settings.");
+    else
+        refuse(c, "400 Bad Request", "Expected another user and volume (0-200) or muted (true/false).");
+    cJSON_Delete(in);
 }
 
 // Where the call's audio is while the app is on screen: {"tv": true} the app (TV and the
@@ -963,6 +984,12 @@ static char *voice_json(void)
     snprintf(id, sizeof id, "%08x", (unsigned)dummy_id);
     cJSON_AddStringToObject(dummy, "id", dummy_exists ? id : "");
     cJSON_AddItemToObject(o, "prefs", prefs_json());
+    cJSON *people = voice_people_json();
+    if (!people || !cJSON_AddItemToObject(o, "people", people)) {
+        cJSON_Delete(people);
+        cJSON_Delete(o);
+        return NULL;
+    }
     cJSON_AddBoolToObject(o, "prefs_loaded", loaded);
     cJSON_AddItemToObject(o, "bt", hs_state_json());
     cJSON *usb = cJSON_AddArrayToObject(o, "usb_devices");
@@ -1337,8 +1364,13 @@ static void handle(int c, int local)
         else
             reply_ok(c);
         cJSON_Delete(json);
-    } else if (post && strncmp(path, "/api/voice/", 11) == 0 && signed_in(c)) {
-        if (strcmp(path, "/api/voice/join") == 0)
+    } else if (post && strncmp(path, "/api/voice/", 11) == 0) {
+        char me[32];
+        if (!chat_me_id(me, sizeof me))
+            refuse(c, "409 Conflict", "Sign in first.");
+        else if (strcmp(path, "/api/voice/person") == 0)
+            api_voice_person(c, body, me);
+        else if (strcmp(path, "/api/voice/join") == 0)
             api_voice_join(c, body);
         else if (strcmp(path, "/api/voice/call") == 0 || strcmp(path, "/api/voice/answer") == 0)
             api_voice_call(c, body);

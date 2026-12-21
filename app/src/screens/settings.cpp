@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 
 #include "core/save_file.hpp"
@@ -574,6 +575,8 @@ void section_icon(DrawList &list, int section, float cx, float cy, Color c)
     }
 }
 
+} // namespace
+
 void toggle(DrawList &list, float right, float cy, bool on)
 {
     const Rect r{right - 76.0f, cy - 20.0f, 76.0f, 40.0f};
@@ -581,18 +584,16 @@ void toggle(DrawList &list, float right, float cy, bool on)
     list.circle(on ? r.x + r.w - 20.0f : r.x + 20.0f, cy, 15.0f, Color::rgb(0xffffff));
 }
 
-void slider(DrawList &list, const Ink &ink, float right, float cy, int level, int percent)
+void slider(DrawList &list, const Ink &ink, float right, float cy, float level, int percent, int maximum = 10)
 {
-    const float w = 320.0f, x = right - 110.0f - w, t = static_cast<float>(level) / 10.0f;
+    const float w = 320.0f, x = right - 110.0f - w, t = level / maximum;
     list.rounded_rect({x, cy - 4.0f, w, 8.0f}, 4.0f, kRaisedHigh);
     list.rounded_rect({x, cy - 4.0f, std::max(8.0f, w * t), 8.0f}, 4.0f, kCoral);
     list.circle(x + w * t, cy, 13.0f, Color::rgb(0xffffff));
     list.circle(x + w * t, cy, 7.0f, kCoral);
-    ui::text(list, ink.fonts.regular, std::to_string(level * percent) + "%", right, cy + 9.0f, 25.0f, kText,
+    ui::text(list, ink.fonts.regular, std::to_string(std::lround(level * percent)) + "%", right, cy + 9.0f, 25.0f, kText,
              gfx::Align::right);
 }
-
-} // namespace
 
 // The release the build wrote (tools/build.sh version.txt), else param.json's content version.
 static std::string app_version()

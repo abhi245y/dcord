@@ -888,11 +888,24 @@ static void test_audio(void)
     assert(f->count == VAU_FIFO);
     free(f);
     int32_t acc[2 * VAU_FRAME] = {0};
-    vau_mix_add(acc, one);
-    vau_mix_add(acc, one);
-    vau_mix_add(acc, two);
+    vau_mix_add(acc, one, 100);
+    vau_mix_add(acc, one, 100);
+    vau_mix_add(acc, two, 100);
     vau_mix_out(acc, mixed);
     assert(mixed[0] == 1700);
+    memset(acc, 0, sizeof acc);
+    for (int i = 0; i < 2 * VAU_FRAME; i++)
+        one[i] = i % 2 ? INT16_MAX : INT16_MIN;
+    vau_mix_add(acc, one, 100);
+    for (int i = 0; i < 2 * VAU_FRAME; i++)
+        assert(acc[i] == one[i]);
+    vau_mix_add(acc, one, 0);
+    vau_mix_add(acc, one, 50);
+    assert(acc[0] == -49152 && acc[1] == 49150);
+    memset(acc, 0, sizeof acc);
+    for (int i = 0; i < 99; i++)
+        vau_mix_add(acc, one, 200);
+    assert(acc[0] * 10 / 5 == -12976128 && acc[1] * 10 / 5 == 12975732);
     for (int i = 0; i < 2 * VAU_FRAME; i++)
         acc[i] = i % 2 ? 40000 : -40000;
     vau_mix_out(acc, mixed);

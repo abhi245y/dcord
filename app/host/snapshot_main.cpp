@@ -200,6 +200,12 @@ int main(int argc, char **argv)
     int quit_requests = 0;
     const std::function<void(const discord::Request &)> submit = [&snapshot, &quit_requests](const discord::Request &r) {
         if (r.kind == discord::Request::Kind::quit) ++quit_requests;
+        if (r.kind == discord::Request::Kind::voice_person)
+        {
+            snapshot.people[r.user_id] = {r.value, r.mute};
+            snapshot.person_reply = r.person_seq;
+            return;
+        }
         discord::apply_sample(snapshot, r);
     };
 
@@ -637,22 +643,48 @@ int main(int argc, char **argv)
             if (tour.capture() == "01-Dcord-voice-room")
             {
                 const auto before_golive = snapshot;
+                const auto step = [&](hui::Direction nav, std::uint32_t pressed = 0) {
+                    hui::InputFrame input;
+                    input.connected = true;
+                    input.nav = nav;
+                    input.pressed = pressed;
+                    shell.update(input, kDt);
+                };
+                const auto confirm = hui::action_bit(hui::Action::confirm);
+                const auto back = hui::action_bit(hui::Action::back);
+                step(hui::Direction::up);
+                step(hui::Direction::up); // a speaker in the top row
+                render("01-Dcord-voice-faces");
+                step(hui::Direction::none, confirm);
+                step(hui::Direction::left);
+                step(hui::Direction::left);
+                render("01-Dcord-voice-person-80");
+                step(hui::Direction::down);
+                step(hui::Direction::none, confirm);
+                step(hui::Direction::none, back);
+                render("01-Dcord-voice-person-muted");
+                auto &seats = snapshot.seats[snapshot.voice.channel_id];
+                for (const char *name : {"Kai", "Noor", "Leo", "Bea", "Arun", "Max", "Sora"})
+                {
+                    discord::User user;
+                    user.id = user.name = name;
+                    user.art = static_cast<int>(seats.size() % 12);
+                    snapshot.friends.push_back(user);
+                    seats.push_back({user.id});
+                }
+                snapshot.voice.member_count = static_cast<int>(seats.size());
+                for (int i = 0; i < 3; ++i) step(hui::Direction::down);
+                render("01-Dcord-voice-19-scrolled");
+                step(hui::Direction::none, back);
+                snapshot = before_golive;
                 snapshot.voice.backend = "wireless";
                 snapshot.voice.rp_dummy = {};
-                hui::InputFrame input;
-                input.connected = true;
-                input.nav = hui::Direction::right;
-                for (int press = 0; press < 3; ++press) shell.update(input, kDt);
-                input.nav = hui::Direction::none;
+                for (int press = 0; press < 3; ++press) step(hui::Direction::right);
                 snapshot.prefs.golive_method = 1;
-                input.pressed = hui::action_bit(hui::Action::confirm);
-                shell.update(input, kDt);
+                step(hui::Direction::none, confirm);
                 render("01-Dcord-golive-setup");
-                input.pressed = hui::action_bit(hui::Action::back);
-                shell.update(input, kDt);
-                input.pressed = 0;
-                input.nav = hui::Direction::left;
-                for (int press = 0; press < 3; ++press) shell.update(input, kDt);
+                step(hui::Direction::none, back);
+                for (int press = 0; press < 3; ++press) step(hui::Direction::left);
                 snapshot = before_golive;
             }
             if (tour.capture() == "01-Dcord-settings-overlay-dropdown")

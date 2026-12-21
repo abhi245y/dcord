@@ -938,6 +938,15 @@ Message message_from(const json &m, const std::string &me_id)
     return out;
 }
 
+bool person_audio(const json &j, PersonAudio &out)
+{
+    const double volume = num(j, "volume", -1);
+    if (volume < 0 || volume > 200 || std::floor(volume) != volume || !j.contains("muted") || !j["muted"].is_boolean())
+        return false;
+    out = {static_cast<int>(volume), j["muted"].get<bool>()};
+    return true;
+}
+
 VoiceState voice_state_of(const std::string &state)
 {
     if (state == "joining")
@@ -1312,6 +1321,7 @@ static bool account_owned(Request::Kind kind)
     case K::open_channel: case K::load_older: case K::send: case K::react: case K::open_dm:
     case K::prefetch: case K::edit: case K::remove: case K::voice_join: case K::voice_call:
     case K::voice_answer: case K::voice_decline: case K::voice_broadcast: case K::sign_out:
+    case K::voice_person:
         return true;
     default:
         return false; // console-side work (headset, prefs, updates, quit) stays
@@ -1323,6 +1333,15 @@ void Client::submit(const Request &incoming)
     std::lock_guard<std::mutex> lock(mutex_);
     if (account_owned(incoming.kind) && incoming.account != account_)
         return;
+    if (incoming.kind == Request::Kind::voice_person)
+    {
+        if (incoming.user_id.empty() || incoming.user_id == snapshot_.me.id)
+            return;
+        // Append the latest edit at the tail so replies stay in person_seq order across users.
+        std::erase_if(queue_, [&](const Request &r) {
+            return r.kind == incoming.kind && r.account == incoming.account && r.user_id == incoming.user_id;
+        });
+    }
     if (incoming.kind == Request::Kind::remoteplay_activate)
     {
         if (snapshot_.activation == Activation::running)
@@ -2161,6 +2180,14 @@ void Client::poll_voice()
                                                   clamp_num<std::int64_t>(num(u, "since", 0.0), 0),
                                                   flag(u, "dummy", false)});
         }
+        snapshot_.people.clear();
+        if (v.contains("people") && v["people"].is_object())
+            for (const auto &[id, item] : v["people"].items())
+            {
+                PersonAudio audio;
+                if (!id.empty() && id != snapshot_.me.id && person_audio(item, audio))
+                    snapshot_.people.emplace(id, audio);
+            }
         snapshot_.prefs_loaded = flag(v, "prefs_loaded", false);
         if (v.contains("prefs") && v["prefs"].is_object())
         {
@@ -2677,6 +2704,31 @@ void Client::handle(const Request &request)
             hui::sys::log("[CLIENT] %s failed (%d/%d)", request.kind == Request::Kind::edit ? "edit" : "delete",
                           reply.status, discord_status);
         break; // the gateway's MESSAGE_UPDATE / MESSAGE_DELETE changes the list
+    }
+    case Request::Kind::voice_person: {
+        if (request.account != account_) // the chat poll can also switch accounts
+            break;
+        const json body = {{"user", request.user_id}, {"volume", request.value}, {"muted", request.mute}};
+        const Reply reply = http(port_, "POST", "/api/voice/person", body.dump());
+        const json result = json::parse(reply.body, nullptr, false);
+        PersonAudio audio;
+        std::lock_guard<std::mutex> lock(mutex_);
+        snapshot_.person_reply = request.person_seq;
+        if (reply.status == 200 && text(result, "user") == request.user_id && person_audio(result, audio))
+        {
+            if (audio.volume == 100 && !audio.muted)
+                snapshot_.people.erase(request.user_id);
+            else
+                snapshot_.people[request.user_id] = audio;
+        }
+        else
+        {
+            snapshot_.person_failed = request.person_seq;
+            snapshot_.person_failed_id = request.user_id;
+            last_voice_ms_ = 0; // refresh the saved value even if just the reply was lost
+        }
+        publish();
+        break;
     }
     case Request::Kind::voice_join:
     case Request::Kind::voice_call:

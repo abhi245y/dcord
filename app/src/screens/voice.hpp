@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
 #include "discord/request.hpp"
 #include "screens/draw.hpp"
+#include "ui/components/toast.hpp"
 
 namespace discord
 {
@@ -47,6 +49,25 @@ class VoiceRoom
     const Ink &ink_;
     std::string channel_;
     int focus_ = 0; // index into the controls: Mute, Deafen, Audio, Go Live, Leave
+    struct FaceFocus
+    {
+        std::string id;
+        int at = 0, first_row = 0;
+        bool active = false;
+        int panel = -1; // -1 closed, 0 volume, 1 mute
+    } face_;
+    struct Edit
+    {
+        discord::PersonAudio audio;
+        std::uint64_t seq;
+    };
+    std::map<std::string, Edit> edits_;
+    std::uint64_t person_seq_ = 0;
+    unsigned account_ = 0;
+    hui::ui::ToastStack toasts_;
+    discord::PersonAudio playback(const discord::Snapshot &s, const std::string &id) const;
+    bool update_faces(const discord::Snapshot &s, const hui::InputFrame &input, hui::ui::Feedback &feedback,
+                      std::vector<discord::Request> &requests);
     bool need_pair_ = false;     // the note: Go Live is not paired yet
     bool need_replug_ = false;   // the question: the controller should be replugged first
     bool open_setup_ = false;
