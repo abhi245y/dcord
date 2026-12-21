@@ -9,6 +9,10 @@
 
 #define CONSOLE_DUMMY_NAME "dcord-live-dummy"
 
+// Activation only. Check all registered names afresh, without changing the cache.
+// Returns the unique dummy uid, 0 if absent, or -1 if the result is uncertain.
+int32_t console_registered_dummy(void);
+
 // Sample UserService on the user watcher only; readers below never perform IPC.
 void console_user_poll(void);
 // Atomically read the cached effective user and identity generation.

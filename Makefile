@@ -35,7 +35,7 @@ OPUS_INCLUDES := -I$(OPUS)/include -I$(OPUS)/celt -I$(OPUS)/silk -I$(OPUS)/silk/
 
 DS5 := tools/ds5-usb-bridge
 APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
-	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
+	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
 # Go Live (console only): a loopback Remote Play session (vendored chiaki-ng,
 # third_party/README.md) and the DualSense USB runtime from tools/ds5-usb-bridge.
 CHIAKI := third_party/chiaki-ng
@@ -188,7 +188,7 @@ build/ca_bundle.c: $(CA_PEM) tools/embed.py
 build/dcord.elf: $(PS5_OBJ) $(FFMPEG_LINK) build/ffmpeg_config.h
 	@echo "  LD    $@"
 	@PS5_PAYLOAD_SDK=$(abspath $(SDK)) $(PS5_CXX) -nostdlib++ -o $@ $(PS5_OBJ) $(PS5_DAVE_LINK) $(FFMPEG_LINK) -lc++ -lc++abi -lunwind \
-		-lkernel_sys -lpthread -lSceSystemService -lSceUserService -lSceAudioOut
+		-lkernel_sys -lpthread -lSceSystemService -lSceUserService -lSceRegMgr -lSceAudioOut
 
 build/ps5/%.o: %.c
 	@mkdir -p $(@D)
@@ -210,7 +210,7 @@ $(HOST_BUILD)/%.o: %.c
 	@mkdir -p $(@D)
 	@$(HOST_CC) $(if $(filter .deps/%,$<),-w) $(HOST_CFLAGS) $(if $(filter src/% tests/%,$<),-Werror) -MMD -MP -c $< -o $@
 
-test: $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BUILD)/app-path-test $(HOST_BUILD)/login-error-test $(HOST_BUILD)/health-model-test $(HOST_BUILD)/tls-resolver-test $(HOST_BUILD)/bt-radio-test $(HOST_BUILD)/bt-storage-test $(HOST_BUILD)/aacp-decoder-test $(HOST_BUILD)/bt-session-test $(HOST_BUILD)/overlay-launch-test $(HOST_BUILD)/app-mic-owner-test $(HOST_BUILD)/sce-module-test $(HOST_BUILD)/mic-owner-test $(HOST_BUILD)/relay-mic-test $(HOST_BUILD)/png-decode-test $(HOST_BUILD)/sdp-server-test $(HOST_BUILD)/data-logs-test $(HOST_BUILD)/aacp-control-test $(HOST_BUILD)/selftest $(HOST_BUILD)/overlay-account-test $(HOST_BUILD)/controller-holds-test \
+test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BUILD)/app-path-test $(HOST_BUILD)/login-error-test $(HOST_BUILD)/health-model-test $(HOST_BUILD)/tls-resolver-test $(HOST_BUILD)/bt-radio-test $(HOST_BUILD)/bt-storage-test $(HOST_BUILD)/aacp-decoder-test $(HOST_BUILD)/bt-session-test $(HOST_BUILD)/overlay-launch-test $(HOST_BUILD)/app-mic-owner-test $(HOST_BUILD)/sce-module-test $(HOST_BUILD)/mic-owner-test $(HOST_BUILD)/relay-mic-test $(HOST_BUILD)/png-decode-test $(HOST_BUILD)/sdp-server-test $(HOST_BUILD)/data-logs-test $(HOST_BUILD)/aacp-control-test $(HOST_BUILD)/selftest $(HOST_BUILD)/overlay-account-test $(HOST_BUILD)/controller-holds-test \
 		$(HOST_BUILD)/browser-storage-test $(HOST_BUILD)/web-lan-test $(HOST_BUILD)/health-test $(HOST_BUILD)/remote-auth-test $(HOST_BUILD)/client-read-state-test $(HOST_BUILD)/client-core-connection-test $(HOST_BUILD)/client-num-test $(HOST_BUILD)/gif-frames-test \
 		$(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/bt-bounds-test $(HOST_BUILD)/crash-hook-test $(HOST_BUILD)/release-test $(HOST_BUILD)/usb-headset-rescue-test $(HOST_BUILD)/client-core-launch-test $(HOST_BUILD)/app-overlay-prompt-test \
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
@@ -218,6 +218,7 @@ test: $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BU
 		$(HOST_BUILD)/web-test $(HOST_BUILD)/ws-http-test $(HOST_BUILD)/gateway-test $(HOST_BUILD)/update-test $(HOST_DAVE_TEST) $(HOST_BUILD)/golive-opus-test $(HOST_BUILD)/game-audio-test $(HOST_BUILD)/game-audio-tsan-test \
 		$(HOST_BUILD)/encoder-check-test $(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/capture-layouts-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test capture-test controller-audio-test
 	./$(HOST_BUILD)/console-user-test
+	./$(HOST_BUILD)/rp-activate-test
 	./$(HOST_BUILD)/pad-user-test
 	./$(HOST_BUILD)/tls-resolver-test
 	./$(HOST_BUILD)/controller-holds-test
@@ -712,6 +713,10 @@ $(HOST_BUILD)/login-error-test: tests/login_error.cpp app/src/discord/login_erro
 $(HOST_BUILD)/core-key-path-test: tests/core_key_path.c src/core_key.c src/core_key.h src/app_path.h
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g -Isrc -o $@ $< -lpthread $(HOST_LDFLAGS)
+
+$(HOST_BUILD)/rp-activate-test: tests/rp_activate.c src/rp_activate.c src/rp_activate.h src/console_user.c src/console_user.h src/console_user_test.h src/log.h
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_SAN_FLAGS) -std=c11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -Isrc -o $@ $(filter %.c,$^) -lpthread $(HOST_LDFLAGS)
 
 $(HOST_BUILD)/console-user-test: tests/console_user.c src/console_user.c src/console_user.h src/console_user_test.h
 	@mkdir -p $(@D)

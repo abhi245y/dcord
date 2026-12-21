@@ -170,6 +170,29 @@ void console_user_test_calls(unsigned *raw, unsigned *names)
 }
 #endif
 
+static int32_t registered_dummy(void)
+{
+    int32_t ids[USER_LIMIT], uid = 0;
+    if (!user_list(ids)) return -1;
+    for (int i = 0; i < USER_LIMIT; ++i) {
+        if (ids[i] == -1 || ids[i] == 0) continue;
+        char name[NAME_LIMIT];
+        if (!user_name(ids[i], name, sizeof name)) return -1;
+        if (strcmp(name, CONSOLE_DUMMY_NAME)) continue;
+        if (uid || ids[i] < 0) return -1;
+        uid = ids[i];
+    }
+    return uid;
+}
+
+int32_t console_registered_dummy(void)
+{
+    pthread_mutex_lock(&poll_lock);
+    int32_t uid = registered_dummy();
+    pthread_mutex_unlock(&poll_lock);
+    return uid;
+}
+
 // Poll-only classification cache. Failed names remain unclassified, but cannot keep
 // a previous real user's identity alive after a new raw user has been observed.
 static int classify(int32_t uid, int retry)
