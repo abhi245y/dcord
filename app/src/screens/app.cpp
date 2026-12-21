@@ -849,7 +849,7 @@ class DiscordApp final : public app::Concept
         frame.scene.push_opacity(std::clamp(fade_.value, 0.0f, 1.0f));
         const bool reconnecting = context_.snapshot.connection == discord::Connection::reconnecting;
         if (route_ == Route::system_check)
-            system_check_.draw(system_health(), frame.scene, manual_system_);
+            system_check_.draw(system_health(), frame.scene, manual_system_, setup_offered());
         else if (context_.snapshot.connection == discord::Connection::signing_in)
             draw_sign_in(frame.scene, ink_, context_.snapshot, time_);
         else if (context_.snapshot.connection != discord::Connection::ready && !reconnecting)
@@ -1049,13 +1049,15 @@ class DiscordApp final : public app::Concept
     void update_system_check(const discord::Health &health, const hui::InputFrame &input,
                              float dt, app::Feedback &feedback)
     {
-        const auto action = system_check_.update(health, input, dt, feedback);
+        const auto action = system_check_.update(health, input, dt, feedback, setup_offered());
         if (action == SystemCheck::Action::recheck)
         {
             discord::Request request;
             request.kind = discord::Request::Kind::recheck_health;
             submit(request);
         }
+        else if (action == SystemCheck::Action::setup)
+            open_setup(); // over this screen; Back returns here
         else if (action == SystemCheck::Action::proceed)
         {
             if (!manual_system_)
@@ -1101,6 +1103,12 @@ class DiscordApp final : public app::Concept
         if (!valid(settings_from_))
             settings_from_ = Route::home;
         return valid(system_from_) ? system_from_ : Route::home;
+    }
+
+    bool setup_offered() const
+    {
+        const auto &s = context_.snapshot;
+        return !discord::golive_health(s).empty() && !discord::golive_problem(s).empty();
     }
 
     discord::Health system_health() const

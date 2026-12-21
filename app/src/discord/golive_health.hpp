@@ -17,18 +17,11 @@ inline bool golive_remote_play_ready(const Snapshot &s)
            !d.id.empty() && s.voice.rp_use == d.id;
 }
 
-inline std::string golive_next_step(const Snapshot &s)
-{
-    if (!golive_remote_play_wanted(s) || golive_remote_play_ready(s)) return {};
-    return "Open Settings > Go Live > Set up Remote Play.";
-}
-
 inline std::string golive_problem(const Snapshot &s)
 {
-    const auto step = golive_next_step(s);
-    if (step.empty()) return {};
-    return (s.prefs.golive_method == 1 ? "Remote Play isn't set up. "
-                                     : "Go Live can't use this PS5's encoder. ") + step;
+    if (!golive_remote_play_wanted(s) || golive_remote_play_ready(s)) return {};
+    return s.prefs.golive_method == 1 ? "Go Live needs Remote Play, which isn't set up."
+                                      : "Go Live can't use this PS5's encoder. Set up Remote Play instead.";
 }
 
 inline std::vector<HealthCheck> golive_health(const Snapshot &s)

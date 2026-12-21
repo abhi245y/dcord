@@ -27,6 +27,7 @@
 #include "manifest.hpp"
 #include "ui/fonts.hpp"
 
+#include <cstring>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GL/glcorearb.h>
@@ -407,9 +408,10 @@ int main(int argc, char **argv)
         snapshot.voice.encoder_present = true;
         hui::InputFrame to_end = idle;
         to_end.nav = hui::Direction::down;
-        for (const char *encoder : {"", "testing", "stuck"})
+        for (const char *encoder : {"", "testing", "stuck", "failed"})
         {
             snapshot.voice.encoder = encoder;
+            snapshot.voice.encoder_failed = !std::strcmp(encoder, "failed");
             for (int press = 0; press < 12; ++press)
                 shell.update(to_end, kDt);
             settle();

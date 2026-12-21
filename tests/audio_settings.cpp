@@ -185,10 +185,11 @@ int main()
                     assert(rows[0].id == "golive" && rows[0].fix.empty());
                     const bool warn = wanted && !ready;
                     assert(rows[0].status == (warn ? discord::HealthStatus::warn : discord::HealthStatus::ok));
-                    const std::string prefix = method == 1 ? "Remote Play isn't set up. "
-                                                          : "Go Live can't use this PS5's encoder. ";
+                    const std::string problem = method == 1
+                        ? "Go Live needs Remote Play, which isn't set up."
+                        : "Go Live can't use this PS5's encoder. Set up Remote Play instead.";
                     const bool automatic = method == 0 && s.voice.encoder == "failed" && ready;
-                    assert(rows[0].detail == (warn ? prefix + "Open Settings > Go Live > Set up Remote Play." : automatic ?
+                    assert(rows[0].detail == (warn ? problem : automatic ?
                         "Go Live uses Remote Play because the encoder didn't work. Check again to retest." : ""));
                 }
         s.prefs.golive_method = 0;
@@ -207,7 +208,7 @@ int main()
         s.prefs.golive_method = 1;
         s.voice.rp_dummy = {};
         const auto needs_setup = [&] {
-            assert(discord::golive_next_step(s) == "Open Settings > Go Live > Set up Remote Play.");
+            assert(!discord::golive_problem(s).empty());
         };
         needs_setup();
         auto &dummy = s.voice.rp_dummy;
@@ -216,7 +217,7 @@ int main()
         s.voice.rp_use = "00000100";
         needs_setup();
         s.voice.rp_use = dummy.id;
-        assert(discord::golive_next_step(s).empty());
+        assert(discord::golive_problem(s).empty());
         dummy.remote_play = "off";
         needs_setup();
         dummy.remote_play.clear();
@@ -228,7 +229,7 @@ int main()
         s.prefs.golive_method = 0;
         s.voice.encoder.clear();
         s.voice.encoder_failed = false;
-        assert(discord::golive_next_step(s).empty());
+        assert(discord::golive_problem(s).empty());
     }
     // These rows use only known startup/routes; settle time belongs to Shell.
     {
