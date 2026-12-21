@@ -2230,6 +2230,8 @@ void Client::poll_voice()
             prefs.overlay_open = clamp_num(num(p, "overlay_open", 0.0), 0, 0, 1);
             prefs.overlay_combo = clamp_num(num(p, "overlay_combo", 0.0), 0, 0, 1048575); // 20 bits: Touchpad is 0x40000
             prefs.overlay_hold = clamp_num(num(p, "overlay_hold", 3.0), 3, 0, 12);
+            prefs.overlay_card_style = clamp_num(num(p, "overlay_card_style", 0.0), 0, 0, 2);
+            prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
         }
         snapshot_.overlay_state =
             v.contains("overlay") && v["overlay"].is_object() ? text(v["overlay"], "state") : std::string();

@@ -120,6 +120,8 @@ constexpr const char *kUsbHelp[] = {"Uses devices the PS5 can't.", "Takes PS5-su
 constexpr const char *kCallGameAudio[] = {"Off", "Lowered while talking", "Full"};
 // Prefs::overlay_glance.
 constexpr const char *kGlance[] = {"Off", "While someone talks", "Always"};
+constexpr const char *kCardStyle[] = {"Full", "Compact", "Avatar only"};
+constexpr const char *kCardOpacity[] = {"100%", "75%", "50%", "25%", "None"};
 constexpr const char *kCorners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
 constexpr const char *kHold[] = {"0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.7 s", "0.8 s", "0.9 s",
                                  "1.0 s", "1.1 s", "1.2 s", "1.3 s", "1.4 s", "1.5 s"};
@@ -334,6 +336,8 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             on, open,
             choice_row("Button hold time", "", "overlay_hold", kHold, s.prefs.overlay_hold),
             choice_row("Speaker card", "", "overlay_glance", kGlance, s.prefs.overlay_glance),
+            choice_row("Card style", "", "overlay_card_style", kCardStyle, s.prefs.overlay_card_style),
+            choice_row("Background opacity", "", "overlay_card_opacity", kCardOpacity, s.prefs.overlay_card_opacity),
             choice_row("Speaker card position", "", "overlay_card_corner", kCorners, s.prefs.overlay_card_corner),
             choice_row("Live badge position", "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
             toggle_row("Load when Dcord starts", "", "overlay_load_on_start", s.prefs.overlay_load_on_start),

@@ -142,6 +142,10 @@ int main(void)
     assert(prefs_set("overlay_open", -1) == -1 && prefs_set("overlay_open", 2) == -1);
     assert(prefs_set("overlay_combo", -1) == -1 && prefs_set("overlay_combo", 1048576) == -1);
     assert(prefs_set("overlay_open", 1) == 0 && prefs_set("overlay_combo", 65535) == 0);
+    assert(prefs_get("overlay_card_style") == 0 && prefs_get("overlay_card_opacity") == 0);
+    assert(prefs_set("overlay_card_style", -1) == -1 && prefs_set("overlay_card_style", 3) == -1);
+    assert(prefs_set("overlay_card_opacity", -1) == -1 && prefs_set("overlay_card_opacity", 5) == -1);
+    assert(prefs_set("overlay_card_style", 2) == 0 && prefs_set("overlay_card_opacity", 4) == 0);
     assert(!cv_usb_audio_enabled() && prefs_get("overlay") == 1);
     assert(prefs_get("golive_h265") == 0);
     assert(prefs_set("golive_h265", -1) == -1 && prefs_set("golive_h265", 2) == -1);
@@ -157,6 +161,7 @@ int main(void)
         assert(f && fputs("overlay_autoload 0\noverlay_hold 5\n", f) >= 0 && fclose(f) == 0);
         prefs_load(old_dir, 2);
         assert(prefs_get("overlay_load_on_start") == 1 && prefs_get("overlay_hold") == 5);
+        assert(prefs_get("overlay_card_style") == 0 && prefs_get("overlay_card_opacity") == 0);
         assert(prefs_set("overlay_load_on_start", 0) == 0);
         prefs_load(old_dir, 2);
         assert(prefs_get("overlay_load_on_start") == 0); // turning it off sticks
@@ -222,6 +227,8 @@ int main(void)
     cJSON *json = prefs_json();
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_open")) == 1);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_combo")) == 65535);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_card_style")) == 2);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_card_opacity")) == 4);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "headset_volume")) == 3);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "controller_audio")) == 0);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "speaker")) == 3);

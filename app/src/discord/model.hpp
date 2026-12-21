@@ -454,6 +454,8 @@ struct Prefs
     int overlay_combo = 0;     // ShellUI GamePadButtons mask
     int overlay_hold = 3;      // opening gesture: 0.3 s + this many tenths
     bool overlay_load_on_start = true; // not loaded when Discord starts: reload the home screen by itself
+    int overlay_card_style = 0;   // Full, Compact, Avatar only
+    int overlay_card_opacity = 0; // 100%, 75%, 50%, 25%, None
 
     void set(const std::string &key, int value) // a set_pref request, applied here
     {
@@ -531,6 +533,10 @@ struct Prefs
             overlay_hold = value;
         else if (key == "overlay_load_on_start")
             overlay_load_on_start = value != 0;
+        else if (key == "overlay_card_style")
+            overlay_card_style = value;
+        else if (key == "overlay_card_opacity")
+            overlay_card_opacity = value;
     }
 };
 

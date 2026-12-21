@@ -182,7 +182,7 @@ int main(){
         FILE* f=std::fopen(path,"wb");assert(f);std::fputs("sentinel",f);assert(std::fclose(f)==0);};
     reset();
     assert(build(b));
-    assert(used==217&&used<=224);
+    assert(used==220&&used<=224);
     for(int i=0;i<used;i++)assert(!widgets[i].visible); // nothing before the core says anything
 
     // In a call, only talkers appear: no call title, self row, header or hints.
@@ -193,11 +193,56 @@ int main(){
     assert(w(card)->r.h==148&&ends(w(card)->path,"glance_2.png")&&w(talk_ring[0])->r.y==34+16);
     assert(!w(talk_avatar[2])->visible&&!w(dock)->visible);
 
+    // Switch styles in place. Only the plate fades, and only Full has bars.
+    auto appearance=[&](int style,int opacity){
+        char line[200];
+        std::snprintf(line,sizeof line,"3|c|o|1||0|Raid Night|||0.5.5.2.0.3.1.1.1.0.0.1.3.10.0.0.%d.%d|0~~|"
+                      "11~~Mira~t,12~~Kenji~-,13~~Ana~m,14~~Theo~-",style,opacity);
+        on_text(line,b);
+    };
+    for(int style=0;style<3;style++){
+        const int width[]={315,240,72},height[]={208,172,184},step[]={60,52,56};
+        const int centre[]={44,34,36},ring_x[]={24,12,10},diameter[]={56,46,52};
+        const char* bg[]={"glance_3.png","glance_c_3.png","glance_a_3.png"};
+        const int x=1920-31-width[style],y=1080-34-height[style],d=diameter[style];
+        for(int opacity=0;opacity<=4;opacity++){
+            appearance(style,opacity);
+            assert(w(card)->visible==(opacity!=4)&&ends(w(card)->path,bg[style]));
+            assert(w(card)->r.x==x&&w(card)->r.y==y&&w(card)->r.w==width[style]&&w(card)->r.h==height[style]);
+            if(opacity!=4)assert(w(card)->tint.a==1-0.25f*opacity&&w(card)->tint.r==1&&w(card)->tint.g==1&&w(card)->tint.b==1);
+            for(int i=0;i<3;i++){
+                const int c=y+centre[style]+step[style]*i;
+                auto *av=w(talk_avatar[i]),*ring=w(talk_ring[i]),*name=w(talk_name[i]),*shadow=w(talk_shadow[i]);
+                assert(av->visible&&av->r.x==x+ring_x[style]+3&&av->r.y==c-d/2+3&&av->r.w==d-6&&av->r.h==d-6);
+                assert(ring->visible==(i==0)&&ring->r.x==x+ring_x[style]&&ring->r.y==c-d/2&&ring->r.w==d&&ring->r.h==d);
+                assert(ends(ring->path,"ring_small.png")&&w(talk_bars[i])->visible==(style==0&&i==0));
+                if(style==0){
+                    const auto* bars=w(talk_bars[i]);
+                    assert(ends(bars->path,"/bars.png")&&bars->r.x==x+256&&bars->r.y==c-15&&bars->r.w==30&&bars->r.h==30);
+                }
+                assert(name->visible==(style!=2)&&shadow->visible==(style!=2&&opacity>=3));
+                if(name->visible)assert(name->r.x==x+(style?66:91)&&name->r.y==c-18&&name->r.w==(style?162:160)&&name->r.h==36);
+                if(shadow->visible){
+                    assert(shadow+1==name&&!std::strcmp(shadow->text,name->text));
+                    assert(shadow->r.x==name->r.x+1&&shadow->r.y==name->r.y+2&&shadow->r.w==name->r.w&&shadow->r.h==36);
+                    assert(shadow->size==21&&shadow->weight==3&&shadow->ink.a==0.95f);
+                    assert(shadow->ink.r==0&&shadow->ink.g==0&&shadow->ink.b==0);
+                }
+            }
+        }
+    }
+    appearance(0,4);
+    assert(!w(card)->visible&&w(talk_bars[0])->visible&&w(talk_shadow[2])->visible);
+    on_gesture(oui::Gesture::Chord,b);
+    assert(!w(talk_bars[0])->visible&&!w(talk_name[0])->visible&&!w(talk_shadow[2])->visible);
+    on_gesture(oui::Gesture::Chord,b);
+
     // Live and muted: independent compact pill; one-talker card below it.
     on_text("3|c|m|1|18:42|3|Raid Night|1:02:03|720p|0.5.5.1.0.3.1.1.1.0.0.1.1|1~~|11~11_ab~Mira~t",b);
     while(pump_io())poll_live_io(b);
     assert(w(live_background)->visible&&shows("18:42")&&shows("3")&&!shows("Raid Night")&&!shows("You \xc2\xb7 muted"));
     assert(w(card)->r.h==88&&w(card)->r.y==pill::get(pill::Height)+14&&ends(w(live_mic)->path,"mic_off.png"));
+    assert(w(card)->tint.a==1&&!w(talk_shadow[0])->visible&&!w(talk_shadow[2])->visible&&!w(talk_name[2])->visible);
     assert(w(live_background)->r.y==0&&w(live_background)->r.h==pill::get(pill::Height)&&w(live_background)->r.x+w(live_background)->r.w==1920);
     on_gesture(oui::Gesture::Chord,b);assert(!w(live_background)->visible&&!w(card)->visible);
     on_gesture(oui::Gesture::Chord,b);assert(w(live_background)->visible&&w(card)->visible);
@@ -870,6 +915,9 @@ int main(){
     assert(s.set[kOpenMode]==0&&s.set[kOpenCombo]==0);
     assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.65535|0~~|",s));
     assert(s.set[5]==12&&s.set[kHeadsetVolume]==10&&s.set[kOpenMode]==1&&s.set[kOpenCombo]==65535);
+    assert(s.set[kCardStyle]==0&&s.set[kCardOpacity]==0);
+    assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.1048575.2.4.99|1~~|11~~Mira~t",s));
+    assert(s.set[kOpenCombo]==1048575&&s.set[kCardStyle]==2&&s.set[kCardOpacity]==4&&s.bt_on&&s.count==1);
     char combo_names[256];oui::combo_text(0x4c0,combo_names,sizeof combo_names);
     assert(!std::strcmp(combo_names,"Circle + Cross + L1"));
     oui::combo_text(kTouchpad|0x200,combo_names,sizeof combo_names);
@@ -1378,7 +1426,7 @@ int main(){
     // R9-11: settings from text.bin are clamped; mentions shrink clamps men_top cleanly.
     {
         State clamped;
-        assert(parse("3|c|o|0||0|Call||720p|-5.99.-1.-2.42.-9.-1.99.-1.99.-4.-3.99.-1.99.-10|0~~|",clamped));
+        assert(parse("3|c|o|0||0|Call||720p|-5.99.-1.-2.42.-9.-1.99.-1.99.-4.-3.99.-1.99.-10.3.5|0~~|",clamped));
         for(int i=0;i<kSettingCount;i++){
             assert(clamped.set[i]>=kSettings[i].min&&clamped.set[i]<=kSettings[i].max);
         }

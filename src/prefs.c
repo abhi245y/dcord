@@ -62,6 +62,8 @@ static pref prefs[] = {
     {"overlay_hold", 0, 12, 3, 3},  // opening gesture: 0.3 s + this many tenths
     {"overlay_load_on_start", 0, 1, 1, 1}, // overlay not loaded when the core starts: reload the home screen.
     // On by default; renamed from overlay_autoload (saved as 0 for everyone) so upgrades get it on too.
+    {"overlay_card_style", 0, 2, 0, 0}, // Full, Compact, Avatar only
+    {"overlay_card_opacity", 0, 4, 0, 0}, // 100%, 75%, 50%, 25%, None
 };
 #define COUNT ((int)(sizeof prefs / sizeof *prefs))
 
