@@ -2,6 +2,7 @@
 // The control API's request helpers (src/web.c, included for its statics): ids, query
 // strings, %-decoding, the image proxy's allowlist, the REST reply wrapper and the core key.
 #define health_start web_health_start
+#define bc_encoder_pairing_changed web_encoder_pairing_changed
 #define bc_encoder_check_again web_encoder_check_again
 #define bc_encoder_h265_enable web_encoder_h265_enable
 #define bc_encoder_h265_state web_encoder_h265_state
@@ -30,6 +31,7 @@
 #define bc_notice web_bc_notice
 #include "../src/web.c"
 #undef health_start
+#undef bc_encoder_pairing_changed
 #undef bc_encoder_check_again
 #undef bc_encoder_h265_enable
 #undef bc_encoder_h265_state
@@ -145,7 +147,13 @@ static int32_t web_rp_use_val = -1, web_rp_fg_val = -1;
 static int web_bc_needs_pairing_val, web_bc_dummy_active_val;
 static const char *web_bc_notice_val = "";
 static const char *web_rp_pair_state_val = "idle", *web_rp_pair_error_val = "";
-static int web_pair_calls, web_unpair_calls, web_use_calls;
+static int web_pair_calls, web_unpair_calls, web_use_calls, web_pairing_changes;
+void web_encoder_pairing_changed(void)
+{
+    assert(!pthread_mutex_trylock(&setup_lock));
+    pthread_mutex_unlock(&setup_lock);
+    web_pairing_changes++;
+}
 static int32_t web_last_pair_user = -1, web_last_unpair_user = -1, web_last_use_user = -1;
 static char web_last_pair_pin[32];
 static int in_call, activations;
@@ -703,7 +711,7 @@ static void remoteplay_dummy_api(void)
     cJSON_Delete(o);
 
     // 4. Remote Play endpoints forward explicit dummy uid without remapping to real owner.
-    web_pair_calls = web_unpair_calls = web_use_calls = 0;
+    web_pair_calls = web_unpair_calls = web_use_calls = web_pairing_changes = 0;
     const struct {
         const char *path;
         const char *body;
@@ -716,6 +724,7 @@ static void remoteplay_dummy_api(void)
         int sv[2];
         assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
         api_remoteplay(sv[0], reqs[i].path, reqs[i].body);
+        assert(web_pairing_changes == web_use_calls); // Pair completes asynchronously.
         close(sv[0]);
         char reply[1024];
         ssize_t n = read(sv[1], reply, sizeof reply - 1);

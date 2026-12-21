@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Broadcast (Go Live), two methods (prefs golive_method): 0 (default) hardware encoder (the console's
+// Broadcast (Go Live), two methods (prefs golive_method): 0 automatic, starting with hardware encoder (the console's
 // encoder through a helper payload, the sound from the core's own game-audio capture; the
 // controller stays untouched) or 1, a loopback Remote Play session with the console itself.
 // Phase-1 Remote Play runs only when a paired managed dummy user (CONSOLE_DUMMY_NAME) is
@@ -51,6 +51,8 @@ void bc_set_usb_probe(int (*probe)(void));
 
 // Encoder health is separate from the broadcast state and media sink.
 void bc_encoder_init(const char *dir, const char *version);
+// After saving or selecting a pairing, outside setup and pairing locks.
+void bc_encoder_pairing_changed(void);
 void bc_encoder_tick(void);
 const char *bc_encoder_state(void);
 int bc_encoder_failed(void);

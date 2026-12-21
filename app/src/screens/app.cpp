@@ -1008,7 +1008,7 @@ class DiscordApp final : public app::Concept
         {
             context_.settings.golive_restart = false;
             restart_seen_ = true;
-            resume = !d.paired;
+            resume = !discord::golive_remote_play_ready(s);
         }
         if (!setup_open_)
         {

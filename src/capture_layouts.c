@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "capture_layouts.h"
+#include "capture_layout_file.h"
 #include "broadcast.h"
 
 #include <cJSON.h>
@@ -440,42 +441,15 @@ static void cache_hevc_ranges_locked(const cap_layout_profile *profiles, uint32_
 
 static void load_hevc_ranges_from_disk(const char *path)
 {
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
-    if (fd < 0)
-        return;
-    struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-        (uint64_t)st.st_size > CAP_LAYOUT_FILE_MAX_BYTES) {
-        close(fd);
-        return;
-    }
-    size_t len = (size_t)st.st_size;
-    uint8_t *buf = malloc(len);
-    if (!buf) {
-        close(fd);
-        return;
-    }
-    size_t got = 0;
-    while (got < len) {
-        ssize_t n = read(fd, buf + got, len - got);
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n <= 0)
-            break;
-        got += (size_t)n;
-    }
-    close(fd);
-    cap_layout_profile *profiles = calloc(CAP_LAYOUTS_MAX_PROFILES, sizeof *profiles);
-    uint32_t count = 0;
-    if (profiles && got == len &&
-        cap_layout_unpack_file(buf, len, profiles, CAP_LAYOUTS_MAX_PROFILES, &count) == 0) {
+    uint32_t count;
+    cap_layout_profile *profiles = capture_layouts_read(path, &count);
+    if (profiles) {
         pthread_mutex_lock(&mu);
         if (!hevc_ranges_loaded)
             cache_hevc_ranges_locked(profiles, count);
         pthread_mutex_unlock(&mu);
     }
     free(profiles);
-    free(buf);
 }
 
 static int run_fetch_locked(void)

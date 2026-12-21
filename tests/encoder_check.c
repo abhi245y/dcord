@@ -18,7 +18,7 @@ static encoder_check fresh(uint32_t fw, uint64_t key)
 static void state_rules(void)
 {
     encoder_check s = fresh(1, 2);
-    assert(!s.manual);
+    assert(!s.manual && !encoder_check_paired(&s));
     for (unsigned i = 0; i < 10; ++i) {
         assert(encoder_check_again(&s) && s.manual);
         s.manual = 0;
@@ -43,7 +43,7 @@ static void state_rules(void)
     assert(!strcmp(encoder_check_status(&s), "ok") && !s.refusals);
     assert(!encoder_check_again(&s) && !s.manual); // works: once is enough
     encoder_check_result(&s, ENCODER_REFUSED, 1402);
-    assert(s.state == ENCODER_WORKS && s.refusals == 1);
+    assert(!encoder_check_paired(&s) && s.state == ENCODER_WORKS && s.refusals == 1);
     encoder_check_result(&s, ENCODER_REFUSED, 2002);
     assert(s.state == ENCODER_FAILED);
     encoder_check_result(&s, ENCODER_OK, 2003);
@@ -94,16 +94,12 @@ static void files(void)
     snprintf(victim, sizeof victim, "%s/victim", dir);
     encoder_check s = fresh(1, 2), loaded = fresh(1, 2);
     assert(!encoder_check_load(&loaded, path) && loaded.state == ENCODER_NONE);
-    uint64_t missing_key = encoder_check_key("test", layout);
-    assert((uint32_t)missing_key == 0);
-    put(layout, "123456789");
-    uint64_t key = encoder_check_key("test", layout);
-    assert((uint32_t)key == 0xcbf43926u && key != missing_key);
-    assert(encoder_check_key("other", layout) != key);
-    put(tmp, "123456789");
-    assert(!rename(tmp, layout) && encoder_check_key("test", layout) == key);
-    put(tmp, "987654321"); // Same size, different contents, replaced in this core run.
-    assert(!rename(tmp, layout) && encoder_check_key("test", layout) != key);
+    encoder_keys missing = encoder_check_keys(0x10200000u, layout);
+    assert(missing.h264 && !(uint32_t)missing.h264 && !missing.h265);
+    put(layout, "invalid");
+    assert(encoder_check_keys(0x10200000u, layout).h264 == missing.h264);
+    assert(encoder_check_keys(0x13000000u, layout).h264 != missing.h264);
+    assert(encoder_check_keys(0x13000000u, layout).h265);
 
     encoder_check_result(&s, ENCODER_REFUSED, 120);
     assert(!encoder_check_save(&s, path));
@@ -155,11 +151,28 @@ static void files(void)
     assert(!encoder_check_load(&next, path) && next.state == ENCODER_NONE && !next.refusals);
     assert(h264.state == ENCODER_NONE);
 
+    s = fresh(1, 2);
+    encoder_check_result(&s, ENCODER_REFUSED, 120);
+    assert(encoder_check_paired(&s) && !encoder_check_paired(&s));
+    assert(!encoder_check_save(&s, path));
+    loaded = fresh(1, 2);
+    assert(!encoder_check_load(&loaded, path) && loaded.state == ENCODER_FAILED && loaded.refusals == 1);
+    assert(!encoder_check_refresh(&loaded, 0)); // Missing download is not a new layout.
+    assert(!encoder_check_refresh(&loaded, 2) && loaded.state == ENCODER_FAILED);
+    assert(encoder_check_refresh(&loaded, 1ULL << 32 | 2) && loaded.state == ENCODER_NONE);
+
+    // Old keys included the core version. Only pictures carry over.
+    put(path, "encoder-check 2 1 2 1 1\n");
+    loaded = fresh(1, 2);
+    assert(!encoder_check_load(&loaded, path) && loaded.state == ENCODER_WORKS && !loaded.refusals);
+    put(path, "encoder-check 2 1 2 2 2\n");
+    loaded = fresh(1, 2);
+    assert(!encoder_check_load(&loaded, path) && loaded.state == ENCODER_NONE && !loaded.refusals);
     put(path, "encoder-check 1 1 2 2 2 1\n");
     loaded = fresh(1, 2);
     (void)encoder_check_load(&loaded, path);
     assert(loaded.state == ENCODER_NONE && !loaded.refusals && !loaded.manual);
-    const char *bad[] = {"", "garbage", "encoder-check 2 1 2 3 0\n",
+    const char *bad[] = {"", "garbage", "encoder-check 3 1 2 2 0\n", "encoder-check 2 1 2 3 0\n",
         "encoder-check 2 1 2 0 3\n", "encoder-check 2 1 2 2 1\n",
         "encoder-check 2 1 2 1 2\n", "encoder-check 2 1 2 0 0 trailing\n"};
     for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {

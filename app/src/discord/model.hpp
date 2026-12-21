@@ -416,7 +416,7 @@ struct Bluetooth
 struct Prefs
 {
     int golive_quality = 0; // 0 720p30, 1 720p60, 2 1080p30, 3 1080p60
-    int golive_method = 0; // 0 hardware encoder (default), 1 Remote Play (dummy fallback)
+    int golive_method = 0; // 0 automatic (default), 1 prefer Remote Play
     int golive_h265 = 0; // experimental SDR HEVC, requires encoder proof
     int golive_rp_hevc = 1; // Remote Play HEVC, on by default
     int golive_bitrate = 0; // 0 recommended for the quality, n: n + 1 Mbit/s

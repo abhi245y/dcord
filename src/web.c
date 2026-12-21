@@ -777,6 +777,7 @@ static void api_remoteplay(int c, const char *path, const char *body)
     else
         r = rp_use(user);
     pthread_mutex_unlock(&setup_lock);
+    if (!r && !strcmp(path, "/api/remoteplay/use")) bc_encoder_pairing_changed();
     cJSON_Delete(in);
     if (r == 0)
         reply_ok(c);

@@ -344,7 +344,7 @@ $(HOST_BUILD)/usb-owner-test: tests/usb_owner.c $(DS5)/ds5_usb_owner.c $(DS5)/ds
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -DUSB_OWNER_TEST_MAIN -I$(DS5) -o $@ tests/usb_owner.c $(DS5)/ds5_usb_owner.c $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/capture-layouts-test: tests/capture_layouts.c src/capture_layouts.c src/capture_layouts.h src/capture_layout_def.h src/http.h src/log.h capture/layouts.json $(HOST_BUILD)/$(CJSON)/cJSON.o
+$(HOST_BUILD)/capture-layouts-test: tests/capture_layouts.c src/capture_layouts.c src/capture_layouts.h src/capture_layout_def.h src/capture_layout_file.h src/http.h src/log.h capture/layouts.json $(HOST_BUILD)/$(CJSON)/cJSON.o
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -Isrc -I$(CJSON) -pthread -o $@ tests/capture_layouts.c src/capture_layouts.c $(HOST_BUILD)/$(CJSON)/cJSON.o $(HOST_LDFLAGS)
 
@@ -490,7 +490,7 @@ $(HOST_BUILD)/capture-test: $(HOST_BUILD)/src/encoder_check.o $(HOST_BUILD)/test
 	@$(HOST_CC) -o $@ $^ -lpthread -lm $(HOST_LDFLAGS)
 
 # Pure encoder-health state and persistence; no console SDK or capture runner.
-$(HOST_BUILD)/encoder-check-test: tests/encoder_check.c src/encoder_check.c src/encoder_check.h
+$(HOST_BUILD)/encoder-check-test: tests/encoder_check.c src/encoder_check.c src/encoder_check.h src/capture_layout_def.h src/capture_layout_file.h src/capture_proto.h
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Werror -MMD -MP -MF $@.d -o $@ tests/encoder_check.c src/encoder_check.c $(HOST_LDFLAGS)
 

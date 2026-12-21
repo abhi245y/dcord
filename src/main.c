@@ -467,6 +467,9 @@ int main(void)
         log_flush(500);
         _exit(1);
     }
+#ifdef __PROSPERO__
+    console_user_poll(); // Discover the managed user before restoring a pending encoder refusal.
+#endif
     bc_encoder_init(DATA_DIR, CORE_VERSION);
 #ifdef __PROSPERO__
     // Before the app is served: a swap a power cut ended is finished first.
@@ -476,9 +479,6 @@ int main(void)
     update_init("/data/homebrew/PPSA99072", "/data/homebrew/.PPSA99072.update", DATA_DIR "/update-bad");
     capture_layouts_init(DATA_DIR "/capture-layouts.bin");
     BOOT_STEP("updater ready");
-#endif
-#ifdef __PROSPERO__
-    console_user_poll(); // before the first request: System check asks who is on screen
 #endif
     // Requests only once TLS, voice and Go Live are set up (the port is ours already).
     pthread_t t;

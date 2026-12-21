@@ -7,7 +7,7 @@
 //                          account owner; may hold the managed dummy uid explicitly)
 // The first pairing (remoteplay.bin/.txt, one per console) moves to its real owner on first use.
 #include "rp_pair.h"
-#include "console_user.h"
+#include "broadcast.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -184,6 +184,7 @@ int rp_save_pairing(int32_t user, const void *host, size_t size, const char *con
     // First pairing, or explicit dummy pairing, becomes the stored Go Live capture choice.
     if ((read_use() < 0 || console_is_dummy(user)) && write_use(user) != 0)
         return -1;
+    bc_encoder_pairing_changed();
     return 0;
 }
 

@@ -61,9 +61,9 @@ static const struct SettingHelp kSettingHelp[] = {
      "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to "
      "Discord limits. Applies to your next Go Live."},
     {"golive_method", "Capture method",
-     "Hardware encoder streams directly without pairing. Remote Play connects as the offline-activated "
-     "dcord-live-dummy user while leaving your DualSense untouched; if no paired dummy user is ready, "
-     "Go Live falls back to the hardware encoder."},
+     "Automatic starts with the hardware encoder. If it fails, Go Live uses Remote Play once you set it up. "
+     "Use Check again in System check to retest the encoder. Choose Remote Play to prefer it even when "
+     "the encoder works."},
     {"golive_h265", "H.265 (experimental)",
      "Sharper streams at the same bitrate. Turning it on tests it for a few seconds; if it doesn't work, "
      "it stays off and Go Live uses H.264. Viewers need the Discord desktop app, or a phone or browser "

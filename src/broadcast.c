@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Broadcast (broadcast.h), two backends behind one API (prefs golive_method: 0 hardware
-// encoder, 1 Remote Play). Phase 1 enables Remote Play only when a paired managed dummy
+// Broadcast (broadcast.h), two backends behind one API (prefs golive_method: 0 automatic,
+// 1 Remote Play). Phase 1 enables Remote Play only when a paired managed dummy
 // user (CONSOLE_DUMMY_NAME) is selected; otherwise it falls back to the hardware encoder.
 //
 // Wireless (capture_bc.c): the picture from the capture helper payload, the sound from the
@@ -36,6 +36,7 @@
 #include "notify.h"
 #include "prefs.h"
 #include "headset_volume.h"
+#include "rp_activate.h"
 #include "rp_pair.h"
 #include "stream.h"
 #include "voice.h"
@@ -221,6 +222,14 @@ static int32_t ready_dummy(void)
     return user >= 0 && console_is_dummy(user) && rp_has_account(user) ? user : -1;
 }
 
+// Ready to stream now, for deciding the lasting default: reads the PS5's own settings, so
+// never under run_lock.
+static int32_t usable_dummy(void)
+{
+    int32_t user = ready_dummy();
+    return user >= 0 && !rp_activate_restart_needed() && rp_activate_remote_play_on() != 0 ? user : -1;
+}
+
 static int choose_backend(int log_fallback, int32_t *target_uid, int *target_dummy, int *h265)
 {
     if (target_uid)
@@ -277,7 +286,6 @@ static int probe_h265, pending_h265, enable_h265, chain_h265;
 static const char *h265_attempt = "";
 static char encoder_h265_path[1024];
 static char encoder_path[1024], encoder_layouts[1024];
-static uint64_t encoder_version_key;
 // Serializes layout reads and persistence; always acquired outside run_lock.
 static pthread_mutex_t encoder_io_lock = PTHREAD_MUTEX_INITIALIZER;
 static int encoder_initialized, probe_cancel, encoder_quitting;
@@ -299,43 +307,55 @@ static void encoder_publish(void)
 
 void bc_encoder_init(const char *dir, const char *version)
 {
+    (void)version; // Only a new layout warrants retrying a refused encoder.
     snprintf(encoder_path, sizeof encoder_path, "%s/golive-encoder", dir);
     snprintf(encoder_layouts, sizeof encoder_layouts, "%s/capture-layouts.bin", dir);
-    encoder_check_init(&encoder, capture_firmware(), encoder_check_key(version, encoder_layouts));
-    encoder_version_key = encoder.key & 0xffffffff00000000ULL;
+    uint32_t fw = capture_firmware();
+    encoder_keys keys = encoder_check_keys(fw, encoder_layouts);
+    encoder_check_init(&encoder, fw, keys.h264);
     encoder_check_load(&encoder, encoder_path);
     snprintf(encoder_h265_path, sizeof encoder_h265_path, "%s/golive-encoder-h265", dir);
-    encoder_check_init(&encoder_h265, capture_firmware(), encoder.key);
+    encoder_check_init(&encoder_h265, fw, keys.h265);
     encoder_check_load(&encoder_h265, encoder_h265_path);
     if (encoder_h265.state != ENCODER_WORKS)
-        encoder_check_init(&encoder_h265, capture_firmware(), encoder.key);
+        encoder_check_init(&encoder_h265, fw, keys.h265);
     h265_attempt = "";
     pending_h265 = enable_h265 = chain_h265 = probe_h265 = 0;
     encoder_publish();
     encoder_initialized = 1;
+    if (encoder.refusals && encoder.state == ENCODER_NONE) bc_encoder_pairing_changed();
 }
 
-// Caller holds encoder_io_lock, never run_lock. Hash actual bytes, not file metadata.
-static uint64_t encoder_layout_key(void)
+// Caller holds encoder_io_lock, never run_lock. Pairing lookup also reads files.
+static encoder_keys encoder_layout_keys(void)
 {
-    return encoder_version_key | (uint32_t)encoder_check_key("", encoder_layouts);
+    return encoder_initialized ? encoder_check_keys(encoder.firmware, encoder_layouts) : (encoder_keys){0};
 }
 
-static uint64_t encoder_refresh(void)
+static encoder_keys encoder_refresh(void)
 {
     pthread_mutex_lock(&encoder_io_lock);
-    uint64_t key = encoder_initialized ? encoder_layout_key() : 0;
+    encoder_keys keys = encoder_layout_keys();
+    // Only results and refreshes write refusal evidence, both under encoder_io_lock.
+    int paired = encoder.state == ENCODER_NONE && encoder.refusals &&
+                 console_dummy_user() >= 0 && usable_dummy() >= 0;
     encoder_check saved;
     pthread_mutex_lock(&run_lock);
-    int changed = encoder_initialized && encoder_check_refresh(&encoder, key);
-    if (encoder_initialized) encoder_check_refresh(&encoder_h265, key);
+    int changed = encoder_initialized && encoder_check_refresh(&encoder, keys.h264);
+    if (encoder_initialized) encoder_check_refresh(&encoder_h265, keys.h265);
+    if (paired) changed |= encoder_check_paired(&encoder);
     encoder_publish();
     saved = encoder;
     pthread_mutex_unlock(&run_lock);
     if (changed && encoder_check_save(&saved, encoder_path))
-        LOG("encoder check: could not save layout change");
+        LOG("encoder check: could not save change");
     pthread_mutex_unlock(&encoder_io_lock);
-    return key;
+    return keys;
+}
+
+void bc_encoder_pairing_changed(void)
+{
+    encoder_refresh();
 }
 
 // run_lock held. A press counts for a few seconds: the tick that reads it may start late
@@ -447,19 +467,25 @@ void bc_encoder_check_again(void)
     if (!bc_encoder_download_skip()) capture_layouts_refresh_async();
 }
 
-static void encoder_result(enum encoder_result result, uint64_t tested_key, int h265)
+// Returns the Remote Play user this start may fall back to, or -1. A proven encoder may
+// only be busy: its first refusal moves this stream, not the saved choice.
+static int32_t encoder_result(enum encoder_result result, uint64_t tested_key, int h265)
 {
     pthread_mutex_lock(&encoder_io_lock);
-    uint64_t key = encoder_initialized ? encoder_layout_key() : 0;
+    int32_t fallback = !h265 && result == ENCODER_REFUSED ? usable_dummy() : -1;
+    encoder_keys keys = encoder_layout_keys();
+    uint64_t key = h265 ? keys.h265 : keys.h264;
     encoder_check saved;
     pthread_mutex_lock(&run_lock);
     encoder_check *record = h265 ? &encoder_h265 : &encoder;
     if (encoder_initialized) encoder_check_refresh(record, key);
-    // Nothing new: no disk write at the first picture of every Go Live.
-    if (result == ENCODER_OK && record->state == ENCODER_WORKS && !record->refusals && !encoder.stuck_current) {
+    // Only Check again can undo a failure on this layout, even if pairing is temporarily lost.
+    // Avoid rewriting an unchanged success on the first picture of every Go Live.
+    if (result == ENCODER_OK && ((!probe_running && record->state == ENCODER_FAILED) ||
+        (record->state == ENCODER_WORKS && !record->refusals && !encoder.stuck_current))) {
         pthread_mutex_unlock(&run_lock);
         pthread_mutex_unlock(&encoder_io_lock);
-        return;
+        return -1;
     }
     // The helper opens layouts itself. Never charge ambiguous failures to
     // the new bytes. A live jam still forbids another probe in this core run.
@@ -477,7 +503,11 @@ static void encoder_result(enum encoder_result result, uint64_t tested_key, int 
             encoder.stuck_current = 0;
         }
         if (result == ENCODER_STUCK) encoder.stuck_current = 1;
-    } else encoder_check_result(record, result, time(NULL));
+    } else {
+        encoder_check_result(record, result, time(NULL));
+        record->key = key; // what was tested: a layout that comes back gets its own chance
+        if (fallback >= 0) encoder_check_paired(record);
+    }
     encoder_publish();
     saved = *record;
     pthread_mutex_unlock(&run_lock);
@@ -486,6 +516,7 @@ static void encoder_result(enum encoder_result result, uint64_t tested_key, int 
     pthread_mutex_unlock(&encoder_io_lock);
     LOG("encoder check: %s", result == ENCODER_OK ? "ok" : result == ENCODER_REFUSED ? "refused" :
         result == ENCODER_STUCK ? "stuck" : "unknown");
+    return fallback;
 }
 
 static int probe_wanted(void)
@@ -514,7 +545,8 @@ static void probe_video(const uint8_t *p, size_t n, int key)
 static void *encoder_probe(void *arg)
 {
     (void)arg;
-    const uint64_t key = encoder_refresh();
+    encoder_keys keys = encoder_refresh();
+    const uint64_t key = probe_h265 ? keys.h265 : keys.h264;
     if (probe_wanted()) {
         const capture_params p = {.width = 1280, .height = 720, .fps = 30, .bitrate = 6000000,
             .h265 = probe_h265, .no_audio = 1, .keep_going = probe_wanted, .video = probe_video, .live = probe_live};
@@ -637,9 +669,10 @@ static void wireless_live(void)
     set_state("live", "");
 }
 
-static const char *run_wireless(void)
+static const char *run_wireless(int32_t *fallback)
 {
-    const uint64_t tested_key = encoder_refresh();
+    encoder_keys keys = encoder_refresh();
+    const uint64_t tested_key = video_h265 ? keys.h265 : keys.h264;
     wireless_picture = 0;
     const capture_params p = {.width = profiles[profile].w,
                               .height = profiles[profile].h,
@@ -656,7 +689,7 @@ static const char *run_wireless(void)
     if (refusal == CAPTURE_REFUSED_STUCK)
         encoder_result(ENCODER_STUCK, tested_key, p.h265);
     else if (refusal == CAPTURE_REFUSED_UNSUPPORTED && !wireless_picture) // after a picture it is only busy
-        encoder_result(ENCODER_REFUSED, tested_key, p.h265);
+        *fallback = encoder_result(ENCODER_REFUSED, tested_key, p.h265);
     const int h265_error = why && !strcmp(why, CAP_HEVC_ERROR);
     if (p.h265 && !wireless_picture && (refusal != CAPTURE_REFUSED_NONE || h265_error)) {
         // Remote Play falling back to the encoder follows its own switch.
@@ -1116,17 +1149,16 @@ static void *worker(void *arg)
         pthread_mutex_unlock(&run_lock);
         // A stop/start during teardown can select Remote Play for the next run. Check
         // USB there too (skipped for dummy transport), after the previous run has released it.
+        int32_t fallback = -1;
         if (!proceed)
             why = NULL;
         else if (b == REMOTE_PLAY && !target_dummy && !usb_pad())
             why = "Remote Play needs a DualSense connected by USB.";
         else
-            why = b == WIRELESS ? run_wireless() : run(target_uid, target_dummy);
-        if (proceed && b == WIRELESS && !video_h265 && !wireless_picture &&
-            capture_refusal() == CAPTURE_REFUSED_UNSUPPORTED && want && voice_wanted()) {
-            int32_t fallback = ready_dummy();
+            why = b == WIRELESS ? run_wireless(&fallback) : run(target_uid, target_dummy);
+        if (fallback >= 0) {
             pthread_mutex_lock(&run_lock);
-            const int retry = fallback >= 0 && want && !user_changed && voice_wanted();
+            const int retry = want && !user_changed && voice_wanted();
             if (retry) {
                 backend = REMOTE_PLAY;
                 rp_target_uid = fallback;
@@ -1192,7 +1224,6 @@ static void *worker(void *arg)
 
 int bc_start(void)
 {
-    encoder_refresh();
     if (!voice_wanted()) {
         set_state("error", "Join a call first.");
         return -1;
@@ -1203,6 +1234,7 @@ int bc_start(void)
     pthread_mutex_lock(&run_lock);
     if (!running) {
         pthread_mutex_unlock(&run_lock);
+        encoder_refresh();
         selected = choose_backend(1, &rp_user_id, &dummy, &h265);
         pthread_mutex_lock(&run_lock);
     }

@@ -84,7 +84,7 @@ struct Row
 constexpr const char *kOverlayOpen[] = {"Hold Options", "Custom buttons"};
 // Prefs::golive_quality. Remote Play streams 1080p at most.
 constexpr const char *kQualities[] = {"720p · 30 fps", "720p · 60 fps", "1080p · 30 fps", "1080p · 60 fps"};
-constexpr const char *kMethods[] = {"Hardware encoder", "Remote Play"};
+constexpr const char *kMethods[] = {"Automatic", "Remote Play"};
 // Prefs::golive_bitrate: 0 is Auto (Nitro-aware in the core), level n
 // is n + 1 Mbit/s. Custom stops at what the stream tells Discord it may send: 10 Mbit/s at 720p,
 // 20 at 1080p (src/stream.c max_bitrate).
@@ -224,7 +224,9 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row("Stream quality", "From the next Go Live on. Above 720p · 30 fps may need Nitro.",
                        "golive_quality", kQualities, s.prefs.golive_quality),
             bitrate_row(s.prefs.golive_quality, s.prefs.golive_bitrate),
-            choice_row("Capture method", "", "golive_method", kMethods, s.prefs.golive_method),
+            choice_row("Capture method", s.prefs.golive_method == 0 && v.encoder_failed &&
+                       discord::golive_remote_play_ready(s) ? "Using Remote Play." : "",
+                       "golive_method", kMethods, s.prefs.golive_method),
         };
         // One H.265 row, for the selected capture method: Remote Play defaults on, the encoder off.
         if (s.prefs.golive_method == 1)
@@ -440,7 +442,7 @@ std::vector<Row> rows_for(int section, const discord::Snapshot &s, const hui::Se
         const bool live = row.act == Act::bt_power || row.act == Act::bt_devices || row.act == Act::usb_devices ||
                           row.act == Act::pair || row.act == Act::update || row.act == Act::restore ||
                           row.act == Act::overlay_reload ||
-                          (row.key && (!std::strcmp(row.key, "overlay") ||
+                          (row.key && (!std::strcmp(row.key, "overlay") || !std::strcmp(row.key, "golive_method") ||
                                        !std::strcmp(row.key, "golive_bitrate") || !std::strcmp(row.key, "golive_h265"))) ||
                           (row.title == "Bluetooth") || row.title == "Overlay";
         if (!live) row.desc.clear();

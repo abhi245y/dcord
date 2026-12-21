@@ -482,8 +482,8 @@ static struct avcap_api avcap;
 static uint32_t firmware_sdk;
 static int api_state;
 static atomic_int granted, refused, revoked, refused_value;
-#define SHIFT_FW_0403 (-0xb0)
-static const int layout_shifts[] = {0, 8, -0x18, -0x20, 0x10, -8, -0x10, 0x18, 0x20, -0x28, -0x30, -0x38, -0x40, SHIFT_FW_0403};
+#define SHIFT_FW_0403 CAP_SHIFT_FW_0403
+static const int layout_shifts[] = CAP_AVC_SHIFTS;
 struct layout_cache { uint32_t firmware; int32_t shift; };
 static struct layout_cache winner;
 static int have_winner;
@@ -629,10 +629,7 @@ static int resolve_api(void)
 
 static int record_shift(uint32_t fw)
 {
-    if (fw >= 0x04000000u && fw < 0x05000000u) return SHIFT_FW_0403;
-    if (fw < 0x10000000u) return -0x20;
-    if (fw < 0x11000000u) return -0x18;
-    return fw >= 0x13400000u && fw < 0x14000000u ? 8 : 0;
+    return cap_layout_shift(fw);
 }
 static size_t layout_mode_offset(int shift)
 {
@@ -648,6 +645,7 @@ static int valid_shift(int shift)
         if (layout_shifts[i] == shift) return 1;
     return 0;
 }
+// Keep CAP_AVC_REVISION / CAP_HEVC_REVISION in sync with built-in layout changes.
 static size_t build_config(uint8_t *p, int shift, uint32_t mode, const struct start_req *r)
 {
     if (shift == SHIFT_FW_0403) {
@@ -745,14 +743,7 @@ static void layouts_bin_load(void)
 }
 static const cap_layout_profile *find_remote_profile(uint32_t fw, int h265)
 {
-    if (!fw) return NULL;
-    uint32_t want = h265 ? CAP_LAYOUT_HEVC : 0u;
-    uint32_t mask = CAP_LAYOUT_HEVC;
-    for (uint32_t i = 0; i < remote_profile_count; i++)
-        if ((remote_profiles[i].flags & mask) == want &&
-            fw >= remote_profiles[i].fw_min && fw <= remote_profiles[i].fw_max)
-            return &remote_profiles[i];
-    return NULL;
+    return cap_layout_find(remote_profiles, remote_profile_count, fw, h265);
 }
 static void cache_load(void)
 {
@@ -931,10 +922,7 @@ static int cleanup(struct capture *c)
 
 static int measured_layout(void)
 {
-    static const uint32_t firmware[] = {0x13000000u, 0x10200000u, 0x04030000u};
-    for (unsigned i = 0; i < sizeof firmware / sizeof *firmware; i++)
-        if ((firmware_sdk & 0xffff0000u) == firmware[i]) return 1;
-    return 0;
+    return cap_layout_measured(firmware_sdk);
 }
 
 static int layout_error_for(uint32_t rc, int start, int is_verified)

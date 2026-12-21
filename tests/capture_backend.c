@@ -24,6 +24,7 @@
 
 #include "../src/broadcast.h"
 #include "../src/capture_bc.h"
+#include "../src/capture_layout_def.h"
 #include "../src/capture_proto.h"
 #include "../src/console_user.h"
 #include "../src/encoder_check.h"
@@ -83,6 +84,9 @@ void capture_layouts_refresh_async(void) {}
 int voice_wanted(void) { return call_on; }
 int voice_wait_stopped(int timeout_ms) { assert(timeout_ms == 0); return voice_active ? -1 : 0; }
 int web_encoder_available(void) { return app_recent; }
+static int rp_restart, rp_remote_on = 1;
+int rp_activate_restart_needed(void) { return rp_restart; }
+int rp_activate_remote_play_on(void) { return rp_remote_on; }
 int rp_has_account(int32_t user) { return user >= 0 && rp_account; }
 int prefs_get(const char *key)
 {
@@ -323,13 +327,29 @@ static char conn_path[200];
 static char encoder_dir[200], encoder_file[240];
 static _Atomic int replace_layout_on_launch;
 
-static void replace_layout(const char *bytes)
+// Valid helper profiles for this firmware, a different firmware, and HEVC.
+static void replace_layout(unsigned avc, unsigned other, unsigned hevc)
 {
+    cap_layout_profile profiles[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        uint32_t fw = i == 1 ? 0x13000000u : core_kernel;
+        profiles[i] = (cap_layout_profile){
+            .id = "test", .fw_min = fw, .fw_max = fw, .flags = i == 2 ? CAP_LAYOUT_HEVC : 0,
+            .config_size = 0x40, .read_desc_size = 0x58, .headers_size = 0x1a8,
+            .headers_offsets = {0x10, 0x98, 0x120}, .selector_off = 8, .fps_flag_off = 12,
+            .fps_x10_off = 16, .output_mode_off = 20, .rate_off = {24, 28, 32},
+            .u64_count = 1, .u64_writes = {{0, 0x40}},
+            .u32_count = 1, .u32_writes = {{36, i == 0 ? avc : i == 1 ? other : hevc}},
+        };
+    }
+    uint8_t bytes[CAP_LAYOUT_HEADER_WIRE_BYTES + 3 * CAP_LAYOUT_PROFILE_WIRE_BYTES];
+    size_t len;
+    assert(!cap_layout_pack_file(bytes, sizeof bytes, profiles, 3, &len));
     char path[240], tmp[244];
     snprintf(path, sizeof path, "%s/capture-layouts.bin", encoder_dir);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
-    assert(f && fputs(bytes, f) >= 0 && !fclose(f) && !rename(tmp, path));
+    assert(f && fwrite(bytes, 1, len, f) == len && !fclose(f) && !rename(tmp, path));
 }
 
 static encoder_check encoder_snapshot(void)
@@ -337,7 +357,7 @@ static encoder_check encoder_snapshot(void)
     char layouts[240];
     snprintf(layouts, sizeof layouts, "%s/capture-layouts.bin", encoder_dir);
     encoder_check s;
-    encoder_check_init(&s, core_kernel, encoder_check_key("capture-test", layouts));
+    encoder_check_init(&s, core_kernel, encoder_check_keys(core_kernel, layouts).h264);
     assert(encoder_check_load(&s, encoder_file) == 0);
     return s;
 }
@@ -712,7 +732,7 @@ static int launch_io_fails(void) { launches++; return -1; }
 static int launch(void)
 {
     launches++;
-    if (atomic_exchange(&replace_layout_on_launch, 0)) replace_layout("layout B");
+    if (atomic_exchange(&replace_layout_on_launch, 0)) replace_layout(2, 1, 1);
     if (mode == H_NONE || (mode == H_BUSY_FIRST && launches == 1))
         return 0;
     struct stat st;
@@ -1270,15 +1290,80 @@ static int encoder_cases(const char *dir)
     reset(H_NORMAL); call_on = 0;
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
     assert(!strcmp(bc_encoder_state(), "ok") && !bc_encoder_failed() && encoder_snapshot().refusals == 0);
+    assert(!bc_needs_pairing());
+
+    // A proven encoder still gets two chances: this stream moves to Remote Play, the choice stays.
+    reset(H_UNSUPPORTED); automatic_logs = 0;
+    WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
+    check_stopped_clean();
+    bc_encoder_pairing_changed();
+    assert(automatic_logs == 1 && !bc_needs_pairing());
+    assert(encoder_snapshot().refusals == 1 && !strcmp(bc_encoder_state(), "ok"));
+
+    // Pair before the probe, select afterwards, or restart between saving the two files.
+    for (int order = 0; order < 3; ++order) {
+        reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
+        rp_paired = order == 0 ? fake_dummy_uid : -1;
+        bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+        if (order) {
+            assert(!strcmp(bc_encoder_state(), "refused") && !bc_needs_pairing());
+            rp_paired = fake_dummy_uid; rp_account = 0;
+            bc_encoder_pairing_changed();
+            assert(!bc_encoder_failed());
+            rp_account = 1;
+            if (order == 1) bc_encoder_pairing_changed();
+            else bc_encoder_init(dir, "capture-test");
+        }
+        assert(bc_encoder_failed() && bc_needs_pairing() && !pref_method);
+        assert(encoder_snapshot().state == ENCODER_FAILED && encoder_snapshot().refusals == 1);
+        bc_encoder_init(dir, "changed-core");
+        assert(bc_encoder_failed() && bc_needs_pairing());
+    }
+    reset(H_NORMAL); call_on = 0;
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(!bc_needs_pairing() && encoder_snapshot().state == ENCODER_WORKS);
+    bc_encoder_init(dir, "capture-test");
+    assert(!bc_needs_pairing() && !strcmp(bc_encoder_state(), "ok"));
+
+    // Remote Play turned off, or still waiting for the restart, is no default yet.
+    for (int off = 0; off < 2; ++off) {
+        reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
+        rp_remote_on = off; rp_restart = off;
+        bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+        assert(!strcmp(bc_encoder_state(), "refused") && !bc_needs_pairing());
+        rp_remote_on = 1; rp_restart = 0;
+        bc_encoder_tick();
+        assert(bc_encoder_failed() && bc_needs_pairing());
+    }
     rp_paired = -1;
+
+    // A working download is lost and the built-in layouts refuse twice: once it is back, it gets its chance.
+    reset(H_NORMAL); call_on = 0; fresh_encoder();
+    replace_layout(7, 1, 1);
+    bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
+    assert(!strcmp(bc_encoder_state(), "ok"));
+    char lost[240];
+    snprintf(lost, sizeof lost, "%s/capture-layouts.bin", dir);
+    assert(!unlink(lost));
+    for (int i = 0; i < 2; ++i) {
+        bc_encoder_init(dir, "capture-test");
+        reset(H_UNSUPPORTED);
+        WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
+        check_stopped_clean();
+    }
+    assert(bc_encoder_failed());
+    call_on = 0;
+    replace_layout(7, 1, 1);
+    bc_encoder_tick();
+    assert(!bc_encoder_failed() && !strcmp(bc_encoder_state(), ""));
 
     // Same-run replacements invalidate failure, and never mix refusals.
     reset(H_UNSUPPORTED); call_on = 0; fresh_encoder();
-    replace_layout("layout A");
+    replace_layout(1, 1, 1);
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
     assert(encoder_snapshot().refusals == 1);
     reset(H_UNSUPPORTED); call_on = 0;
-    replace_layout("layout B");
+    replace_layout(2, 1, 1);
     bc_encoder_tick(); assert(!bc_encoder_busy() && !launches);
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
     assert(encoder_snapshot().refusals == 1 && !strcmp(bc_encoder_state(), "refused"));
@@ -1287,9 +1372,22 @@ static int encoder_cases(const char *dir)
     bc_encoder_init(dir, "capture-test");
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
     assert(!strcmp(bc_encoder_state(), "failed"));
-    replace_layout("layout C"); call_on = 1;
+    rp_paired = fake_dummy_uid;
+    replace_layout(2, 2, 1); // Only another firmware changed.
+    bc_encoder_tick();
+    assert(bc_encoder_failed() && bc_needs_pairing());
+    char layout_path[240];
+    snprintf(layout_path, sizeof layout_path, "%s/capture-layouts.bin", dir);
+    encoder_keys before = encoder_check_keys(core_kernel, layout_path);
+    replace_layout(2, 2, 2); // Only this firmware's HEVC profile changed.
+    encoder_keys after = encoder_check_keys(core_kernel, layout_path);
+    assert(before.h264 == after.h264 && before.h265 != after.h265);
+    bc_encoder_init(dir, "changed-core");
+    assert(bc_encoder_failed() && bc_needs_pairing());
+    replace_layout(3, 2, 2); call_on = 1;
     bc_encoder_tick(); // Refresh even while ineligible to probe.
-    assert(!strcmp(bc_encoder_state(), "") && !encoder_snapshot().refusals);
+    assert(!strcmp(bc_encoder_state(), "") && !encoder_snapshot().refusals && !bc_needs_pairing());
+    rp_paired = -1;
     reset(H_UNSUPPORTED); call_on = 0;
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
     assert(encoder_snapshot().refusals == 1);
@@ -1301,7 +1399,7 @@ static int encoder_cases(const char *dir)
     assert(!encoder_snapshot().refusals);
     reset(H_NORMAL); call_on = 0;
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
-    replace_layout("layout C");
+    replace_layout(3, 1, 1);
     bc_encoder_tick();
     assert(!strcmp(bc_encoder_state(), "ok") && !bc_encoder_busy() && launches == 1);
     reset(H_STUCK); call_on = 0; fresh_encoder();
@@ -1311,7 +1409,7 @@ static int encoder_cases(const char *dir)
     bc_encoder_check_again(); bc_encoder_tick();
     assert(!bc_encoder_busy() && launches == 1); // Old-layout jam retains only live-run safety.
     // An ambiguous real Go Live refusal cannot schedule a probe.
-    replace_layout("layout C");
+    replace_layout(3, 1, 1);
     reset(H_UNSUPPORTED); fresh_encoder(); call_on = 1;
     replace_layout_on_launch = 1;
     WAIT(bc_start() == 0, 2000); WAIT(!strcmp(bc_state(), "error"), 5000);
@@ -1320,8 +1418,6 @@ static int encoder_cases(const char *dir)
     call_on = 0;
     bc_encoder_tick();
     assert(!bc_encoder_busy() && launches == 1);
-    char layout_path[240];
-    snprintf(layout_path, sizeof layout_path, "%s/capture-layouts.bin", dir);
     assert(!unlink(layout_path));
 
     // A call arriving after launch cancels quietly, without touching broadcast reporting.
@@ -1381,8 +1477,8 @@ static int encoder_cases(const char *dir)
     assert(retry_start_result == 0);
     assert(launches == 1 && automatic_logs == 1 && retry_h265 == 0 && stops_of_stream == 1 &&
            !strcmp(bc_error(), "Broadcasting needs the console."));
-    assert(encoder_snapshot().refusals == 1 && !strcmp(bc_encoder_state(), "refused"));
-    assert(!bc_video_h265());
+    assert(encoder_snapshot().refusals == 1 && !strcmp(bc_encoder_state(), "failed"));
+    assert(bc_needs_pairing() && !bc_video_h265());
 
     // Stop during pairing file lookup wins; a repeat Start sees the old complete tuple.
     reset(H_UNSUPPORTED); fresh_encoder();
@@ -1424,7 +1520,7 @@ static int encoder_cases(const char *dir)
         }
     }
     call_on = 1;
-    return 21;
+    return 29;
 }
 
 int main(void)

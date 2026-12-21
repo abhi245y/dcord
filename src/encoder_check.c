@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "encoder_check.h"
+#include "capture_layout_file.h"
+#include "capture_proto.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -12,9 +14,16 @@ void encoder_check_init(encoder_check *s, uint32_t firmware, uint64_t key)
     *s = (encoder_check){.firmware = firmware, .key = key};
 }
 
+// Losing a download adds no new candidate. Keep the previous fingerprint so
+// downloading that same layout again cannot clear a refusal either.
+static int same_layout(uint64_t old, uint64_t key)
+{
+    return old == key || (!(uint32_t)key && (old >> 32) == (key >> 32));
+}
+
 int encoder_check_refresh(encoder_check *s, uint64_t key)
 {
-    if (s->key == key) return 0;
+    if (same_layout(s->key, key)) return 0;
     s->key = key;
     if (s->state != ENCODER_WORKS) s->state = ENCODER_NONE;
     s->refusals = s->refused_current = 0;
@@ -22,33 +31,40 @@ int encoder_check_refresh(encoder_check *s, uint64_t key)
     return 1;
 }
 
-static uint32_t crc_update(uint32_t crc, const unsigned char *p, size_t n)
+static uint32_t profile_key(const cap_layout_profile *p)
 {
-    while (n--) {
-        crc ^= *p++;
-        for (unsigned b = 0; b < 8; ++b)
-            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    return crc;
+    if (!p) return 0;
+    // Ignore name, range and verification (priority relative to a cached winner).
+    uint8_t wire[CAP_LAYOUT_PROFILE_WIRE_BYTES];
+    cap_layout_pack_profile(wire, p);
+    const size_t skip = CAP_LAYOUT_ID_LEN + 8;
+    cap_le_put32(wire + skip, p->flags & ~CAP_LAYOUT_VERIFIED);
+    uint32_t crc = cap_layout_crc32(wire + skip, sizeof wire - skip);
+    return crc ? crc : 1;
 }
 
-uint64_t encoder_check_key(const char *version, const char *layouts_path)
+encoder_keys encoder_check_keys(uint32_t fw, const char *layouts_path)
 {
-    uint32_t version_crc = ~crc_update(~0u, (const unsigned char *)version, strlen(version));
-    uint32_t layouts_crc = 0;
-    int fd = open(layouts_path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
-    if (fd >= 0) {
-        struct stat st;
-        unsigned char buf[4096];
-        uint32_t crc = ~0u;
-        ssize_t n = -1;
-        if (!fstat(fd, &st) && S_ISREG(st.st_mode)) {
-            while ((n = read(fd, buf, sizeof buf)) > 0) crc = crc_update(crc, buf, (size_t)n);
-            if (!n) layouts_crc = ~crc;
-        }
-        close(fd);
-    }
-    return (uint64_t)version_crc << 32 | layouts_crc;
+    static const int shifts[] = CAP_AVC_SHIFTS;
+    const int plan[] = {CAP_AVC_REVISION, cap_layout_shift(fw), cap_layout_measured(fw)};
+    uint32_t avc = cap_layout_crc32((const uint8_t *)plan, sizeof plan) ^
+                   cap_layout_crc32((const uint8_t *)shifts, sizeof shifts);
+    uint32_t hevc = cap_hardware_h265(fw) ? CAP_HEVC_REVISION : 0;
+    uint32_t count;
+    cap_layout_profile *profiles = capture_layouts_read(layouts_path, &count);
+    encoder_keys keys = {
+        (uint64_t)avc << 32 | profile_key(cap_layout_find(profiles, count, fw, 0)),
+        (uint64_t)hevc << 32 | profile_key(cap_layout_find(profiles, count, fw, 1)),
+    };
+    free(profiles);
+    return keys;
+}
+
+int encoder_check_paired(encoder_check *s)
+{
+    if (s->state != ENCODER_NONE || !s->refusals) return 0;
+    s->state = ENCODER_FAILED;
+    return 1;
 }
 
 int encoder_check_load(encoder_check *s, const char *path)
@@ -61,14 +77,16 @@ int encoder_check_load(encoder_check *s, const char *path)
     close(fd);
     if (n <= 0 || n == (ssize_t)(sizeof buf - 1) || memchr(buf, 0, (size_t)n)) return -1;
     buf[n] = 0;
-    unsigned fw, state, refusals;
+    unsigned format, fw, state, refusals;
     unsigned long long key;
     char tail;
-    if (sscanf(buf, "encoder-check 2 %x %llx %u %u %c", &fw, &key, &state,
-               &refusals, &tail) != 4 || state > ENCODER_FAILED || refusals > 2 ||
-        (state == ENCODER_FAILED ? refusals != 2 : refusals == 2)) return -1;
+    if (sscanf(buf, "encoder-check %u %x %llx %u %u %c", &format, &fw, &key, &state,
+               &refusals, &tail) != 5 || (format != 2 && format != 3) ||
+        state > ENCODER_FAILED || refusals > 2 ||
+        (state == ENCODER_FAILED ? refusals < (format == 2 ? 2u : 1u) : refusals == 2)) return -1;
     if (!s->firmware || fw != s->firmware) return 0;
-    if (key == s->key) {
+    if (format == 3 && same_layout(key, s->key)) {
+        s->key = key;
         s->state = (enum encoder_state)state;
         s->refusals = refusals;
     } else if (state == ENCODER_WORKS) {
@@ -82,7 +100,7 @@ int encoder_check_save(const encoder_check *s, const char *path)
     if (!s->firmware) return 0;
     char tmp[1024], buf[128];
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
-    int n = snprintf(buf, sizeof buf, "encoder-check 2 %08x %016llx %u %u\n", s->firmware,
+    int n = snprintf(buf, sizeof buf, "encoder-check 3 %08x %016llx %u %u\n", s->firmware,
                      (unsigned long long)s->key, (unsigned)s->state, s->refusals);
     int fd = open(tmp, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0600);
     if (fd < 0) return -1;

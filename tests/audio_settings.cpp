@@ -137,26 +137,27 @@ int main()
         {
             s.voice.encoder = state;
             s.voice.encoder_failed = s.voice.encoder == "failed";
+            s.voice.rp_dummy.paired = s.voice.encoder != "refused";
             const auto detail = discord::golive_health(s)[0].detail;
             const std::string expected = !*state
                 ? (active ? "Not tested yet. Leave the call, then press Check again." : "Not tested yet. Press Check again.")
                 : s.voice.encoder == "refused"
-                ? "Remote Play is ready. To always use it, choose it in Settings > Go Live > Capture method."
+                ? (active ? "The encoder didn't work. Leave the call to check again or set up Remote Play."
+                          : "The encoder didn't work. Check again, or set up Remote Play instead.")
                 : (active ? "Go Live uses Remote Play because the encoder didn't work. Leave the call, then check again to retest." : "Go Live uses Remote Play because the encoder didn't work. Check again to retest.");
             assert(detail == expected);
-            if (s.voice.encoder == "refused") // one refusal is enough to offer Remote Play, not to switch
+            if (s.voice.encoder == "refused")
             {
-                const auto dummy = std::exchange(s.voice.rp_dummy, {});
-                const auto row = discord::golive_health(s)[0];
-                assert(row.status == discord::HealthStatus::warn);
-                assert(row.detail == (active ? "The encoder didn't work. Leave the call to check again or set up Remote Play."
-                                             : "The encoder didn't work. Check again, or set up Remote Play instead."));
                 assert(discord::golive_remote_play_offered(s) && !discord::golive_remote_play_wanted(s));
                 assert(screens::rows_for(3, s, app, "test").back().title == "Set up Remote Play");
-                s.voice.rp_dummy = dummy;
+            }
+            if (s.voice.encoder_failed)
+            {
+                const auto method = screens::rows_for(3, s, app, "test")[2];
+                assert(method.value == "Automatic" && method.desc == "Using Remote Play.");
             }
             s.prefs.golive_method = 1;
-            assert(discord::golive_health(s)[0].detail.empty());
+            assert(discord::golive_health(s)[0].detail.empty() == s.voice.rp_dummy.paired);
             s.prefs.golive_method = 0;
         }
     }
@@ -184,14 +185,12 @@ int main()
                     assert(rows.size() == 1);
                     if (method == 0 && s.voice.encoder != "ok" && s.voice.encoder != "failed")
                     {
-                        const bool bad = (s.voice.encoder == "refused" && !ready) || s.voice.encoder == "stuck";
+                        const bool bad = s.voice.encoder == "refused" || s.voice.encoder == "stuck";
                         assert(rows[0].id == "golive" && rows[0].fix.empty());
                         assert(rows[0].status == (bad ? discord::HealthStatus::warn : s.voice.encoder == "testing" ?
-                            discord::HealthStatus::running : s.voice.encoder == "refused" ?
-                            discord::HealthStatus::ok : discord::HealthStatus::info));
+                            discord::HealthStatus::running : discord::HealthStatus::info));
                         const char *detail = s.voice.encoder == "testing" ? "Testing the encoder. This takes a few seconds." :
-                            s.voice.encoder == "refused" ? (ready ? "Remote Play is ready. To always use it, choose it in Settings > Go Live > Capture method."
-                                : "The encoder didn't work. Check again, or set up Remote Play instead.") :
+                            s.voice.encoder == "refused" ? "The encoder didn't work. Check again, or set up Remote Play instead." :
                             s.voice.encoder == "stuck" ? "The encoder is stuck. Restart the PS5." :
                             "Not tested yet. Press Check again.";
                         assert(rows[0].detail == detail);
@@ -1037,7 +1036,7 @@ int main()
     s.prefs.golive_method = 0;
     {
         auto gl = screens::rows_for(3, s, app, "test");
-        assert(gl.size() == 4 && !std::strcmp(gl[2].key, "golive_method") && gl[2].value == "Hardware encoder");
+        assert(gl.size() == 4 && !std::strcmp(gl[2].key, "golive_method") && gl[2].value == "Automatic");
         assert(!std::strcmp(gl[3].key, "golive_h265") && gl[3].kind == screens::Kind::toggle);
         assert(gl[3].title == "H.265 (experimental)" && !gl[3].on); // encoder H.265 defaults off
         assert(setting_help_entry("golive_method"));
