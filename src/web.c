@@ -530,8 +530,6 @@ static void api_voice_join(int c, const char *body)
     cJSON_Delete(in);
 }
 
-// Join a DM call: {channel}. With no call running, rings the other side first (answer is the
-// same: the ring is already on, so no new ring is sent).
 // Rings the others once we are in the call (arg: the channel, freed here). Discord rings
 // only for a call its caller is in: rung before the join, nobody saw it (the official
 // client joins, then rings).
@@ -553,12 +551,19 @@ static void *ring_when_joined(void *arg)
     return NULL;
 }
 
+// Chat sends {channel}. Live rooms sends {join_only: {channel}} and must never ring.
 static void api_voice_call(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
-    const char *channel = body_channel(c, in);
+    cJSON *join_only = cJSON_GetObjectItem(in, "join_only");
+    const char *channel = body_channel(c, join_only ? join_only : in);
     if (channel) {
         const int ring = !chat_call_active(channel); // a call already there (they rang us): join it
+        if (ring && join_only) {
+            refuse(c, "409 Conflict", "The call has ended.");
+            cJSON_Delete(in);
+            return;
+        }
         stream_forget_error();
         join_call(NULL, channel);
         pthread_t t;

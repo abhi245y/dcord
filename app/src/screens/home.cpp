@@ -209,19 +209,21 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
     for (int z = 0; z < kZones; ++z)
         index_[z] = std::clamp(index_[z], 0, std::max(0, row_count(s, z) - 1));
 
-    // Restore before handling Cross, including a press on the frame a call moves.
-    bool lost_recent = false;
-    if (zone_ == kRecent && !recent_id_.empty())
-    {
-        const auto it = std::find_if(s.recent.begin(), s.recent.end(),
-                                     [&](const auto &c) { return c.channel_id == recent_id_; });
-        lost_recent = it == s.recent.end();
-        if (!lost_recent && it - s.recent.begin() != index_[kRecent])
+    // Restore before Cross. A vanished card leaves the clamped index, but consumes the press.
+    bool lost_card = false;
+    auto restore = [&](const auto &cards, const std::string &id, auto key) {
+        const auto it = std::find_if(cards.begin(), cards.end(), [&](const auto &c) { return c.*key == id; });
+        lost_card = it == cards.end();
+        if (!lost_card && it - cards.begin() != index_[zone_])
         {
-            index_[kRecent] = static_cast<int>(it - s.recent.begin());
+            index_[zone_] = static_cast<int>(it - cards.begin());
             placed_ = false; // snap scroll and focus together, even across many cards
         }
-    }
+    };
+    if (zone_ == kRooms && !room_id_.empty())
+        restore(s.live_rooms, room_id_, &discord::Room::id);
+    if (zone_ == kRecent && !recent_id_.empty())
+        restore(s.recent, recent_id_, &discord::Conversation::channel_id);
 
     if (input.is_pressed(Action::page_next) || input.is_pressed(Action::page_prev))
     {
@@ -272,11 +274,11 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         default:
             break;
         }
-        if (input.is_pressed(Action::confirm))
+        if (!lost_card && input.is_pressed(Action::confirm))
         {
             if (zone_ == kChips)
                 tab_ = static_cast<HomeTab>(index_[kChips]);
-            else if (zone_ == kRecent && !lost_recent && index_[kRecent] < static_cast<int>(s.recent.size()))
+            else if (zone_ == kRecent && index_[kRecent] < static_cast<int>(s.recent.size()))
             {
                 const discord::Conversation &c = s.recent[static_cast<std::size_t>(index_[kRecent])];
                 open_ = HomeOpen{c.guild_id, c.channel_id, {}};
@@ -301,6 +303,10 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         }
 
     }
+    if (zone_ == kRooms && !s.live_rooms.empty())
+        room_id_ = s.live_rooms[static_cast<std::size_t>(index_[kRooms])].id;
+    else
+        room_id_.clear();
     if (zone_ == kRecent && !s.recent.empty())
         recent_id_ = s.recent[static_cast<std::size_t>(index_[kRecent])].channel_id;
     else
@@ -422,9 +428,15 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         // Room icon: coral bars in a dark disc.
         list.circle(r.x + 62.0f, r.y + 64.0f, 34.0f, Color::rgb(0x16181d, 0.78f));
         speaking_bars(list, r.x + 62.0f, r.y + 64.0f, 34.0f, kCoral);
-        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, room.guild_name, 34.0f, r.w - 140.0f),
+        const bool group = room.guild_id.empty();
+        const bool joined = group && s.voice.state == discord::VoiceState::connected && s.voice.channel_id == room.id;
+        const std::string &title = group ? room.name : room.guild_name;
+        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, title, 34.0f, r.w - 140.0f),
                  r.x + 112.0f, r.y + 62.0f, 34.0f, kText);
-        const std::string sub = room.name + " · " + std::to_string(room.member_count) + " talking";
+        std::string sub = group ? (joined ? "You're in this call" : "Group call") : room.name;
+        if (room.member_count > 0)
+            sub += " · " + std::to_string(room.member_count) +
+                   (group ? (room.member_count == 1 ? " person" : " people") : " talking");
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, sub, 24.0f, r.w - 140.0f), r.x + 112.0f,
                  r.y + 98.0f, 24.0f, Color::rgb(0xd8dbe2));
         // Who is in it.
@@ -457,7 +469,8 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         {
             const Rect join{r.x + r.w - 178.0f, ay - 30.0f, 150.0f, 60.0f};
             list.rounded_rect(join, 30.0f, kCoral);
-            ui::text(list, ink_.fonts.semibold, "Join", join.cx(), join.cy() + 10.0f, 27.0f, kOnCoral, gfx::Align::center);
+            ui::text(list, ink_.fonts.semibold, joined ? "Open" : "Join", join.cx(), join.cy() + 10.0f, 27.0f,
+                     kOnCoral, gfx::Align::center);
         }
     }
 }

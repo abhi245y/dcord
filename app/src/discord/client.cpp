@@ -1258,34 +1258,42 @@ void apply_tree(Snapshot &s, const json &t)
             s.calls.push_back(call);
         }
 
-    // Live groups first, then eight ordinary conversations (unread ones first) and all remaining groups.
-    auto started = [&s](const Conversation &c) -> std::int64_t {
-        if (c.type == 3)
-            if (const Call *call = call_in(s, c.channel_id))
-                return call->time_ms; // zero still means a known call
-        return -1;
-    };
+    // Unread first, then newest message. Keep the first eight and every remaining group.
     auto waiting = [](const Conversation &c) { return !c.guild_id.empty() || c.unread > 0; };
     std::stable_sort(recent.begin(), recent.end(), [&](const Conversation &a, const Conversation &b) {
-        const auto left = started(a), right = started(b);
-        if (left != right)
-            return left > right;
         return waiting(a) != waiting(b) ? waiting(a) : a.time_ms > b.time_ms;
     });
     s.recent.clear();
     std::set<std::string> seen;
-    int ordinary = 0;
     for (Conversation &c : recent)
     {
         if (c.channel_id.empty() || !seen.insert(c.channel_id).second)
             continue;
         if (waiting(c)) // only unread guild channels are candidates
             ++s.unread_total;
-        if (started(c) < 0)
-            ++ordinary;
-        if (ordinary <= 8 || c.type == 3)
+        if (s.recent.size() < 8 || c.type == 3)
             s.recent.push_back(std::move(c));
     }
+
+    // Calls precede the already sorted server rooms. Only voice seats are connected.
+    std::vector<Room> groups;
+    for (const Call &call : s.calls)
+        if (const Conversation *group = find_group(s, call.channel_id))
+        {
+            Room room;
+            room.id = call.channel_id;
+            room.name = group->title;
+            room.art = art_for(room.id, kSceneArt);
+            if (const auto seats = s.seats.find(room.id); seats != s.seats.end())
+                for (const VoiceSeat &seat : seats->second)
+                    room.member_ids.push_back(seat.user_id);
+            room.member_count = static_cast<int>(room.member_ids.size());
+            groups.push_back(std::move(room));
+        }
+    std::stable_sort(groups.begin(), groups.end(), [&](const Room &a, const Room &b) {
+        return call_in(s, a.id)->time_ms > call_in(s, b.id)->time_ms;
+    });
+    s.live_rooms.insert(s.live_rooms.begin(), groups.begin(), groups.end());
     // The voice state itself comes from /api/voice (poll_voice); here only its names.
     resolve_voice(s);
 }
@@ -2778,10 +2786,16 @@ void Client::handle(const Request &request)
         case Request::Kind::voice_call:
         case Request::Kind::voice_answer:
         case Request::Kind::voice_decline:
+            // A chat refresh can overtake the queued press.
+            if (request.join_only && !call_in(snapshot_, request.channel_id))
+                return;
             path = request.kind == Request::Kind::voice_call     ? "/api/voice/call"
                    : request.kind == Request::Kind::voice_answer ? "/api/voice/answer"
                                                                  : "/api/voice/decline";
             body = {{"channel", request.channel_id}};
+            // No top-level channel on a join-only request: older cores must fail closed.
+            if (request.join_only)
+                body = {{"join_only", body}};
             break;
         case Request::Kind::voice_set:
             path = "/api/voice/set";

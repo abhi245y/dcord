@@ -505,17 +505,39 @@ int main()
     assert(home.recent.back().recipient_ids == std::vector<std::string>({"2", "3"}));
     assert(home.dm_by_user.empty());
 
-    // Newest call first, latest message breaks ties. All eight ordinary slots remain.
-    groups["calls"] = json::parse(R"({"old":{"message_id":"8388608"},"party":{"message_id":"4194304"},
-                                     "crew":{"message_id":"4194304"}})");
-    const std::vector<std::string> live{"old", "party", "crew", "d8", "d7", "d6", "d5", "d4", "d3", "d2", "d1"};
-    assert(order() == live);
-    groups["calls"].clear();
+    // Newest call first even for the last Recent card. Exclude 1:1 and unknown calls,
+    // quiet groups and empty server rooms. Server rooms keep their size order.
+    groups["guilds"] = json::parse(R"([{"id":"g","rooms":[{"id":"small"},{"id":"big"},{"id":"empty"}]}])");
+    groups["voice"] = json::parse(R"({"small":[{"user_id":"4"}],"big":[{"user_id":"5"},{"user_id":"6"}],
+                                     "old":[{"user_id":"2"}],"d8":[{"user_id":"7"}]})");
+    groups["calls"] = json::parse(R"({"old":{"message_id":"8388608","ringing":["3"]},
+                                     "crew":{"ringing":["1"]},"d8":{},"unknown":{}})");
     assert(order() == quiet);
-    // An unread chat still comes before newer read ones.
-    groups["reads"] = json::parse(R"({"d0":{"last_read":"1","mentions":1}})");
-    assert(order().front() == "d0");
-    groups.erase("reads");
+    assert(home.live_rooms.size() == 4 && home.unread_total == 0);
+    const auto &first = home.live_rooms.front();
+    assert(first.id == "old" && first.guild_id.empty() && first.name == "Bob, Cara");
+    assert(first.art == discord::art_for("old", discord::kSceneArt));
+    assert(first.member_count == 1 && first.member_ids == std::vector<std::string>{"2"});
+    assert(home.live_rooms[1].id == "crew" && home.live_rooms[1].member_count == 0 &&
+           home.live_rooms[1].member_ids.empty());
+    assert(home.live_rooms[2].id == "big" && home.live_rooms[3].id == "small");
+    assert(home.guilds[0].rooms.size() == 3 && home.guilds[0].unread == 0);
+
+    // Unread groups and ordinary chats interleave by message time, independent of calls.
+    groups["reads"] = json::parse(R"({"d0":{"last_read":"1"},"crew":{"last_read":"1","mentions":3}})");
+    const std::vector<std::string> unread{"d0", "crew", "party", "d8", "d7", "d6", "d5", "d4", "old"};
+    assert(order() == unread && home.unread_total == 2);
+    groups["voice"]["old"].push_back({{"user_id", "1"}});
+    assert(order() == unread && home.live_rooms.front().member_count == 2);
+    groups["voice"]["old"].erase(1); // leaving does not end the call
+    assert(order() == unread && home.live_rooms.front().member_count == 1);
+    groups["calls"].clear(); // stale seats alone cannot keep a call live
+    assert(order() == unread && home.unread_total == 2);
+    assert(home.live_rooms.size() == 2 && home.live_rooms.front().id == "big");
+    for (int i = 0; i < 9; ++i)
+        groups["reads"]["d" + std::to_string(i)] = {{"last_read", "1"}};
+    groups["dms"].push_back(groups["dms"][3]); // duplicate unread group
+    assert(order().size() == 11 && home.unread_total == 10); // includes the ninth ordinary chat
 
     // message_from with out-of-range type, sticker format_type and reaction count.
     const json msg = json::parse(R"({

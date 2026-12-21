@@ -35,7 +35,7 @@ struct Request
         overlay_reload, // restart the system UI and load the in-game overlay again
         bt, // the headset: content = power (on), scan, connect or forget (user_id = the address), disconnect
         voice_join,   // join a server voice channel: guild_id, channel_id
-        voice_call,   // join a DM's call, ringing the other side: channel_id
+        voice_call,   // join or start a DM call: channel_id, join_only
         voice_answer, // join a DM's call that rings us: channel_id
         voice_decline,// stop ringing us in channel_id
         voice_leave,  // leave whatever we are in
@@ -73,6 +73,7 @@ struct Request
     int sticker_format = 1;
     int value = 0;        // set_pref, voice_person
     std::uint64_t person_seq = 0; // voice_person: match a local edit to its reply
+    bool join_only = false; // voice_call from Live rooms must never start a call
 };
 
 } // namespace discord

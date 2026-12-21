@@ -19,6 +19,25 @@ struct AudioDeviceChoice;
 namespace screens
 {
 
+// Only chat can start a call. A stale Live rooms press has nothing to await.
+inline bool request_voice(const discord::Snapshot &s, const std::string &guild, const std::string &channel,
+                          std::vector<discord::Request> &requests, bool allow_start = false)
+{
+    const bool join_only = guild.empty() && !allow_start;
+    if (join_only && (!discord::find_group(s, channel) || !discord::call_in(s, channel)))
+        return false;
+    if (!(s.voice.active() && s.voice.channel_id == channel))
+    {
+        discord::Request r;
+        r.kind = guild.empty() ? discord::Request::Kind::voice_call : discord::Request::Kind::voice_join;
+        r.guild_id = guild;
+        r.channel_id = channel;
+        r.join_only = join_only;
+        requests.push_back(r);
+    }
+    return true;
+}
+
 // A voice room: who is in it, how the connection is, and the controls: Mute, Deafen,
 // Audio, Go Live and Leave.
 class VoiceRoom
