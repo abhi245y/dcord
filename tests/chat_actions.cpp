@@ -193,6 +193,8 @@ int main()
     s.voice.state = discord::VoiceState::connecting;
     s.voice.channel_id = "dm8";
     assert(!screens::live_join_ended(s, "dm8"));
+    s.voice.state = discord::VoiceState::error; // an earlier call's failure is not this join
+    assert(screens::live_join_ended(s, "dm8"));
     s.voice = {};
 
     // End on Cross: consume the press, then use the same index, clamping at the end.

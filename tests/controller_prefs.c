@@ -4,6 +4,7 @@
 #include "../src/controller_voice.h"
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -46,6 +47,22 @@ void prefs_test_save_hook(void)
             pthread_cond_wait(&hook_cv, &hook_mu);
     }
     pthread_mutex_unlock(&hook_mu);
+}
+
+// The PS5 reports EPERM for some files that do not exist.
+static int open_eperm;
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...)
+{
+    if (open_eperm && !(flags & O_CREAT) && strstr(path, "/people-")) {
+        errno = EPERM;
+        return -1;
+    }
+    va_list ap;
+    va_start(ap, flags);
+    const int mode = flags & O_CREAT ? va_arg(ap, int) : 0;
+    va_end(ap);
+    return __real_open(path, flags, mode);
 }
 
 static void *slow_save_writer(void *arg)
@@ -103,6 +120,14 @@ static void people_prefs(const char *directory)
     assert(!lstat(path, &st) && S_ISLNK(st.st_mode));
     assert(!unlink(path) && !unlink(kept));
     prefs_load(directory, 1);
+    assert(voice_people_set("42", 50, 0, NULL) == 0);
+    assert(!truncate(path, 64 * 1024 + 1)); // longer than what is read
+    prefs_load(directory, 1);
+    assert(voice_people_set("42", 60, 0, NULL) == -2);
+    assert(!unlink(path));
+    open_eperm = 1;
+    prefs_load(directory, 1);
+    open_eperm = 0;
     assert(voice_people_set("42", 50, 0, NULL) == 0);
     assert(!unlink(path));
 }

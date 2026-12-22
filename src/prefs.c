@@ -172,7 +172,7 @@ int prefs_read_lines(int fd, void (*parse)(const char *, void *), void *ctx)
         parse(line, ctx);
     }
     close(fd);
-    return rc;
+    return left ? rc : -1; // at the limit there may be more
 }
 
 void prefs_load(const char *data_dir, int32_t user)

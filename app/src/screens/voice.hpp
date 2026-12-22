@@ -22,7 +22,8 @@ namespace screens
 // A Live rooms join whose call ended before the core took it up. One under way settles by itself.
 inline bool live_join_ended(const discord::Snapshot &s, const std::string &channel)
 {
-    return !discord::call_in(s, channel) && !(s.voice.active() && s.voice.channel_id == channel);
+    const bool taken = s.voice.active() && s.voice.state != discord::VoiceState::error && s.voice.channel_id == channel;
+    return !taken && !discord::call_in(s, channel);
 }
 
 // Only chat can start a call. A stale Live rooms press has nothing to await.

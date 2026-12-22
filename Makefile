@@ -458,7 +458,7 @@ $(HOST_BUILD)/controller-holds-test: tests/controller_holds.c src/controller_voi
 
 $(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(CJSON) -o $@ tests/controller_prefs.c src/prefs.c src/voice_people.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS) -Wl,--wrap=fsync
+	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(CJSON) -o $@ tests/controller_prefs.c src/prefs.c src/voice_people.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS) -Wl,--wrap=fsync,--wrap=open
 
 $(HOST_BUILD)/overlay-launch-test: tests/overlay_launch.c src/overlay_launch.inc
 	@mkdir -p $(@D)

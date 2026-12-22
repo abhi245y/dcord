@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "data_path_errors.h"
 #include "prefs.h"
 
 #define PEOPLE_MAX 256
@@ -134,7 +135,7 @@ void voice_people_load(const char *data_dir, int32_t user)
         else {
             int fd = open(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
             // Not read in full: a save would replace the file with what is missing here.
-            if ((fd >= 0 || errno != ENOENT) && prefs_read_lines(fd, parse_line, &next) != 0)
+            if ((fd >= 0 || !data_path_absent_error(errno)) && prefs_read_lines(fd, parse_line, &next) != 0)
                 file[0] = 0;
         }
     }

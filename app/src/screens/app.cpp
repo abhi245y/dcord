@@ -1269,12 +1269,6 @@ class DiscordApp final : public app::Concept
     {
         if (joining_.empty() && !leaving_)
             return false;
-        if (!joining_.empty() && joining_live_group_ && live_join_ended(context_.snapshot, joining_))
-        {
-            joining_.clear(); // the call ended while the request was queued
-            join_error_.clear();
-            return true;
-        }
         const discord::Voice &v = context_.snapshot.voice;
         voice_wait_ += dt;
         // The core's answer lands on a later voice poll, which waits behind whatever the client
@@ -1284,6 +1278,12 @@ class DiscordApp final : public app::Concept
                                v.state == discord::VoiceState::connecting || v.state == discord::VoiceState::securing;
         join_seen_ |= under_way;
         const bool settled = voice_wait_ > 1.5f;
+        if (settled && !join_seen_ && joining_live_group_ && !joining_.empty() && join_error_.empty() &&
+            live_join_ended(context_.snapshot, joining_))
+        {
+            joining_.clear(); // the call ended while the request was queued
+            return true;
+        }
         if (!joining_.empty() && v.state == discord::VoiceState::connected && v.channel_id == joining_)
         {
             open_voice(joining_); // connected, even after a failure was shown: the call is up
