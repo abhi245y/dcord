@@ -2139,7 +2139,8 @@ void Client::poll_voice()
                 voice.rp_dummy.activated = flag(d, "activated", false) || voice.rp_dummy.restart_needed;
                 voice.rp_dummy.in_front = flag(d, "in_front", false);
                 voice.rp_dummy.loaded = true;
-                const std::string remote = text(d, "remote_play");
+                // An older core doesn't report the switch: trust its pairing, as before.
+                const std::string remote = d.contains("remote_play") ? text(d, "remote_play") : "on";
                 if (remote == "on" || remote == "off")
                     voice.rp_dummy.remote_play = remote;
                 // An old failure ends when the user is activated, gone or on screen.

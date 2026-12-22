@@ -1128,6 +1128,12 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
         row_ = first_row();
     if (row_ < 0) return true;
     const Row &row = rows[row_];
+    const std::string key = row.key ? row.key : "";
+    const bool swapped = section_ == shown_section_ && row_ == shown_row_ && key != shown_key_;
+    shown_section_ = section_;
+    shown_row_ = row_;
+    shown_key_ = key;
+    if (swapped && input.is_pressed(Action::confirm)) return true; // meant for the row that was here
     const bool is_slider = row.kind == Kind::slider || row.kind == Kind::choice;
     if (input.is_pressed(Action::back) || (input.nav == Direction::left && !is_slider))
     {

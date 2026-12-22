@@ -879,6 +879,24 @@ int main()
             assert(requests.size() == 2 && requests[0].value == 0x1111 && requests[1].value == 0x2222);
             assert(!screens::SettingsTestAccess::usb_open(screen));
 
+            // A press meant for the encoder's H.265 row must not flip Remote Play's, which just replaced it.
+            snapshot = {};
+            snapshot.voice.encoder_failed = true;
+            snapshot.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+            snapshot.voice.rp_dummy.loaded = true;
+            snapshot.voice.rp_use = snapshot.voice.rp_dummy.id;
+            screen.open();
+            for (int i = 0; i < 3; ++i) step(Direction::down); // Go Live
+            step(Direction::right);
+            for (int i = 0; i < 3; ++i) step(Direction::down); // H.265 (encoder, experimental)
+            step();
+            snapshot.voice.rp_dummy.remote_play = "on";
+            requests.clear();
+            cross();
+            assert(requests.empty());
+            cross();
+            assert(requests.size() == 1 && requests[0].content == "golive_rp_hevc" && requests[0].value == 0);
+
             // Pairing dialog scrolls when >4 users exist so a dummy at index >= 4 is visible.
             snapshot = {};
             snapshot.prefs.golive_method = 1;

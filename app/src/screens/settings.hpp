@@ -91,6 +91,8 @@ class SettingsScreen
     int section_ = 0;
     int row_ = 0;
     bool in_rows_ = false; // focus is on the rows, not the sections
+    int shown_section_ = -1, shown_row_ = -1; // last frame's focused row, and its setting
+    std::string shown_key_;
     SettingsDropdown dropdown_;
     hui::ui::ScrollArea sections_scroll_, rows_scroll_;
     enum class Confirm

@@ -168,6 +168,13 @@ int main()
                  200, [&] { setup.poll_voice(); });
         const auto &d = setup.snapshot_.voice.rp_dummy;
         assert(d.loaded && d.in_front && d.activated && d.restart_needed && d.remote_play == "off");
+        // An older core has no such field: its pairing still counts. Empty means unreadable.
+        exchange(R"({"state":"idle","broadcast":{"dummy":{"exists":true,"activated":true}}})", 200,
+                 [&] { setup.poll_voice(); });
+        assert(d.remote_play == "on");
+        exchange(R"({"state":"idle","broadcast":{"dummy":{"exists":true,"activated":true,"remote_play":""}}})", 200,
+                 [&] { setup.poll_voice(); });
+        assert(d.remote_play.empty());
         assert(setup.snapshot_.activation == discord::Activation::idle);
         exchange("Activation failed. The previous settings were restored.", 409, [&] { setup.handle(r); });
         assert(setup.snapshot_.activation == discord::Activation::failed);
