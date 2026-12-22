@@ -89,6 +89,8 @@ static const struct SettingHelp kSettingHelp[] = {
     {"overlay_glance", "Speaker card",
      "A small card showing who is talking while the overlay menu is closed. While someone talks "
      "hides it when everyone is quiet."},
+    {"overlay_card_style", "Card style", "Choose what appears on the speaker card."},
+    {"overlay_card_opacity", "Background opacity", "Change the background behind speakers. Names and avatars stay visible."},
     {"overlay_card_corner", "Speaker card position", "Where the speaker card sits on screen."},
     {"overlay_pill_corner", "Live badge position", "Where the live badge sits while you stream."},
     {"overlay_load_on_start", "Load when Dcord starts",

@@ -508,6 +508,74 @@ static void usb_prefs_api(void)
     assert(unlink(path) == 0 && rmdir(directory) == 0);
 }
 
+static void person_post(const char *key, const char *body, const char *status, const char *entry)
+{
+    int sv[2]; assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    char request[512], response[1024];
+    int length = snprintf(request, sizeof request,
+        "POST /api/voice/person HTTP/1.0\r\nHost: localhost\r\nX-Discord-Native: 1\r\n"
+        "X-Core-Key: %s\r\nContent-Length: %zu\r\n\r\n%s", key, strlen(body), body);
+    assert(write(sv[1], request, (size_t)length) == length);
+    handle(sv[0], 1); close(sv[0]);
+    ssize_t n = recv(sv[1], response, sizeof response - 1, MSG_WAITALL); close(sv[1]);
+    assert(n > 0); response[n] = 0;
+    assert(strstr(response, status) && (!entry || strstr(response, entry)));
+}
+
+static void person_api(const char *key)
+{
+    cJSON *ready = cJSON_Parse("{\"user\":{\"id\":\"123\",\"username\":\"Tester\"}}");
+    chat_dispatch("READY", ready);
+    cJSON_Delete(ready);
+    char directory[] = "/tmp/web-people-XXXXXX", path[256];
+    assert(mkdtemp(directory));
+    prefs_load(directory, 1);
+    const char *bad[] = {
+        "{}", "{\"user\":\"2\"}", "{\"user\":2,\"volume\":20}", "{\"user\":\"\",\"volume\":20}",
+        "{\"user\":\"123\",\"muted\":true}", "{\"user\":\"0123\",\"volume\":20}",
+        "{\"user\":\"2x\",\"volume\":20}", "{\"user\":\"2\",\"other\":1,\"volume\":20}",
+        "{\"user\":\"123456789012345678901\",\"volume\":20}", "{\"user\":\"2\\u0000x\",\"volume\":20}",
+        "{\"user\":\"2\",\"volume\":-1,\"muted\":true}", "{\"user\":\"2\",\"volume\":201}",
+        "{\"user\":\"2\",\"volume\":0.5}", "{\"user\":\"2\",\"volume\":\"5\"}",
+        "{\"user\":\"2\",\"muted\":1}", "{\"user\":\"2\",\"muted\":null}",
+        "{\"user\":\"2\",\"muted\":true}junk", "{\"user\":\"2\",\"volume\":10,\"volume\":0}"
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        person_post(key, bad[i], "400 Bad Request", NULL);
+    person_post("wrong", "{\"user\":\"2\",\"volume\":20}", "403 Forbidden", NULL);
+    person_post(key, "{\"user\":\"2\",\"muted\":true}", "200 OK", "\"volume\":100,\"muted\":true");
+    person_post(key, "{\"user\":\"2\",\"volume\":0}", "200 OK", "\"volume\":0,\"muted\":true");
+    person_post(key, "{\"user\":\"2\",\"volume\":100,\"muted\":false}", "200 OK", "\"volume\":100,\"muted\":false");
+    char *text = voice_json();
+    assert(text && strstr(text, "\"people\":{}")); free(text);
+
+    snprintf(path, sizeof path, "%s/people-00000001", directory);
+    FILE *f = fopen(path, "w"); assert(f);
+    for (int i = 0; i < 257; i++)
+        fprintf(f, "10000000000000000%03d 200 0\n", i);
+    assert(!fclose(f));
+    prefs_load(directory, 1);
+    person_post(key, "{\"user\":\"2\",\"volume\":200}", "507 Insufficient Storage", "256");
+    person_post(key, "{\"user\":\"10000000000000000255\",\"muted\":true}", "200 OK", "\"volume\":200,\"muted\":true");
+    prefs_load(directory, 1);
+    text = voice_json();
+    cJSON *json = cJSON_Parse(text); free(text);
+    cJSON *people = cJSON_GetObjectItemCaseSensitive(json, "people");
+    assert(cJSON_IsObject(people) && cJSON_GetArraySize(people) == 256);
+    cJSON *last = cJSON_GetObjectItemCaseSensitive(people, "10000000000000000255");
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(last, "volume")) == 200);
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(last, "muted")));
+    assert(!cJSON_GetObjectItemCaseSensitive(people, "10000000000000000256"));
+    cJSON_Delete(json);
+    person_post(key, "{\"user\":\"10000000000000000000\",\"volume\":100}", "200 OK", NULL);
+    person_post(key, "{\"user\":\"2\",\"volume\":200}", "200 OK", "\"volume\":200,\"muted\":false");
+    assert(!unlink(path) && !rmdir(directory));
+    person_post(key, "{\"user\":\"2\",\"volume\":1}", "503 Service Unavailable", "Could not save");
+    assert(voice_people_get("2").volume == 200);
+    prefs_load(NULL, -1);
+    chat_reset();
+}
+
 static void relay_api(const char *key)
 {
     cJSON *ready = cJSON_Parse("{\"user\":{\"id\":\"123\",\"username\":\"Tester\"}}");
@@ -1434,6 +1502,7 @@ int main(void)
     rp_setup_api(disk, 0);
     rp_setup_api(disk, 1);
     qr_restart_auth(disk);
+    person_api(disk);
     relay_api(disk);
     audio_ready_auth(disk);
     request_deadline_and_bounds(disk);

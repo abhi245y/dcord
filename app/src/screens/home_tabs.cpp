@@ -355,7 +355,7 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
                      r.y + kBannerH + 52.0f, 31.0f, kText);
             int live = 0;
             for (const discord::Room &room : s.live_rooms)
-                live += room.guild_id == g.id ? 1 : 0;
+                live += !room.guild_id.empty() && room.guild_id == g.id ? 1 : 0;
             // Member presence is not tracked per server yet; the member count stands in.
             const std::string line = std::to_string(live) + (live == 1 ? " live room · " : " live rooms · ") +
                                      (g.online > 0 ? std::to_string(g.online) + " online"

@@ -5,10 +5,30 @@
 #include <cassert>
 #include <cstdio>
 
+static int save_errors;
+namespace hui::ui
+{
+const Theme &default_theme()
+{
+    static const Theme theme{};
+    return theme;
+}
+void ToastStack::update(float, Feedback &) {}
+void ToastStack::clear(bool) {}
+int ToastStack::push(StatusKind kind, std::string title, std::string, float)
+{
+    assert(kind == StatusKind::danger && title == "Couldn't save audio settings");
+    return ++save_errors;
+}
+}
+
 namespace screens
 {
 struct VoiceRoomTestAccess
 {
+    static const auto &face(const VoiceRoom &room) { return room.face_; }
+    static int control(const VoiceRoom &room) { return room.focus_; }
+    static auto audio(const VoiceRoom &room, const discord::Snapshot &s) { return room.playback(s, room.face_.id); }
     static bool pairing(const VoiceRoom &room) { return room.need_pair_; }
     static bool replug(const VoiceRoom &room) { return room.need_replug_; }
     static bool waiting(const VoiceRoom &room) { return room.relay_wait_; }
@@ -414,5 +434,94 @@ int main()
         assert(press(hui::Action::confirm));
         assert(requests.size() == 1 && requests[0].content == "speaker" && requests[0].value == 0);
     }
-    puts("Call audio: panel/list back, input/output requests, USB ordering, hot unplug, identity focus, reopen, relay dialog/ignore/directions/pending guard passed");
+    {
+        using hui::Action;
+        using hui::Direction;
+        s = {};
+        s.me.id = "1";
+        s.voice.state = discord::VoiceState::connected;
+        s.voice.channel_id = "call";
+        s.calls = {{"call", "99", {"99"}}};
+        auto &seats = s.seats["call"];
+        seats = {{"1"}};
+        room.open("call");
+        requests.clear();
+        const auto &face = Relay::face(room);
+        move(Direction::up); // only self and a ringing invitee
+        assert(!face.active && Relay::control(room) == 0);
+        for (int i = 2; i <= 19; ++i) seats.push_back({std::to_string(i)});
+        move(Direction::right);
+        move(Direction::up);
+        assert(face.active && face.id == "9"); // bottom visible row, nearest Deafen
+        move(Direction::down);
+        assert(face.id == "15" && face.first_row == 1);
+        move(Direction::down);
+        assert(face.id == "19" && face.first_row == 2);
+        move(Direction::down);
+        assert(!face.active && Relay::control(room) == 1 && requests.empty());
+        move(Direction::up);
+        assert(face.id == "19");
+        assert(press(Action::west) && requests.back().kind == discord::Request::Kind::voice_set);
+        requests.clear();
+        s.people["19"] = {80, false};
+        assert(press(Action::confirm) && face.panel == 0);
+        assert(press(Action::west) && press(Action::north) && press(Action::confirm) && requests.empty());
+        move(Direction::left);
+        assert(requests.back().kind == discord::Request::Kind::voice_person);
+        assert(requests.back().user_id == "19" && requests.back().value == 70);
+        ++s.voice_seq; // an earlier GET still has 80
+        std::swap(seats.front(), seats.back());
+        move(Direction::left);
+        assert(face.first_row == 0 && requests.back().user_id == "19" && requests.back().value == 60);
+        s.person_reply = requests.front().person_seq;
+        s.people["19"].volume = 70;
+        move(Direction::down);
+        move(Direction::right);
+        assert(requests.size() == 2 && Relay::audio(room, s).volume == 60);
+        assert(press(Action::confirm) && requests.back().mute && requests.back().value == 60);
+        move(Direction::up);
+        for (int i = 0; i < 7; ++i) move(Direction::left);
+        assert(requests.size() == 9 && requests.back().value == 0 && requests.back().mute);
+        move(Direction::down);
+        assert(press(Action::confirm) && !requests.back().mute && requests.back().value == 0);
+        s.person_failed = s.person_reply = requests.back().person_seq;
+        s.person_failed_id = "19";
+        assert(press(Action::back) && face.active && face.panel == -1);
+        assert(save_errors == 1 && Relay::audio(room, s).volume == 70 && !Relay::audio(room, s).muted);
+        assert(press(Action::back) && !face.active && Relay::control(room) == 1);
+        move(Direction::up);
+        assert(press(Action::confirm));
+        requests.clear();
+        s.people["19"] = {190, true};
+        move(Direction::right);
+        move(Direction::right);
+        assert(requests.size() == 1 && requests.back().value == 200 && requests.back().mute);
+        s.person_failed = s.person_reply = requests.back().person_seq;
+        requests.clear();
+        seats.erase(seats.begin());
+        move(Direction::right); // input for 19 cannot edit its replacement
+        assert(face.active && face.id == "2" && face.panel == -1 && requests.empty() && save_errors == 1);
+        seats = {{"2"}, {"1"}, {"3"}, {"4"}, {"5"}, {"6"}, {"7"}, {"8"}};
+        move(Direction::right);
+        assert(face.id == "3"); // skip self
+        move(Direction::down);
+        move(Direction::up);
+        assert(face.id == "2"); // tie around self goes left
+        assert(press(Action::confirm));
+        seats = {{"1"}};
+        assert(press(Action::confirm) && !face.active && face.id.empty() && requests.empty());
+        seats.push_back({"2"});
+        move(Direction::up);
+        assert(press(Action::confirm));
+        s.voice.channel_id = "other";
+        s.seats["other"] = {{"2"}};
+        move(Direction::right);
+        assert(!face.active && face.id.empty() && face.panel == -1 && requests.empty());
+        move(Direction::up);
+        assert(press(Action::confirm) && face.panel == 0);
+        s.voice = {};
+        move(Direction::left);
+        assert(!face.active && face.id.empty() && face.panel == -1 && requests.empty());
+    }
+    puts("Call audio: person playback, panel/list back, input/output requests, USB ordering, hot unplug, identity focus, reopen, relay dialog/ignore/directions/pending guard passed");
 }

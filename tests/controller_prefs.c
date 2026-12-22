@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../src/prefs.h"
+#include "../src/voice_people.h"
 #include "../src/controller_voice.h"
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -47,11 +49,87 @@ void prefs_test_save_hook(void)
     pthread_mutex_unlock(&hook_mu);
 }
 
+// The PS5 reports EPERM for some files that do not exist.
+static int open_eperm;
+int __real_open(const char *path, int flags, ...);
+int __wrap_open(const char *path, int flags, ...)
+{
+    if (open_eperm && !(flags & O_CREAT) && strstr(path, "/people-")) {
+        errno = EPERM;
+        return -1;
+    }
+    va_list ap;
+    va_start(ap, flags);
+    const int mode = flags & O_CREAT ? va_arg(ap, int) : 0;
+    va_end(ap);
+    return __real_open(path, flags, mode);
+}
+
 static void *slow_save_writer(void *arg)
 {
-    (void)arg;
-    assert(prefs_set("call_volume", 6) == 0);
+    if (arg)
+        assert(voice_people_set("42", 75, 1, NULL) == 0);
+    else
+        assert(prefs_set("call_volume", 6) == 0);
     return NULL;
+}
+
+static void people_prefs(const char *directory)
+{
+    char path[256], tmp[256];
+    snprintf(path, sizeof path, "%s/people-00000001", directory);
+    snprintf(tmp, sizeof tmp, "%s/people-00000001.tmp", directory);
+    struct stat st;
+    assert(!stat(path, &st) && (st.st_mode & 0777) == 0600);
+    prefs_load(directory, 2);
+    voice_person p = voice_people_get("42");
+    assert(p.volume == 100 && !p.muted);
+    prefs_load(directory, 1);
+    p = voice_people_get("42");
+    assert(p.volume == 75 && p.muted);
+    assert(symlink(path, tmp) == 0);
+    assert(voice_people_set("42", 0, 0, NULL) == -2);
+    assert(voice_people_get("42").volume == 75);
+    prefs_load(directory, 1);
+    assert(voice_people_get("42").volume == 75);
+    prefs_load(directory, -1);
+    assert(!voice_people_get("42").muted && voice_people_set("42", 0, 1, NULL) == -2);
+
+    FILE *f = fopen(path, "w");
+    assert(f);
+    fputs("1 -1 1\n2 201 0\n3 33 2\n4 10\n5 80 1 junk\n6x 40 0\n"
+          "123456789012345678901 50 0\n7 1.5 1\n8 100 0\n9 10 0\n9 100 0\n", f);
+    fputs("10 10 1", f);fputc(0, f);fputs("junk\n", f);
+    fprintf(f, "%0300d 11 1\n12345678901234567890 200 1", 1);
+    assert(!fclose(f));
+    prefs_load(directory, 1);
+    cJSON *people = voice_people_json();
+    assert(cJSON_IsObject(people) && cJSON_GetArraySize(people) == 1);
+    cJSON_Delete(people);
+    p = voice_people_get("12345678901234567890");
+    assert(p.volume == 200 && p.muted);
+    assert(voice_people_set("12345678901234567890", 100, 0, NULL) == 0);
+    assert(!stat(path, &st) && !st.st_size);
+
+    // A file that exists but could not be read is never replaced; a missing one is a first use.
+    char kept[256];
+    snprintf(kept, sizeof kept, "%s/people-kept", directory);
+    assert(!rename(path, kept) && !symlink(kept, path));
+    prefs_load(directory, 1);
+    assert(voice_people_set("42", 50, 0, NULL) == -2);
+    assert(!lstat(path, &st) && S_ISLNK(st.st_mode));
+    assert(!unlink(path) && !unlink(kept));
+    prefs_load(directory, 1);
+    assert(voice_people_set("42", 50, 0, NULL) == 0);
+    assert(!truncate(path, 64 * 1024 + 1)); // longer than what is read
+    prefs_load(directory, 1);
+    assert(voice_people_set("42", 60, 0, NULL) == -2);
+    assert(!unlink(path));
+    open_eperm = 1;
+    prefs_load(directory, 1);
+    open_eperm = 0;
+    assert(voice_people_set("42", 50, 0, NULL) == 0);
+    assert(!unlink(path));
 }
 
 int main(void)
@@ -100,6 +178,10 @@ int main(void)
     assert(prefs_set("overlay_open", -1) == -1 && prefs_set("overlay_open", 2) == -1);
     assert(prefs_set("overlay_combo", -1) == -1 && prefs_set("overlay_combo", 1048576) == -1);
     assert(prefs_set("overlay_open", 1) == 0 && prefs_set("overlay_combo", 65535) == 0);
+    assert(prefs_get("overlay_card_style") == 0 && prefs_get("overlay_card_opacity") == 0);
+    assert(prefs_set("overlay_card_style", -1) == -1 && prefs_set("overlay_card_style", 3) == -1);
+    assert(prefs_set("overlay_card_opacity", -1) == -1 && prefs_set("overlay_card_opacity", 5) == -1);
+    assert(prefs_set("overlay_card_style", 2) == 0 && prefs_set("overlay_card_opacity", 4) == 0);
     assert(!cv_usb_audio_enabled() && prefs_get("overlay") == 1);
     assert(prefs_get("golive_h265") == 0);
     assert(prefs_set("golive_h265", -1) == -1 && prefs_set("golive_h265", 2) == -1);
@@ -115,6 +197,7 @@ int main(void)
         assert(f && fputs("overlay_autoload 0\noverlay_hold 5\n", f) >= 0 && fclose(f) == 0);
         prefs_load(old_dir, 2);
         assert(prefs_get("overlay_load_on_start") == 1 && prefs_get("overlay_hold") == 5);
+        assert(prefs_get("overlay_card_style") == 0 && prefs_get("overlay_card_opacity") == 0);
         assert(prefs_set("overlay_load_on_start", 0) == 0);
         prefs_load(old_dir, 2);
         assert(prefs_get("overlay_load_on_start") == 0); // turning it off sticks
@@ -180,6 +263,8 @@ int main(void)
     cJSON *json = prefs_json();
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_open")) == 1);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_combo")) == 65535);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_card_style")) == 2);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_card_opacity")) == 4);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "headset_volume")) == 3);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "controller_audio")) == 0);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "speaker")) == 3);
@@ -270,8 +355,8 @@ int main(void)
         assert(prefs_get("call_volume") == 3);
         assert(unlink(large) == 0);
     }
-    // R1-9: prefs_get must not block while prefs_set is doing disk I/O.
-    {
+    // Neither playback lookup waits for a writer doing disk I/O.
+    for (int person = 1; person >= 0; person--) {
         prefs_load(directory, 1);
         assert(prefs_get("call_volume") == 7);
         pthread_mutex_lock(&hook_mu);
@@ -280,13 +365,14 @@ int main(void)
         hook_release = 0;
         pthread_mutex_unlock(&hook_mu);
         pthread_t w;
-        assert(pthread_create(&w, NULL, slow_save_writer, NULL) == 0);
+        assert(pthread_create(&w, NULL, slow_save_writer, person ? directory : NULL) == 0);
         pthread_mutex_lock(&hook_mu);
         while (!hook_entered)
             pthread_cond_wait(&hook_cv, &hook_mu);
         pthread_mutex_unlock(&hook_mu);
         alarm(2);
         assert(prefs_get("call_volume") == 7);
+        assert(voice_people_get("42").volume == 100);
         alarm(0);
         pthread_mutex_lock(&hook_mu);
         hook_release = 1;
@@ -294,7 +380,10 @@ int main(void)
         pthread_cond_broadcast(&hook_cv);
         pthread_mutex_unlock(&hook_mu);
         assert(pthread_join(w, NULL) == 0);
-        assert(prefs_get("call_volume") == 6);
+        if (person)
+            people_prefs(directory);
+        else
+            assert(prefs_get("call_volume") == 6);
     }
     // A directory sync failure after rename must not reject published settings.
     {

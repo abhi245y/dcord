@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "log.h"
+#include "voice_people.h"
 
 typedef struct {
     const char *key;
@@ -61,6 +62,8 @@ static pref prefs[] = {
     {"overlay_hold", 0, 12, 3, 3},  // opening gesture: 0.3 s + this many tenths
     {"overlay_load_on_start", 0, 1, 1, 1}, // overlay not loaded when the core starts: reload the home screen.
     // On by default; renamed from overlay_autoload (saved as 0 for everyone) so upgrades get it on too.
+    {"overlay_card_style", 0, 2, 0, 0}, // Full, Compact, Avatar only
+    {"overlay_card_opacity", 0, 4, 0, 0}, // 100%, 75%, 50%, 25%, None
 };
 #define COUNT ((int)(sizeof prefs / sizeof *prefs))
 
@@ -88,8 +91,9 @@ int prefs_loaded(void)
     return atomic_load(&loaded);
 }
 
-static void parse_pref_line(const char *line, int values[COUNT])
+static void parse_pref_line(const char *line, void *ctx)
 {
+    int *values = ctx;
     const unsigned char *p = (const unsigned char *)line;
     while (*p && isspace(*p))
         p++;
@@ -123,8 +127,16 @@ static void parse_pref_line(const char *line, int values[COUNT])
         values[pr - prefs] = (int)v;
 }
 
-static void parse_pref_fd(int fd, int values[COUNT])
+int prefs_read_lines(int fd, void (*parse)(const char *, void *), void *ctx)
 {
+    if (fd < 0)
+        return -1;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return -1;
+    }
+    int rc = 0;
     char buf[1024], line[256];
     size_t line_len = 0;
     int overflow = 0;
@@ -133,6 +145,8 @@ static void parse_pref_fd(int fd, int values[COUNT])
         ssize_t n = read(fd, buf, left < sizeof buf ? left : sizeof buf);
         if (n < 0 && errno == EINTR)
             continue;
+        if (n < 0)
+            rc = -1;
         if (n <= 0)
             break;
         left -= (size_t)n;
@@ -141,7 +155,7 @@ static void parse_pref_fd(int fd, int values[COUNT])
             if (ch == '\n') {
                 if (!overflow) {
                     line[line_len] = 0;
-                    parse_pref_line(line, values);
+                    parse(line, ctx);
                 }
                 line_len = 0;
                 overflow = 0;
@@ -155,28 +169,21 @@ static void parse_pref_fd(int fd, int values[COUNT])
     }
     if (left && line_len > 0 && !overflow) {
         line[line_len] = 0;
-        parse_pref_line(line, values);
+        parse(line, ctx);
     }
+    close(fd);
+    return left ? rc : -1; // at the limit there may be more
 }
 
 void prefs_load(const char *data_dir, int32_t user)
 {
     pthread_mutex_lock(&io_lock);
-    if (user < 0 || !data_dir || !*data_dir) {
-        pthread_mutex_lock(&lock);
-        overlay_preview = 0;
-        ++overlay_revision;
-        file[0] = 0;
-        for (int i = 0; i < COUNT; i++)
-            prefs[i].value = prefs[i].def;
-        atomic_store(&loaded, 0);
-        pthread_mutex_unlock(&lock);
-        pthread_mutex_unlock(&io_lock);
-        return;
-    }
     char path[220];
-    int n = snprintf(path, sizeof path, "%s/prefs-%08x", data_dir, (unsigned)user);
+    int n = -1;
+    if (user >= 0 && data_dir && *data_dir)
+        n = snprintf(path, sizeof path, "%s/prefs-%08x", data_dir, (unsigned)user);
     if (n <= 0 || (size_t)n >= sizeof path) {
+        voice_people_load(NULL, -1);
         pthread_mutex_lock(&lock);
         overlay_preview = 0;
         ++overlay_revision;
@@ -199,12 +206,8 @@ void prefs_load(const char *data_dir, int32_t user)
         if (ln > 0 && (size_t)ln < sizeof legacy && rename(legacy, path) == 0)
             fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
     }
-    if (fd >= 0) {
-        struct stat st;
-        if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
-            parse_pref_fd(fd, values);
-        close(fd);
-    }
+    prefs_read_lines(fd, parse_pref_line, values);
+    voice_people_load(data_dir, user);
     pthread_mutex_lock(&lock);
     overlay_preview = 0;
     ++overlay_revision;
@@ -263,6 +266,19 @@ static int sync_parent_dir(const char *path)
 
 static int save_snapshot(const char *path, const int values[COUNT])
 {
+    char buf[4096];
+    size_t len = 0;
+    for (int i = 0; i < COUNT; i++) {
+        int n = snprintf(buf + len, sizeof buf - len, "%s %d\n", prefs[i].key, values[i]);
+        if (n <= 0 || (size_t)n >= sizeof buf - len)
+            return -1;
+        len += (size_t)n;
+    }
+    return prefs_save_file(path, buf, len);
+}
+
+int prefs_save_file(const char *path, const char *buf, size_t len)
+{
 #ifndef __PROSPERO__
     extern void prefs_test_save_hook(void) __attribute__((weak));
     if (prefs_test_save_hook)
@@ -272,14 +288,6 @@ static int save_snapshot(const char *path, const int values[COUNT])
     int tn = snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (tn <= 0 || (size_t)tn >= sizeof tmp)
         return -1;
-    char buf[4096];
-    size_t len = 0;
-    for (int i = 0; i < COUNT; i++) {
-        int n = snprintf(buf + len, sizeof buf - len, "%s %d\n", prefs[i].key, values[i]);
-        if (n <= 0 || (size_t)n >= sizeof buf - len)
-            return -1;
-        len += (size_t)n;
-    }
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
     int ok = fd >= 0;
     size_t at = 0;

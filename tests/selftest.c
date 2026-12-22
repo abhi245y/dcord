@@ -747,6 +747,15 @@ static void test_voice_state(void)
     voice_take_request(&op);
 }
 
+static void unexpected_alert(const char *title, const char *body, const char *icon, int urgent)
+{
+    (void)title;
+    (void)body;
+    (void)icon;
+    (void)urgent;
+    assert(0 && "unexpected call alert");
+}
+
 static void test_calls(void)
 {
     cJSON *c = cJSON_Parse("{\"channel_id\":\"20\",\"message_id\":\"77\",\"ringing\":[\"2\"],"
@@ -780,6 +789,18 @@ static void test_calls(void)
     cJSON_Delete(c);
     t = chat_tree_json();
     assert(strstr(t, "\"calls\":{}") && !chat_call_active("20"));
+    free(t);
+
+    c = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"calls\":[{\"channel_id\":\"21\",\"message_id\":\"78\",\"ringing\":[],"
+                    "\"voice_states\":[{\"user_id\":\"2\",\"channel_id\":\"21\"}]},{\"channel_id\":\"22\",\"ringing\":[\"3\"]}]}");
+    chat_set_alert(unexpected_alert);
+    chat_dispatch("READY", c);
+    chat_set_alert(NULL);
+    cJSON_Delete(c);
+    assert(chat_call_active("21") && chat_call_active("22"));
+    t = chat_tree_json();
+    assert(strstr(t, "\"21\":{\"ringing\":[],\"message_id\":\"78\",\"caller\":\"\"}"));
+    assert(strstr(t, "\"21\":[{\"user_id\":\"2\""));
     free(t);
 }
 
@@ -888,11 +909,24 @@ static void test_audio(void)
     assert(f->count == VAU_FIFO);
     free(f);
     int32_t acc[2 * VAU_FRAME] = {0};
-    vau_mix_add(acc, one);
-    vau_mix_add(acc, one);
-    vau_mix_add(acc, two);
+    vau_mix_add(acc, one, 100);
+    vau_mix_add(acc, one, 100);
+    vau_mix_add(acc, two, 100);
     vau_mix_out(acc, mixed);
     assert(mixed[0] == 1700);
+    memset(acc, 0, sizeof acc);
+    for (int i = 0; i < 2 * VAU_FRAME; i++)
+        one[i] = i % 2 ? INT16_MAX : INT16_MIN;
+    vau_mix_add(acc, one, 100);
+    for (int i = 0; i < 2 * VAU_FRAME; i++)
+        assert(acc[i] == one[i]);
+    vau_mix_add(acc, one, 0);
+    vau_mix_add(acc, one, 50);
+    assert(acc[0] == -49152 && acc[1] == 49150);
+    memset(acc, 0, sizeof acc);
+    for (int i = 0; i < 99; i++)
+        vau_mix_add(acc, one, 200);
+    assert(acc[0] * 10 / 5 == -12976128 && acc[1] * 10 / 5 == 12975732);
     for (int i = 0; i < 2 * VAU_FRAME; i++)
         acc[i] = i % 2 ? 40000 : -40000;
     vau_mix_out(acc, mixed);
@@ -1111,9 +1145,9 @@ static void test_overlay_line(void)
     assert(strcmp(line, "3|c|o|1||0|Raid Night|42:10|720p|0.5.5|1~68:A5:93:5E:57:B2~68:A5:93:5E:57:B2^Air Pods ;"
                         "00:1B:66:00:00:02^Buds|3~3_cd~Mira~t,1~1_ab~Ana~m,2~~Ki m o ~-") == 0);
     overlay_headset none = {0};
-    const char *settings = "0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.65535";
+    const char *settings = "3.10.10.2.5.12.1.2.1.4.1.3.3.10.1.1048575.2.4";
     overlay_line(line, sizeof line, 'c', 'o', 1, "", 0, "Raid", "", "", settings, &none, p, 0, "");
-    assert(strstr(line, "|0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.65535|0~~|"));
+    assert(strstr(line, "|3.10.10.2.5.12.1.2.1.4.1.3.3.10.1.1048575.2.4|0~~|"));
     // Live must not keep mode 1's card up when nobody talks.
     assert(!overlay_glance_enabled(1, 0));
     overlay_line(line, sizeof line, 'c', 'm', overlay_glance_enabled(1, 0), "18:42", 3, "R", "", "", "", &none, p, 0, "");

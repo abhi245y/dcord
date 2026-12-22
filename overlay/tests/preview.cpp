@@ -174,6 +174,13 @@ int main(int argc,char** argv){
     const char* four="11~11_ab~Mira~t,12~~Theo~-,13~13_cd~Ana~m,14~~Kenji~d";
 
     feed("11~11_ab~Mira~t,12~~Kenji~t");snap("card-two");
+    const char* styles[]={"full","compact","avatar-only"};
+    for(int style=0;style<3;style++)for(int opacity=0;opacity<=4;opacity+=4){
+        char settings[80],name[40];
+        std::snprintf(settings,sizeof settings,"0.5.5.2.0.3.1.1.1.0.0.1.1.10.0.0.%d.%d",style,opacity);
+        std::snprintf(name,sizeof name,"card-%s-%s",styles[style],opacity?"none":"100");
+        feed(four,"",settings);snap(name);
+    }
     feed("11~11_ab~Mira~t","18:42");snap("card-live");
     const char* two="11~11_ab~Mira~t,12~~Kenji~t";
     for(int corner=0;corner<4;corner++){

@@ -35,7 +35,7 @@ OPUS_INCLUDES := -I$(OPUS)/include -I$(OPUS)/celt -I$(OPUS)/silk -I$(OPUS)/silk/
 
 DS5 := tools/ds5-usb-bridge
 APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
-	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
+	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
 # Go Live (console only): a loopback Remote Play session (vendored chiaki-ng,
 # third_party/README.md) and the DualSense USB runtime from tools/ds5-usb-bridge.
 CHIAKI := third_party/chiaki-ng
@@ -456,9 +456,9 @@ $(HOST_BUILD)/controller-holds-test: tests/controller_holds.c src/controller_voi
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Werror -o $@ $< -lpthread $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h $(CJSON)/cJSON.c
+$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
 	@mkdir -p $(@D)
-	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(CJSON) -o $@ tests/controller_prefs.c src/prefs.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS) -Wl,--wrap=fsync
+	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(CJSON) -o $@ tests/controller_prefs.c src/prefs.c src/voice_people.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS) -Wl,--wrap=fsync,--wrap=open
 
 $(HOST_BUILD)/overlay-launch-test: tests/overlay_launch.c src/overlay_launch.inc
 	@mkdir -p $(@D)
@@ -516,7 +516,7 @@ $(HOST_BUILD)/stream-test: tests/stream.c src/stream.c src/stream.h src/broadcas
 
 # The external sender is libdave's test helper (C++, tests/dave): it signs the group's proposals.
 # The media leg links the engine's packet code, Opus and mbedTLS (GCM) as objects.
-DAVE_TEST_LIB = $(HOST_BUILD)/src/console_user.o $(HOST_BUILD)/src/voice_audio.o $(HOST_BUILD)/src/core_key.o $(HOST_BUILD)/src/app_path.o $(HOST_BUILD)/src/prefs.o $(HOST_BUILD)/$(DS5)/pcm_stream.o $(HOST_BUILD)/src/voice_proto.o $(HOST_BUILD)/$(CJSON)/cJSON.o \
+DAVE_TEST_LIB = $(HOST_BUILD)/src/console_user.o $(HOST_BUILD)/src/voice_audio.o $(HOST_BUILD)/src/voice_people.o $(HOST_BUILD)/src/core_key.o $(HOST_BUILD)/src/app_path.o $(HOST_BUILD)/src/prefs.o $(HOST_BUILD)/$(DS5)/pcm_stream.o $(HOST_BUILD)/src/voice_proto.o $(HOST_BUILD)/$(CJSON)/cJSON.o \
 	$(patsubst %.c,$(HOST_BUILD)/%.o,$(OPUS_SRC) $(wildcard $(MBED)/library/*.c))
 $(HOST_BUILD)/dave-test: tests/dave_session.c tests/dave/external_sender.cpp tests/dave/external_sender_wrapper.cpp \
 		$(DAVE_TEST_LIB)
@@ -592,11 +592,12 @@ $(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/scre
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT)
 
-# Chat's action menu, linked with the keyboard and emoji picker it opens (fonts and lookups faked).
+# Recent navigation and chat actions (fonts and lookups faked).
 CHAT_ACTIONS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/discord/emoji.cpp \
-	app/src/screens/keyboard.cpp app/src/screens/emoji_picker.cpp
+	app/src/screens/keyboard.cpp app/src/screens/emoji_picker.cpp \
+	app/src/screens/home.cpp app/src/screens/home_tabs.cpp app/src/screens/draw.cpp
 
-$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT)
+$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/screens/home.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(CHAT_ACTIONS_TEST_SUPPORT)
@@ -645,7 +646,7 @@ $(HOST_BUILD)/ds5-usb-test: $(DS5)/test_usb.c $(DS5)/pcm_stream.c $(DS5)/ds5_usb
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g -Itests/ds5_usb_stubs -I$(DS5) -o $@ $(DS5)/test_usb.c $(DS5)/pcm_stream.c tests/ds5_usb_runtime.c $(HOST_LDFLAGS) -lm
 # From the same objects as the host build: our sources with -Werror, the libraries quiet.
 SELFTEST_SRC := tests/selftest.c src/resample.c src/overlay.c src/png_circle.c src/ws.c src/tls.c src/zstream.c src/log.c src/status.c src/chat.c src/ratelimit.c src/http.c src/props.c \
-	src/core_key.c src/app_path.c src/console_user.c src/voice.c src/voice_proto.c src/voice_audio.c src/prefs.c src/notify.c $(DS5)/pcm_stream.c $(OPUS_SRC) \
+	src/core_key.c src/app_path.c src/console_user.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/prefs.c src/notify.c $(DS5)/pcm_stream.c $(OPUS_SRC) \
 	$(HOST_DAVE_SRC) $(CJSON)/cJSON.c $(QRGEN)/qrcodegen.c $(ZLIB_SRC) $(ZLIB)/deflate.c $(ZLIB)/trees.c \
 	$(wildcard $(MBED)/library/*.c) build/ca_bundle.c
 $(HOST_BUILD)/selftest: $(patsubst %.c,$(HOST_BUILD)/%.o,$(SELFTEST_SRC)) | build/build_config.h

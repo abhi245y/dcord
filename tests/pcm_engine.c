@@ -2888,6 +2888,36 @@ static void relay_call_lifecycle(void)
     voice_op4 request;(void)voice_take_request(&request);
 }
 
+static void person_playback(void)
+{
+    assert(vau_ext_acquire(VAU_EXT_BT));
+    int16_t pcm[2 * VAU_FRAME];
+    for (int i = 0; i < 2 * VAU_FRAME; i++)
+        pcm[i] = i % 2 ? 1000 : -1000;
+    assert(voice_people_set("11", 200, 1, NULL) == 0);
+    assert(voice_people_set("22", 50, 0, NULL) == 0);
+    for (int i = 0; i < 2; i++) {
+        peers[i].used = 1;
+        strcpy(peers[i].user, i ? "22" : "11");
+        vau_fifo_push(&peers[i].fifo, pcm);
+        vau_fifo_push(&peers[i].fifo, pcm);
+    }
+    play();
+    assert(ext_out.count == VAU_FRAME && ext_out.rx[0][0] == -500 && ext_out.rx[0][1] == 500);
+    assert(voice_people_set("22", -1, 1, NULL) == 0);
+    voice_limiter.gain = 0.5f;
+    play();
+    assert(!peers[0].fifo.count && !peers[1].fifo.count);
+    assert(ext_out.count == 2 * VAU_FRAME && voice_limiter.gain > 0.5f);
+    for (int i = VAU_FRAME; i < 2 * VAU_FRAME; i++)
+        assert(!ext_out.rx[i][0] && !ext_out.rx[i][1]);
+    voice_limiter.gain = 0;
+    memset(peers, 0, sizeof peers);
+    vau_ext_release(VAU_EXT_BT);
+    assert(voice_people_set("11", 100, 0, NULL) == 0);
+    assert(voice_people_set("22", 100, 0, NULL) == 0);
+}
+
 // Wave 3: real engine paths, with no running engine thread or device access.
 static void wave3_audio_lifetime(void)
 {
@@ -3155,6 +3185,7 @@ int main(void)
     const unsigned char raw[32] = {0};
     assert(core_key_make(directory, raw) == 0);
     prefs_load(directory, 1);
+    person_playback();
     missing_key_recovery();
     wave3_audio_lifetime();
     socket_fcntl_fallback();
@@ -3206,6 +3237,8 @@ int main(void)
     wait_flag(0, 0);
     char path[256];
     snprintf(path, sizeof path, "%s/control.key", directory);
+    assert(unlink(path) == 0);
+    snprintf(path, sizeof path, "%s/people-00000001", directory);
     assert(unlink(path) == 0);
     snprintf(path, sizeof path, "%s/prefs-00000001", directory);
     assert(unlink(path) == 0 && rmdir(directory) == 0);

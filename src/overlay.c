@@ -965,7 +965,8 @@ static void compose(char *line, int cap, time_t *live_since)
     static const char *const keys[] = {"golive_quality", "mic_gain",     "call_volume",   "overlay_glance",
                                        "overlay_pos",    "overlay_hold", "notify_dm",     "notify_server",
                                        "notify_system",  "quiet_hours",  "bt_handsfree",
-                                       "overlay_pill_corner", "overlay_card_corner", "headset_volume", "overlay_open", "overlay_combo"};
+                                       "overlay_pill_corner", "overlay_card_corner", "headset_volume", "overlay_open", "overlay_combo",
+                                       "overlay_card_style", "overlay_card_opacity"};
     char settings[96];
     int n = 0;
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
@@ -2082,7 +2083,7 @@ static void run_command(const char *what)
     else if (strncmp(what, "chat ", 5) == 0)
         open_chat(what + 5); // a mention's Open chat
     else if (strncmp(what, "set ", 4) == 0) {
-        // The mini settings: only these keys (cmd.bin is written by the overlay).
+        // Only mini settings are writable through cmd.bin. Card style and opacity are app-only.
         static const char *const allowed[] = {"golive_quality", "mic_gain",     "call_volume",   "overlay_glance",
                                               "overlay_pos",    "overlay_hold", "notify_dm",     "notify_server",
                                               "notify_system",  "quiet_hours",  "bt_handsfree",

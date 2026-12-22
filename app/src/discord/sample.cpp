@@ -279,12 +279,14 @@ void apply_voice(Snapshot &s, const Request &r)
     case Request::Kind::voice_join:
     case Request::Kind::voice_call:
     case Request::Kind::voice_answer:
+        if (r.join_only && !call_in(s, r.channel_id))
+            return;
         if (s.voice.active())
             drop_me(s.voice.channel_id); // moving: out of the old room first
         drop_me(r.channel_id);            // and no second seat in the new one
-        if (r.kind == Request::Kind::voice_answer)
+        if (r.kind == Request::Kind::voice_answer || r.join_only)
             stop_ringing(r.channel_id);
-        if (r.kind == Request::Kind::voice_call)
+        else if (r.kind == Request::Kind::voice_call)
         {
             // A call rings the other person until they answer.
             std::string peer;
@@ -330,8 +332,18 @@ void apply_voice(Snapshot &s, const Request &r)
         break;
     }
     // Names and counts follow the seats, as the client resolves them.
+    for (Room &room : s.live_rooms)
+        if (room.guild_id.empty())
+        {
+            room.member_ids.clear();
+            for (const VoiceSeat &seat : s.seats[room.id])
+                room.member_ids.push_back(seat.user_id);
+            room.member_count = static_cast<int>(room.member_ids.size());
+        }
     s.voice.member_count = s.voice.active() ? static_cast<int>(s.seats[s.voice.channel_id].size()) : 0;
     s.voice.room_name.clear();
+    if (const Conversation *group = find_group(s, s.voice.channel_id))
+        s.voice.room_name = group->title;
     for (const Guild &g : s.guilds)
         for (const Room &room : g.rooms)
             if (room.id == s.voice.channel_id)

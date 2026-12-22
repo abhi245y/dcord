@@ -105,7 +105,7 @@ int main()
         constexpr std::size_t header_limit = 4096;
         std::string request;
         char buffer[1024];
-        while (request.find("\r\n\r\n") == std::string::npos) {
+        for (;;) {
             wait_ready(peer, POLLIN);
             const ssize_t n = recv(peer, buffer, sizeof buffer, 0);
             if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
@@ -113,6 +113,14 @@ int main()
             assert(n > 0);
             assert(static_cast<std::size_t>(n) <= header_limit - request.size());
             request.append(buffer, static_cast<std::size_t>(n));
+            const auto end = request.find("\r\n\r\n");
+            if (end == std::string::npos)
+                continue;
+            const std::string field = "\r\nContent-Length: ";
+            const auto at = request.find(field);
+            assert(at < end);
+            if (request.size() >= end + 4 + std::stoul(request.substr(at + field.size())))
+                break; // the body can arrive separately
         }
         const std::string key_header = "\r\nX-Core-Key: " + hui::ps5::fixture_key + "\r\n";
         assert(request.find(key_header) < request.find("\r\n\r\n"));
@@ -149,6 +157,64 @@ int main()
         const std::string body = std::string("{\"api_version\":6,\"state\":\"") + state + "\"" + session + "}";
         exchange(body, 200, [&] { client.poll_state(); });
     };
+    {
+        discord::Client call(ntohs(address.sin_port));
+        auto &s = call.snapshot_;
+        s.me.id = "10";
+        const char *voice = R"({"state":"connected","people":{"10":{"volume":0,"muted":true},)"
+                            R"("20":{"volume":80,"muted":true},"30":{"volume":201,"muted":false}}})";
+        exchange(voice, 200, [&] { call.poll_voice(); });
+        assert(s.people.size() == 1 && s.people.at("20").volume == 80 && s.people.at("20").muted);
+
+        discord::Request r;
+        r.kind = discord::Request::Kind::voice_person;
+        r.user_id = s.me.id;
+        call.submit(r);
+        assert(call.queue_.empty());
+        r.user_id = "20";
+        r.mute = true;
+        r.value = 90;
+        r.person_seq = 1;
+        call.submit(r);
+        r.user_id = "30";
+        r.person_seq = 2;
+        call.submit(r);
+        r.user_id = "20";
+        for (int i = 3; i <= 13; ++i) {
+            r.value += 10;
+            r.person_seq = i;
+            call.submit(r);
+        }
+        assert(call.queue_.size() == 2 && call.queue_.front().person_seq == 2);
+        assert(call.queue_.back().person_seq == 13 && call.queue_.back().value == 200);
+        exchange(voice, 200, [&] { call.poll_voice(); }); // polling does not acknowledge queued edits
+        assert(!s.person_reply && s.people.at("20").volume == 80);
+        exchange("storage full", 507, [&] { call.handle(call.queue_.front()); });
+        assert(s.person_reply == 2 && s.person_failed == 2 && s.person_failed_id == "30");
+        assert(!s.people.count("30"));
+        std::string request;
+        std::thread server([&] { serve_one(R"({"user":"20","volume":200,"muted":true})", 200, &request); });
+        call.handle(call.queue_.back());
+        server.join();
+        call.queue_.clear();
+        assert(request.find("POST /api/voice/person ") == 0);
+        const auto posted = nlohmann::json::parse(request.substr(request.find("\r\n\r\n") + 4));
+        assert(posted["user"] == "20" && posted["volume"] == 200 && posted["muted"] == true);
+        assert(s.person_reply == 13 && s.person_failed == 2 && s.people.at("20").volume == 200);
+        r.person_seq = 14;
+        r.value = 100;
+        r.mute = false;
+        exchange(R"({"user":"30","volume":100,"muted":false})", 200, [&] { call.handle(r); });
+        assert(s.person_failed == 14 && s.people.at("20").volume == 200 && s.people.at("20").muted);
+        r.person_seq = 15;
+        exchange(R"({"user":"20","volume":100,"muted":false})", 200, [&] { call.handle(r); });
+        assert(s.person_reply == 15 && s.people.empty());
+        ++call.account_;
+        call.submit(r);
+        assert(call.queue_.empty());
+        call.handle(r);
+        no_connection();
+    }
     {
         discord::Client setup(ntohs(address.sin_port));
         discord::Request r;

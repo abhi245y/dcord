@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
 #include "discord/request.hpp"
 #include "screens/draw.hpp"
+#include "ui/components/toast.hpp"
 
 namespace discord
 {
@@ -16,6 +18,32 @@ struct AudioDeviceChoice;
 
 namespace screens
 {
+
+// A Live rooms join whose call ended before the core took it up. One under way settles by itself.
+inline bool live_join_ended(const discord::Snapshot &s, const std::string &channel)
+{
+    const bool taken = s.voice.active() && s.voice.state != discord::VoiceState::error && s.voice.channel_id == channel;
+    return !taken && !discord::call_in(s, channel);
+}
+
+// Only chat can start a call. A stale Live rooms press has nothing to await.
+inline bool request_voice(const discord::Snapshot &s, const std::string &guild, const std::string &channel,
+                          std::vector<discord::Request> &requests, bool allow_start = false)
+{
+    const bool join_only = guild.empty() && !allow_start;
+    if (join_only && (!discord::find_group(s, channel) || !discord::call_in(s, channel)))
+        return false;
+    if (!(s.voice.active() && s.voice.channel_id == channel))
+    {
+        discord::Request r;
+        r.kind = guild.empty() ? discord::Request::Kind::voice_call : discord::Request::Kind::voice_join;
+        r.guild_id = guild;
+        r.channel_id = channel;
+        r.join_only = join_only;
+        requests.push_back(r);
+    }
+    return true;
+}
 
 // A voice room: who is in it, how the connection is, and the controls: Mute, Deafen,
 // Audio, Go Live and Leave.
@@ -47,6 +75,25 @@ class VoiceRoom
     const Ink &ink_;
     std::string channel_;
     int focus_ = 0; // index into the controls: Mute, Deafen, Audio, Go Live, Leave
+    struct FaceFocus
+    {
+        std::string id;
+        int at = 0, first_row = 0;
+        bool active = false;
+        int panel = -1; // -1 closed, 0 volume, 1 mute
+    } face_;
+    struct Edit
+    {
+        discord::PersonAudio audio;
+        std::uint64_t seq;
+    };
+    std::map<std::string, Edit> edits_;
+    std::uint64_t person_seq_ = 0;
+    unsigned account_ = 0;
+    hui::ui::ToastStack toasts_;
+    discord::PersonAudio playback(const discord::Snapshot &s, const std::string &id) const;
+    bool update_faces(const discord::Snapshot &s, const hui::InputFrame &input, hui::ui::Feedback &feedback,
+                      std::vector<discord::Request> &requests);
     bool need_pair_ = false;     // the note: Go Live is not paired yet
     bool need_replug_ = false;   // the question: the controller should be replugged first
     bool open_setup_ = false;

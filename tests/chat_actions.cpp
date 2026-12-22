@@ -5,6 +5,8 @@
 #define _GLIBCXX_ASSERTIONS 1
 #endif
 #include "../app/src/screens/chat.cpp"
+#include "screens/home.hpp"
+#include "screens/voice.hpp"
 #include <cassert>
 #include <cstdio>
 
@@ -112,6 +114,101 @@ int main()
     requests.clear();
     confirm();
     assert(reacts().empty());
+
+    // The ninth card is reachable. Cross during a Recent reorder still opens its chat.
+    screens::Home home(ink);
+    s.live_rooms.resize(1);
+    s.live_rooms.front().id = "raid";
+    s.live_rooms.front().guild_id = "guild";
+    s.recent.resize(9);
+    for (int i = 0; i < 9; ++i)
+        s.recent[i].channel_id = "dm" + std::to_string(i);
+    s.recent.back().type = 3;
+    auto home_frame = [&](hui::Direction nav, bool press) {
+        hui::InputFrame input;
+        input.nav = nav;
+        if (press)
+            input.pressed = hui::action_bit(hui::Action::confirm);
+        home.update(s, input, 0.016f, feedback);
+        return home.take_open();
+    };
+    auto recent = [&] {
+        const auto open = home_frame(hui::Direction::none, true);
+        assert(open && !open->join && open->channel_id == "dm8");
+    };
+    home_frame(hui::Direction::down, false);
+    for (int i = 0; i < 8; ++i)
+        home_frame(hui::Direction::right, false);
+    recent();
+    std::rotate(s.recent.begin(), s.recent.end() - 1, s.recent.end());
+    s.calls = {{"dm8", "", {}}};
+    recent();
+    assert(std::string(screens::call_label(s, "dm8")) == "Join");
+    s.voice.state = discord::VoiceState::connected;
+    s.voice.channel_id = "dm8";
+    assert(std::string(screens::call_label(s, "dm8")) == "Open call");
+    s.voice = {};
+    s.calls.clear();
+    std::rotate(s.recent.begin(), s.recent.begin() + 1, s.recent.end());
+    recent();
+    assert(std::string(screens::call_label(s, "dm8")) == "Call");
+
+    // Inserting a call under the cursor must not steal Cross from a server room.
+    home_frame(hui::Direction::up, false);
+    discord::Room group;
+    group.id = "dm8";
+    s.live_rooms.insert(s.live_rooms.begin(), group);
+    s.calls = {{"dm8", "", {}}};
+    auto cross = [&] { return home_frame(hui::Direction::none, true); };
+    auto dispatch = [&](const screens::HomeOpen &open) {
+        assert(open.join);
+        requests.clear();
+        return screens::request_voice(s, open.guild_id, open.channel_id, requests);
+    };
+    auto open = cross();
+    assert(open && open->channel_id == "raid" && dispatch(*open));
+    assert(requests.size() == 1 && requests[0].kind == discord::Request::Kind::voice_join &&
+           requests[0].guild_id == "guild");
+
+    // Follow a focused group by id too. Join never rings, Open sends nothing.
+    home_frame(hui::Direction::left, false);
+    group.id = "dm7";
+    s.recent[7].type = 3;
+    s.calls.push_back({"dm7", "", {}});
+    s.live_rooms.insert(s.live_rooms.begin(), group);
+    open = cross();
+    assert(open && open->channel_id == "dm8" && dispatch(*open));
+    assert(requests.size() == 1 && requests[0].kind == discord::Request::Kind::voice_call &&
+           requests[0].channel_id == "dm8" && requests[0].join_only);
+    s.voice.state = discord::VoiceState::connected;
+    s.voice.channel_id = "dm8";
+    open = cross();
+    assert(open && open->channel_id == "dm8" && dispatch(*open) && requests.empty());
+    s.voice = {};
+    s.calls.erase(s.calls.begin()); // ended between selection and dispatch
+    assert(!dispatch(*open) && requests.empty());
+
+    // The call ended while joining: only a join the core has not taken up is dropped.
+    assert(screens::live_join_ended(s, "dm8") && !screens::live_join_ended(s, "dm7"));
+    s.voice.state = discord::VoiceState::connecting;
+    s.voice.channel_id = "dm8";
+    assert(!screens::live_join_ended(s, "dm8"));
+    s.voice.state = discord::VoiceState::error; // an earlier call's failure is not this join
+    assert(screens::live_join_ended(s, "dm8"));
+    s.voice = {};
+
+    // End on Cross: consume the press, then use the same index, clamping at the end.
+    s.live_rooms.erase(s.live_rooms.begin() + 1);
+    assert(!cross());
+    open = cross();
+    assert(open && open->channel_id == "raid");
+    s.live_rooms.pop_back();
+    assert(!cross());
+    open = cross();
+    assert(open && open->channel_id == "dm7");
+    s.live_rooms.clear();
+    s.calls.clear();
+    assert(!cross() && !cross());
 
     puts("Chat actions: removed focused reaction clamps the menu focus, no out-of-range react passed");
     return 0;

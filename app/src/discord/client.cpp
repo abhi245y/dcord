@@ -938,6 +938,15 @@ Message message_from(const json &m, const std::string &me_id)
     return out;
 }
 
+bool person_audio(const json &j, PersonAudio &out)
+{
+    const double volume = num(j, "volume", -1);
+    if (volume < 0 || volume > 200 || std::floor(volume) != volume || !j.contains("muted") || !j["muted"].is_boolean())
+        return false;
+    out = {static_cast<int>(volume), j["muted"].get<bool>()};
+    return true;
+}
+
 VoiceState voice_state_of(const std::string &state)
 {
     if (state == "joining")
@@ -954,7 +963,7 @@ VoiceState voice_state_of(const std::string &state)
 }
 
 // The room's name, server and member count for the voice screens: a guild room
-// by its channel id, a DM call by the other person's name.
+// by its channel id, a DM call by the group or the other person's name.
 void resolve_voice(Snapshot &s)
 {
     Voice &v = s.voice;
@@ -979,6 +988,8 @@ void resolve_voice(Snapshot &s)
                 v.room_name = r.name;
                 v.guild_name = g.name;
             }
+    if (const Conversation *group = find_group(s, v.channel_id))
+        v.room_name = group->title;
     if (v.room_name.empty())
         for (const auto &[user_id, channel] : s.dm_by_user)
             if (channel == v.channel_id)
@@ -1009,7 +1020,7 @@ void apply_tree(Snapshot &s, const json &t)
     std::map<std::string, RoomRef> rooms;
     s.guilds.clear();
     s.live_rooms.clear();
-    std::vector<Conversation> unread;
+    std::vector<Conversation> recent;
     s.unread_total = 0;
     auto read_of = [&reads](const std::string &channel, const std::string &last_message) {
         std::pair<bool, int> out{false, 0};
@@ -1095,8 +1106,8 @@ void apply_tree(Snapshot &s, const json &t)
                     guild.unread += mentions;
                     if (has_unread || mentions > 0)
                     {
-                        ++s.unread_total;
                         Conversation conv;
+                        conv.type = type;
                         conv.channel_id = ch.id;
                         conv.guild_id = guild.id;
                         conv.title = mentions > 0 ? "@you in #" + ch.name : "#" + ch.name;
@@ -1104,7 +1115,7 @@ void apply_tree(Snapshot &s, const json &t)
                         conv.time_ms = snowflake_ms(last);
                         conv.unread = mentions;
                         conv.mention = mentions > 0;
-                        unread.push_back(conv);
+                        recent.push_back(std::move(conv));
                     }
                     ordered.emplace_back(std::make_pair(category_pos, num(c, "position", 0.0)), ch);
                 }
@@ -1182,48 +1193,43 @@ void apply_tree(Snapshot &s, const json &t)
         }
     }
 
-    // Direct messages: by recency, unread ones counted.
-    std::vector<Conversation> dms;
+    // Direct messages, including every group even when it has no messages.
     if (t.contains("dms") && t["dms"].is_array())
         for (const json &d : t["dms"])
         {
             Conversation conv;
             conv.channel_id = text(d, "id");
+            conv.type = clamp_num(num(d, "type", 1.0), 1);
             const std::string last = text(d, "last_message_id");
             conv.time_ms = snowflake_ms(last);
             std::string name = text(d, "name");
-            if (d.contains("recipient_ids") && d["recipient_ids"].is_array() && !d["recipient_ids"].empty())
-            {
-                conv.user_id = d["recipient_ids"][0].is_string() ? d["recipient_ids"][0].get<std::string>() : "";
-                if (name.empty())
-                    for (const json &rid : d["recipient_ids"])
-                        if (rid.is_string() && users.count(rid.get<std::string>()))
-                            name += (name.empty() ? "" : ", ") + users[rid.get<std::string>()].name;
-            }
+            if (d.contains("recipient_ids") && d["recipient_ids"].is_array())
+                for (const json &rid : d["recipient_ids"])
+                {
+                    if (!rid.is_string())
+                        continue;
+                    const std::string id = rid.get<std::string>();
+                    if (!id.empty() && id != s.me.id)
+                        conv.recipient_ids.push_back(id);
+                }
+            auto &ids = conv.recipient_ids;
+            std::sort(ids.begin(), ids.end());
+            ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+            if (name.empty())
+                for (const std::string &id : ids)
+                    if (users.count(id) && !users[id].name.empty())
+                        name += (name.empty() ? "" : ", ") + users[id].name;
             conv.title = name.empty() ? std::string("Direct message") : name;
-            if (clamp_num(num(d, "type", 1.0), 1) == 1 && !conv.user_id.empty())
+            if (conv.type == 1 && !ids.empty())
+            {
+                conv.user_id = ids.front();
                 s.dm_by_user[conv.user_id] = conv.channel_id;
+            }
             const auto [has_unread, mentions] = read_of(conv.channel_id, last);
             conv.unread = has_unread ? std::max(1, mentions) : 0;
             conv.preview = has_unread ? "New messages" : "Direct message";
-            if (has_unread)
-                ++s.unread_total;
-            dms.push_back(conv);
+            recent.push_back(std::move(conv));
         }
-
-    // Recent: unread channels and DMs first by time, then the latest DMs.
-    std::vector<Conversation> recent = unread;
-    for (const Conversation &d : dms)
-        if (d.unread > 0)
-            recent.push_back(d);
-    std::sort(recent.begin(), recent.end(), [](const auto &a, const auto &b) { return a.time_ms > b.time_ms; });
-    std::sort(dms.begin(), dms.end(), [](const auto &a, const auto &b) { return a.time_ms > b.time_ms; });
-    for (const Conversation &d : dms)
-        if (d.unread == 0 && recent.size() < 8)
-            recent.push_back(d);
-    if (recent.size() > 8)
-        recent.resize(8);
-    s.recent = recent;
 
     // Who is in each voice channel and DM call, for the voice screens.
     s.seats.clear();
@@ -1241,6 +1247,7 @@ void apply_tree(Snapshot &s, const json &t)
         {
             Call call;
             call.channel_id = channel;
+            call.time_ms = snowflake_ms(text(c, "message_id"));
             for (const auto &[user_id, dm] : s.dm_by_user)
                 if (dm == channel)
                     call.peer_id = user_id;
@@ -1250,6 +1257,43 @@ void apply_tree(Snapshot &s, const json &t)
                         call.ringing.push_back(id.get<std::string>());
             s.calls.push_back(call);
         }
+
+    // Unread first, then newest message. Keep the first eight and every remaining group.
+    auto waiting = [](const Conversation &c) { return !c.guild_id.empty() || c.unread > 0; };
+    std::stable_sort(recent.begin(), recent.end(), [&](const Conversation &a, const Conversation &b) {
+        return waiting(a) != waiting(b) ? waiting(a) : a.time_ms > b.time_ms;
+    });
+    s.recent.clear();
+    std::set<std::string> seen;
+    for (Conversation &c : recent)
+    {
+        if (c.channel_id.empty() || !seen.insert(c.channel_id).second)
+            continue;
+        if (waiting(c)) // only unread guild channels are candidates
+            ++s.unread_total;
+        if (s.recent.size() < 8 || c.type == 3)
+            s.recent.push_back(std::move(c));
+    }
+
+    // Calls precede the already sorted server rooms. Only voice seats are connected.
+    std::vector<Room> groups;
+    for (const Call &call : s.calls)
+        if (const Conversation *group = find_group(s, call.channel_id))
+        {
+            Room room;
+            room.id = call.channel_id;
+            room.name = group->title;
+            room.art = art_for(room.id, kSceneArt);
+            if (const auto seats = s.seats.find(room.id); seats != s.seats.end())
+                for (const VoiceSeat &seat : seats->second)
+                    room.member_ids.push_back(seat.user_id);
+            room.member_count = static_cast<int>(room.member_ids.size());
+            groups.push_back(std::move(room));
+        }
+    std::stable_sort(groups.begin(), groups.end(), [&](const Room &a, const Room &b) {
+        return call_in(s, a.id)->time_ms > call_in(s, b.id)->time_ms;
+    });
+    s.live_rooms.insert(s.live_rooms.begin(), groups.begin(), groups.end());
     // The voice state itself comes from /api/voice (poll_voice); here only its names.
     resolve_voice(s);
 }
@@ -1312,6 +1356,7 @@ static bool account_owned(Request::Kind kind)
     case K::open_channel: case K::load_older: case K::send: case K::react: case K::open_dm:
     case K::prefetch: case K::edit: case K::remove: case K::voice_join: case K::voice_call:
     case K::voice_answer: case K::voice_decline: case K::voice_broadcast: case K::sign_out:
+    case K::voice_person:
         return true;
     default:
         return false; // console-side work (headset, prefs, updates, quit) stays
@@ -1323,6 +1368,15 @@ void Client::submit(const Request &incoming)
     std::lock_guard<std::mutex> lock(mutex_);
     if (account_owned(incoming.kind) && incoming.account != account_)
         return;
+    if (incoming.kind == Request::Kind::voice_person)
+    {
+        if (incoming.user_id.empty() || incoming.user_id == snapshot_.me.id)
+            return;
+        // Append the latest edit at the tail so replies stay in person_seq order across users.
+        std::erase_if(queue_, [&](const Request &r) {
+            return r.kind == incoming.kind && r.account == incoming.account && r.user_id == incoming.user_id;
+        });
+    }
     if (incoming.kind == Request::Kind::remoteplay_activate)
     {
         if (snapshot_.activation == Activation::running)
@@ -2161,6 +2215,14 @@ void Client::poll_voice()
                                                   clamp_num<std::int64_t>(num(u, "since", 0.0), 0),
                                                   flag(u, "dummy", false)});
         }
+        snapshot_.people.clear();
+        if (v.contains("people") && v["people"].is_object())
+            for (const auto &[id, item] : v["people"].items())
+            {
+                PersonAudio audio;
+                if (!id.empty() && id != snapshot_.me.id && person_audio(item, audio))
+                    snapshot_.people.emplace(id, audio);
+            }
         snapshot_.prefs_loaded = flag(v, "prefs_loaded", false);
         if (v.contains("prefs") && v["prefs"].is_object())
         {
@@ -2203,6 +2265,8 @@ void Client::poll_voice()
             prefs.overlay_open = clamp_num(num(p, "overlay_open", 0.0), 0, 0, 1);
             prefs.overlay_combo = clamp_num(num(p, "overlay_combo", 0.0), 0, 0, 1048575); // 20 bits: Touchpad is 0x40000
             prefs.overlay_hold = clamp_num(num(p, "overlay_hold", 3.0), 3, 0, 12);
+            prefs.overlay_card_style = clamp_num(num(p, "overlay_card_style", 0.0), 0, 0, 2);
+            prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
         }
         snapshot_.overlay_state =
             v.contains("overlay") && v["overlay"].is_object() ? text(v["overlay"], "state") : std::string();
@@ -2678,6 +2742,31 @@ void Client::handle(const Request &request)
                           reply.status, discord_status);
         break; // the gateway's MESSAGE_UPDATE / MESSAGE_DELETE changes the list
     }
+    case Request::Kind::voice_person: {
+        if (request.account != account_) // the chat poll can also switch accounts
+            break;
+        const json body = {{"user", request.user_id}, {"volume", request.value}, {"muted", request.mute}};
+        const Reply reply = http(port_, "POST", "/api/voice/person", body.dump());
+        const json result = json::parse(reply.body, nullptr, false);
+        PersonAudio audio;
+        std::lock_guard<std::mutex> lock(mutex_);
+        snapshot_.person_reply = request.person_seq;
+        if (reply.status == 200 && text(result, "user") == request.user_id && person_audio(result, audio))
+        {
+            if (audio.volume == 100 && !audio.muted)
+                snapshot_.people.erase(request.user_id);
+            else
+                snapshot_.people[request.user_id] = audio;
+        }
+        else
+        {
+            snapshot_.person_failed = request.person_seq;
+            snapshot_.person_failed_id = request.user_id;
+            last_voice_ms_ = 0; // refresh the saved value even if just the reply was lost
+        }
+        publish();
+        break;
+    }
     case Request::Kind::voice_join:
     case Request::Kind::voice_call:
     case Request::Kind::voice_answer:
@@ -2697,10 +2786,16 @@ void Client::handle(const Request &request)
         case Request::Kind::voice_call:
         case Request::Kind::voice_answer:
         case Request::Kind::voice_decline:
+            // A chat refresh can overtake the queued press.
+            if (request.join_only && !call_in(snapshot_, request.channel_id))
+                return;
             path = request.kind == Request::Kind::voice_call     ? "/api/voice/call"
                    : request.kind == Request::Kind::voice_answer ? "/api/voice/answer"
                                                                  : "/api/voice/decline";
             body = {{"channel", request.channel_id}};
+            // No top-level channel on a join-only request: older cores must fail closed.
+            if (request.join_only)
+                body = {{"join_only", body}};
             break;
         case Request::Kind::voice_set:
             path = "/api/voice/set";

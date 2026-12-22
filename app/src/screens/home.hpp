@@ -104,6 +104,8 @@ class Home
     HomeTab tab_ = HomeTab::all;
     int zone_ = kRooms; // the live rooms row is the screen's dominant element
     std::array<int, kZones> index_{};
+    std::string room_id_;
+    std::string recent_id_; // follow the focused card across call and message updates
     std::array<hui::tween::Spring, kZones> scroll_{}; // horizontal offset per row
     Glide focus_;
     bool placed_ = false;

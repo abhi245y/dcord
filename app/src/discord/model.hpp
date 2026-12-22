@@ -145,6 +145,8 @@ struct Conversation // a row in Recent conversations
     std::int64_t time_ms = 0;
     int unread = 0;
     bool mention = false;
+    int type = 0; // 1 = DM, 3 = group DM
+    std::vector<std::string> recipient_ids = {}; // other people, in stable avatar order
 };
 
 struct Mention
@@ -348,6 +350,13 @@ struct Voice
     }
 };
 
+// Local playback, independent of the other person's own microphone.
+struct PersonAudio
+{
+    int volume = 100;
+    bool muted = false;
+};
+
 // Someone in a voice channel (or a DM call).
 struct VoiceSeat
 {
@@ -363,6 +372,7 @@ struct Call
     std::string channel_id; // the DM
     std::string peer_id;    // the other person in the DM, empty if unknown
     std::vector<std::string> ringing; // user ids the call still rings
+    std::int64_t time_ms = 0; // from the call message
 };
 
 enum class Connection : std::uint8_t
@@ -447,6 +457,8 @@ struct Prefs
     int overlay_combo = 0;     // ShellUI GamePadButtons mask
     int overlay_hold = 3;      // opening gesture: 0.3 s + this many tenths
     bool overlay_load_on_start = true; // not loaded when Discord starts: reload the home screen by itself
+    int overlay_card_style = 0;   // Full, Compact, Avatar only
+    int overlay_card_opacity = 0; // 100%, 75%, 50%, 25%, None
 
     void set(const std::string &key, int value) // a set_pref request, applied here
     {
@@ -524,6 +536,10 @@ struct Prefs
             overlay_hold = value;
         else if (key == "overlay_load_on_start")
             overlay_load_on_start = value != 0;
+        else if (key == "overlay_card_style")
+            overlay_card_style = value;
+        else if (key == "overlay_card_opacity")
+            overlay_card_opacity = value;
     }
 };
 
@@ -602,6 +618,10 @@ struct Snapshot
         std::uint64_t voice_seq = 0;
     } bt_connect;
     std::uint64_t voice_seq = 0;
+    std::map<std::string, PersonAudio> people; // saved overrides by Discord user id
+    std::uint64_t person_reply = 0;  // last completed voice_person, including failures
+    std::uint64_t person_failed = 0; // keep failures visible across later replies
+    std::string person_failed_id;
     bool overlay_relay = false;
     struct RelayPick
     {
@@ -617,6 +637,23 @@ struct Snapshot
     int unread_total = 0;
     int mention_count = 0; // unread mentions
 };
+
+// Recent keeps every group DM, including those beyond the ordinary eight.
+inline const Conversation *find_group(const Snapshot &s, const std::string &channel)
+{
+    for (const Conversation &c : s.recent)
+        if (c.type == 3 && c.channel_id == channel)
+            return &c;
+    return nullptr;
+}
+
+inline const Call *call_in(const Snapshot &s, const std::string &channel)
+{
+    for (const Call &call : s.calls)
+        if (call.channel_id == channel)
+            return &call;
+    return nullptr;
+}
 
 const User *find_user(const Snapshot &snapshot, const std::string &id);
 // A channel's loaded history to change: a fresh copy, so snapshots already handed out stay as they were.

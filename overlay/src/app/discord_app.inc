@@ -44,7 +44,7 @@
 //   state  c in a call, j joining, - none, x the core quit (nothing opens)
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
-//   settings  kSettings values, dot-separated; slots 14 overlay_open, 15 overlay_combo appended
+//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity
 //             extra slots ignored; missing slots keep defaults
 //   headsets  on~connected addr~addr^name;...
 //   people id~avatar~name~flag,...  (talking first; flag t talking, m muted, d deafened, -)
@@ -94,8 +94,13 @@ constexpr float kRowX=1347,kRowW=519,kRowH=132,kRowY=184,kRowStep=143,kAvatar=10
 constexpr float kTileW=122,kTileH=140,kTileStep=132;
 constexpr int kRows=4,kTiles=4;
 // C: the talking card.
-constexpr float kCardX=1574,kCardY=34,kCardW=315,kCardPadding=28;
 constexpr int kTalkRows=3;
+struct CardLayout { const char* art; float width,padding,step,ring_x,ring_size,name_x,name_w; };
+constexpr CardLayout kCards[]={
+    {"glance",315,28,60,24,56,91,160},
+    {"glance_c",240,16,52,12,46,66,162},
+    {"glance_a",72,16,56,10,52,0,0},
+};
 
 // The mini settings, in the core line's order (src/overlay.c compose). Values index names
 // (or, with no names, show value*scale with a unit).
@@ -129,6 +134,8 @@ constexpr Setting kSettings[]={
     {"Headset volume","headset_volume",0,10,nullptr,10,"%"},
     {"Overlay button","overlay_open",0,1,kOpenModes,0,nullptr},
     {"Custom buttons","overlay_combo",0,1048575,nullptr,0,""},
+    {"Card style","overlay_card_style",0,2,nullptr,0,""},
+    {"Background opacity","overlay_card_opacity",0,4,nullptr,0,""},
 };
 constexpr int kSettingCount=int(sizeof kSettings/sizeof *kSettings);
 constexpr int kInput=-3,kOutput=-4; // dynamic call devices, sharing the choice widgets
@@ -136,6 +143,7 @@ constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconn
 constexpr int kBluetooth=-2; // Bluetooth on or off (the adapter)
 constexpr int kPillCorner=11,kCardCorner=12;
 constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=-5;
+constexpr int kCardStyle=16,kCardOpacity=17;
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
 struct Tab { const char* name; float w; int rows[6]; int count; };
@@ -183,7 +191,7 @@ struct State {
     bool glance=false;
     char live[16]="", call[64]="", timer[16]="", quality[32]="";
     int viewers=0;
-    int set[kSettingCount]={0,5,5,1,0,3,1,1,1,0,0,1,1,10,0,0};
+    int set[kSettingCount]={0,5,5,1,0,3,1,1,1,0,0,1,1,10,0,0,0,0};
     bool bt_on=false,airpods=false; // airpods: Call mode applies (others are hands-free in calls)
     char connected[18]="";
     char dev_addr[4][18]={}, dev_name[4][40]={};
@@ -268,6 +276,7 @@ float pill_x=-1,pill_from=0; int slide_t=99; // the highlight's x now, where the
 constexpr int kSlide=8;
 // The talking card.
 void* card=nullptr;
+int card_style=-1,card_rows=0;
 // LIVE pill: the lab's Tuned model, raster and layout. No sliced background art.
 namespace pill=pill_lab;
 void *live_background=nullptr,*live_icon=nullptr,*live_time=nullptr,*live_eye=nullptr,*live_count=nullptr,*live_mic=nullptr;
@@ -301,7 +310,7 @@ std::uint64_t live_want_gen=0;
 bool live_want_pending=false;
 LiveRasterReq live_want_req{};
 void* talk_avatar[kTalkRows]={}; void* talk_ring[kTalkRows]={}; void* talk_name[kTalkRows]={};
-void* talk_bars[kTalkRows]={};
+void* talk_shadow[kTalkRows]={}; void* talk_bars[kTalkRows]={};
 // The mini settings.
 void* tab_pill[kTabCount]={}; void* tab_word[kTabCount]={}; void* chip_l1=nullptr; void* chip_r1=nullptr;
 void* set_bg[kSettingRows]={}; void* set_name[kSettingRows]={}; void* set_value[kSettingRows]={};
@@ -339,7 +348,7 @@ void* image(Builder& b,const Rect& r,const char* art){
     char p[160];path(p,sizeof p,kArt,art);
     return b.add_image(r,p);
 }
-void art(Builder& b,void* w,const char* name){char p[160];path(p,sizeof p,kArt,name);b.set_image(w,p);}
+bool art(Builder& b,void* w,const char* name){char p[160];path(p,sizeof p,kArt,name);return b.set_image(w,p);}
 
 void* label(Builder& b,const Rect& r,float size,int weight,const Color& c,int align=0,const char* text=""){
     void* l=b.add_label(nullptr,r,text);
@@ -1541,33 +1550,45 @@ void render(Builder& b){
     show(b,live_background,live_on&&live_background_ready);
     for(int i=0;i<10;i++){show(b,live_time_probes[i],live_on);show(b,live_count_probes[i],live_on);}
 
-    // C: who is talking; "Always" lists the call (talkers first, as the core sends them),
-    // with the ring and bars only on the talkers. Keep the 56 px rings and 60 px row stride.
+    // C: "Always" lists the call (talkers first, as the core sends them).
     const bool always=st.set[3]==2;
+    const int style=st.set[kCardStyle],opacity=st.set[kCardOpacity];
+    const CardLayout& layout=kCards[style];
+    const bool names=layout.name_w>0,shadow=names&&opacity>=3;
     int talking=0;bool talks[kTalkRows]={};
     for(int i=0;i<st.count&&talking<kTalkRows;i++)
         if(always||st.people[i].flag=='t'){
             set_avatar(b,talk_avatar[talking],st.people[i]);
-            b.set_text(talk_name[talking],st.people[i].name);
+            if(names)b.set_text(talk_name[talking],st.people[i].name);
+            if(shadow)b.set_text(talk_shadow[talking],st.people[i].name);
             talks[talking]=st.people[i].flag=='t';
             ++talking;}
     const bool card_on=!open&&in_call&&st.glance&&st.set[3]!=0&&talking>0;
-    const float ch=kCardPadding+60.0f*talking;
+    const float ch=layout.padding+layout.step*talking;
     const int corner=st.set[kCardCorner];
-    const float cx=corner%2?kCardX:31;
-    const float inset=live_on&&corner==st.set[kPillCorner]?pill::get(pill::Height)+14:kCardY;
+    const float cx=corner%2?1920-31-layout.width:31;
+    const float inset=live_on&&corner==st.set[kPillCorner]?pill::get(pill::Height)+14:34;
     const float cy=corner<2?inset:1080-inset-ch;
-    if(talking){char bg[24];std::snprintf(bg,sizeof bg,"glance_%d",talking);art(b,card,bg);}
-    b.set_rect(card,{cx,cy,kCardW,ch});
+    const bool plate=card&&card_on&&opacity<4;
+    if(plate&&(card_style!=style||card_rows!=talking)){
+        char bg[24];std::snprintf(bg,sizeof bg,"%s_%d",layout.art,talking);
+        if(art(b,card,bg)){card_style=style;card_rows=talking;}
+    }
+    if(card)b.set_rect(card,{cx,cy,layout.width,ch});
+    if(plate)b.set_tint(card,{1,1,1,1-0.25f*opacity});
+    show(b,card,plate&&card_style==style&&card_rows==talking);
     for(int i=0;i<kTalkRows;i++){
-        const float c=cy+44+60.0f*i;
-        b.set_rect(talk_avatar[i],{cx+27,c-25,50,50});
-        b.set_rect(talk_ring[i],{cx+24,c-28,56,56});
-        b.set_rect(talk_name[i],{cx+91,c-18,160,36});
-        b.set_rect(talk_bars[i],{cx+256,c-15,30,30});
+        const float c=cy+(layout.padding+layout.step)/2+layout.step*i;
+        const float x=cx+layout.ring_x,d=layout.ring_size;
+        b.set_rect(talk_avatar[i],{x+3,c-d/2+3,d-6,d-6});
+        b.set_rect(talk_ring[i],{x,c-d/2,d,d});
+        if(names)b.set_rect(talk_name[i],{cx+layout.name_x,c-18,layout.name_w,36});
+        if(shadow)b.set_rect(talk_shadow[i],{cx+layout.name_x+1,c-16,layout.name_w,36});
+        if(style==0)b.set_rect(talk_bars[i],{cx+256,c-15,30,30});
         const bool on=card_on&&i<talking;
-        show(b,talk_avatar[i],on);show(b,talk_ring[i],on&&talks[i]);show(b,talk_name[i],on);show(b,talk_bars[i],on&&talks[i]);}
-    show(b,card,card_on);
+        show(b,talk_avatar[i],on);show(b,talk_ring[i],on&&talks[i]);
+        show(b,talk_shadow[i],on&&shadow);show(b,talk_name[i],on&&names);
+        show(b,talk_bars[i],on&&talks[i]&&style==0);}
 
     // A: the panel (call page, Chat, Mentions, or the mini settings).
     const bool call_page=open&&!settings&&page==0;
@@ -1675,6 +1696,7 @@ void reset(){
     dock=dock_mid=dock_end=title=clock=timer=timer_probe=tile_sub=tile_focus=rule=nullptr;std::snprintf(timer_shown,sizeof timer_shown,"\x01");probe_wait=0;timer_w=0;
     pill::preset(2);
     card=live_background=live_icon=live_time=live_eye=live_count=live_mic=nullptr;
+    card_style=-1;card_rows=0;
     for(void*& w:live_time_probes)w=nullptr;
     for(void*& w:live_count_probes)w=nullptr;
     live_time_len=live_count_len=live_probe_wait=0;live_time_w=live_count_w=0;
@@ -1686,7 +1708,7 @@ void reset(){
     for(int i=0;i<kRows;i++)row_bg[i]=row_avatar[i]=row_ring[i]=row_name[i]=row_icon[i]=nullptr;
     for(int i=0;i<kTiles;i++)tile[i]=tile_icon[i]=tile_label[i]=nullptr;
     for(int i=0;i<4;i++)hint_icon[i]=hint_text[i]=nullptr;
-    for(int i=0;i<kTalkRows;i++)talk_avatar[i]=talk_ring[i]=talk_name[i]=talk_bars[i]=nullptr;
+    for(int i=0;i<kTalkRows;i++)talk_avatar[i]=talk_ring[i]=talk_shadow[i]=talk_name[i]=talk_bars[i]=nullptr;
 }
 
 bool build(Builder& b){
@@ -1770,13 +1792,13 @@ bool build(Builder& b){
     b.set_text_valign(live_time,2);b.set_text_valign(live_count,2);
 
     // C: the talking-only card.
-    card=image(b,{kCardX,kCardY,kCardW,148},"glance_2");
+    card=b.add_image(at,"");
     for(int i=0;i<kTalkRows;i++){
-        const float c=kCardY+44+60.0f*i;
-        talk_avatar[i]=b.add_image({kCardX+27,c-25,50,50},"");
-        talk_ring[i]=image(b,{kCardX+24,c-28,56,56},"ring_small");
-        talk_name[i]=label(b,{kCardX+91,c-18,160,36},21,3,kWhite);
-        talk_bars[i]=image(b,{kCardX+256,c-15,30,30},"bars");
+        talk_avatar[i]=b.add_image(at,"");
+        talk_ring[i]=image(b,at,"ring_small");
+        talk_shadow[i]=label(b,at,21,3,{0,0,0,0.95f});
+        talk_name[i]=label(b,at,21,3,kWhite);
+        talk_bars[i]=image(b,at,"bars");
         if(talk_bars[i])b.set_tint(talk_bars[i],kCoral);
     }
 
@@ -1820,6 +1842,7 @@ bool build(Builder& b){
     for(void* w:row_name)if(!w)return false;
     for(void* w:tile_label)if(!w)return false;
     for(void* w:talk_name)if(!w)return false;
+    for(void* w:talk_shadow)if(!w)return false;
     if(!kb_input||!head_title||!in_text||!empty_text||!tab_count||!reader_hint||!chat_position)return false;
     for(void* line:reader_line)if(!line)return false;
     for(const MsgRow& r:mrow)if(!r.name||!r.time||!r.text||!r.loc)return false;

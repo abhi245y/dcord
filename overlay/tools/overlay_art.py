@@ -359,9 +359,11 @@ def main():
     keyboard_art()
     chat_art()
     text_pill("chip_options", 78, 28, None, "OPTIONS", 12, outline=True)
-    # C: talking-only card, 16 px above/below the 56 px rows, 4 px row gaps.
+    # C: Full, Compact and Avatar only speaker cards.
     for n in range(1, 4):
         rounded("glance_%d" % n, 315, 28 + 60 * n, 18, GLANCE)
+        rounded("glance_c_%d" % n, 240, 16 + 52 * n, 16, GLANCE)
+        rounded("glance_a_%d" % n, 72, 16 + 56 * n, 18, GLANCE)
     ring("ring_small", 56, 3, CORAL)
     icon("eye", eye)
     # Retired talking-card chrome; no current UI references these pieces.

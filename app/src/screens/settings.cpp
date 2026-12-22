@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 
 #include "core/save_file.hpp"
@@ -119,6 +120,8 @@ constexpr const char *kUsbHelp[] = {"Uses devices the PS5 can't.", "Takes PS5-su
 constexpr const char *kCallGameAudio[] = {"Off", "Lowered while talking", "Full"};
 // Prefs::overlay_glance.
 constexpr const char *kGlance[] = {"Off", "While someone talks", "Always"};
+constexpr const char *kCardStyle[] = {"Full", "Compact", "Avatar only"};
+constexpr const char *kCardOpacity[] = {"100%", "75%", "50%", "25%", "None"};
 constexpr const char *kCorners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
 constexpr const char *kHold[] = {"0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.7 s", "0.8 s", "0.9 s",
                                  "1.0 s", "1.1 s", "1.2 s", "1.3 s", "1.4 s", "1.5 s"};
@@ -333,6 +336,8 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             on, open,
             choice_row("Button hold time", "", "overlay_hold", kHold, s.prefs.overlay_hold),
             choice_row("Speaker card", "", "overlay_glance", kGlance, s.prefs.overlay_glance),
+            choice_row("Card style", "", "overlay_card_style", kCardStyle, s.prefs.overlay_card_style),
+            choice_row("Background opacity", "", "overlay_card_opacity", kCardOpacity, s.prefs.overlay_card_opacity),
             choice_row("Speaker card position", "", "overlay_card_corner", kCorners, s.prefs.overlay_card_corner),
             choice_row("Live badge position", "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
             toggle_row("Load when Dcord starts", "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
@@ -574,6 +579,8 @@ void section_icon(DrawList &list, int section, float cx, float cy, Color c)
     }
 }
 
+} // namespace
+
 void toggle(DrawList &list, float right, float cy, bool on)
 {
     const Rect r{right - 76.0f, cy - 20.0f, 76.0f, 40.0f};
@@ -581,18 +588,16 @@ void toggle(DrawList &list, float right, float cy, bool on)
     list.circle(on ? r.x + r.w - 20.0f : r.x + 20.0f, cy, 15.0f, Color::rgb(0xffffff));
 }
 
-void slider(DrawList &list, const Ink &ink, float right, float cy, int level, int percent)
+void slider(DrawList &list, const Ink &ink, float right, float cy, float level, int percent, int maximum = 10)
 {
-    const float w = 320.0f, x = right - 110.0f - w, t = static_cast<float>(level) / 10.0f;
+    const float w = 320.0f, x = right - 110.0f - w, t = level / maximum;
     list.rounded_rect({x, cy - 4.0f, w, 8.0f}, 4.0f, kRaisedHigh);
     list.rounded_rect({x, cy - 4.0f, std::max(8.0f, w * t), 8.0f}, 4.0f, kCoral);
     list.circle(x + w * t, cy, 13.0f, Color::rgb(0xffffff));
     list.circle(x + w * t, cy, 7.0f, kCoral);
-    ui::text(list, ink.fonts.regular, std::to_string(level * percent) + "%", right, cy + 9.0f, 25.0f, kText,
+    ui::text(list, ink.fonts.regular, std::to_string(std::lround(level * percent)) + "%", right, cy + 9.0f, 25.0f, kText,
              gfx::Align::right);
 }
-
-} // namespace
 
 // The release the build wrote (tools/build.sh version.txt), else param.json's content version.
 static std::string app_version()

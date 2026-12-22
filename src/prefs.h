@@ -27,3 +27,7 @@ cJSON *prefs_json(void);                         // every key and its value
 uint64_t prefs_overlay_preview(void);
 // route is NULL (cancel), "speaker" or "microphone" (commit if still owned).
 int prefs_overlay_finish(uint64_t token, const char *route);
+
+// Shared with voice_people. The reader takes ownership of fd; -1 when it could not read it all.
+int prefs_read_lines(int fd, void (*parse)(const char *, void *), void *ctx);
+int prefs_save_file(const char *path, const char *buf, size_t len);

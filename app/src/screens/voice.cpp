@@ -25,6 +25,10 @@
 namespace screens
 {
 
+// Shared with Settings.
+void toggle(DrawList &list, float right, float cy, bool on);
+void slider(DrawList &list, const Ink &ink, float right, float cy, float level, int percent, int maximum);
+
 namespace
 {
 
@@ -39,7 +43,7 @@ constexpr int kCols = 6;
 constexpr float kRowY = 316.0f; // first row's centre
 constexpr float kRowGap = 262.0f; // room for a face, its name and its state
 constexpr float kFaceR = 76.0f;
-constexpr std::size_t kMaxCells = 12; // up to 11 faces, then a "+N" chip
+constexpr int kMaxCells = 2 * kCols;
 constexpr float kCtrlY = 860.0f;
 constexpr float kCtrlR = 62.0f;
 constexpr float kCtrlX[] = {480.0f, 720.0f, 960.0f, 1200.0f, 1440.0f};
@@ -62,6 +66,17 @@ struct Face
     bool deaf = false;
 };
 
+float face_x(int i)
+{
+    return kMargin + kFaceR + (i % kCols) * kCellW;
+}
+
+bool eligible(const discord::Snapshot &s, const std::string &id)
+{
+    return s.voice.state == discord::VoiceState::connected && !s.voice.channel_id.empty() &&
+           !s.me.id.empty() && !id.empty() && id != s.me.id;
+}
+
 // A person in the room; a stranger shows as "Someone" until their name is known.
 discord::User person_for(const discord::Snapshot &s, const std::string &id)
 {
@@ -71,14 +86,6 @@ discord::User person_for(const discord::Snapshot &s, const std::string &id)
     u.id = id;
     u.name = "Someone";
     return u;
-}
-
-const discord::Call *call_in(const discord::Snapshot &s, const std::string &channel)
-{
-    for (const discord::Call &call : s.calls)
-        if (call.channel_id == channel)
-            return &call;
-    return nullptr;
 }
 
 // Everyone in the room: those in voice, then those a call still rings.
@@ -107,7 +114,11 @@ std::string calling_who(const discord::Snapshot &s, const std::string &channel)
         return {};
     for (const std::string &id : call->ringing)
         if (id != s.me.id)
+        {
+            if (const auto *group = discord::find_group(s, channel))
+                return group->title;
             return person_for(s, id).name;
+        }
     return {};
 }
 
@@ -177,7 +188,7 @@ void monitor(DrawList &list, float cx, float cy, float s, Color c)
     list.line(cx - s * 0.25f, cy + s * 0.44f, cx + s * 0.25f, cy + s * 0.44f, s * 0.07f, c);
 }
 
-void draw_face(DrawList &list, const Ink &ink, const Face &f, float cx, float cy)
+void draw_face(DrawList &list, const Ink &ink, const Face &f, float cx, float cy, discord::PersonAudio audio)
 {
     if (f.ringing)
         list.push_opacity(0.5f);
@@ -193,6 +204,20 @@ void draw_face(DrawList &list, const Ink &ink, const Face &f, float cx, float cy
     if (f.deaf)
         badge(list, cx - kFaceR * 0.72f, cy + kFaceR * 0.72f, 22.0f,
               [](DrawList &l, float x, float y, float s) { headphones(l, x, y, s, kDim, true); });
+    if (audio.muted)
+    {
+        const float x = cx + 55.0f, y = cy - 55.0f;
+        list.circle(x, y, 22.0f, kGround);
+        speaker(list, x, y, 26.0f, kCoral);
+        list.line(x - 11.0f, y - 11.0f, x + 11.0f, y + 11.0f, 3.0f, kCoral);
+    }
+    else if (audio.volume != 100)
+    {
+        list.rounded_rect({cx + 12.0f, cy - 76.0f, 104.0f, 40.0f}, 20.0f, kGround);
+        speaker(list, cx + 34.0f, cy - 56.0f, 20.0f, Color::rgb(0xffffff));
+        ui::text(list, ink.fonts.semibold, std::to_string(audio.volume) + "%", cx + 78.0f, cy - 48.0f,
+                 22.0f, kText, gfx::Align::center);
+    }
     ui::text(list, ink.fonts.semibold, fit(ink.fonts.semibold, f.user.name, 28.0f, kCellW - 30.0f), cx,
              cy + kFaceR + 46.0f, 28.0f, kText, gfx::Align::center);
     const char *status = f.ringing ? "Ringing…"
@@ -211,6 +236,8 @@ std::string room_title(const discord::Snapshot &s, const std::string &channel)
 {
     if (s.voice.active() && s.voice.channel_id == channel && !s.voice.room_name.empty())
         return s.voice.room_name;
+    if (const auto *group = discord::find_group(s, channel))
+        return group->title;
     for (const discord::Guild &g : s.guilds)
         for (const discord::Room &r : g.rooms)
             if (r.id == channel)
@@ -258,9 +285,178 @@ void VoiceRoom::open(const std::string &channel_id)
     relay_notice_ = relay_wait_left_ = 0.0f;
     channel_ = channel_id;
     focus_ = kMute;
+    face_ = {};
+    toasts_.clear(true);
     audio_open_ = audio_list_ = relay_prompt_ = false;
     need_pair_ = open_setup_ = false;
     audio_focus_ = {};
+}
+
+discord::PersonAudio VoiceRoom::playback(const discord::Snapshot &s, const std::string &id) const
+{
+    if (auto edit = edits_.find(id); edit != edits_.end() && edit->second.seq > s.person_reply)
+        return edit->second.audio;
+    if (auto saved = s.people.find(id); saved != s.people.end())
+        return saved->second;
+    return {};
+}
+
+// Seats are the prefix of faces_in() before the ringing invitees. Only the id
+// identifies the target; its old cell is used solely to recover after a departure.
+bool VoiceRoom::update_faces(const discord::Snapshot &s, const hui::InputFrame &input, ui::Feedback &feedback,
+                             std::vector<discord::Request> &requests)
+{
+    using hui::audio::Cue;
+    const auto seats = s.seats.find(s.voice.channel_id);
+    const int count = seats == s.seats.end() ? 0 : static_cast<int>(seats->second.size());
+    auto id = [&](int i) -> const std::string & { return seats->second[i].user_id; };
+    auto find = [&](const std::string &user) {
+        for (int i = 0; i < count; ++i)
+            if (id(i) == user && eligible(s, user)) return i;
+        return -1;
+    };
+    // GET replaces saved values but only a POST reply retires a local edit.
+    std::erase_if(edits_, [&](const auto &item) {
+        if (item.second.seq == s.person_failed && item.first == s.person_failed_id &&
+            channel_ == s.voice.channel_id && find(item.first) >= 0)
+            toasts_.push(ui::StatusKind::danger, "Couldn't save audio settings");
+        return item.second.seq <= s.person_reply;
+    });
+    const bool changed = channel_ != s.voice.channel_id || s.voice.state != discord::VoiceState::connected;
+    if (s.voice.active()) channel_ = s.voice.channel_id;
+    if (changed || count == 0)
+    {
+        const bool consumed = face_.active;
+        face_ = {};
+        return consumed;
+    }
+
+    const int last_row = (count - 1) / kCols;
+    face_.first_row = std::min(face_.first_row, std::max(0, last_row - 1));
+    auto select = [&](int i) {
+        if (i < 0)
+        {
+            face_ = {};
+            return;
+        }
+        face_.active = true;
+        face_.id = id(i);
+        face_.at = i;
+        face_.first_row = std::clamp(face_.first_row, i / kCols - 1, i / kCols);
+    };
+    // Search one row at a time, left to right so ties go left.
+    auto nearest = [&](int row, int step, float x) {
+        for (; row >= 0 && row <= last_row; row += step)
+        {
+            int best = -1;
+            for (int i = row * kCols; i < std::min(count, (row + 1) * kCols); ++i)
+                if (eligible(s, id(i)) && (best < 0 || std::abs(face_x(i) - x) < std::abs(face_x(best) - x)))
+                    best = i;
+            if (best >= 0) return best;
+        }
+        return -1;
+    };
+    const int at = face_.id.empty() ? -1 : find(face_.id);
+    if (!face_.active)
+    {
+        if (at < 0) face_.id.clear();
+        if (input.nav != Direction::up) return false;
+        select(at >= 0 ? at : nearest(std::min(last_row, face_.first_row + 1), -1, kCtrlX[focus_]));
+        if (face_.active) feedback.play(Cue::focus);
+        return face_.active;
+    }
+    if (at < 0)
+    {
+        face_.panel = -1;
+        int best = -1;
+        float distance = 0.0f;
+        for (int i = 0; i < count; ++i)
+        {
+            const float dx = face_x(i) - face_x(face_.at), dy = (i / kCols - face_.at / kCols) * kRowGap;
+            if (eligible(s, id(i)) && (best < 0 || dx * dx + dy * dy < distance))
+            {
+                best = i;
+                distance = dx * dx + dy * dy;
+            }
+        }
+        select(best);
+        return true; // discard input meant for the departed person
+    }
+    if (at != face_.at) select(at);
+    if (input.is_pressed(Action::back))
+    {
+        if (face_.panel >= 0)
+            face_.panel = -1;
+        else
+            face_.active = false;
+        feedback.play(Cue::back);
+        return true;
+    }
+    const int dx = input.nav == Direction::left ? -1 : input.nav == Direction::right ? 1 : 0;
+    const int dy = input.nav == Direction::up ? -1 : input.nav == Direction::down ? 1 : 0;
+    if (face_.panel >= 0)
+    {
+        if (dy)
+        {
+            const int row = std::clamp(face_.panel + dy, 0, 1);
+            if (row != face_.panel) feedback.play(Cue::focus);
+            face_.panel = row;
+            return true;
+        }
+        auto audio = playback(s, face_.id);
+        if (face_.panel == 0 && dx)
+        {
+            const int volume = std::clamp(audio.volume + 10 * dx, 0, 200);
+            if (volume == audio.volume) return true;
+            audio.volume = volume;
+            feedback.play(Cue::slider);
+        }
+        else if (face_.panel == 1 && input.is_pressed(Action::confirm))
+        {
+            audio.muted = !audio.muted;
+            feedback.play(Cue::toggle);
+        }
+        else
+            return true;
+
+        discord::Request r;
+        r.kind = discord::Request::Kind::voice_person;
+        r.user_id = face_.id;
+        r.value = audio.volume;
+        r.mute = audio.muted;
+        r.person_seq = ++person_seq_;
+        edits_[r.user_id] = {audio, r.person_seq};
+        requests.push_back(r);
+        return true;
+    }
+    if (dx || dy)
+    {
+        int next = -1;
+        if (dx)
+        {
+            for (int i = at + dx; i >= 0 && i < count && i / kCols == at / kCols; i += dx)
+                if (eligible(s, id(i)))
+                {
+                    next = i;
+                    break;
+                }
+        }
+        else
+            next = nearest(at / kCols + dy, dy, face_x(at));
+        if (next >= 0)
+            select(next);
+        else if (dy > 0)
+            face_.active = false;
+        feedback.play(next >= 0 || dy > 0 ? Cue::focus : Cue::error);
+        return true;
+    }
+    if (input.is_pressed(Action::confirm))
+    {
+        face_.panel = 0;
+        feedback.play(Cue::modal_open);
+        return true;
+    }
+    return false; // Square and Triangle still control our own mic and headphones.
 }
 
 bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input, float dt, hui::ui::Feedback &feedback,
@@ -268,6 +464,15 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
 {
     const discord::Voice &v = s.voice;
     const bool live = v.active();
+    if (account_ != s.account)
+    {
+        account_ = s.account;
+        face_ = {};
+        edits_.clear();
+        toasts_.clear(true);
+    }
+    person_seq_ = std::max(person_seq_, s.person_reply);
+    toasts_.update(dt, feedback);
     // The overlay can start Go Live while the card is open.
     if (!live || v.broadcast == "live" || v.broadcast == "starting" ||
         !discord::golive_remote_play_wanted(s) || discord::golive_remote_play_ready(s))
@@ -466,6 +671,8 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
         }
         return true;
     }
+    if (update_faces(s, input, feedback, requests))
+        return true;
     auto set = [&](bool mute, bool deaf) {
         discord::Request r;
         r.kind = discord::Request::Kind::voice_set;
@@ -562,7 +769,8 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     const std::string calling = calling_who(s, channel);
     const bool here = v.active() && v.channel_id == channel;
     if (!calling.empty())
-        ui::text(list, ink_.fonts.regular, "Calling " + calling + "…", kMargin, 150.0f, 28.0f, kDim);
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, "Calling " + calling + "…", 28.0f, 1200.0f),
+                 kMargin, 150.0f, 28.0f, kDim);
     else if (here)
     {
         list.circle(kMargin + 9.0f, 140.0f, 9.0f, kCoral);
@@ -622,22 +830,26 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
 
     // Faces.
     const std::vector<Face> people = faces_in(s, channel);
-    const bool chip = people.size() > kMaxCells;
-    const std::size_t shown = chip ? kMaxCells - 1 : people.size();
-    for (std::size_t i = 0; i < shown; ++i)
+    const int total = static_cast<int>(people.size());
+    const int start = std::min(face_.first_row, std::max(0, (total - 1) / kCols - 1)) * kCols;
+    const int end = std::min(start + kMaxCells, total);
+    const auto selectable = [&](const Face &f) { return !f.ringing && eligible(s, f.user.id); };
+    const Face *target = nullptr;
+    for (int i = start; i < end; ++i)
     {
-        const float cx = kMargin + kFaceR + static_cast<float>(i % kCols) * kCellW;
-        const float cy = kRowY + static_cast<float>(i / kCols) * kRowGap;
-        draw_face(list, ink_, people[i], cx, cy);
+        const Face &f = people[i];
+        const float cx = face_x(i), cy = kRowY + ((i - start) / kCols) * kRowGap;
+        if (face_.active && channel == channel_ && f.user.id == face_.id && selectable(f))
+        {
+            target = &f;
+            if (face_.panel < 0) list.ring(cx, cy, 94.0f, 4.0f, Color::rgb(0xffffff));
+        }
+        draw_face(list, ink_, f, cx, cy, selectable(f) ? playback(s, f.user.id) : discord::PersonAudio{});
     }
-    if (chip)
+    if (total > kMaxCells)
     {
-        const std::size_t i = shown;
-        const float cx = kMargin + kFaceR + static_cast<float>(i % kCols) * kCellW;
-        const float cy = kRowY + static_cast<float>(i / kCols) * kRowGap;
-        list.circle(cx, cy, kFaceR, kRaised);
-        ui::text(list, ink_.fonts.semibold, "+" + std::to_string(people.size() - shown), cx, cy + 14.0f, 40.0f, kText,
-                 gfx::Align::center);
+        const std::string range = std::to_string(start + 1) + "–" + std::to_string(end) + " of " + std::to_string(total);
+        ui::text(list, ink_.fonts.regular, range, right, 196.0f, 23.0f, kDim, gfx::Align::right);
     }
 
     // Controls. Mute and Deafen need a connection; Share is drawn faint.
@@ -689,26 +901,41 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                                           : "Leave";
         ui::text(list, ink_.fonts.semibold, label, x, kCtrlY + kCtrlR + 50.0f, 26.0f, kText, gfx::Align::center);
         list.pop_opacity();
-        if (focus_ == c)
+        if (!target && focus_ == c)
             focus_outline(list, {x - kCtrlR - 6.0f, kCtrlY - kCtrlR - 6.0f, 2 * kCtrlR + 12.0f, 2 * kCtrlR + 12.0f},
                           kCtrlR + 6.0f, 1.0f);
     }
 
-    const ui::Hint hints[] = {{ui::Button::cross, "Select"},
-                              {ui::Button::circle, "Back"},
-                              {ui::Button::square, "Mute"},
-                              {ui::Button::triangle, "Deafen"}};
+    const bool person = target && face_.panel >= 0;
+    ui::Hint hints[5];
+    int hint_count = 0;
+    if (person)
+    {
+        hints[hint_count++] = face_.panel == 0 ? ui::Hint{ui::Button::dpad, "Adjust"}
+                                                : ui::Hint{ui::Button::cross, "Toggle"};
+        hints[hint_count++] = {ui::Button::circle, "Back"};
+    }
+    else
+    {
+        if (target || (!audio_open_ && std::any_of(people.begin(), people.end(), selectable)))
+            hints[hint_count++] = {ui::Button::dpad, target ? "Move" : "People"};
+        hints[hint_count++] = {ui::Button::cross, target ? "Volume" : "Select"};
+        hints[hint_count++] = {ui::Button::circle, target ? "Controls" : "Back"};
+        hints[hint_count++] = {ui::Button::square, "Mute"};
+        hints[hint_count++] = {ui::Button::triangle, "Deafen"};
+    }
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;
     layout.cy = kHintsBaseline;
     layout.item_gap = 38.0f;
-    ui::draw_hints(list, ink_.fonts, hint_glyphs(), hints, 4, right, true, layout);
+    ui::draw_hints(list, ink_.fonts, hint_glyphs(), hints, hint_count, right, true, layout);
 
-    if (audio_open_)
+    if (audio_open_ || person)
     {
         const bool input_device = audio_row_ == 0;
-        const auto devices = discord::audio_devices(s, input_device);
+        const auto devices = audio_list_ ? discord::audio_devices(s, input_device)
+                                         : std::vector<discord::AudioDeviceChoice>{};
         const int n = static_cast<int>(devices.size());
         const int selected = discord::audio_device_selected(s, input_device, devices);
         const int focused_idx = audio_list_ ? find_audio_focus(devices) : -1;
@@ -718,14 +945,26 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         const Rect panel{650.0f, kCtrlY - 136.0f - count * 68.0f, 620.0f, 76.0f + count * 68.0f};
         list.shadow(panel, 20.0f, 40.0f, Color::rgb(0, 0.5f));
         list.rounded_rect(panel, 20.0f, kRaised);
-        ui::text(list, ink_.fonts.semibold, audio_list_ ? (input_device ? "Input device" : "Output device") : "Audio",
-                 panel.x + 28.0f, panel.y + 48.0f, 30.0f, kText);
+        const std::string title = person ? fit(ink_.fonts.semibold, target->user.name, 30.0f, 564.0f)
+                                  : audio_list_ ? (input_device ? "Input device" : "Output device") : "Audio";
+        ui::text(list, ink_.fonts.semibold, title, panel.x + 28.0f, panel.y + 48.0f, 30.0f, kText);
         for (int i = 0; i < count; ++i)
         {
             const Rect r{panel.x + 16.0f, panel.y + 68.0f + i * 68.0f, panel.w - 32.0f, 60.0f};
-            const bool focused = audio_list_ ? (focused_idx >= 0 && first + i == focused_idx) : i == audio_row_;
+            const bool focused = person ? i == face_.panel
+                                 : audio_list_ ? (focused_idx >= 0 && first + i == focused_idx) : i == audio_row_;
             if (focused) list.rounded_rect(r, 12.0f, kRaisedHigh);
-            if (audio_list_)
+            if (person)
+            {
+                const auto audio = playback(s, face_.id);
+                ui::text(list, ink_.fonts.regular, i == 0 ? "Volume" : "Mute for me", r.x + 16.0f,
+                         r.cy() + 9.0f, 25.0f, kText);
+                if (i == 0)
+                    slider(list, ink_, r.x + r.w - 16.0f, r.cy(), audio.volume / 10.0f, 10, 20);
+                else
+                    toggle(list, r.x + r.w - 16.0f, r.cy(), audio.muted);
+            }
+            else if (audio_list_)
             {
                 list.circle(r.x + 26.0f, r.cy(), 10.0f, kDim);
                 list.circle(r.x + 26.0f, r.cy(), 7.0f, kRaised);
@@ -786,6 +1025,8 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                            "and plug it back in first, or the PS button may ask who is using it and end the "
                            "stream.",
                      "Go Live");
+    ui::Canvas canvas{list, ink_.fonts};
+    toasts_.draw(canvas);
 }
 
 void draw_incoming(DrawList &list, const Ink &ink, const discord::Snapshot &s, const discord::Call &call)
@@ -794,16 +1035,27 @@ void draw_incoming(DrawList &list, const Ink &ink, const discord::Snapshot &s, c
     const Rect card{560.0f, 268.0f, 800.0f, 520.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
-    const discord::User caller = person_for(s, call.peer_id);
+    const auto *group = discord::find_group(s, call.channel_id);
     const float cx = card.cx(), cy = card.y + 136.0f;
     list.ring(cx, cy, 104.0f, 5.0f, kCoral);
-    discord::User face = caller;
-    face.voice_room.clear();
-    avatar(list, ink, face, cx, cy, 94.0f, false);
+    std::string title;
+    if (group)
+    {
+        title = group->title;
+        group_avatar(list, ink, s, *group, cx, cy, 94.0f);
+    }
+    else
+    {
+        discord::User face = person_for(s, call.peer_id);
+        title = face.name;
+        face.voice_room.clear();
+        avatar(list, ink, face, cx, cy, 94.0f, false);
+    }
     ui::text(list, ink.fonts.semibold, "Incoming call", cx, card.y + 292.0f, 26.0f, kCoral, gfx::Align::center);
-    ui::text(list, ink.fonts.display, fit(ink.fonts.display, caller.name, 52.0f, card.w - 80.0f), cx, card.y + 364.0f,
+    ui::text(list, ink.fonts.display, fit(ink.fonts.display, title, 52.0f, card.w - 80.0f), cx, card.y + 364.0f,
              52.0f, kText, gfx::Align::center);
-    ui::text(list, ink.fonts.regular, "Direct voice call", cx, card.y + 410.0f, 25.0f, kDim, gfx::Align::center);
+    ui::text(list, ink.fonts.regular, group ? "Group voice call" : "Direct voice call", cx, card.y + 410.0f,
+             25.0f, kDim, gfx::Align::center);
     const ui::Hint hints[] = {{ui::Button::cross, "Answer"}, {ui::Button::circle, "Decline"}};
     ui::HintLayout layout;
     layout.size = 32.0f;

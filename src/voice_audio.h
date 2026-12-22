@@ -65,7 +65,7 @@ void vau_fifo_push(vau_fifo *f, const int16_t *stereo);
 int vau_fifo_pop(vau_fifo *f, int16_t *stereo); // 1 when a frame came out
 
 // Mix: sum speakers into acc (2 * VAU_FRAME samples), then limit with 1 dB headroom.
-void vau_mix_add(int32_t *acc, const int16_t *stereo);
+void vau_mix_add(int32_t *acc, const int16_t *stereo, int percent);
 void vau_mix_out(const int32_t *acc, int16_t *stereo);
 
 // 1 for an IPv4 loopback address (network byte order): the audio socket accepts only these.

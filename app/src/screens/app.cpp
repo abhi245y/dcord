@@ -757,14 +757,7 @@ class DiscordApp final : public app::Concept
                 const discord::Voice &v = context_.snapshot.voice;
                 if (chat_.dm())
                 {
-                    if (!(v.active() && v.channel_id == channel))
-                    {
-                        discord::Request r;
-                        r.kind = discord::Request::Kind::voice_call;
-                        r.channel_id = channel;
-                        requests.push_back(r);
-                    }
-                    await_voice(context_.snapshot, channel);
+                    join_voice(context_.snapshot, {}, channel, requests, true);
                     feedback.play(hui::audio::Cue::select);
                 }
                 else if (v.active())
@@ -965,6 +958,7 @@ class DiscordApp final : public app::Concept
     std::string joining_;          // the room or DM call being joined
     std::string join_error_;       // why it failed, shown until Circle
     bool leaving_ = false;
+    bool joining_live_group_ = false;
     bool join_seen_ = false;       // the core showed this join under way (joining, connecting, securing)
     int reconnect_focus_ = 0;      // the Reconnecting card: 0 Retry now, 1 Settings
     float voice_wait_ = 0.0f;      // seconds since the join or leave was asked for
@@ -1249,7 +1243,7 @@ class DiscordApp final : public app::Concept
         fade_.snap(0.0f);
     }
     // The voice room for channel once we are connected to it; a spinner until then.
-    void await_voice(const discord::Snapshot &s, const std::string &channel)
+    void await_voice(const discord::Snapshot &s, const std::string &channel, bool live_group = false)
     {
         if (s.voice.state == discord::VoiceState::connected && s.voice.channel_id == channel)
         {
@@ -1257,24 +1251,17 @@ class DiscordApp final : public app::Concept
             return;
         }
         joining_ = channel;
+        joining_live_group_ = live_group;
         join_error_.clear();
         join_seen_ = false;
         leaving_ = false;
         voice_wait_ = 0.0f;
     }
-    // Joins a server's voice room unless it is the one we are in, then opens its screen.
     void join_voice(const discord::Snapshot &s, const std::string &guild, const std::string &channel,
-                    std::vector<discord::Request> &requests)
+                    std::vector<discord::Request> &requests, bool allow_start = false)
     {
-        if (!(s.voice.active() && s.voice.channel_id == channel))
-        {
-            discord::Request r;
-            r.kind = discord::Request::Kind::voice_join;
-            r.guild_id = guild;
-            r.channel_id = channel;
-            requests.push_back(r);
-        }
-        await_voice(s, channel);
+        if (request_voice(s, guild, channel, requests, allow_start))
+            await_voice(s, channel, guild.empty() && !allow_start);
     }
     // While a join or leave is under way it has the input. Returns false when nothing is.
     bool update_voice_wait(const hui::InputFrame &input, float dt, app::Feedback &feedback,
@@ -1291,6 +1278,12 @@ class DiscordApp final : public app::Concept
                                v.state == discord::VoiceState::connecting || v.state == discord::VoiceState::securing;
         join_seen_ |= under_way;
         const bool settled = voice_wait_ > 1.5f;
+        if (settled && !join_seen_ && joining_live_group_ && !joining_.empty() && join_error_.empty() &&
+            live_join_ended(context_.snapshot, joining_))
+        {
+            joining_.clear(); // the call ended while the request was queued
+            return true;
+        }
         if (!joining_.empty() && v.state == discord::VoiceState::connected && v.channel_id == joining_)
         {
             open_voice(joining_); // connected, even after a failure was shown: the call is up

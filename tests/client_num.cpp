@@ -480,6 +480,65 @@ int main()
     assert(snap.dm_by_user.count("2") == 0);
     assert(snap.dm_by_user.at("3") == "dm2");
 
+    // An old group stays reachable beyond eight, even with no last message.
+    json groups = json::parse(R"({
+        "me":{"id":"1"}, "users":{"2":{"id":"2","username":"Bob"},"3":{"id":"3","global_name":"Cara"}},
+        "dms":[{"id":"old","type":3,"recipient_ids":["3","2","1","2"]},
+               {"id":"old","type":3,"recipient_ids":["2","3"]},
+               {"id":"party","type":3,"name":"Party","last_message_id":"83886080"},
+               {"id":"crew","type":3,"name":"Crew","last_message_id":"8388608"}]
+    })");
+    for (int i = 0; i < 9; ++i)
+        groups["dms"].push_back({{"id", "d" + std::to_string(i)}, {"type", 1},
+                                 {"last_message_id", std::to_string((10 + i) << 22)}});
+    discord::Snapshot home;
+    auto order = [&] {
+        discord::apply_tree(home, groups);
+        std::vector<std::string> ids;
+        for (const auto &c : home.recent)
+            ids.push_back(c.channel_id);
+        return ids;
+    };
+    const std::vector<std::string> quiet{"party", "d8", "d7", "d6", "d5", "d4", "d3", "d2", "crew", "old"};
+    assert(order() == quiet);
+    assert(home.recent.back().type == 3 && home.recent.back().title == "Bob, Cara");
+    assert(home.recent.back().recipient_ids == std::vector<std::string>({"2", "3"}));
+    assert(home.dm_by_user.empty());
+
+    // Newest call first even for the last Recent card. Exclude 1:1 and unknown calls,
+    // quiet groups and empty server rooms. Server rooms keep their size order.
+    groups["guilds"] = json::parse(R"([{"id":"g","rooms":[{"id":"small"},{"id":"big"},{"id":"empty"}]}])");
+    groups["voice"] = json::parse(R"({"small":[{"user_id":"4"}],"big":[{"user_id":"5"},{"user_id":"6"}],
+                                     "old":[{"user_id":"2"}],"d8":[{"user_id":"7"}]})");
+    groups["calls"] = json::parse(R"({"old":{"message_id":"8388608","ringing":["3"]},
+                                     "crew":{"ringing":["1"]},"d8":{},"unknown":{}})");
+    assert(order() == quiet);
+    assert(home.live_rooms.size() == 4 && home.unread_total == 0);
+    const auto &first = home.live_rooms.front();
+    assert(first.id == "old" && first.guild_id.empty() && first.name == "Bob, Cara");
+    assert(first.art == discord::art_for("old", discord::kSceneArt));
+    assert(first.member_count == 1 && first.member_ids == std::vector<std::string>{"2"});
+    assert(home.live_rooms[1].id == "crew" && home.live_rooms[1].member_count == 0 &&
+           home.live_rooms[1].member_ids.empty());
+    assert(home.live_rooms[2].id == "big" && home.live_rooms[3].id == "small");
+    assert(home.guilds[0].rooms.size() == 3 && home.guilds[0].unread == 0);
+
+    // Unread groups and ordinary chats interleave by message time, independent of calls.
+    groups["reads"] = json::parse(R"({"d0":{"last_read":"1"},"crew":{"last_read":"1","mentions":3}})");
+    const std::vector<std::string> unread{"d0", "crew", "party", "d8", "d7", "d6", "d5", "d4", "old"};
+    assert(order() == unread && home.unread_total == 2);
+    groups["voice"]["old"].push_back({{"user_id", "1"}});
+    assert(order() == unread && home.live_rooms.front().member_count == 2);
+    groups["voice"]["old"].erase(1); // leaving does not end the call
+    assert(order() == unread && home.live_rooms.front().member_count == 1);
+    groups["calls"].clear(); // stale seats alone cannot keep a call live
+    assert(order() == unread && home.unread_total == 2);
+    assert(home.live_rooms.size() == 2 && home.live_rooms.front().id == "big");
+    for (int i = 0; i < 9; ++i)
+        groups["reads"]["d" + std::to_string(i)] = {{"last_read", "1"}};
+    groups["dms"].push_back(groups["dms"][3]); // duplicate unread group
+    assert(order().size() == 11 && home.unread_total == 10); // includes the ninth ordinary chat
+
     // message_from with out-of-range type, sticker format_type and reaction count.
     const json msg = json::parse(R"({
         "id": "100",
