@@ -127,15 +127,16 @@ static void parse_pref_line(const char *line, void *ctx)
         values[pr - prefs] = (int)v;
 }
 
-void prefs_read_lines(int fd, void (*parse)(const char *, void *), void *ctx)
+int prefs_read_lines(int fd, void (*parse)(const char *, void *), void *ctx)
 {
     if (fd < 0)
-        return;
+        return -1;
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
         close(fd);
-        return;
+        return -1;
     }
+    int rc = 0;
     char buf[1024], line[256];
     size_t line_len = 0;
     int overflow = 0;
@@ -144,6 +145,8 @@ void prefs_read_lines(int fd, void (*parse)(const char *, void *), void *ctx)
         ssize_t n = read(fd, buf, left < sizeof buf ? left : sizeof buf);
         if (n < 0 && errno == EINTR)
             continue;
+        if (n < 0)
+            rc = -1;
         if (n <= 0)
             break;
         left -= (size_t)n;
@@ -169,6 +172,7 @@ void prefs_read_lines(int fd, void (*parse)(const char *, void *), void *ctx)
         parse(line, ctx);
     }
     close(fd);
+    return rc;
 }
 
 void prefs_load(const char *data_dir, int32_t user)

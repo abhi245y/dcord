@@ -19,6 +19,12 @@ struct AudioDeviceChoice;
 namespace screens
 {
 
+// A Live rooms join whose call ended before the core took it up. One under way settles by itself.
+inline bool live_join_ended(const discord::Snapshot &s, const std::string &channel)
+{
+    return !discord::call_in(s, channel) && !(s.voice.active() && s.voice.channel_id == channel);
+}
+
 // Only chat can start a call. A stale Live rooms press has nothing to await.
 inline bool request_voice(const discord::Snapshot &s, const std::string &guild, const std::string &channel,
                           std::vector<discord::Request> &requests, bool allow_start = false)

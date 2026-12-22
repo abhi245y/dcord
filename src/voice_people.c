@@ -2,6 +2,7 @@
 #include "voice_people.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -130,8 +131,12 @@ void voice_people_load(const char *data_dir, int32_t user)
         int n = snprintf(file, sizeof file, "%s/people-%08x", data_dir, (unsigned)user);
         if (n <= 0 || (size_t)n >= sizeof file)
             file[0] = 0;
-        else
-            prefs_read_lines(open(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW), parse_line, &next);
+        else {
+            int fd = open(file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+            // Not read in full: a save would replace the file with what is missing here.
+            if ((fd >= 0 || errno != ENOENT) && prefs_read_lines(fd, parse_line, &next) != 0)
+                file[0] = 0;
+        }
     }
     publish(&next);
     pthread_mutex_unlock(&io_lock);

@@ -93,6 +93,17 @@ static void people_prefs(const char *directory)
     assert(p.volume == 200 && p.muted);
     assert(voice_people_set("12345678901234567890", 100, 0, NULL) == 0);
     assert(!stat(path, &st) && !st.st_size);
+
+    // A file that exists but could not be read is never replaced; a missing one is a first use.
+    char kept[256];
+    snprintf(kept, sizeof kept, "%s/people-kept", directory);
+    assert(!rename(path, kept) && !symlink(kept, path));
+    prefs_load(directory, 1);
+    assert(voice_people_set("42", 50, 0, NULL) == -2);
+    assert(!lstat(path, &st) && S_ISLNK(st.st_mode));
+    assert(!unlink(path) && !unlink(kept));
+    prefs_load(directory, 1);
+    assert(voice_people_set("42", 50, 0, NULL) == 0);
     assert(!unlink(path));
 }
 

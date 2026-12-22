@@ -188,6 +188,13 @@ int main()
     s.calls.erase(s.calls.begin()); // ended between selection and dispatch
     assert(!dispatch(*open) && requests.empty());
 
+    // The call ended while joining: only a join the core has not taken up is dropped.
+    assert(screens::live_join_ended(s, "dm8") && !screens::live_join_ended(s, "dm7"));
+    s.voice.state = discord::VoiceState::connecting;
+    s.voice.channel_id = "dm8";
+    assert(!screens::live_join_ended(s, "dm8"));
+    s.voice = {};
+
     // End on Cross: consume the press, then use the same index, clamping at the end.
     s.live_rooms.erase(s.live_rooms.begin() + 1);
     assert(!cross());

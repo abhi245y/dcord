@@ -1269,7 +1269,7 @@ class DiscordApp final : public app::Concept
     {
         if (joining_.empty() && !leaving_)
             return false;
-        if (!joining_.empty() && joining_live_group_ && !discord::call_in(context_.snapshot, joining_))
+        if (!joining_.empty() && joining_live_group_ && live_join_ended(context_.snapshot, joining_))
         {
             joining_.clear(); // the call ended while the request was queued
             join_error_.clear();
