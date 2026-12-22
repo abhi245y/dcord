@@ -25,14 +25,14 @@ int chat_premium_type(void); // READY user's premium_type; -1 if missing, malfor
 // 1 when a call exists in this DM (ringing or running), from the calls entries.
 int chat_call_active(const char *channel_id);
 // The call in channel_id for the in-game overlay: its name (the room, a group DM's name, or
-// the other person) into name, and the others in it (not us) into out. Returns how many.
+// the other person) into name, us into self and up to max others into out. Returns how many others.
 typedef struct {
     char id[24];
     char name[64];
     char avatar[40]; // the avatar hash, "" for Discord's default picture
     int muted, deaf; // self or server
 } chat_person;
-int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_person *out, int max);
+int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_person *out, int max, chat_person *self);
 // Where a message worth an alert goes (not quiet, not muted), and a ring: who and where,
 // what, the sender's avatar URL, urgent for a ring. main.c: app_alert (notify.h).
 void chat_set_alert(void (*sink)(const char *context, const char *text, const char *icon, int urgent));

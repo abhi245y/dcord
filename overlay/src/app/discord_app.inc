@@ -11,9 +11,10 @@
 //    no empty card. Its own corner has 31/34 px edge insets. When both share a corner,
 //    the card sits 14 px inward from the pill. Bottom cards grow upward.
 //  - the call panel (A): holding Options or custom buttons opens it on the right edge: the call and
-//    its timer, up to four people (avatar, talking ring and bars, muted marks), the four
-//    actions as tiles (Mute, Deafen, Go Live, Leave) and the button hints. D-pad left/right
-//    or the stick moves, Cross acts, Circle closes. The game does not get those presses.
+//    its timer, four scrolling people (three with controls) and four tiles (Mute, Deafen,
+//    Go Live, Leave). D-pad or stick: Up from tiles selects a person, skipping You.
+//    Cross opens Volume (left/right ±10, Cross resets) and Mute for me (Cross toggles).
+//    Up/down moves through rows and controls, Circle backs out then closes the panel.
 //  - the mini settings (mockups i-settings-tabs + h-settings-inline): Options in the panel
 //    opens them (Options again, or Circle, goes back). Tabs Voice, Go Live, Overlay, Alerts,
 //    Headset (L1/R1); up/down picks a row; Cross flips a toggle or opens a row's choices
@@ -33,6 +34,10 @@
 //   B<TAB>id<TAB>text  (R20-16: requested full mention, at most 8191 UTF-8 bytes)
 //   P<TAB>offset<TAB>total<TAB>revision and T<TAB>channel<TAB>title<TAB>sub<TAB>readonly (four targets)
 //   A<TAB>account_epoch retires transient state on sign-out/account change.
+//   C<TAB>count<TAB>call_channel<TAB>since_ms  (up to 16, including self)
+//   U<TAB>id<TAB>avatar<TAB>name<TAB>mic<TAB>volume<TAB>muted<TAB>self
+//   mic m/d/-; only the core's line below signals speech, matched by id.
+//   Command: person <id> <volume 0-200> <muted 0/1> (both absolute).
 //   H optionally appends send_error then desired destination (digits, or - for none).
 //   Commands: read <id> (0 closes), targets <offset>, target <channel> (pins), chat back (Automatic).
 //   kind c a channel, d a DM, - no chat; records end in a newline, at most 16 KB.
@@ -169,8 +174,16 @@ Kind kind_of(int s){
 }
 
 struct Person { char id[24]; char avatar[64]; char name[64]; char flag; };
+struct Pending { int value=0; std::uint64_t until=0; };
 // The chat feed (chat.bin).
-constexpr int kMsgMax=20,kMenMax=10;
+constexpr int kMsgMax=20,kMenMax=10,kPeopleMax=16;
+struct Member {
+    Person who;
+    int volume,muted,self;
+    Pending edit;int edit_mute; // both values travel and expire together
+    int gain() const{return edit.until?edit.value:volume;}
+    int mute() const{return edit.until?edit_mute:muted;}
+};
 struct Msg { char id[24],avatar[64],name[40],time[12],text[140]; bool mine; };
 struct Men { char id[24],chan[24],place[80],avatar[64],name[40],age[8],text[140]; };
 struct Target { char chan[24],title[72],sub[72];bool readonly; }; // R20-17
@@ -183,6 +196,8 @@ struct Chat {
     int unseen=0;
     Msg msgs[kMsgMax]; int n=0;
     Men men[kMenMax]; int nmen=0;
+    char call[24]="",since[24]="";
+    Member people[kPeopleMax];int count=0;
 };
 struct AudioOption { int choice=0,vid=0,pid=0; char name[40]="Automatic"; };
 struct AudioList { int count=1,selected=0; AudioOption options[kOptions]; };
@@ -207,7 +222,6 @@ State st;
 Chat chat;
 // A change the core has not confirmed yet wins over its lines for a moment (fast slider
 // presses otherwise step back to a value from a line already on its way).
-struct Pending { int value=0; std::uint64_t until=0; };
 Pending pending[kSettingCount+1]; // the last: Bluetooth on/off
 struct AudioPick { bool active=false; int direction=0; AudioOption device; std::uint64_t next=0,until=0; } audio_pick;
 std::uint64_t frame_now=0;
@@ -217,6 +231,7 @@ constexpr std::uint64_t kStaleFrames=60*10; // 10 s without one: the core crashe
 constexpr std::uint64_t kPendingFrames=90; // 1.5 s at 60 fps
 bool open=false;
 int focus=0;      // the focused tile
+int person_sel=-1,person_top=0,control=-1; // tile when sel < 0; -1 closed, 0 Volume, 1 Mute
 bool settings_help=false;
 bool settings=false; // the panel shows the mini settings
 int tab=0,row=0;  // the settings' open tab and focused row
@@ -228,7 +243,7 @@ const char* combo_status="";
 void* combo_note[8]={};
 bool expanded=false; // the focused row's choices are open
 int option=0;     // the focused choice
-int stick=0;      // the stick's last direction: -1 left, 1 right, 0 at rest
+int stick=0,stick_hold=0;
 int page=0;       // the tab: 0 Call, 1 Chat, 2 Mentions
 constexpr int kPages=3,kMsgRows=4;
 int msg_sel=-1; // R20-18: selected message index, reconciled by ID
@@ -520,11 +535,12 @@ bool wire_field(const char*& p,char* out,std::size_t cap,bool last=false){
     std::memcpy(out,p,n);out[n]=0;p+=n+(end?1:0);return true;
 }
 
-// Reads a chat feed into c; false (c untouched) when it is not one. Too-long fields are cut,
+// Reads a chat feed into next; false (untouched) when it is not one. Too-long fields are cut,
 // records past the limits and unknown ones are skipped.
-bool parse_chat(const char* feed,Chat& c){
+bool parse_chat(const char* feed,Chat& next){
     if(!feed||std::strncmp(feed,"H\t",2))return false;
-    static Chat next; // bounded feed state, off callback stack
+    int expected=0;
+    next.count=0;next.call[0]=next.since[0]=0;
     next.ntargets=next.target_offset=next.target_total=next.target_rev=0;next.targets_loaded=false; // R20-17
     next.reader_id[0]=next.reader_text[0]=next.target[0]=0;next.revision=next.account_epoch=0;
     next.n=next.nmen=0;next.kind='-';next.chan[0]=next.title[0]=next.sub[0]=next.icon[0]=next.focus[0]=0;next.unseen=0;next.send_error[0]=0;
@@ -539,7 +555,7 @@ bool parse_chat(const char* feed,Chat& c){
         one[copy]=0;
         p+=nl?len+1:len;
         if(len<2||one[1]!='\t')continue;
-        if((one[0]=='B'||one[0]=='P'||one[0]=='T'||one[0]=='A')&&len>=sizeof one)continue;
+        if(std::strchr("BPTACU",one[0])&&len>=sizeof one)continue;
         const char* q=one+2;
         char f[32];
         if(one[0]=='H'&&!header){
@@ -561,6 +577,20 @@ bool parse_chat(const char* feed,Chat& c){
         }else if(one[0]=='A'){
             int epoch=0;
             if(audio_number(q,q+std::strlen(q),2147483647,0,epoch)&&epoch>0)next.account_epoch=epoch;
+        }else if(one[0]=='C'&&!expected){
+            int count=0;
+            if(audio_number(q,one+copy,kPeopleMax,'\t',count)&&
+               wire_field(q,next.call,sizeof next.call)&&decimal_id(next.call)&&
+               wire_field(q,next.since,sizeof next.since,true)&&decimal_id(next.since))expected=count;
+        }else if(one[0]=='U'&&next.count<expected){
+            Member m{};char flag[2];
+            if(wire_field(q,m.who.id,sizeof m.who.id)&&decimal_id(m.who.id)&&
+               wire_field(q,m.who.avatar,sizeof m.who.avatar)&&wire_field(q,m.who.name,sizeof m.who.name)&&
+               wire_field(q,flag,sizeof flag)&&flag[0]&&std::strchr("md-",flag[0])&&
+               audio_number(q,one+copy,200,'\t',m.volume)&&audio_number(q,one+copy,1,'\t',m.muted)&&
+               audio_number(q,one+copy,1,0,m.self)){
+                m.who.flag=flag[0];next.people[next.count++]=m;
+            }
         }else if(one[0]=='P'&&!next.targets_loaded){ // complete, aligned page plus fresh revision
             int offset=0,total=0,revision=0;const char* end=q+std::strlen(q);
             if(audio_number(q,end,100000,'\t',offset)&&audio_number(q,end,100000,'\t',total)&&
@@ -597,7 +627,7 @@ bool parse_chat(const char* feed,Chat& c){
             field(&q,m.text,sizeof m.text,'\t');
         }
     }
-    c=next;
+    if(next.count!=expected)next.count=0;
     return true;
 }
 
@@ -632,6 +662,11 @@ void place(Builder& b,float tiles_top,float content_end){
     for(int i=0;i<4;i++){
         b.set_rect(hint_icon[i],back?back_g[i]:lists?list_g[i]:call_g[i]);
         b.set_rect(hint_text[i],back?back_w[i]:lists?list_w[i]:call_w[i]);}
+    if(!settings&&!page&&person_sel>=0){
+        b.set_rect(hint_text[0],{1392,hy+5,92,40});
+        b.set_rect(hint_icon[1],{1486,hy+1,37,37});
+        b.set_rect(hint_text[1],{1531,hy+5,66,40});
+    }
     if(settings){
         // Select needs 81 px by the console estimate. Keep a gap before Circle,
         // and allow both Back and Close in the second hint.
@@ -814,6 +849,14 @@ float settings_end(){
     return end+(nitro_choice()?kNoteH:0);
 }
 
+void place_slider(Builder& b,int slider,int i,float y,float frac){
+    const float tx=kRowX+250;
+    b.set_rect(slider_track[slider],{tx,y+27,170,8});
+    b.set_rect(slider_fill[slider],{tx,y+27,170*frac<8?8:170*frac,8});
+    b.set_rect(slider_knob[slider],{tx+170*frac-13,y+18,26,26});
+    b.set_rect(set_value[i],{kRowX+430,y+(kItemH-36)/2,67,36});
+}
+
 void render_settings(Builder& b){
     const Tab& t=kTabs[tab];
     // The tabs: pills tinted coral for the open one, L1 and R1 at the ends.
@@ -857,11 +900,7 @@ void render_settings(Builder& b){
         show(b,set_chevron[i],used&&can_open(s));show(b,set_toggle[i],toggle);
         if(used&&s>=0&&kind_of(s)==Kind::slider&&slider<kSliders){
             const Setting& set=kSettings[s];
-            const float frac=float(st.set[s]-set.min)/float(set.max-set.min),tx=kRowX+250;
-            b.set_rect(slider_track[slider],{tx,y+27,170,8});
-            b.set_rect(slider_fill[slider],{tx,y+27,170*frac<8?8:170*frac,8});
-            b.set_rect(slider_knob[slider],{tx+170*frac-13,y+18,26,26});
-            b.set_rect(set_value[i],{kRowX+430,y+(kItemH-36)/2,67,36});
+            place_slider(b,slider,i,y,float(st.set[s]-set.min)/float(set.max-set.min));
             ++slider;}
     }
     for(int i=0;i<kSliders;i++){show(b,slider_track[i],settings&&i<slider);show(b,slider_fill[i],settings&&i<slider);
@@ -1238,6 +1277,7 @@ void layout_rows(Builder& b,int layout){
             b.set_rect(r.chip,{kRowX+112,y+73,62,30});
         }else{
             const float y=kMenY+kMenStep*i;
+            b.set_text_style(r.loc,19,0,kDim,0);
             b.set_rect(r.bg,{kRowX,y,kRowW,kMenH});
             b.set_rect(r.loc,{kRowX+24,y+14,kRowW-24-110-20,30});
             b.set_rect(r.time,{kRowX+kRowW-20-90,y+14,90,30});
@@ -1330,6 +1370,7 @@ float render_pages(Builder& b){
         if(msg_sel<0||msg_sel>=chat.n)msg_sel=chat.n-1;
         char position[96];std::snprintf(position,sizeof position,"%d-%d / %d  %s",first+1,first+shown_rows,chat.n,
             max_scroll()&&scroll==max_scroll()?"Oldest  R2 latest":scroll?"Older  R2 latest":"Latest");
+        b.set_text_style(chat_position,19,0,kDim,0);
         b.set_text(chat_position,position);b.set_rect(chat_position,{kRowX,kInputY-2,kRowW,28});
         b.set_rect(men_focus,{kRowX,kChatY+kChatStep*(msg_sel-first),kRowW,kChatH});
         for(int i=0;i<shown_rows;i++){
@@ -1402,6 +1443,90 @@ void place_timer(Builder& b){
     // digits' baseline was 10 px above the title's, the clock's middle 12 px below the digits'.
     b.set_rect(timer,{right-w,kTitleY+12,w,kTitleH});
     b.set_rect(clock,{right-w-34,kTitleY+16,26,26});
+}
+
+void place_call_title(Builder& b,bool range){
+    const float edge=kRowX+kRowW+7-timer_w-8-34-12; // before the clock
+    const float right=edge<1708?edge:1708;
+    b.set_rect(title,{kDockX+37,kTitleY,(range?right-135:edge)-kDockX-37,kTitleH});
+    if(range)b.set_rect(chat_position,{right-132,kTitleY+8,132,32});
+}
+
+// Settings and page visibility have already run. Their widgets draw above the call rows.
+void render_controls(Builder& b,const Member& m,float y){
+    for(int i=0;i<2;i++){
+        const float top=y+i*kItemStep;
+        b.set_rect(set_bg[i],{kRowX,top,kRowW,kItemH});
+        setting_label(b,set_name[i],i?"Mute for me":"Volume",kRowX+22,top,260,22,3,0);
+        show(b,set_bg[i],true);show(b,set_name[i],true);
+    }
+    char value[8];std::snprintf(value,sizeof value,"%d%%",m.gain());
+    setting_label(b,set_value[0],value,kRowX+430,y,67,21,0,2);
+    place_slider(b,0,0,y,m.gain()/200.f);
+    b.set_rect(set_toggle[1],{kRowX+kRowW-82,y+kItemStep+14,60,34});
+    art(b,set_toggle[1],m.mute()?"toggle_on":"toggle_off");
+    b.set_rect(set_focus,{kRowX,y+kItemStep*control,kRowW,kItemH});
+    void* const parts[]={set_value[0],set_toggle[1],slider_track[0],slider_fill[0],slider_knob[0],set_focus};
+    for(void* w:parts)show(b,w,true);
+}
+
+int render_people(Builder& b,bool on){
+    // A line from an older core still supplies read-only rows until a roster arrives.
+    const int count=on?(chat.count?chat.count:st.count):0;
+    const int limit=chat.count?kRows-(control>=0):kRows;
+    const int n=count<limit?count:limit;
+    if(on){
+        if(person_top>count-n)person_top=count-n;
+        if(person_sel>=0&&person_sel<person_top)person_top=person_sel;
+        if(person_sel>=person_top+n)person_top=person_sel-n+1;
+        const bool range=chat.count>n;
+        place_call_title(b,range);
+        if(range){
+            char text[32];std::snprintf(text,sizeof text,"%d-%d / %d",person_top+1,person_top+n,count);
+            b.set_text_style(chat_position,19,0,kDim,2);
+            b.set_text(chat_position,text);show(b,chat_position,!reveal);
+        }
+        rows_layout=0; // Mentions must restore its location labels, including their ink.
+    }
+    int slots=0;
+    for(int i=0;i<kRows;i++){
+        const bool used=i<n;
+        show(b,row_bg[i],used);show(b,row_avatar[i],used);show(b,row_name[i],used);
+        show(b,row_icon[i],used);
+        if(!used){show(b,row_ring[i],false);continue;}
+        const int index=person_top+i;
+        const Member* m=chat.count?&chat.people[index]:nullptr;
+        const Person& who=m?m->who:st.people[index];
+        bool speaking=false;
+        for(int j=0;j<st.count;j++)
+            if(st.people[j].flag=='t'&&!std::strcmp(st.people[j].id,who.id))speaking=true;
+        const bool selected=index==person_sel;
+        const bool editing=m&&selected&&control>=0;
+        char detail[48]="";
+        if(m&&!editing){
+            if(m->self)std::snprintf(detail,sizeof detail,"You");
+            else if(m->gain()!=100)std::snprintf(detail,sizeof detail,"%s%d%%",m->mute()?"Muted for me · ":"",m->gain());
+            else if(m->mute())std::snprintf(detail,sizeof detail,"Muted for me");
+        }
+        const float y=kRowY+kRowStep*slots++;
+        b.set_rect(row_bg[i],{kRowX,y,kRowW,kRowH});
+        b.set_rect(row_avatar[i],{kRowX+16,y+13,kAvatar,kAvatar});
+        b.set_rect(row_ring[i],{kRowX+16,y+13,kAvatar,kAvatar});
+        b.set_rect(row_name[i],{kRowX+150,y+(detail[0]?21:40),280,52});
+        b.set_rect(row_icon[i],{kRowX+kRowW-66,y+48,36,36});
+        set_avatar(b,row_avatar[i],who);b.set_text(row_name[i],who.name);
+        art(b,row_icon[i],who.flag=='m'?"mic_off":who.flag=='d'?"headphones_off":"bars");
+        b.set_tint(row_icon[i],speaking?kCoral:kDim);show(b,row_ring[i],speaking);
+        if(detail[0]){
+            void* loc=mrow[i].loc;
+            b.set_rect(loc,{kRowX+150,y+73,300,32});
+            b.set_text_style(loc,19,0,m->mute()&&!m->self?kCoral:kDim,0);
+            b.set_text(loc,detail);show(b,loc,!reveal);
+        }
+        if(editing){render_controls(b,*m,y+kRowStep);++slots;}
+        else if(selected){b.set_rect(men_focus,{kRowX,y,kRowW,kRowH});show(b,men_focus,true);}
+    }
+    return slots;
 }
 
 // ponytail: files from older builds are not swept (one ~80 KB PNG per corner/width per build);
@@ -1597,6 +1722,7 @@ void render(Builder& b){
         b.set_rect(title,settings?Rect{kDockX+37,kDockY+40,kDockW-74,54}:Rect{kDockX+37,kTitleY,kDockW-74-170,kTitleH});
         b.set_text_style(title,settings?40:32,1,kWhite);
         b.set_text_valign(title,settings?0:1);} // bottom-aligned with the timer on the call page only
+    if(call_page&&!in_call)b.set_rect(title,{kDockX+37,kTitleY,kDockW-74-170,kTitleH}); // a call narrows it
     b.set_text(title,settings?"Settings":in_call?st.call:"Not in a call");
     if(std::strcmp(st.timer,timer_shown)){
         const bool format=std::strlen(st.timer)!=std::strlen(timer_shown);
@@ -1607,18 +1733,6 @@ void render(Builder& b){
             timer_w=0;for(const char* c=st.timer;*c;c++)timer_w+=*c==':'?7:14; // until measured: 25 px digits
             place_timer(b);}}
     show(b,timer_probe,call_page&&in_call);
-    for(int i=0;i<kRows;i++){
-        const bool used=in_call&&i<st.count;
-        if(used){
-            const Person& who=st.people[i];
-            set_avatar(b,row_avatar[i],who);
-            b.set_text(row_name[i],who.name);
-            art(b,row_icon[i],who.flag=='m'?"mic_off":who.flag=='d'?"headphones_off":"bars");
-            b.set_tint(row_icon[i],who.flag=='t'?kCoral:kDim);}
-        const bool on=call_page&&used;
-        show(b,row_bg[i],on);show(b,row_avatar[i],on);show(b,row_name[i],on);
-        show(b,row_icon[i],on);show(b,row_ring[i],on&&st.people[i].flag=='t');
-    }
     const bool muted=st.me=='m'||st.me=='d';
     art(b,tile_icon[0],muted?"mic_off":"mic");
     b.set_tint(tile_icon[0],muted?kLeaveInk:kOnline);
@@ -1628,26 +1742,26 @@ void render(Builder& b){
     b.set_text(tile_label[2],st.live[0]?"Stop":"Go Live");
     b.set_text(tile_label[3],"Leave");
     b.set_text(tile_sub,st.live[0]?st.live:st.quality);
-    const int n=in_call?(st.count<kRows?st.count:kRows):0;
-    const float tiles_top=kRowY+kRowStep*n+(n?10:0);
     const float pages_end=render_pages(b);
+    render_settings(b);
+    const int n=render_people(b,call_page&&in_call);
+    const float tiles_top=kRowY+kRowStep*n+(n?10:0);
     if(settings)place(b,0,settings_end());
     else if(page>0)place(b,0,pages_end);
     else if(in_call)place(b,tiles_top,tiles_top+kTileH);
     else place(b,0,kDockY+130);
     const bool tiles_on=call_page&&in_call;
     for(int i=0;i<kTiles;i++){show(b,tile[i],tiles_on);show(b,tile_icon[i],tiles_on);show(b,tile_label[i],tiles_on);}
-    show(b,tile_sub,tiles_on);show(b,tile_focus,tiles_on);
+    show(b,tile_sub,tiles_on);show(b,tile_focus,tiles_on&&person_sel<0);
     show(b,dock,open);show(b,dock_mid,open);show(b,dock_end,open);show(b,title,open&&(settings||page==0));show(b,clock,call_page&&in_call&&st.timer[0]);show(b,timer,call_page&&in_call);
     show(b,rule,open);
 
-    render_settings(b);
-
     // Hints: Cross, Circle and Options (Chat and Mentions: the action, L1/R1, Close); their words follow the page.
     const bool lists=!settings&&page>0;
-    b.set_text(hint_text[0],settings?"Select":page==2?(men_reader?"Chat":"Read"):page==1?(picker?(picker_failed?"Retry":"Pick"):"Type"):"Select");
+    const char* action=person_sel<0?"Select":control<0?"Volume":control?"Toggle":"Reset";
+    b.set_text(hint_text[0],settings?"Select":page==2?(men_reader?"Chat":"Read"):page==1?(picker?(picker_failed?"Retry":"Pick"):"Type"):action);
     art(b,hint_icon[0],!settings&&((page==1&&!picker)||(page==2&&men_reader))?"glyph_triangle":"glyph_cross");
-    b.set_text(hint_text[1],(settings&&!expanded)||(!settings&&(men_reader||picker))?"Back":"Close");
+    b.set_text(hint_text[1],(settings&&!expanded)||(!settings&&(men_reader||picker||control>=0))?"Back":"Close");
     const bool help_hint=settings&&!settings_help&&!expanded&&!recording&&selected_help();
     b.set_text(hint_text[2],help_hint?"Help":lists?"Tabs":"Settings");
     art(b,hint_icon[2],help_hint?"glyph_triangle":lists?"chip_l1r1":"chip_options");
@@ -1665,6 +1779,7 @@ void render(Builder& b){
 }  // namespace
 
 void reset(){
+    person_sel=control=-1;person_top=stick_hold=0;chat.count=0;chat.call[0]=chat.since[0]=0;
     st=State{};chat.n=chat.nmen=chat.unseen=0;chat.kind='-';chat.chan[0]=chat.title[0]=chat.sub[0]=chat.icon[0]=chat.focus[0]=0;chat.send_error[0]=0;
     clear_pending_chat();latest_pending=false;latest_revision=0;
     msg_sel=-1;chat_position=nullptr;
@@ -2050,13 +2165,15 @@ void on_gesture(Gesture gesture,Builder& b){
         open=!open;
     }
     close_reader(b);close_picker();if(pend_auto){clear_pending_chat();latest_pending=false;}
-    focus=0;stick=0;settings=false;settings_help=false;expanded=false;kb=false;page=0; // the draft stays
+    focus=0;stick=stick_hold=person_top=0;person_sel=control=-1;
+    settings=false;settings_help=false;expanded=false;kb=false;page=0; // the draft stays
     b.set_capture(open);
     render(b);
 }
 
 // Switches the tab. Mentions seen: the badge goes and the core is told.
 void set_page(int to,Builder& b){
+    person_sel=control=-1;
     if(to!=page){reveal=2;pill_from=pill_x<0?pill_target():pill_x;slide_t=0;}
     close_reader(b);close_picker();if(pend_auto){clear_pending_chat();latest_pending=false;}
     page=to;
@@ -2164,14 +2281,20 @@ void men_pad(std::uint32_t down,Builder& b){
         set_page(1,b);}
 }
 
+int other_person(const Chat& roster,int i,int step){
+    for(;i>=0&&i<roster.count;i+=step)if(!roster.people[i].self)return i;
+    return -1;
+}
+
 void on_pad(std::uint32_t down,float lx,float ly,Builder& b){
     if(!open||recording||record_release||combo_save)return;
     const bool repeated=down&kPadRepeat;down&=~kPadRepeat; // the engine's repeat of a held button
     if(kb){kb_pad(down,lx,ly,b);return;}
-    if(down&kOptionsButton){close_reader(b);settings=!settings;settings_help=false;tab=row=0;expanded=false;mark_mentions_seen(b);render(b);return;}
+    if(down&kOptionsButton){close_reader(b);person_sel=control=-1;settings=!settings;settings_help=false;tab=row=0;expanded=false;mark_mentions_seen(b);render(b);return;}
     if(settings){settings_pad(down,b);return;}
     if(page==1&&picker&&(down&kCircle)){targets_pad(down,b);return;}
     if(page==2&&men_reader&&(down&kCircle)){men_pad(down,b);return;}
+    if(control>=0&&(down&kCircle)){control=-1;render(b);return;}
     if(down&kCircle){on_gesture(Gesture::Chord,b);return;}
     if(down&(kL1|kR1)){ // a held L1/R1 does not cycle the tabs: only new presses switch
         const int by=((down&kR1)?1:0)-((down&kL1)?1:0);
@@ -2179,11 +2302,44 @@ void on_pad(std::uint32_t down,float lx,float ly,Builder& b){
         if(repeated)return;}
     if(page==1){if(picker)targets_pad(down,b);else chat_pad(down,b);return;}
     if(page==2){men_pad(down,b);return;}
-    const int dir=lx<-kStickMove?-1:lx>kStickMove?1:0;
-    const int step=(dir&&dir!=stick?dir:0)+((down&(kRight|kDown))?1:0)-((down&(kLeft|kUp))?1:0);
-    if(dir||(lx>-kStickRest&&lx<kStickRest))stick=dir;
-    if(step){focus=((focus+step)%kTiles+kTiles)%kTiles;render(b);}
-    if((down&kCross)&&(st.state=='c'||st.state=='j'))b.send(kCommands[focus]);
+    if(st.state!='c'&&st.state!='j')return;
+    const float ax=lx<0?-lx:lx,ay=ly<0?-ly:ly;
+    if(ax>kStickMove||ay>kStickMove){
+        const int dir=ax>=ay?(lx<0?kLeft:kRight):(ly<0?kUp:kDown);
+        if(dir!=stick){stick=dir;stick_hold=0;down|=dir;}
+        else if(++stick_hold>=18&&(stick_hold-18)%5==0)down|=dir;
+    }else if(ax<kStickRest&&ay<kStickRest)stick=0;
+    const int dx=!!(down&kRight)-!!(down&kLeft),dy=!!(down&kDown)-!!(down&kUp);
+    const bool cross=!repeated&&(down&kCross);
+    if(!dx&&!dy&&!cross)return;
+    if(person_sel<0){
+        if(dy<0){
+            const int end=person_top+kRows<chat.count?person_top+kRows:chat.count;
+            person_sel=other_person(chat,end-1,-1);
+        }else if(dx||dy)focus=(focus+kTiles+(dy?dy:dx))%kTiles;
+        else if(cross)b.send(kCommands[focus]);
+    }else if(dy){
+        if(control>=0&&control+dy>=0&&control+dy<2)control+=dy;
+        else{
+            control=-1;
+            const int next=other_person(chat,person_sel+dy,dy);
+            if(next>=0||dy>0)person_sel=next;
+        }
+    }else if(control<0){
+        if(cross)control=0;
+    }else if(cross||(!control&&dx)){
+        Member& m=chat.people[person_sel];
+        int volume=m.gain(),muted=m.mute();
+        if(control)muted=!muted;
+        else volume=cross?100:volume+dx*10;
+        if(volume<0)volume=0;
+        if(volume>200)volume=200;
+        if(!cross&&volume==m.gain())return;
+        char command[48];
+        std::snprintf(command,sizeof command,"person %s %d %d",m.who.id,volume,muted);
+        if(b.send(command)){m.edit={volume,frame_now+kPendingFrames};m.edit_mute=muted;}
+    }
+    render(b);
 }
 
 // The core is gone (state x): close an open panel so the game gets its pad back.
@@ -2235,6 +2391,7 @@ void on_text(const char* line,Builder& b){
     if(row>=rows_in(kTabs[tab])){row=rows_in(kTabs[tab])-1;expanded=false;}
     if(st.set[5]!=hold)b.set_hold((st.set[5]+3)*100);
     b.set_open(st.set[kOpenMode],std::uint32_t(st.set[kOpenCombo]));
+    if(st.state!='c'&&st.state!='j'){person_sel=control=-1;person_top=chat.count=0;}
     if(st.state=='x')go_inert(b);
     if(st.state!='c'&&st.state!='j'&&!kb_channel[0])kb=false; // the draft stays
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,5); // widget updates
@@ -2252,7 +2409,35 @@ void on_chat(const char* feed,Builder& b){
     std::snprintf(sel,sizeof sel,"%s",men_id);
     char was_chan[24];std::snprintf(was_chan,sizeof was_chan,"%s",chat.chan);
     overlay::hook_diag::stage(overlay::hook_diag::chat_feed,3); // chat parse
-    if(!parse_chat(feed,chat))return;
+    static Chat next; // bounded feed state, off callback stack
+    if(!parse_chat(feed,next))return;
+    if(chat.account_epoch!=next.account_epoch||std::strcmp(chat.call,next.call)||std::strcmp(chat.since,next.since)){
+        person_sel=control=-1;person_top=0;
+    }else{
+        // Reconcile both the open control and unconfirmed saves by ID, never by row.
+        int found=-1;
+        for(int i=0;i<chat.count;i++){
+            const Member& old=chat.people[i];
+            if(i!=person_sel&&!old.edit.until)continue;
+            for(int j=0;j<next.count;j++){
+                Member& m=next.people[j];
+                if(m.self||std::strcmp(m.who.id,old.who.id))continue;
+                if(i==person_sel)found=j;
+                if(old.edit.until>frame_now&&(m.volume!=old.edit.value||m.muted!=old.edit_mute)){
+                    m.edit=old.edit;m.edit_mute=old.edit_mute;
+                }
+                break;
+            }
+        }
+        if(person_sel>=0&&found<0){
+            control=-1;
+            const int at=person_sel<next.count?person_sel:next.count;
+            found=other_person(next,at,1);
+            if(found<0)found=other_person(next,at-1,-1);
+        }
+        person_sel=found;
+    }
+    chat=next;
     const bool account_changed=was_account>0&&chat.account_epoch>0&&was_account!=chat.account_epoch;
     if(account_changed){
         close_reader(b,true);close_picker();clear_pending_chat();latest_pending=false;
@@ -2304,6 +2489,13 @@ void on_chat(const char* feed,Builder& b){
 
 void on_tick(std::uint64_t frame,Builder& b){
     frame_now=frame;
+    // A failed save may never change chat.bin, so expire edits even without a feed.
+    bool reverted=false;
+    for(int i=0;i<chat.count;i++){
+        Pending& edit=chat.people[i].edit;
+        if(edit.until&&frame>=edit.until){edit.until=0;reverted=true;}
+    }
+    if(reverted&&open&&!settings&&!page)render(b);
     if(recording){
         const auto previous=recorder.combo;
         const int result=recorder.poll(b.held_buttons(),b.now_ms());
@@ -2363,7 +2555,10 @@ void on_tick(std::uint64_t frame,Builder& b){
     }
     if(probe_wait&&open&&!--probe_wait){ // the widest timer text, laid out by now
         const float w=b.text_width(timer_probe);
-        if(w>0){timer_w=w;place_timer(b);}}
+        if(w>0){
+            timer_w=w;place_timer(b);
+            if(!settings&&!page)place_call_title(b,chat.count>kRows-(control>=0));
+        }}
     if(kb&&open&&kb_bar){ // the caret blinks (0.5 s on, 0.5 s off) while no key is pressed
         if(++kb_blink>=30&&kb_blink%30==0)show(b,kb_bar,(kb_blink/30)%2==0);}
     if(st.state!='x'&&frame_now-alive_at>kStaleFrames){ // no beat: as if the core quit

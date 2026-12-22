@@ -36,6 +36,7 @@
 #include "png_circle.h"
 #include "voice.h"
 #include "voice_audio.h"
+#include "voice_people.h"
 
 // The overlay engine's data folder (overlay/src/core/protocol.hpp parent_dir).
 #define OVERLAY_DIR "/data/dcord/overlay"
@@ -311,6 +312,29 @@ uint64_t overlay_read_command(const char *path, char *text, size_t cap)
     return c.seq;
 }
 
+// "person <id> 200 1" is at most 33 bytes of cmd.bin's 47. No signs, partial numbers or suffix.
+int overlay_parse_person(const char *command, const char *me, char id[21], int *volume, int *muted)
+{
+    if (!me || !*me || strncmp(command, "person ", 7))
+        return 0;
+    const char *p = command + 7;
+    const size_t n = strspn(p, "0123456789");
+    if (!n || n > 20 || p[n] != ' ' || p[0] == '0')
+        return 0;
+    memcpy(id, p, n);
+    id[n] = 0;
+    p += n + 1;
+    const size_t digits = strspn(p, "0123456789");
+    if (!strcmp(id, me) || !digits || digits > 3 || p[digits] != ' ')
+        return 0;
+    *volume = atoi(p);
+    p += digits + 1;
+    if (*volume > 200 || (*p != '0' && *p != '1') || p[1])
+        return 0;
+    *muted = *p - '0';
+    return 1;
+}
+
 // The typed message in the outbox file: its seq (0 when there is none, or it is not valid) and
 // the text, NUL-terminated, into text (cap at least OVERLAY_TEXT_MAX + 1), and the chat's channel id
 // into channel (digits; legacy empty targets are reported as send failures).
@@ -386,6 +410,25 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
     if (c->account_epoch > 0) {
         n = snprintf(one, sizeof one, "A\t%d", c->account_epoch);
         APPEND_LINE();
+    }
+    // The call is independent of the chat destination. Reserve it before any history.
+    if (c->call.channel[0]) {
+        const int count = c->call.count < OVERLAY_PEOPLE ? c->call.count : OVERLAY_PEOPLE;
+        n = snprintf(one, sizeof one, "C\t%d\t", count);
+        n = put_text(one, sizeof one, n, c->call.channel, 23);
+        n += snprintf(one + n, sizeof one - (size_t)n, "\t%llu", (unsigned long long)c->call.since_ms);
+        APPEND_LINE();
+        for (int i = 0; i < count; i++) {
+            const overlay_member *m = c->call.people + i;
+            const overlay_person *p = &m->person;
+            n = snprintf(one, sizeof one, "U\t");
+            n = put_text(one, sizeof one, n, p->id, 23);
+            n = tab_put(one, sizeof one, n, p->avatar, 63);
+            n = tab_put(one, sizeof one, n, p->name, 63);
+            n += snprintf(one + n, sizeof one - (size_t)n, "\t%c\t%d\t%d\t%d",
+                          p->flag == 'm' || p->flag == 'd' ? p->flag : '-', m->volume, m->muted, m->self);
+            APPEND_LINE();
+        }
     }
     for (int i = skip; i < c->nmsg; i++) {
         const overlay_msg *m = c->msgs + i;
@@ -856,7 +899,7 @@ static void fetch_avatars(const chat_person *people, int count)
 // The avatars the call shows, for avatar_thread: downloads stay off the feed's loop, which
 // writes the beat every second (a slow download made the overlay think the core was gone).
 static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
-static chat_person avatar_want[MAX_PEOPLE];
+static chat_person avatar_want[OVERLAY_PEOPLE];
 static int avatar_count;
 // The chat's and the mentions' authors, and a DM's person (chat_tick).
 #define EXTRA_PEOPLE (OVERLAY_MSGS + OVERLAY_MENTIONS + 2)
@@ -883,7 +926,7 @@ static int launch_assets_ready(void)
 static void *avatar_thread(void *arg)
 {
     (void)arg;
-    static chat_person people[MAX_PEOPLE], extra[EXTRA_PEOPLE];
+    static chat_person people[OVERLAY_PEOPLE], extra[EXTRA_PEOPLE];
     while (!feed_wait_ms(0)) {
         sync_runtime_assets();
         pthread_mutex_lock(&avatar_mu);
@@ -900,7 +943,13 @@ static void *avatar_thread(void *arg)
     return NULL;
 }
 
-static char cur_call[24]; // the call's channel while in one (the feed thread's)
+static overlay_roster cur_call; // compose to chat_tick, both on the feed thread
+
+static int by_person_id(const void *a, const void *b)
+{
+    const overlay_member *left = a, *right = b;
+    return strcmp(left->person.id, right->person.id);
+}
 
 static int outdated(void);
 
@@ -917,13 +966,20 @@ static void compose(char *line, int cap, time_t *live_since)
                     : (cJSON_IsTrue(cJSON_GetObjectItem(v, "mute")) ||
                        cJSON_IsTrue(cJSON_GetObjectItem(v, "system_mute"))) ? 'm' : 'o';
     const double since = cJSON_GetNumberValue(cJSON_GetObjectItem(v, "since_ms"));
-    chat_person people[MAX_PEOPLE];
+    chat_person people[OVERLAY_PEOPLE] = {0};
     overlay_person shown[MAX_PEOPLE];
     char call[64] = "";
-    int count = state != '-' && channel ? chat_call_people(channel, call, sizeof call, people, MAX_PEOPLE) : 0;
-    int talking = 0;
-    for (int i = 0; i < count; i++) {
-        overlay_person *p = shown + i;
+    snprintf(cur_call.channel, sizeof cur_call.channel, "%s",
+             state != '-' && channel && strlen(channel) < sizeof cur_call.channel ? channel : "");
+    cur_call.since_ms = since > 0 ? (uint64_t)since : 0;
+    const int others = state != '-' && channel ?
+        chat_call_people(channel, call, sizeof call, people + 1, OVERLAY_PEOPLE - 1, people) : 0;
+    const int first = people[0].id[0] ? 0 : 1;
+    cur_call.count = others + 1 - first;
+    int talking = 0, count = 0;
+    for (int i = first; i <= others; i++) {
+        overlay_member *m = cur_call.people + i - first;
+        overlay_person *p = &m->person;
         snprintf(p->id, sizeof p->id, "%s", people[i].id);
         snprintf(p->name, sizeof p->name, "%s", people[i].name);
         char key[64], path[160];
@@ -931,15 +987,27 @@ static void compose(char *line, int cap, time_t *live_since)
         snprintf(path, sizeof path, OVERLAY_DIR "/av/%s.png", key);
         struct stat sb;
         snprintf(p->avatar, sizeof p->avatar, "%s", stat(path, &sb) == 0 ? key : "");
-        p->flag = speaking(cJSON_GetObjectItem(v, "speaking"), people[i].id) ? 't'
-                  : people[i].deaf ? 'd' : people[i].muted ? 'm' : '-';
-        talking |= p->flag == 't';
+        m->self = i == 0;
+        p->flag = m->self ? (me == 'o' ? '-' : me) : people[i].deaf ? 'd' : people[i].muted ? 'm' : '-';
+        const voice_person saved = voice_people_get(p->id);
+        m->volume = saved.volume;
+        m->muted = saved.muted;
+        // text.bin still uses only the first eight others in voice-state order.
+        if (!m->self && count < MAX_PEOPLE) {
+            shown[count] = *p;
+            if (speaking(cJSON_GetObjectItem(v, "speaking"), p->id)) {
+                shown[count].flag = 't';
+                talking = 1;
+            }
+            count++;
+        }
     }
-    snprintf(cur_call, sizeof cur_call, "%s", state != '-' && channel && strlen(channel) < sizeof cur_call ? channel : "");
+    // set_voice re-appends even a mic update. Keep self first and sort the rest only in chat.bin.
+    qsort(cur_call.people + (1 - first), (size_t)others, sizeof cur_call.people[0], by_person_id);
     cJSON_Delete(v);
     pthread_mutex_lock(&avatar_mu);
-    memcpy(avatar_want, people, sizeof(chat_person) * (size_t)count);
-    avatar_count = count;
+    memcpy(avatar_want, people + first, sizeof(chat_person) * (size_t)cur_call.count);
+    avatar_count = cur_call.count;
     pthread_mutex_unlock(&avatar_mu);
 
     char timer[16] = "";
@@ -1941,7 +2009,7 @@ static void chat_tick(void)
     const time_t now = time(NULL);
     fetch_job *job = NULL;
     pthread_mutex_lock(&chat_mu);
-    chat_call_channel_locked(cur_call);
+    chat_call_channel_locked(cur_call.channel);
     const char *target = "", *around = "";
     current_chat_target_locked(&target, &around);
     if (!target[0]) {
@@ -1960,6 +2028,7 @@ static void chat_tick(void)
         fetch_busy = 1;
     }
     memcpy(&snap, &chat_state, sizeof snap);
+    snap.call = cur_call;
     const int focused = open_chan[0] && strcmp(open_chan, chat_chan) == 0;
     snprintf(snap.chan, sizeof snap.chan, "%s", chat_chan);
     snprintf(snap.focus, sizeof snap.focus, "%s", focused ? loaded_focus : "");
@@ -2057,7 +2126,12 @@ static void run_command(const char *what)
     cJSON_Delete(v);
     const char *why = "";
     int r = 0;
-    if (strcmp(what, "mute") == 0)
+    if (strncmp(what, "person ", 7) == 0) {
+        char me[24], id[21];
+        int volume, muted;
+        r = chat_me_id(me, sizeof me) && overlay_parse_person(what, me, id, &volume, &muted)
+                ? voice_people_set(id, volume, muted, NULL) : -1;
+    } else if (strcmp(what, "mute") == 0)
         r = deaf ? voice_set_flags(0, 0) : voice_set_flags(!(mute || system_mute), -1); // unmuting also undeafens
     else if (strcmp(what, "deafen") == 0)
         r = voice_set_flags(-1, !deaf);
@@ -2258,6 +2332,14 @@ static void *feed(void *arg)
         pthread_mutex_unlock(&chat_mu);
         overlay_lifecycle_step(&lc, mono_ms(), gen, prefs_get("overlay") == 1,
                                prefs_get("overlay_load_on_start") == 1, running(), launch_state(NULL), &ops);
+        // Apply edits before taking this tick's snapshot, including when the call has no chat.
+        // Any other seq is a new command: the overlay's come from the console's uptime clock,
+        // which starts over at a reboot (newer ones were smaller and were all ignored).
+        const uint64_t seq = read_command(&c);
+        if (seq && seq != seen) {
+            seen = seq;
+            run_command(c.text);
+        }
         compose(line, sizeof line, &live_since);
         {
             static char state_was;
@@ -2269,13 +2351,6 @@ static void *feed(void *arg)
         chat_tick();
         if (strcmp(line, last) != 0 && write_line(line) == 0)
             snprintf(last, sizeof last, "%s", line);
-        // Any other seq is a new command: the overlay's come from the console's uptime clock,
-        // which starts over at a reboot (newer ones were smaller and were all ignored).
-        const uint64_t seq = read_command(&c);
-        if (seq && seq != seen) {
-            seen = seq;
-            run_command(c.text);
-        }
         const uint64_t typed_seq =
             overlay_read_outbox(OVERLAY_DIR "/send.bin", typed, sizeof typed, typed_channel, sizeof typed_channel);
         if (typed_seq && typed_seq != seen_typed) {

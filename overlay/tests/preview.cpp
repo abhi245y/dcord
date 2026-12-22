@@ -200,6 +200,26 @@ int main(int argc,char** argv){
     feed("11~11_ab~Mira~t");on_gesture(oui::Gesture::Chord,b);snap("call-one");on_gesture(oui::Gesture::Chord,b);
     feed(four);on_gesture(oui::Gesture::Chord,b);snap("call-four");
     feed(four,"12:34",kSet,'m');snap("call-four-muted");
+    {
+        on_text("3|c|o|1||0|Ember Run|18:42|720p · 30 fps||0~~|12~~Zavi~t,13~~Pimra~m,14~~Fennix~-",b);
+        const char* first="U\t11\t\tNilo\t-\t100\t0\t1\nU\t12\t\tZavi\t-\t100\t0\t0\n"
+                          "U\t13\t\tPimra\tm\t80\t1\t0\nU\t14\t\tFennix\t-\t130\t0\t0\n";
+        char people[1024];
+        std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t4\t555\t123\n%s",first);
+        on_chat(people,b);
+        for(int i=0;i<3;i++)on_pad(kUp,0,0,b);
+        snap("call-person-focused");
+        on_pad(kCross,0,0,b);snap("call-person-volume");
+        on_pad(kCircle,0,0,b);
+        on_text("3|c|o|1||0|Ember Run|18:42|720p · 30 fps||0~~|18~~Vexa~t,17~~Orryn~m",b);
+        std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t9\t555\t123\n%s"
+            "U\t15\t\tMira\t-\t100\t0\t0\nU\t16\t\tTheo\t-\t100\t0\t0\n"
+            "U\t17\t\tOrryn\tm\t80\t0\t0\nU\t18\t\tVexa\t-\t150\t0\t0\nU\t19\t\tKipo\t-\t100\t1\t0\n",first);
+        on_chat(people,b);
+        for(int i=0;i<6;i++)on_pad(kDown,0,0,b);
+        on_pad(kCross,0,0,b);person_top=6;render(b);snap("call-person-scrolled");
+        on_chat("H\t-\t\t\t\t\t0\t\t0\n",b);
+    }
     feed(four);
     on_pad(kOptionsButton,0,0,b);snap("settings-voice");
     {

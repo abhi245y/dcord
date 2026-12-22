@@ -706,7 +706,8 @@ int main(){
     assert(page==1);
     padx(0x800);assert(page==2); // quick new presses always switch (no gate)
     padx(0x800);assert(page==0);
-    padx(0x8|kPadRepeat);assert(page==0&&focus==1);padx(0x2);assert(focus==0); // repeats still move the focus
+    padx(0x8|kPadRepeat);assert(page==0&&focus==1);padx(kUp);assert(focus==1); // no roster
+    padx(kLeft);assert(focus==0);
     // Not while the settings are open: L1/R1 are the settings' tabs there.
     step(40);padx(0x100);assert(settings&&!strip_on());
     padx(0x800);assert(page==0&&tab==1);padx(0x40);assert(!settings&&page==0&&strip_on()&&tab==1);
@@ -1628,6 +1629,101 @@ int main(){
         // Legacy headers still parse; the appended error does not stick to a later empty field.
         on_chat("H\tc\t222\tGeneral\tGuild\t\t0\t\n",b);
         assert(!chat.send_error[0]);
+    }
+
+    // Call roster is independent of the chat destination and the line's talker order.
+    {
+        reset();used=0;assert(build(b)&&used==220);
+        on_text(kCall,b);
+        auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
+        auto roster=[&](const char* ids,int gain=130,int muted=0,int since=123){
+            char line[128];
+            std::snprintf(line,sizeof line,"H\t-\t\t\t\t\t0\t\t0\nC\t%zu\t555\t%d\n",std::strlen(ids),since);
+            std::string feed=line;
+            for(const char* p=ids;*p;p++){
+                std::snprintf(line,sizeof line,"U\t1%c\t1%c_ab\tUser %c\t%c\t%d\t%d\t%d\n",*p,*p,*p,
+                              *p=='2'?'m':'-',*p=='2'?80:*p=='3'?gain:100,*p=='2'||(*p=='3'&&muted),*p=='0');
+                feed+=line;
+            }
+            on_chat(feed.c_str(),b);
+        };
+        roster("0");on_gesture(oui::Gesture::Chord,b);
+        press(kRight);press(kUp);
+        assert(focus==1&&w(tile_focus)->visible&&shows("You")&&!w(chat_position)->visible);
+        roster("0123");
+        assert(shows("Muted for me · 80%")&&shows("130%")&&!w(chat_position)->visible);
+        assert(w(row_ring[1])->visible&&!w(row_ring[0])->visible&&ends(w(row_icon[2])->path,"mic_off.png"));
+        assert(w(mrow[2].loc)->ink.g==kCoral.g&&w(mrow[2].loc)>w(row_bg[2]));
+        press(kRight);press(kRight);assert(focus==3);
+        sent[0]=0;press(kUp|kCross);
+        assert(!sent[0]&&shows("Volume")&&!w(tile_focus)->visible&&w(men_focus)->visible);
+        assert(w(men_focus)->r.y==613&&w(hint_icon[1])->r.x==1486);
+        press(kCross);
+        assert(!sent[0]&&shows("2-4 / 4")&&shows("Reset")&&shows("Back")&&shows("Mute for me"));
+        assert(!w(men_focus)->visible&&w(set_focus)->visible&&w(set_focus)->r.y==613);
+        assert(w(set_focus)>w(slider_knob[0])&&w(set_bg[0])>w(row_bg[3]));
+        assert(w(tile[3])->visible&&w(tile[3])->r.y==766&&w(dock_end)->r.y==996);
+        on_text("3|c|o|1||0|Raid Night|1:01|720p||1~~|13~~Sam~t,11~~Mira~-",b);
+        assert(w(row_ring[2])->visible&&!w(row_ring[0])->visible&&shows("User 3")&&shows("Reset"));
+        on_text(kCall,b);
+        press(kRight);assert(!std::strcmp(sent,"person 13 140 0"));
+        press(kDown);press(kCross);assert(!std::strcmp(sent,"person 13 140 1"));
+        press(kCross|kPadRepeat);assert(!std::strcmp(sent,"person 13 140 1"));
+        // Stale data, a join and a reorder keep the owner, control and both edits.
+        roster("03124");
+        assert(shows("140%")&&shows("Toggle")&&ends(w(set_toggle[1])->path,"toggle_on.png"));
+        assert(w(set_focus)->r.y==w(row_bg[0])->r.y+143+70&&w(row_bg[1])->r.y==470);
+        assert(w(row_ring[1])->visible&&shows("2-4 / 5"));
+        press(kUp);press(kLeft);assert(!std::strcmp(sent,"person 13 130 1"));
+        press(kCross);assert(!std::strcmp(sent,"person 13 100 1"));
+        roster("03124",100,1);assert(!chat.people[1].edit.until);
+        for(int i=0;i<12;i++)press(kRight|kPadRepeat);
+        assert(shows("200%")&&!std::strcmp(sent,"person 13 200 1"));
+        for(int i=0;i<21;i++)press(kLeft);
+        assert(shows("0%")&&w(slider_fill[0])->r.w==8&&!std::strcmp(sent,"person 13 0 1"));
+        on_tick(frame_now+kPendingFrames,b); // failed save: no chat.bin update
+        assert(shows("100%")&&ends(w(set_toggle[1])->path,"toggle_on.png"));
+        press(kRight);roster("0124");
+        assert(control<0&&person_sel==1&&w(men_focus)->visible&&!w(set_bg[0])->visible);
+        assert(!shows("110%")&&!w(chat_position)->visible);
+        press(kUp);assert(person_sel==1); // skip self, clamp at first
+        press(kCross);press(kDown);press(kDown|kCross);
+        assert(person_sel==2&&control<0&&!std::strcmp(sent,"person 13 110 1"));
+        press(kCross);press(kRight);assert(!std::strcmp(sent,"person 12 90 1"));
+        press(kCircle);assert(open&&shows("Muted for me · 90%")&&!w(slider_track[0])->visible);
+        roster("0123456789");
+        assert(shows("1-4 / 10"));
+        for(int i=0;i<7;i++)press(kDown);
+        assert(shows("7-10 / 10")&&ends(w(row_avatar[3])->path,"/av/19_ab.png"));
+        press(kCross);assert(shows("8-10 / 10"));
+        roster("012345678");assert(person_sel==8&&control<0&&shows("6-9 / 9"));
+        press(kCross);assert(shows("7-9 / 9"));
+        press(kDown);sent[0]=0;press(kDown|kCross);
+        assert(!sent[0]&&focus==3&&person_sel<0&&w(tile_focus)->visible);
+        on_pad(0,0,-.9f,b);on_pad(0,0,0,b);press(kCross);on_pad(0,.9f,0,b);
+        assert(!std::strcmp(sent,"person 18 110 0"));
+        press(kOptionsButton);assert(settings&&shows("Mic volume")&&!shows("Mute for me"));
+        press(kCircle);assert(!settings&&focus==3&&w(tile_focus)->visible);
+        press(kUp);press(kCross);press(kCircle);press(kCircle);assert(!open);
+        on_gesture(oui::Gesture::Chord,b);
+        assert(focus==0&&person_sel<0&&control<0&&shows("1-4 / 9")&&w(tile_focus)->visible);
+        press(kUp);press(kCross);roster("012345678",130,0,456);
+        assert(person_sel<0&&control<0&&w(tile_focus)->visible);
+        press(kUp);press(kCross);roster("0");assert(person_sel<0&&control<0);
+        roster("01234");press(kUp);press(kCross);
+        chat_feed(kHead,(std::string(kConvo)+kMentions).c_str());
+        press(kR1);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
+        assert(w(chat_position)->visible&&w(chat_position)->align==0&&!w(set_focus)->visible);
+        press(kR1);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
+        assert(w(mrow[1].loc)->visible&&w(mrow[1].loc)->ink.g==kDim.g&&w(men_focus)->r.h==kMenH);
+        press(kR1);roster("01234");
+        assert(!w(chat_position)->visible); // borrowed: laid out first, shown with the page
+        on_tick(frame_now+1,b);on_tick(frame_now+1,b);
+        assert(shows("1-4 / 5")&&w(title)->r.w<kDockW-74-170);
+        on_text("3|-|o|0||0||||1~~||",b);
+        assert(shows("Not in a call")&&w(title)->r.w==kDockW-74-170&&!w(chat_position)->visible);
+        on_text(kCall,b);roster("01234");press(kUp);press(kCross);
+        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==220);
     }
 
     // Bounded removal of this test's own flat temporary cache .

@@ -1015,16 +1015,23 @@ static const char *display_name(const char *user_id)
     return str(u, "global_name") ? str(u, "global_name") : str(u, "username") ? str(u, "username") : "Someone";
 }
 
-int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_person *out, int max)
+int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_person *out, int max, chat_person *self)
 {
     int n = 0;
     name[0] = 0;
+    memset(self, 0, sizeof *self);
     pthread_mutex_lock(&lock);
     if (!tree || !channel_id) {
         pthread_mutex_unlock(&lock);
         return 0;
     }
-    const char *me = str(cJSON_GetObjectItem(tree, "me"), "id");
+    cJSON *user = cJSON_GetObjectItem(tree, "me");
+    const char *me = str(user, "id");
+    if (me) { // READY can precede our own voice state.
+        snprintf(self->id, sizeof self->id, "%s", me);
+        snprintf(self->name, sizeof self->name, "%s", display_name(me));
+        snprintf(self->avatar, sizeof self->avatar, "%s", str(user, "avatar") ? str(user, "avatar") : "");
+    }
     cJSON *g, *c;
     cJSON_ArrayForEach(g, cJSON_GetObjectItem(tree, "guilds"))
         cJSON_ArrayForEach(c, cJSON_GetObjectItem(g, "rooms"))

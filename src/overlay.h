@@ -56,6 +56,7 @@ int overlay_audio_field(char *out, int cap, int controller, const char *bt_name,
 
 // cmd.bin (overlay/src/core/protocol.hpp Command): exact size + EOF check; returns seq (0 when missing/invalid).
 uint64_t overlay_read_command(const char *path, char *text, size_t cap);
+int overlay_parse_person(const char *command, const char *me, char id[21], int *volume, int *muted);
 
 // send.bin (overlay/src/core/protocol.hpp Outbox, up to 8192 bytes of text): the seq and the
 // NUL-terminated text, 0 when the file is missing or not valid. cap must be at least 8193.
@@ -67,6 +68,19 @@ uint64_t overlay_read_outbox(const char *path, char *text, size_t cap, char *cha
 #define OVERLAY_FEED_MAX 16384 // bytes; the overlay reads no more
 #define OVERLAY_MSGS 20        // the chat's messages
 #define OVERLAY_MENTIONS 10    // the mentions list
+// At most 16 * 164 bytes plus 50 for C. Even with an 8218-byte B, all ten
+// mentions, four destinations and headers fit with room for chat history.
+#define OVERLAY_PEOPLE 16
+typedef struct {
+    overlay_person person;
+    int volume, muted, self;
+} overlay_member;
+typedef struct {
+    char channel[24];
+    uint64_t since_ms;
+    int count;
+    overlay_member people[OVERLAY_PEOPLE];
+} overlay_roster;
 typedef struct {
     char id[24], author[24], ahash[40], avatar[64], name[48], time[12], text[160];
     int mine; // mentions the account
@@ -94,6 +108,7 @@ typedef struct {
     overlay_target targets[OVERLAY_TARGETS]; // R20-17
     int ntargets, target_offset, target_total, targets_loaded, target_rev;
     char reader_id[24]; // R20-16: full text for this mention, in one bounded B record
+    overlay_roster call;
 } overlay_chat;
 // The feed text, at most cap-1 (and OVERLAY_FEED_MAX) bytes: whole messages and mentions only, the oldest
 // messages go first when it is too long. List text is cut at 120 bytes; B reader text at 8191.

@@ -1449,6 +1449,17 @@ static int lines_of(const char *feed, char kind)
 
 static void test_overlay_feed(void)
 {
+    char id[21];
+    int volume, muted;
+    assert(overlay_parse_person("person 12345678901234567890 200 1", "1", id, &volume, &muted));
+    assert(!strcmp(id, "12345678901234567890") && volume == 200 && muted == 1);
+    assert(overlay_parse_person("person 42 0 0", "1", id, &volume, &muted) && !volume && !muted);
+    const char *bad[] = {"person 1 100 1", "person  100 0", "person 2a 100 0", "person 123456789012345678901 100 1",
+                         "person 2 -1 0", "person 2 201 0", "person 2 +1 0", "person 2 100", "person 2 100 2",
+                         "person 2 100 00", "person 2 100 1x", "person 2 100 1 ", "person 2 100 1\n"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        assert(!overlay_parse_person(bad[i], "1", id, &volume, &muted));
+
     char age[12];
     overlay_age(age, sizeof age, 0);
     assert(strcmp(age, "now") == 0);
@@ -1677,6 +1688,50 @@ static void test_overlay_feed(void)
     c.account_epoch = 7;snprintf(c.target, sizeof c.target, "700");
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
     assert(strstr(feed, "\nA\t7\n") && strstr(feed, "\t\t700\n"));
+    // The full roster fits before history, even with every list and a requested reader.
+    snprintf(c.call.channel, sizeof c.call.channel, "12");
+    c.call.since_ms = 1234567890123ULL;
+    c.call.count = OVERLAY_PEOPLE;
+    for (int i = 0; i < OVERLAY_PEOPLE; i++) {
+        overlay_member *member = c.call.people + i;
+        snprintf(member->person.id, sizeof member->person.id, "%023d", i + 1);
+        memset(member->person.avatar, 'a', 63);
+        memset(member->person.name, 'n', 63);
+        member->person.flag = i ? 'm' : '-';
+        member->volume = 200;
+        member->muted = i != 0;
+        member->self = i == 0;
+    }
+    c.targets_loaded = 1;
+    c.ntargets = c.target_total = OVERLAY_TARGETS;
+    for (int i = 0; i < OVERLAY_TARGETS; i++) {
+        memset(c.targets[i].chan, '1', 23);
+        memset(c.targets[i].title, 't', 71);
+        memset(c.targets[i].sub, 's', 71);
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n > 0 && n < OVERLAY_FEED_MAX && feed[n - 1] == '\n' && lines_of(feed, 'U') == OVERLAY_PEOPLE);
+    assert(lines_of(feed, 'M') == OVERLAY_MSGS && lines_of(feed, 'N') == OVERLAY_MENTIONS && !lines_of(feed, 'B'));
+    // Short messages leave room for all 20 plus the full reader and max-size roster.
+    for (int i = 0; i < OVERLAY_MSGS; i++) {
+        snprintf(c.msgs[i].id, sizeof c.msgs[i].id, "%d", 100 + i);
+        c.msgs[i].avatar[0] = 0;
+        snprintf(c.msgs[i].name, sizeof c.msgs[i].name, "Mira");
+        snprintf(c.msgs[i].text, sizeof c.msgs[i].text, "Ready?");
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n > 0 && n < OVERLAY_FEED_MAX && lines_of(feed, 'U') == OVERLAY_PEOPLE && lines_of(feed, 'B') == 1);
+    assert(lines_of(feed, 'T') == OVERLAY_TARGETS && lines_of(feed, 'N') == OVERLAY_MENTIONS);
+    assert(lines_of(feed, 'M') == OVERLAY_MSGS && feed[n - 1] == '\n');
+    assert(strstr(feed, "\nC\t16\t12\t1234567890123\nU\t") && strstr(feed, "\t-\t200\t0\t1\n"));
+    assert(strstr(feed, "\tm\t200\t1\t0\n"));
+    c.call.people[0].person.flag = 't'; // speech belongs only in text.bin
+    assert(overlay_chat_feed(no_reader, sizeof no_reader, &c, 1000) == n && !strcmp(feed, no_reader));
+    c.nmsg = c.nmen = c.targets_loaded = 0;
+    c.kind = '-';
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n > 0 && lines_of(feed, 'U') == OVERLAY_PEOPLE && !lines_of(feed, 'M'));
+    assert(overlay_chat_feed(feed, n, &c, 1000) == 0 && !feed[0]); // never split a roster
     memset(&c, 0, sizeof c);
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000); // nothing: just the header
     assert(!strcmp(feed, "H\t-\t\t\t\t\t0\t\t0\n"));
@@ -1712,6 +1767,19 @@ static void test_overlay_feed(void)
     assert(chat_place_of("20", &p) && p.dm && !strcmp(p.name, "Bob") && !strcmp(p.user, "2") && !strcmp(p.avatar, "abc"));
     assert(chat_place_of("21", &p) && p.dm && !strcmp(p.name, "Crew") && !p.user[0]);
     assert(!chat_place_of("99", &p));
+    for (int i = 1; i <= 12; i++) {
+        char state[96];
+        snprintf(state, sizeof state, "{\"channel_id\":\"12\",\"user_id\":\"%d\",\"self_mute\":true}", i);
+        cJSON *v = cJSON_Parse(state);
+        chat_dispatch("VOICE_STATE_UPDATE", v);
+        cJSON_Delete(v);
+    }
+    chat_person people[OVERLAY_PEOPLE], self;
+    char call[64];
+    assert(chat_call_people("12", call, sizeof call, people, OVERLAY_PEOPLE - 1, &self) == 11);
+    assert(!strcmp(call, "Raid Voice") && !strcmp(self.id, "1") && !strcmp(self.name, "me"));
+    assert(!strcmp(people[0].id, "2") && people[0].muted && !strcmp(people[10].id, "12"));
+    assert(chat_call_people("12", call, sizeof call, people, 8, &self) == 8);
     chat_msg cm;
     cJSON *j = cJSON_Parse("{\"id\":\"900\",\"channel_id\":\"11\",\"type\":0,\"content\":\"<@1> hi <@2>!\","
                            "\"timestamp\":\"2026-11-06T18:14:03.123000+00:00\",\"mentions\":[{\"id\":\"1\"}],"
