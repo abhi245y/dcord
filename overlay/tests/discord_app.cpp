@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Discord overlay UI against a fake Builder: the core's line, the talking card, the
-// call panel, its tiles and focus.
+// call panel, its tiles, focus and paged Live/Other room list.
 #include "../src/app/overlay_ui.hpp"
 static char pill_test_dir[160]{}; // holds the test's 160-byte temp paths
 #define LIVE_PILL_HOST
@@ -182,7 +182,7 @@ int main(){
         FILE* f=std::fopen(path,"wb");assert(f);std::fputs("sentinel",f);assert(std::fclose(f)==0);};
     reset();
     assert(build(b));
-    assert(used==221&&used<=224);
+    assert(used==223&&used<=224);
     for(int i=0;i<used;i++)assert(!widgets[i].visible); // nothing before the core says anything
 
     // In a call, only talkers appear: no call title, self row, header or hints.
@@ -1283,7 +1283,8 @@ int main(){
     {
         reset();used=0;assert(build(b));
         const int required[]={int(w(reader_line[0])-widgets),int(w(reader_line[4])-widgets),
-                              int(w(reader_hint)-widgets),int(w(chat_position)-widgets)};
+                              int(w(reader_hint)-widgets),int(w(chat_position)-widgets),
+                              int(w(live_heading)-widgets),int(w(other_heading)-widgets)};
         for(int index:required){reset();used=0;fail_widget_at=index;assert(!build(b));}
         fail_widget_at=-1;
     }
@@ -1638,7 +1639,7 @@ int main(){
 
     // Call roster is independent of the chat destination and the line's talker order.
     {
-        reset();used=0;assert(build(b)&&used==221);
+        reset();used=0;assert(build(b)&&used==223);
         on_text(kCall,b);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto roster=[&](const char* ids,int gain=130,int muted=0,int since=123){
@@ -1728,12 +1729,12 @@ int main(){
         on_text("3|-|o|0||0||||1~~||",b);
         assert(shows("Not in a call")&&w(title)->r.w==kDockW-74-170&&!w(chat_position)->visible);
         on_text(kCall,b);roster("01234");press(kUp);press(kCross);
-        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==221);
+        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==223);
     }
 
-    // Rooms: only complete live pages are actionable. No input falls through to tiles.
+    // Rooms: only complete pages are actionable. No input falls through to tiles.
     {
-        reset();used=0;assert(build(b)&&used==221);
+        reset();used=0;assert(build(b)&&used==223);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto settle=[&]{for(int i=0;i<kSlide;i++)on_tick(frame_now+1,b);};
         const char* idle="3|-|o|0||0||||||";
@@ -1765,14 +1766,16 @@ int main(){
         st.audio_vid[0]=4660;on_tick(frame_now+30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
         st.audio_pid[0]=22136;on_tick(frame_now+30,b);assert(!audio_pick.active);deferred("set microphone 4");
 
-        reset();used=0;assert(build(b)&&used==221);
+        reset();used=0;assert(build(b)&&used==223);
         on_text(idle,b);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
         assert(page==3&&shows("Finding rooms…")&&!std::strcmp(sent,"rooms 0"));
         live("L\t0\t1\t-\nR\t1\t+5\t2\tServer\tRoom\tBob\n");
         assert(shows("Finding rooms…"));
         on_tick(rooms.deadline,b);assert(shows("Couldn’t load rooms")&&shows("Retry"));
         press(kCross);assert(shows("Finding rooms…"));
-        live("L\t0\t0\t-\n");assert(shows("No active rooms")&&!w(hint_icon[0])->visible);
+        live("L\t0\t0\t-\n");assert(shows("No rooms available")&&!w(hint_icon[0])->visible);
+        assert(shows("No live calls or voice rooms to join.")&&w(dock_end)->r.y+40==436);
+        assert(!w(chat_position)->visible&&!w(live_heading)->visible&&!w(other_heading)->visible&&!w(hint_icon[3])->visible);
         const std::string crew="L\t0\t1\t-\n"+group;
         const std::string refused="J\t4294967296\t21\tRoom full\n",accepted="J\t4294967298\t21\t\n";
         const std::string joining="C\t0\t21\t0\nL\t0\t1\tj\n"+group;
@@ -1863,13 +1866,195 @@ int main(){
         assert(shows("Couldn’t join")&&!rooms.join_until);
         press(kCross); // the last person leaves while we connect: still joining
         live("A\t2\nC\t0\t21\t0\nL\t0\t0\tj\nJ\t4294967303\t21\t\n");
-        assert(rooms.join_until&&!rooms.ended.chan[0]&&!shows("Room ended"));
+        on_text(idle,b);on_tick(frame_now+181,b);
+        assert(rooms_ready()&&rooms.join_until&&shows("No rooms available")&&!shows("Room ended"));
         live("A\t2\nC\t0\t21\t123\nL\t0\t1\tc\n"+group);settle();
         assert(page==0&&!rooms.join_until);
         live("A\t2\n"+crew);press(kL1);settle();assert(page==3&&shows("Crew"));
         press(kCross);press(kL1); // Mentions gets the result even without L/R.
         live("A\t2\nJ\t18446744073709551615\t21\tFull\n");
         assert(page==2&&!rooms.join_until&&!std::strcmp(rooms.error,"Full"));
+
+        // Sections share a single global range. Only empty server voice rows can be Other.
+        const std::string loft="R\t10\t24\t0\tNight Shift\tLantern Loft\t\n";
+        const std::string warm="R\t10\t25\t0\tNight Shift\tWarmup\t\n";
+        const std::string full="R\t10\t24\t1\tNight Shift\tLantern Loft\tJo\n";
+        const std::string mixed=call+"L\t0\t4\tc\t2\n"+raid+group+loft+warm;
+        for(const auto& body:{"L\t0\t1\t-\t2\n"+group,"L\t0\t1\t-\t0\n"+group,
+                              "L\t0\t1\t-\t1\t184467440737095516160\n"+group,"L\t0\t1\t-\t1\t\n"+group,
+                              "L\t0\t1\t-\t1\n"+loft,"L\t0\t1\t-\t0\n"+moon,
+                              std::string("L\t0\t1\t-\t1\nR\t\t21\t0\tGroup call\tCrew\t\n"),
+                              std::string("L\t0\t1\t-\t0\nR\t\t21\t0\tGroup call\tIdle\t\n")}){
+            Chat result{};assert(parse_chat((kHead+body).c_str(),result)&&result.room_total<0);
+        }
+        for(const bool cached:{true,false}){ // our own call stays in view above the first other room
+            std::string five=mixed;const auto at=five.find("L\t0\t4\t");assert(at!=five.npos);
+            five[at+4]='5';five+="R\t11\t77\t0\tZulu\tLast\t\n";
+            reset();used=0;assert(build(b));on_text(kCall,b);if(cached)live(five);
+            on_gesture(oui::Gesture::Chord,b);press(kL1);settle();if(!cached)live(five);
+            assert(rooms.sel==1&&!rooms.top&&shows("In call")&&shows("1–4 / 5"));
+        }
+        reset();used=0;assert(build(b)&&used==223);
+        on_text(kCall,b);live(mixed);on_gesture(oui::Gesture::Chord,b);press(kL1);
+        assert(!w(live_heading)->visible&&!w(other_heading)->visible&&!w(men_focus)->visible);settle();
+        auto room_bottom=[&](int end){
+            assert(w(chat_position)->r.y==end+4&&w(rule)->r.y==end+32&&w(dock_end)->r.y+40==end+130);
+            assert(w(hint_icon[3])->r.x==1450&&w(hint_icon[3])->r.y==end+61&&w(hint_text[3])->r.x==1493);
+            assert(w(hint_icon[2])->r.x==1599&&w(hint_icon[1])->r.x==1745&&end+130<=1016);
+        };
+        assert(shows("Live rooms · 2")&&shows("Other rooms · 2")&&shows("Other")&&shows("1–4 / 4"));
+        assert(w(live_heading)->r.y==124&&w(live_heading)->ink.g==kOnline.g&&w(other_heading)->r.y==542);
+        assert(rooms.sel==1&&w(men_focus)->r.y==350&&w(men_focus)->r.h==172);
+        assert(w(mrow[2].bg)->r.y==586&&w(mrow[2].bg)->r.h==116&&w(mrow[3].bg)->r.y==712);
+        assert(!w(mrow[2].text)->visible&&!w(mrow[2].time)->visible&&w(mrow[2].loc)->r.w==471);
+        assert(w(mrow[2].avatar)->r.y==640&&w(mrow[2].name)->r.y==633);room_bottom(828);
+        press(kDown);assert(shows("Live")&&rooms.sel==2&&w(men_focus)->r.h==116&&w(men_focus)->r.y==586);
+        press(kUp);press(kSquare);assert(rooms.sel==2);press(kSquare);assert(!rooms.sel&&!shows("Join"));
+        press(kSquare);press(kCross);press(kSquare);assert(rooms.choice==0&&!w(hint_icon[3])->visible);
+        live(call+"L\t0\t4\tc\t3\n"+raid+full+group+warm);
+        assert(rooms.choice==0&&rooms.sel==1);press(kCircle);room_bottom(884);
+        live(mixed);assert(rooms.sel==2&&!rooms.ended.chan[0]);
+        press(kCross);live(call+"L\t0\t4\tc\t3\t0\n"+raid+group+moon+warm);
+        on_tick(frame_now+1,b);assert(!std::strcmp(sent,"rooms 0 24")&&!shows("Room ended"));
+        live(call+"L\t0\t4\tc\t3\t24\n"+raid+group+moon+warm);
+        assert(rooms.choice<0&&shows("Room ended")&&!shows("Switch calls?"));
+        assert(rooms.sel==3&&w(men_focus)->r.h==116&&w(mrow[2].bg)->r.h==172);
+        assert(shows("Live rooms · 3")&&shows("Other rooms · 2")&&w(other_heading)->r.y==724);
+        sent[0]=0;press(kCross|kPadRepeat);assert(!sent[0]);press(kCross);assert(!std::strcmp(sent,"rooms 0"));
+        press(kR1);settle();assert(!w(live_heading)->visible&&!w(other_heading)->visible&&!w(chat_position)->visible);
+        on_text(idle,b);live("L\t0\t4\t-\t0\n"+loft+warm+
+            "R\t11\t26\t0\tVale\tOne\t\nR\t11\t27\t0\tVale\tTwo\t\n");
+        press(kL1);settle();room_bottom(716);
+        assert(shows("No live rooms")&&shows("Other rooms · 4")&&!w(hint_text[3])->visible);
+        assert(w(live_heading)->ink.g==kDim.g&&w(other_heading)->r.y==178&&w(mrow[0].bg)->r.y==222);
+        sent[0]=0;press(kSquare);press(kTriangle);assert(!kb&&!picker&&!sent[0]);
+        press(kCross);assert(!std::strcmp(sent,"join 10 24")&&shows("Joining…"));
+        assert(w(mrow[0].time)->r.w==140&&w(mrow[0].loc)->r.w==318&&!w(hint_icon[0])->visible);
+        live("L\t0\t3\t-\t2\n"+group+full+warm);
+        assert(rooms.sel==1&&shows("Joining…")&&w(mrow[1].text)->visible&&w(men_focus)->r.h==172);
+        live("L\t0\t3\t-\t1\n"+group+warm+loft);
+        assert(rooms.sel==2&&shows("Joining…")&&w(men_focus)->r.h==116);
+        for(int i=0;i<3;i++){on_text(idle,b);on_tick(frame_now+360,b);}
+        on_text(idle,b);on_tick(rooms.join_until,b);assert(shows("Couldn’t join")&&shows("Retry"));
+        assert(w(mrow[2].time)->r.w==184&&w(mrow[2].loc)->r.w==274);
+        press(kL1);settle();assert(!w(other_heading)->visible&&!w(live_heading)->visible);
+        assert(w(mrow[2].time)->size==19&&w(mrow[2].text)->size==24&&w(mrow[2].avatar)->tint.r==1);
+
+        // A jump need not land on the five-row grid. Stale pages cannot change
+        // the visible counts or turn Cross into a join while a page is in flight.
+        auto section_page=[&](int offset,int total,int active,int focus_id=0){
+            std::string body="L\t"+std::to_string(offset)+"\t"+std::to_string(total)+"\t-\t"+std::to_string(active)+"\t"+std::to_string(focus_id)+"\n";
+            for(int i=offset;i<total&&i<offset+kRoomMax;i++)
+                body+="R\t1\t"+std::to_string(100+i)+(i<active?"\t1":"\t0")+"\tServer\tRoom "+std::to_string(i)+"\t\n";
+            live(body);
+        };
+        section_page(0,14,13);press(kR1);settle();on_tick(frame_now+20,b);
+        press(kSquare);assert(!std::strcmp(sent,"rooms 10"));section_page(10,14,13);
+        assert(rooms.sel==3&&shows("11–14 / 14")&&shows("Live")&&w(men_focus)->r.h==116);
+        press(kSquare);assert(!std::strcmp(sent,"rooms 0"));section_page(0,140,13);
+        room_bottom(886);assert(shows("Live rooms · 13")&&!w(other_heading)->visible&&shows("Other"));
+        press(kSquare);assert(!std::strcmp(sent,"rooms 13")&&!kb&&!picker);
+        section_page(0,120,10);press(kCross);
+        assert(!std::strcmp(sent,"rooms 13")&&shows("1–4 / 140")&&shows("Live rooms · 13"));
+        section_page(13,140,13);room_bottom(662);
+        assert(shows("14–17 / 140")&&shows("Other rooms · 127")&&shows("Live")&&!w(live_heading)->visible);
+        press(kUp);assert(!std::strcmp(sent,"rooms 8"));section_page(8,140,13);
+        assert(rooms.sel==4&&shows("13–16 / 140")&&shows("Other"));
+        press(kDown);assert(shows("Live"));press(kSquare);assert(!std::strcmp(sent,"rooms 0"));
+        section_page(0,140,13);assert(!rooms.sel&&shows("1–4 / 140"));
+        load_rooms(114,0,b);section_page(114,140,13);
+        // Room 115 fills before the delayed focus refresh. The same offset now
+        // holds different rooms, but neither the focus nor Cross may follow them.
+        press(kDown);sent[0]=0;
+        auto gap=[&](int offset,int focus_id=0){
+            std::string body="L\t"+std::to_string(offset)+"\t140\t-\t14\t"+std::to_string(focus_id)+"\n";
+            for(int i=offset-1;i<offset+kRoomMax;i++)if(i!=115)
+                body+="R\t1\t"+std::to_string(100+i)+"\t0\tServer\tRoom "+std::to_string(i)+"\t\n";
+            live(body);
+        };
+        gap(114);press(kCross);press(kDown);
+        assert(!sent[0]&&!rooms.join_until&&!rooms.ended.chan[0]&&!shows("Room ended"));
+        assert(chat.room_live==13&&rooms.sel==1&&shows("Room 115")&&!shows("Join"));
+        on_tick(frame_now+1,b);assert(!std::strcmp(sent,"rooms 114 215"));
+        const std::string filled="L\t0\t140\t-\t14\t215\nR\t1\t215\t2\tServer\tRoom 115\tJo, Bo\n";
+        std::string rest;
+        for(int i=0;i<7;i++)rest+="R\t1\t"+std::to_string(100+i)+"\t1\tServer\tRoom "+std::to_string(i)+"\tJo\n";
+        live(filled+rest);assert(!rooms.want&&!rooms.sel&&!shows("Room ended")&&shows("Other"));
+        // Another room fills and one leaves as 115 empties: fewer rooms, same live count.
+        section_page(0,139,14);assert(shows("Room 115")&&!shows("Room ended")&&chat.room_total==140);
+        on_tick(frame_now+1,b);assert(!std::strcmp(sent,"rooms 0 215"));
+        section_page(110,139,14,215);assert(rooms.want==110&&rooms.sel==5&&shows("Live")&&!shows("Room ended"));
+        press(kCross);assert(!std::strcmp(sent,"join 1 215"));
+        gap(110);
+        assert(rooms.join_until&&shows("Joining…")&&!shows("Room ended"));
+        live(filled+rest);assert(rooms.join_until&&!rooms.want&&!rooms.sel&&shows("Joining…"));
+        section_page(110,140,13);assert(rooms.sel==5&&shows("Joining…")&&w(men_focus)->r.h==116);
+        live("J\t1\t215\tFull\n");section_page(110,140,13);
+        assert(!rooms.join_until&&shows("Full"));on_tick(frame_now+20,b);
+        press(kSquare);assert(!std::strcmp(sent,"rooms 0"));
+        section_page(0,140,13);press(kCross);press(kSquare);deferred("join 1 100","rooms 13");
+        section_page(13,140,13);assert(rooms.join_until&&shows("Live")&&!w(hint_icon[0])->visible);
+        // Returning from Call must refocus the join even with a complete page cached.
+        press(kR1);press(kL1);assert(!std::strcmp(sent,"rooms 13 100"));settle();
+        sent[0]=0;on_text(idle,b);on_tick(frame_now+240,b);assert(!std::strcmp(sent,"rooms 13 100"));
+        section_page(0,140,13);
+        assert(rooms.join_until&&shows("Joining…")&&!rooms.sel);
+        live("L\t0\t4\t-\t4\n"+group+raid+moon+last+"J\t1\t100\tRoom ended\n");
+        assert(shows("Room ended"));press(kDown);assert(!w(hint_icon[3])->visible&&shows("Live rooms · 4"));
+        live("L\t0\t3\t-\t3\n"+raid+moon+last);
+        assert(shows("Room ended")&&shows("Crew"));press(kCircle);
+        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==223);
+
+        // Only the focus changes. The first page made for this room decides, without a timeout.
+        section_page(0,140,13);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
+        load_rooms(114,1,b,1);section_page(114,140,13);gap(114);
+        const auto deadline=rooms.deadline;
+        on_tick(frame_now+1,b);gap(114);
+        assert(rooms.deadline==deadline&&shows("Room 115")&&!shows("Room ended"));
+        gap(114,214);assert(!rooms_ready()&&!shows("Room ended")); // a late answer about another room
+        section_page(114,140,13);assert(rooms_ready()&&rooms.sel==1);gap(114);on_tick(frame_now+20,b); // it came back
+        gap(114,215);
+        assert(rooms_ready()&&shows("Room ended")&&shows("Room 115")&&chat.room_live==14);
+        press(kCross);assert(!rooms.join_until&&!shows("Room ended")&&!shows("Room 115")&&shows("Room 114"));
+
+        // A live room disappears on a later page. Its neighbours are now all Other.
+        load_rooms(110,5,b,3);section_page(110,140,116);gap(110);
+        on_tick(frame_now+1,b);assert(!std::strcmp(sent,"rooms 110 215"));gap(110,215);
+        assert(rooms_ready()&&shows("Room ended")&&shows("Room 115")&&rooms.sel==0);
+        assert(shows("Live rooms · 15")&&shows("Other rooms · 126")&&w(other_heading)->r.y==360);
+        assert(w(men_focus)->r.h==172&&w(mrow[1].bg)->r.h==116&&w(mrow[1].bg)->r.y==404);
+        press(kCross);
+
+        // After a confirmed removal, browsing resumes while the join is pending.
+        load_rooms(114,1,b,1);section_page(114,140,13);press(kCross);gap(114);
+        deferred("join 1 215","rooms 114 215");gap(114,215);gap(114,215);
+        on_text(idle,b);on_tick(frame_now+181,b);
+        assert(rooms_ready()&&rooms.join_until&&!shows("Room ended")&&!shows("Room 115")&&shows("Room 114"));
+        press(kDown);assert(rooms.sel==2);live("J\t2\t215\tFull\n");gap(114);
+        assert(rooms_ready()&&!rooms.join_until&&shows("Join")&&!shows("Retry"));
+
+        // A jump past the new end must not accept the old cached page zero.
+        load_rooms(0,0,b);section_page(0,140,13);press(kSquare);section_page(13,4,2);
+        assert(!std::strcmp(sent,"rooms 0")&&!rooms_ready()&&shows("1–4 / 140"));
+        press(kCross);assert(!rooms.join_until&&!shows("Join"));
+        section_page(0,4,2);assert(rooms_ready()&&!rooms.sel&&shows("1–4 / 4")&&shows("Join"));
+
+        // The same rule on one page, including a join that outlives the room.
+        press(kCross);live("L\t0\t2\t-\t1\t0\n"+group+warm);
+        deferred("join 1 100","rooms 0 100");live("L\t0\t2\t-\t1\t100\n"+group+warm);
+        on_text(idle,b);on_tick(frame_now+181,b);
+        assert(rooms_ready()&&rooms.join_until&&shows("Crew")&&!shows("Room ended"));
+        press(kDown);assert(rooms.sel==1&&shows("Warmup"));
+        live("L\t0\t2\t-\t1\t100\n"+group+warm+"J\t3\t100\tFull\n");
+        assert(!rooms.join_until&&shows("Join")&&!shows("Retry"));
+
+        // A silent core can time out, but silence cannot prove the room ended.
+        live("L\t0\t1\t-\t1\t0\n"+group);on_tick(frame_now+1,b);
+        assert(!std::strcmp(sent,"rooms 0 25"));on_tick(rooms.deadline,b);
+        assert(shows("Couldn’t load rooms")&&shows("Retry")&&!rooms.ended.chan[0]);
+        press(kCross);live("L\t0\t1\t-\t1\t25\n"+group);
+        assert(rooms_ready()&&shows("Warmup")&&shows("Room ended"));
+        press(kCircle);
     }
 
     // Bounded removal of this test's own flat temporary cache .

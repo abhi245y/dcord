@@ -1022,48 +1022,82 @@ static const char *display_name(const char *user_id)
     return str(u, "global_name") ? str(u, "global_name") : str(u, "username") ? str(u, "username") : "Someone";
 }
 
+static int room_id(const char *s)
+{
+    return s && *s && *s != '0' && strlen(s) <= 20 && strspn(s, "0123456789") == strlen(s);
+}
+
 // Listing and dispatch use the same eligibility check under lock. Voice seats can
 // outlive CALL_DELETE. Only an entry in calls makes a group joinable.
-static cJSON *live_channel(cJSON *guild, const char *channel, cJSON *seats)
+static int room_allowed(cJSON *guild, cJSON *channel, cJSON *seats, cJSON *call)
 {
-    cJSON *c;
-    if (guild ? !cJSON_GetArraySize(seats) : !active_call(channel)) return NULL;
-    cJSON_ArrayForEach(c, (guild ? cJSON_GetObjectItem(guild, "rooms") : cJSON_GetObjectItem(tree, "dms")))
-        if (str(c, "id") && !strcmp(str(c, "id"), channel) &&
-            (guild ? cJSON_IsTrue(cJSON_GetObjectItem(c, "can_connect")) : json_int(c, "type", 0) == 3))
-            return c;
-    return NULL;
+    const int type = (int)json_int(channel, "type", 0);
+    if (!guild) return type == 3 && call;
+    const char *gid = seats && seats->child ? str(seats->child, "guild_id") : NULL;
+    return (!gid || !strcmp(gid, str(guild, "id"))) && cJSON_IsTrue(cJSON_GetObjectItem(channel, "can_connect")) &&
+           (type == 2 || (type == 13 && seats && seats->child));
 }
 
 int chat_join_room(const char *guild, const char *channel, void (*join)(const char *, const char *))
 {
+    if (!room_id(channel) || (*guild && !room_id(guild))) return 0;
     pthread_mutex_lock(&lock);
-    cJSON *g = *guild ? guild_of(guild) : NULL;
+    cJSON *g = *guild ? guild_of(guild) : NULL, *c;
     cJSON *seats = cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "voice"), channel);
-    int active = (!*guild || g) && live_channel(g, channel, seats);
+    int active = 0;
+    cJSON_ArrayForEach(c, (*guild ? cJSON_GetObjectItem(g, "rooms") : cJSON_GetObjectItem(tree, "dms")))
+        if (str(c, "id") && !strcmp(str(c, "id"), channel)) {
+            active = room_allowed(g, c, seats, g ? NULL : active_call(channel));
+            break;
+        }
     pthread_mutex_unlock(&lock);
     if (active) join(*guild ? guild : NULL, channel);
     return active;
 }
 
 typedef struct {
-    cJSON *guild, *channel, *seats;
+    cJSON *guild, *channel, *seats, *call;
+    const char *id;
     uint64_t rank;
-    int ours;
-} live_room;
+    int ours, live;
+} room_ref;
+
+static int room_by_id(const void *a, const void *b)
+{
+    const room_ref *x = a, *y = b;
+    return strcmp(x->id, y->id);
+}
+
+static int room_compare(const char *a, const char *b)
+{
+    for (;;) {
+        int x = (unsigned char)*a++, y = (unsigned char)*b++;
+        if (x >= 'A' && x <= 'Z') x += 'a' - 'A';
+        if (y >= 'A' && y <= 'Z') y += 'a' - 'A';
+        if (x != y || !x) return x - y;
+    }
+}
+
+static const char *room_title(cJSON *item, const char *fallback)
+{
+    const char *name = str(item, "name");
+    return name && *name ? name : fallback;
+}
 
 static int room_order(const void *a, const void *b)
 {
-    const live_room *x = a, *y = b;
+    const room_ref *x = a, *y = b;
+    if (x->live != y->live) return y->live - x->live;
+    if (!x->live) {
+        int cmp = room_compare(room_title(x->guild, "Server"), room_title(y->guild, "Server"));
+        if (!cmp) cmp = strcmp(str(x->guild, "id"), str(y->guild, "id"));
+        if (!cmp) cmp = room_compare(room_title(x->channel, "Voice room"), room_title(y->channel, "Voice room"));
+        return cmp ? cmp : room_by_id(a, b);
+    }
     if (x->ours != y->ours) return y->ours - x->ours;
     if ((x->guild == NULL) != (y->guild == NULL)) return x->guild ? 1 : -1;
     if (x->rank != y->rank) return x->rank > y->rank ? -1 : 1;
-    return strcmp(str(x->channel, "id"), str(y->channel, "id"));
-}
-
-static int room_id(const char *s)
-{
-    return s && *s && *s != '0' && strlen(s) <= 20 && strspn(s, "0123456789") == strlen(s);
+    return room_by_id(a, b);
 }
 
 // Bound each name separately so a long first name cannot consume the whole line.
@@ -1075,41 +1109,53 @@ static void room_name(char *dst, size_t cap, const char *name, size_t limit)
     if (at + n + (at ? 2 : 0) < cap) snprintf(dst + at, cap - at, "%s%.*s", at ? ", " : "", (int)n, name);
 }
 
-int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *out, int cap, int *total)
+int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *out, int cap, int *total, int *live)
 {
-    *total = 0;
+    *total = *live = 0;
     pthread_mutex_lock(&lock);
-    cJSON *calls = cJSON_GetObjectItem(tree, "calls"), *voice = cJSON_GetObjectItem(tree, "voice");
+    cJSON *guilds = cJSON_GetObjectItem(tree, "guilds"), *dms = cJSON_GetObjectItem(tree, "dms"), *g, *c;
     const char *me = str(cJSON_GetObjectItem(tree, "me"), "id");
-    // Sort only references to live channels, never every channel in every server.
-    const int size = cJSON_GetArraySize(calls) + cJSON_GetArraySize(voice);
-    live_room *list = size ? calloc((size_t)size, sizeof *list) : NULL;
+    // cJSON objects are linked lists. Index the channels once, then visit each
+    // voice bucket and active call once, even on accounts with thousands of rooms.
+    size_t size = cJSON_GetArraySize(dms);
+    cJSON_ArrayForEach(g, guilds) size += cJSON_GetArraySize(cJSON_GetObjectItem(g, "rooms"));
+    room_ref *list = size && size <= INT_MAX ? calloc(size, sizeof *list) : NULL;
     if (!me || (size && !list) || *offset < 0 || cap <= 0) {
         free(list);
         pthread_mutex_unlock(&lock);
         return -1;
     }
-    int n = 0;
-    for (int server = 0; server <= 1; server++) {
+    int count = 0;
+    cJSON_ArrayForEach(g, guilds)
+        if (room_id(str(g, "id")))
+            cJSON_ArrayForEach(c, cJSON_GetObjectItem(g, "rooms"))
+                if (room_id(str(c, "id")))
+                    list[count++] = (room_ref){.guild = g, .channel = c, .id = str(c, "id")};
+    cJSON_ArrayForEach(c, dms)
+        if (json_int(c, "type", 0) == 3 && room_id(str(c, "id")))
+            list[count++] = (room_ref){.channel = c, .id = str(c, "id")};
+    if (count > 1) qsort(list, (size_t)count, sizeof *list, room_by_id);
+    for (int calls = 0; count && calls <= 1; calls++) {
         cJSON *entry;
-        cJSON_ArrayForEach(entry, (server ? voice : calls)) {
-            const char *id = entry->string;
-            if (!room_id(id)) continue;
-            cJSON *seats = server ? entry : cJSON_GetObjectItem(voice, id);
-            if (server && !seats->child) continue;
-            const char *gid = server ? str(seats->child, "guild_id") : NULL;
-            cJSON *g = room_id(gid) ? guild_of(gid) : NULL;
-            cJSON *c = NULL;
-            if (server && !gid) { // Some voice states carry only the channel.
-                cJSON_ArrayForEach(g, cJSON_GetObjectItem(tree, "guilds"))
-                    if (room_id(str(g, "id")) && (c = live_channel(g, id, seats))) break;
-            } else if (!server || g)
-                c = live_channel(g, id, seats);
-            if (!c) continue;
-            const char *msg = str(entry, "message_id");
-            uint64_t rank = server ? (uint64_t)cJSON_GetArraySize(seats) : msg ? strtoull(msg, NULL, 10) : 0;
-            list[n++] = (live_room){g, c, seats, rank, !strcmp(id, ours)};
+        cJSON_ArrayForEach(entry, cJSON_GetObjectItem(tree, calls ? "calls" : "voice")) {
+            if (!room_id(entry->string)) continue;
+            room_ref key = {.id = entry->string};
+            room_ref *r = bsearch(&key, list, (size_t)count, sizeof *list, room_by_id);
+            if (!r) continue;
+            if (calls) r->call = entry;
+            else r->seats = entry;
         }
+    }
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        room_ref *r = list + i;
+        if (!room_allowed(r->guild, r->channel, r->seats, r->call)) continue;
+        const char *msg = str(r->call, "message_id");
+        r->rank = r->guild ? (uint64_t)cJSON_GetArraySize(r->seats) : msg ? strtoull(msg, NULL, 10) : 0;
+        r->live = !r->guild || r->rank;
+        r->ours = !strcmp(r->id, ours);
+        *live += r->live;
+        list[n++] = *r;
     }
     if (n > 1) qsort(list, (size_t)n, sizeof *list, room_order);
     *total = n;
@@ -1119,19 +1165,19 @@ int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *
     const int step = cap > 3 ? cap - 3 : 1;
     if (focus && *focus)
         for (int i = 0; i < n; i++)
-            if (!strcmp(str(list[i].channel, "id"), focus) && (i < *offset || i - *offset >= cap)) {
+            if (!strcmp(list[i].id, focus) && (i < *offset || i - *offset >= cap)) {
                 *offset = i < cap ? 0 : (1 + (i - cap) / step) * step;
                 break;
             }
     for (int i = *offset; i < n && copied < cap; i++) {
-        live_room *r = list + i;
+        room_ref *r = list + i;
         chat_room *row = out + copied++;
         memset(row, 0, sizeof *row);
         row->ours = r->ours;
-        const char *name = str(r->channel, "name"), *server = str(r->guild, "name");
+        const char *name = str(r->channel, "name");
         if (r->guild) strcpy(row->guild, str(r->guild, "id"));
-        strcpy(row->chan, str(r->channel, "id"));
-        room_name(row->server, sizeof row->server, !r->guild ? "Group call" : server ? server : "Server", 63);
+        strcpy(row->chan, r->id);
+        room_name(row->server, sizeof row->server, r->guild ? room_title(r->guild, "Server") : "Group call", 63);
         if (name && *name) room_name(row->name, sizeof row->name, name, 63);
         cJSON *v;
         if (!row->name[0])
@@ -1144,6 +1190,8 @@ int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *
             if (row->count++ < 3)
                 room_name(row->names, sizeof row->names, id && !strcmp(id, me) ? "You" : display_name(id), 30);
         }
+        // CALL_CREATE may precede the caller's voice state. Zero is reserved for Other.
+        if (!r->guild && !row->count) row->count = 1;
     }
     free(list);
     pthread_mutex_unlock(&lock);

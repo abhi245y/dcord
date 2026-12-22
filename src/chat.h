@@ -24,14 +24,15 @@ int chat_me_id(char *out, size_t cap);
 int chat_premium_type(void); // READY user's premium_type; -1 if missing, malformed or reset
 // 1 when a call exists in this DM (ringing or running), from the calls entries.
 int chat_call_active(const char *channel_id);
-// Live rooms (Booskazed, discussion #60). A group has no guild. -1 before READY.
+// Rooms (Booskazed, discussion #60). A group has no guild. -1 before READY.
 // The current channel comes first, then group calls by age and server rooms by occupancy.
 typedef struct {
     char guild[21], chan[21], server[64], name[64], names[96];
     int count, ours;
 } chat_room;
+// Empty connectable voice channels follow in server/name order. Both counts are global.
 // Offset moves only if the optional focused channel has moved outside the page.
-int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *out, int cap, int *total);
+int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *out, int cap, int *total, int *live);
 // Revalidate immediately before dispatch. Invoke only the supplied silent join, outside the lock.
 int chat_join_room(const char *guild, const char *channel, void (*join)(const char *, const char *));
 // The call in channel_id for the in-game overlay: its name (the room, a group DM's name, or

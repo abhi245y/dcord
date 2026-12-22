@@ -1451,7 +1451,10 @@ static int lines_of(const char *feed, char kind)
 static int room_joins;
 static void joined_room(const char *guild, const char *channel)
 {
-    assert(guild ? !strcmp(guild, "10") && !strcmp(channel, "31") : !strcmp(channel, "21"));
+    if (guild) {
+        assert(!strcmp(guild, "10"));
+        assert(!strcmp(channel, "31") || !strcmp(channel, "35") || !strcmp(channel, "38"));
+    } else assert(!strcmp(channel, "21"));
     room_joins++;
 }
 
@@ -1492,23 +1495,25 @@ static void test_rooms(void)
         assert(!overlay_parse_join(bad[i], guild, channel));
 
     chat_room page[OVERLAY_ROOMS];
-    int total, offset = 0;
+    int total, live, offset = 0;
     chat_reset();
-    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) < 0);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) < 0);
     cJSON *d = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"users\":[{\"id\":\"2\",\"username\":\"Bob\"}],"
         "\"private_channels\":[{\"id\":\"20\",\"type\":1},{\"id\":\"21\",\"type\":3,\"name\":\"Crew\"},"
         "{\"id\":\"22\",\"type\":3,\"recipient_ids\":[\"2\"]}],"
         "\"guilds\":[{\"id\":\"10\",\"name\":\"Night Shift\",\"owner_id\":\"1\",\"channels\":[]}]}");
     chat_dispatch("READY", d);cJSON_Delete(d);
-    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == 0 && !total);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 0 && !total && !live);
+    assert(!chat_join_room("", "21", joined_room));
     for (int i = 20; i <= 22; i++) {
         char call[160];
         snprintf(call, sizeof call, "{\"channel_id\":\"%d\",\"message_id\":\"%d\"}", i, i);
         d = cJSON_Parse(call);chat_dispatch("CALL_CREATE", d);cJSON_Delete(d);
-        assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == i-20);
+        assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == i-20);
     }
     assert(!strcmp(page[0].name, "Bob") && !strcmp(page[1].name, "Crew"));
-    assert(!page[1].guild[0] && !strcmp(page[1].server, "Group call") && !page[1].count);
+    assert(!page[1].guild[0] && !strcmp(page[1].server, "Group call") && live == 2);
+    assert(page[0].count == 1 && page[1].count == 1 && !page[1].names[0]);
     assert(!chat_join_room("", "20", joined_room) && chat_join_room("", "21", joined_room));
     for (int i = 30; i <= 38; i++) {
         char json[160];
@@ -1519,24 +1524,93 @@ static void test_rooms(void)
             snprintf(json, sizeof json, "{\"guild_id\":\"10\",\"channel_id\":\"%d\",\"user_id\":\"%d\"}", i, i*10+j);
             d = cJSON_Parse(json);chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
         }
-        if (i == 31) assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == 4);
+        if (i == 31) assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 4);
     }
-    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total) == OVERLAY_ROOMS && total == 10);
+    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS && total == 11 && live == 10);
     assert(page[0].ours && !page[1].ours && !page[3].ours);
     assert(!strcmp(page[0].chan, "30") && !strcmp(page[1].chan, "22") && !strcmp(page[2].chan, "21"));
     assert(!strcmp(page[3].chan, "31") && !strcmp(page[3].server, "Night Shift") && page[3].count == 4);
     assert(!strcmp(page[3].names, "Someone, Someone, Someone"));
     offset = 5;
-    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total) == 5 && !strcmp(page[4].chan, "37"));
-    assert(chat_room_page("37", "37", &offset, page, OVERLAY_ROOMS, &total) == 8 && !offset && !strcmp(page[0].chan, "37"));
+    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 6 && !strcmp(page[4].chan, "37"));
+    assert(!strcmp(page[5].chan, "38") && !page[5].count && !page[5].names[0] && live == 10);
+    assert(chat_room_page("37", "37", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && !offset && !strcmp(page[0].chan, "37"));
     assert(chat_join_room("10", "31", joined_room) && !chat_join_room("11", "31", joined_room));
-    assert(!chat_join_room("10", "38", joined_room) && !chat_join_room("", "31", joined_room));
+    assert(chat_join_room("10", "38", joined_room) && !chat_join_room("", "31", joined_room));
     d = cJSON_Parse("{\"channel_id\":\"21\",\"user_id\":\"2\"}");chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS);
+    assert(!strcmp(page[1].chan, "21") && page[1].count == 1 && !strcmp(page[1].names, "Bob"));
     d = cJSON_Parse("{\"channel_id\":\"21\"}");chat_dispatch("CALL_DELETE", d);cJSON_Delete(d);
     // Stale voice seats must never turn a join-only request into a new call or a ring.
-    assert(!chat_call_active("21") && !chat_join_room("", "21", joined_room) && room_joins == 2);
-    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == OVERLAY_ROOMS && total == 9);
+    assert(!chat_call_active("21") && !chat_join_room("", "21", joined_room) && room_joins == 3);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS && total == 10 && live == 9);
     assert(!strcmp(page[0].chan, "22") && !strcmp(page[1].chan, "31"));
+
+    // Empty stages disappear. Hidden channels and missing CONNECT stay out of both sections.
+    chat_reset();
+    d = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"guilds\":["
+        "{\"id\":\"12\",\"name\":\"beta\",\"owner_id\":\"1\",\"channels\":[{\"id\":\"32\",\"type\":2,\"name\":\"B\"}]},"
+        "{\"id\":\"11\",\"name\":\"Alpha\",\"owner_id\":\"1\",\"channels\":[{\"id\":\"33\",\"type\":2,\"name\":\"A\"}]},"
+        "{\"id\":\"10\",\"name\":\"alpha\",\"roles\":[{\"id\":\"10\",\"permissions\":\"1049600\"}],\"channels\":["
+        "{\"id\":\"38\",\"type\":2,\"name\":\"Zoo\"},{\"id\":\"37\",\"type\":2,\"name\":\"Bar\"},"
+        "{\"id\":\"36\",\"type\":2,\"name\":\"bar\"},{\"id\":\"35\",\"type\":13},"
+        "{\"id\":\"34\",\"type\":2,\"permission_overwrites\":[{\"id\":\"10\",\"deny\":\"1048576\"}]},"
+        "{\"id\":\"39\",\"type\":2,\"permission_overwrites\":[{\"id\":\"10\",\"deny\":\"1024\"}]}],"
+        "\"voice_states\":[{\"user_id\":\"2\",\"channel_id\":\"34\"}]}]}");
+    assert(d);chat_dispatch("READY", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 5 && total == 5 && !live);
+    const char *sorted[] = {"36", "37", "38", "33", "32"};
+    for (int i = 0; i < 5; i++) assert(!strcmp(page[i].chan, sorted[i]) && !page[i].count);
+    assert(!chat_join_room("10", "35", joined_room) && !chat_join_room("10", "34", joined_room));
+    assert(!chat_join_room("10", "39", joined_room));
+    d = cJSON_Parse("{\"user_id\":\"3\",\"channel_id\":\"35\"}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 6 && live == 1);
+    assert(!strcmp(page[0].chan, "35") && chat_join_room("10", "35", joined_room));
+    d = cJSON_Parse("{\"user_id\":\"3\",\"channel_id\":null}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(!chat_join_room("10", "35", joined_room));
+    d = cJSON_Parse("{\"guild_id\":\"10\",\"id\":\"38\",\"type\":2,"
+                    "\"permission_overwrites\":[{\"id\":\"10\",\"deny\":\"1048576\"}]}");
+    chat_dispatch("CHANNEL_UPDATE", d);cJSON_Delete(d);
+    assert(!chat_join_room("10", "38", joined_room));
+    assert(chat_room_page("", "38", &offset, page, OVERLAY_ROOMS, &total, &live) == 4 && !live);
+
+    // Two thousand channels, half occupied. Exercise both directions of an off-page
+    // move and the allocation cleanup paths under the host leak checker.
+    chat_reset();
+    d = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"guilds\":[{\"id\":\"10\",\"name\":\"Large\",\"owner_id\":\"1\"}]}");
+    cJSON *g = cJSON_GetArrayItem(cJSON_GetObjectItem(d, "guilds"), 0);
+    cJSON *channels = cJSON_AddArrayToObject(g, "channels"), *states = cJSON_AddArrayToObject(g, "voice_states");
+    for (int i = 2047; i >= 0; i--) {
+        char id[16];
+        snprintf(id, sizeof id, "%d", 10000+i);
+        cJSON *c = cJSON_CreateObject();
+        cJSON_AddStringToObject(c, "id", id);cJSON_AddStringToObject(c, "name", id);
+        cJSON_AddNumberToObject(c, "type", 2);cJSON_AddItemToArray(channels, c);
+        if (i >= 1024) continue;
+        cJSON *v = cJSON_CreateObject();
+        cJSON_AddStringToObject(v, "user_id", id);cJSON_AddStringToObject(v, "channel_id", id);
+        cJSON_AddItemToArray(states, v);
+    }
+    chat_dispatch("READY", d);cJSON_Delete(d);
+    offset = -1;
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) < 0 && !total && !live);
+    offset = 1020;
+    assert(chat_room_page("", "", &offset, page, 0, &total, &live) < 0);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && total == 2048 && live == 1024);
+    assert(page[3].count == 1 && !page[4].count && !strcmp(page[4].chan, "11024"));
+    assert(chat_room_page("", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && offset == 2040);
+    assert(!strcmp(page[7].chan, "12047") && !page[7].count);
+    d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":\"12047\"}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("12047", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && !offset);
+    assert(live == 1025 && page[0].ours && !strcmp(page[0].names, "You"));
+    d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":null}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && offset == 2040);
+    assert(live == 1024 && !strcmp(page[7].chan, "12047") && !page[7].count);
+    chat_reset();
 }
 
 static void test_overlay_feed(void)
@@ -1807,9 +1881,11 @@ static void test_overlay_feed(void)
     assert(!lines_of(feed, 'L'));
     c.rooms_loaded = 1;
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
-    assert(n && strstr(feed, "\nL\t0\t0\t-\n") && !lines_of(feed, 'R'));
-    c.nrooms = OVERLAY_ROOMS;c.room_total = 10;
-    c.join_seq = UINT64_MAX;
+    assert(n && strstr(feed, "\nL\t0\t0\t-\t0\t0\n") && !lines_of(feed, 'R'));
+    strcpy(c.room_focus, "7"); // Same page, other focus: chat_tick must see different bytes.
+    assert(overlay_chat_feed(feed, sizeof feed, &c, 1000) == n && strstr(feed, "\nL\t0\t0\t-\t0\t7\n"));
+    c.nrooms = OVERLAY_ROOMS;c.room_total = 10;c.room_live = 8;
+    c.join_seq = UINT64_MAX;memset(c.room_focus, '2', 20);
     memset(c.join_channel, '2', 20);memset(c.room_error, 'e', 63);
     for (int i = 0; i < OVERLAY_ROOMS; i++) {
         chat_room *r = c.rooms + i;
@@ -1821,7 +1897,8 @@ static void test_overlay_feed(void)
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
     assert(n && n < OVERLAY_FEED_MAX && lines_of(feed, 'U') == OVERLAY_PEOPLE && lines_of(feed, 'B') == 1);
     assert(lines_of(feed, 'N') == OVERLAY_MENTIONS && lines_of(feed, 'T') == OVERLAY_TARGETS);
-    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && strstr(feed, "\nL\t0\t10\t-\nR\t\t") && strstr(feed, "\tn  n"));
+    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && strstr(feed, "\nL\t0\t10\t-\t8\t22222222222222222222\nR\t\t"));
+    assert(strstr(feed, "\tn  n"));
     assert(strstr(feed, "\nJ\t18446744073709551615\t22222222222222222222\te"));
     c.rooms_loaded = 0;
     // Short messages leave room for all 20 plus the full reader and max-size roster.

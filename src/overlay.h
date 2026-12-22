@@ -70,6 +70,7 @@ uint64_t overlay_read_outbox(const char *path, char *text, size_t cap, char *cha
 #define OVERLAY_FEED_MAX 16384 // bytes; the overlay reads no more
 #define OVERLAY_MSGS 20        // the chat's messages
 #define OVERLAY_MENTIONS 10    // the mentions list
+// L including the focused channel fits in 64 bytes, each R in 280.
 // With full B (8218), C/U (2674), L/R (2304), J (108), compact N (1860),
 // H/A (401) and P/T (723), at most 16288 bytes before the terminator.
 #define OVERLAY_ROOMS 8
@@ -113,14 +114,14 @@ typedef struct {
     char reader_id[24]; // R20-16: full text for this mention, in one bounded B record
     overlay_roster call;
     chat_room rooms[OVERLAY_ROOMS];
-    int nrooms, room_offset, room_total, rooms_loaded;
+    int nrooms, room_offset, room_total, room_live, rooms_loaded;
     uint64_t join_seq;
     char call_state, room_focus[21], join_channel[21], room_error[64];
 } overlay_chat;
 void overlay_join_result(overlay_chat *c, const char *channel, const char *error);
 // The feed text, at most cap-1 (and OVERLAY_FEED_MAX) bytes: whole messages and mentions only, the oldest
 // messages go first when it is too long. List text is cut at 120 bytes; B reader text at 8191.
-// Control characters become spaces. P/T carry destinations, L/R a whole live page and J the last join result.
+// Control characters become spaces. P/T carry destinations, L/R a whole Rooms page and J the last join result.
 // Returns its length.
 int overlay_chat_feed(char *out, int cap, const overlay_chat *c, time_t now);
 // "now", "2m", "1h", "3d": how long ago, for the mentions.

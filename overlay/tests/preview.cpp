@@ -237,6 +237,35 @@ int main(int argc,char** argv){
         on_chat("H\t-\t\t\t\t\t12\t\t0\nL\t0\t0\t-\n",b);
         on_pad(kR1,0,0,b);settle();on_pad(kL1,0,0,b);settle();snap("rooms-g-empty");
         on_pad(kR1,0,0,b);settle();
+
+        // Rooms a–d, tmp/mockups/rooms-sections.png. Each feed carries eight rows.
+        const char* crew="R\t\t22\t2\tGroup call\tMidnight Crew\tVexa, Orryn\n";
+        const char* quiet="R\t10\t31\t0\tCinder Circuit\tLantern Loft\t\n"
+                          "R\t10\t32\t0\tCinder Circuit\tWarmup\t\n"
+                          "R\t11\t33\t0\tDrift Club\tMoonwell\t\n"
+                          "R\t11\t34\t0\tDrift Club\tSun Deck\t\n";
+        const char* later="R\t41\t81\t0\tMosslight\tNorth Pier\t\n"
+                          "R\t41\t82\t0\tMosslight\tTide Pool\t\n"
+                          "R\t42\t83\t0\tNimbus Arcade\tDoubles\t\n"
+                          "R\t42\t84\t0\tNimbus Arcade\tFree Play\t\n";
+        auto sections=[&](const char* header,const char* rows,int tail){
+            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\n%s%s",header,rows);
+            for(int i=0;i<tail;i++){
+                const auto n=std::strlen(people);
+                std::snprintf(people+n,sizeof people-n,"R\t50\t9%d\t0\tVale\tVoice %d\t\n",i,i);
+            }
+            on_chat(people,b);
+        };
+        char mixed[512];
+        std::snprintf(mixed,sizeof mixed,"C\t4\t555\t123\n%sL\t0\t128\tc\t2\n"
+                      "R\t10\t555\t4\tCinder Circuit\tEmber Run\tYou, Zavi, Pimra\n%s",first,crew);
+        sections(mixed,quiet,2);on_pad(kL1,0,0,b);settle();snap("rooms-a-mixed");
+        load_rooms(64,3,b,3);sections("C\t0\t555\t123\nL\t64\t128\tc\t2\n",later,4);snap("rooms-b-other");
+        on_pad(kR1,0,0,b);settle();on_text("3|-|o|0||0||||||",b);
+        sections("L\t0\t126\t-\t0\n",quiet,4);on_pad(kL1,0,0,b);settle();snap("rooms-c-no-live");
+        std::snprintf(mixed,sizeof mixed,"L\t0\t127\t-\t1\n%s",crew);
+        sections(mixed,quiet,3);on_pad(kCross,0,0,b);snap("rooms-d-joining");
+        rooms.join_until=0;on_pad(kR1,0,0,b);settle();
         on_chat("H\t-\t\t\t\t\t0\t\t0\n",b);
     }
     feed(four);

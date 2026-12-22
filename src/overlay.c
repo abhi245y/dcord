@@ -457,8 +457,9 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         }
     }
     if (c->rooms_loaded) {
-        n = snprintf(one, sizeof one, "L\t%d\t%d\t%c", c->room_offset, c->room_total,
-                     c->call_state ? c->call_state : '-');
+        n = snprintf(one, sizeof one, "L\t%d\t%d\t%c\t%d\t%s", c->room_offset, c->room_total,
+                     c->call_state ? c->call_state : '-', c->room_live,
+                     c->room_focus[0] ? c->room_focus : "0");
         APPEND_LINE();
         for (int i = 0; i < c->nrooms && i < OVERLAY_ROOMS; i++) {
             const chat_room *r = c->rooms + i;
@@ -485,7 +486,7 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = put_text(one, sizeof one, n, m->text, 120);
         APPEND_LINE();
     }
-    // If the full reader overlaps a live page, keep even the last mention
+    // If the full reader overlaps a Rooms page, keep even the last mention
     // addressable. Ten compact previews fit in 1860 bytes, without avatar keys.
     const int compact = with_reader && c->rooms_loaded && c->reader_id[0] && skip == c->nmsg;
     for (int i = 0; i < nmen; i++) {
@@ -2155,7 +2156,7 @@ static void chat_tick(char call_state)
     pthread_mutex_unlock(&avatar_mu);
     if (want_rooms) {
         snap.nrooms = chat_room_page(snap.call.channel, snap.room_focus, &snap.room_offset,
-                                     snap.rooms, OVERLAY_ROOMS, &snap.room_total);
+                                     snap.rooms, OVERLAY_ROOMS, &snap.room_total, &snap.room_live);
         snap.rooms_loaded = snap.nrooms >= 0;
     }
     overlay_chat_feed(feed, sizeof feed, &snap, now);
