@@ -7,12 +7,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __PROSPERO__
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#include <ps5/kernel.h>
+#endif
+
 #include <cJSON.h>
 
 #include "http.h"
 #include "log.h"
 
 #define APPMETA "/system_data/priv/appmeta" // the console's copy of each title's param file
+#define USER_APPMETA "/user/appmeta"
 #define OWN_TITLE "PPSA99072"
 
 static char *slurp(const char *path, size_t *len)
@@ -102,10 +110,109 @@ int playing_title_name(const char *dir, const char *title, char *name, size_t ca
     return r;
 }
 
+static int game_name(const char *title, char *name, size_t cap)
+{
+    if (playing_title_name(APPMETA, title, name, cap) == 0)
+        return 0;
+    return playing_title_name(USER_APPMETA, title, name, cap);
+}
+
+int playing_app_info_title(const void *raw, size_t len, int app_id, char title[16])
+{
+    const unsigned char *p = raw;
+    title[0] = 0;
+    // The first word identifies the app. Never report a suspended game from another app.
+    if (!p || len < 4 || app_id < 0 || le32(p) != (uint32_t)app_id)
+        return -1;
+    // Allow the title field to move between firmware versions.
+    for (size_t i = 4; len - i >= 10; i++) {
+        const char *s = (const char *)p + i;
+        if (s[9] || (memcmp(s, "PPSA", 4) && memcmp(s, "CUSA", 4) &&
+                     memcmp(s, "PPXA", 4) && memcmp(s, "CUSB", 4)))
+            continue;
+        if (strspn(s + 4, "0123456789") != 5)
+            continue;
+        if (!strcmp(s, OWN_TITLE))
+            return 1;
+        memcpy(title, s, 10);
+        return 0;
+    }
+    return -1;
+}
+
+int playing_focus_status(int app_id, const int status[4])
+{
+    if (app_id < 0 || !status || status[0] < 0)
+        return -1;
+    return status[0] == app_id;
+}
+
 #ifdef __PROSPERO__
 int sceSystemServiceGetAppIdOfRunningBigApp(void);
 int sceSystemServiceGetAppTitleId(int app_id, char *title_id);
+int sceKernelGetAppInfo(pid_t pid, void *raw);
+
+static int process_title(int app_id, char title[16])
+{
+    int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
+    size_t len = 0;
+    title[0] = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) || !len)
+        return 0;
+    len += len / 4 + 4096; // processes may start between the two sysctl calls
+    unsigned char *buf = malloc(len);
+    if (!buf)
+        return 0;
+    int own = 0;
+    if (!sysctl(mib, 4, buf, &len, NULL, 0)) {
+        const size_t pid_off = offsetof(struct kinfo_proc, ki_pid);
+        for (size_t i = 0; len - i >= sizeof(int); ) {
+            int size;
+            pid_t pid;
+            memcpy(&size, buf + i, sizeof size);
+            if (size <= 0 || (size_t)size > len - i || (size_t)size < pid_off + sizeof pid)
+                break;
+            memcpy(&pid, buf + i + pid_off, sizeof pid);
+            i += (size_t)size;
+            uint64_t raw[32] = {0};
+            if (pid <= 0 || sceKernelGetAppInfo(pid, raw) != 0)
+                continue;
+            int result = playing_app_info_title(raw, sizeof raw, app_id, title);
+            if (result >= 0) {
+                own = result;
+                break;
+            }
+        }
+    }
+    free(buf);
+    return own;
+}
+
+static int (*focused_status)(int status[4]);
+
+static void resolve_focus(void)
+{
+    uint32_t handle;
+    if (kernel_dynlib_handle(-1, "libSceSystemService.sprx", &handle) != 0)
+        return;
+    // sceSystemServiceGetAppFocusedAppStatus writes four words on 14.00.
+    intptr_t addr = kernel_dynlib_resolve(-1, handle, "xjE7xLfrLUk");
+    if (addr > 0)
+        focused_status = (void *)addr;
+}
 #endif
+
+int playing_game_focused(void)
+{
+#ifdef __PROSPERO__
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, resolve_focus);
+    int status[4] = {-1};
+    if (focused_status && focused_status(status) == 0)
+        return playing_focus_status(sceSystemServiceGetAppIdOfRunningBigApp(), status);
+#endif
+    return -1;
+}
 
 int playing_title(char title[16])
 {
@@ -113,8 +220,11 @@ int playing_title(char title[16])
     title[0] = 0;
 #ifdef __PROSPERO__
     int id = sceSystemServiceGetAppIdOfRunningBigApp();
-    if (id < 0 || sceSystemServiceGetAppTitleId(id, title) != 0)
-        title[0] = 0;
+    if (id < 0)
+        return 0;
+    if (sceSystemServiceGetAppTitleId(id, title) != 0 || !title[0])
+        return process_title(id, title);
+    title[15] = 0;
     own = strcmp(title, OWN_TITLE) == 0;
     if (own || strncmp(title, "NPXS", 4) == 0)
         title[0] = 0;
@@ -132,7 +242,7 @@ void playing_now(char title[16], char *name, size_t cap)
         return;
     if (strcmp(title, last_title) != 0) {
         snprintf(last_title, sizeof last_title, "%s", title);
-        if (playing_title_name(APPMETA, title, last_name, sizeof last_name) != 0)
+        if (game_name(title, last_name, sizeof last_name) != 0)
             last_name[0] = 0; // no "Playing PPSA01325"
     }
     snprintf(name, cap, "%s", last_name);
@@ -372,7 +482,7 @@ static void *look_up(void *arg)
     char path[64], icon[400] = "", asset[512] = "", concept[16];
     // Discord's own game list first: Sony's hosts are blocked by DNS on most jailbroken consoles.
     char name[128] = "";
-    if (!asset[0] && l->title[0] && playing_title_name(APPMETA, l->title, name, sizeof name) == 0 && name[0]) {
+    if (!asset[0] && l->title[0] && game_name(l->title, name, sizeof name) == 0 && name[0]) {
         playing_catalog *c = calloc(1, sizeof *c); // 64 KiB: not on this thread's stack
         if (c) {
             c->name = name;
@@ -398,7 +508,8 @@ static void *look_up(void *arg)
         free(r.body);
     }
     // Last Sony's own store: the console's param file names the game's store page (PS5).
-    if (!asset[0] && playing_concept_id(APPMETA, l->title, concept) == 0) {
+    if (!asset[0] && (playing_concept_id(APPMETA, l->title, concept) == 0 ||
+                      playing_concept_id(USER_APPMETA, l->title, concept) == 0)) {
         snprintf(path, sizeof path, "/en-us/concept/%s", concept);
         http_response s = http_get("store.playstation.com", path);
         if (s.status == 200 && playing_store_icon(s.body, icon, sizeof icon) == 0)

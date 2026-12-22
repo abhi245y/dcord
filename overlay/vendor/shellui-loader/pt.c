@@ -81,6 +81,16 @@ pt_clear_regs_dirty(void) {
   g_pt_regs_dirty = 0;
 }
 
+/* Another payload may be tracing the target: PT_ATTACH then fails with EBUSY.
+ * Returns how long to wait before the next try, 0 to give up. */
+unsigned
+pt_attach_retry_ms(int err, unsigned waited_ms) {
+  if(err != EBUSY || overlay_cancelled() || waited_ms >= PT_ATTACH_BUSY_MS)
+    return 0;
+  if(waited_ms < 50) return 50;
+  return waited_ms < 500 ? waited_ms : 500;
+}
+
 #ifndef PT_HOST_TEST
 
 
@@ -177,8 +187,11 @@ int pt_setfpregs(pid_t pid, const struct fpreg* r) { return sys_ptrace(PT_SETFPR
 int
 pt_attach(pid_t pid) {
   g_pt_regs_dirty = 0;
-  if(sys_ptrace(PT_ATTACH, pid, 0, 0) == -1) {
-    return -1;
+  for(unsigned waited = 0; sys_ptrace(PT_ATTACH, pid, 0, 0) == -1;) {
+    const unsigned delay = pt_attach_retry_ms(errno, waited);
+    if(!delay) return -1;
+    usleep(delay * 1000);
+    waited += delay;
   }
 
   if(pt_wait_stop(pid, 0, 3000) < 0) {

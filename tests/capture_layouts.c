@@ -134,6 +134,9 @@ int main(void)
         {0x10200000u, -0x18, 0x70, 1},
         {0x13000040u,  0x00, 0x70, 1},
         {0x13400000u,  0x08, 0x70, 0},
+        {0x14000000u,  0x08, 0x70, 0},
+        {0x14100000u,  0x08, 0x70, 0},
+        {0x14ffffffu,  0x08, 0x70, 0},
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
         const cap_layout_profile *p = find_fw(profiles, count, cases[i].fw, 0);
@@ -173,7 +176,35 @@ int main(void)
         assert(memcmp(got, want, CAP_RECORD_CAPACITY) == 0);
     }
 
-    // 1c. Validate Minimal HEVC profiles (4.03, 9.60, 10.20, 11.40/12.40, 13.60) and 8-bit HEVC QP cap (24/28).
+    // 1c. Validate Full 14.xx HEVC profile (unverified until live console test, matched to 14.00 dump: +0x188 = 0x18).
+    static const uint32_t hevc14_fws[] = {0x14000000u, 0x14000039u, 0x14100000u, 0x14230000u, 0x14ffffffu};
+    for (unsigned i = 0; i < sizeof hevc14_fws / sizeof *hevc14_fws; i++) {
+        const cap_layout_profile *hevc14 = find_fw(profiles, count, hevc14_fws[i], 1);
+        assert(hevc14 != NULL);
+        assert((hevc14->flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED | CAP_LAYOUT_READ2)) ==
+               (CAP_LAYOUT_HEVC | CAP_LAYOUT_READ2));
+        assert(hevc14->read_desc_size == 0x88u && hevc14->headers_size == 0x1a8u);
+        assert(hevc14->mem_req_size == 0x90u && hevc14->mem_hdr2_size == 0x58u && hevc14->mem_hdr5_off == 0x1a0u);
+        assert(hevc14->headers_offsets[0] == 0x120u && hevc14->headers_offsets[1] == 0x10u && hevc14->headers_offsets[2] == 0x98u);
+        for (uint32_t sel = 3; sel <= 4; sel++) {
+            uint8_t got[CAP_RECORD_CAPACITY], want[CAP_RECORD_CAPACITY];
+            size_t got_sz = cap_layout_build_record(got, sizeof got, hevc14, 0x30, sel, 1, 15000000u, 60);
+            size_t want_sz = ref_build_config(want, 8, 0x30, sel, 1, 15000000u, 60);
+            ref_put32(want, 0x24, 1);
+            ref_put32(want, 0x44, 1); ref_put32(want, 0x48, 1); want[0x58] = 1;
+            ref_put32(want, 0x5c, 9); ref_put64(want, 0x60, 0x18); want[0x68] = 1;
+            ref_put32(want, 0x98, 1); ref_put32(want, 0xd4, 35); ref_put32(want, 0xd8, 0x33);
+            want[0x108] = 1; ref_put32(want, 0x10c, sel == 4 ? 0x60000u : 0x40000u);
+            want[0x128] = 1; ref_put32(want, 0x12c, 0x19); ref_put64(want, 0x188, 0x18);
+            want[0x190] = 1; ref_put32(want, 0x194, 1);
+            memset(want + 0x228, 0xff, 0x80);
+            ref_put64(want, 0x2c0, 0x10); ref_put32(want, 0x2c8, 1); ref_put32(want, 0x2cc, 0x6e);
+            assert(got_sz == want_sz);
+            assert(memcmp(got, want, CAP_RECORD_CAPACITY) == 0);
+        }
+    }
+
+    // 1d. Validate Minimal HEVC profiles (4.03, 9.60, 10.20, 11.40/12.40, 13.60) and 8-bit HEVC QP cap (24/28).
     static const struct { uint32_t fw; int shift; uint16_t desc; int read2; } hevc_min[] = {
         {0x04030000u, -0xb0, 0x58, 0},
         {0x09600000u, -0x20, 0x88, 1},
@@ -186,7 +217,7 @@ int main(void)
         assert(p != NULL);
         assert((p->flags & (CAP_LAYOUT_HEVC | CAP_LAYOUT_VERIFIED)) == CAP_LAYOUT_HEVC);
         assert(((p->flags & CAP_LAYOUT_READ2) != 0) == hevc_min[i].read2);
-        assert(p->read_desc_size == hevc_min[i].desc && p->mem_req_size == 0);
+        assert(p->read_desc_size == hevc_min[i].desc && !p->mem_req_size);
         uint8_t got[CAP_RECORD_CAPACITY], want[CAP_RECORD_CAPACITY];
         size_t got_sz = cap_layout_build_record(got, sizeof got, p, 0x30, 4, 1, 25000000u, 60);
         size_t want_sz = ref_build_config(want, hevc_min[i].shift, 0x30, 4, 1, 25000000u, 60);
@@ -288,6 +319,9 @@ int main(void)
     assert(capture_layouts_has_hevc(0x12400000u) == 1);
     assert(capture_layouts_has_hevc(0x13000040u) == 1);
     assert(capture_layouts_has_hevc(0x13600000u) == 1);
+    assert(capture_layouts_has_hevc(0x14000039u) == 1);
+    assert(capture_layouts_has_hevc(0x14100000u) == 1);
+    assert(capture_layouts_has_hevc(0x15000000u) == 0);
     assert(capture_layouts_has_hevc(0x08600000u) == 0);
 
     size_t bin_len = 0;

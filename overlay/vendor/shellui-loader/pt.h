@@ -20,7 +20,10 @@ along with this program; see the file COPYING. If not, see
 #include <sys/types.h>
 #include <machine/reg.h>
 
+// How long pt_attach waits for another tracer to let go of the target.
+#define PT_ATTACH_BUSY_MS 5000U
 int pt_attach(pid_t pid);
+unsigned pt_attach_retry_ms(int err, unsigned waited_ms);
 int pt_detach(pid_t pid, int sig);
 int pt_step(pid_t pid);
 int pt_step_timeout(pid_t pid, unsigned timeout_ms);

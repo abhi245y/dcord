@@ -29,6 +29,15 @@ static int cancel_after_mmap, mmaps, cancel_after_socket, munmap_cleanup_calls;
 static bool fail_stager_copy, rwx_seen, dirty, dirty_after_mmap, fail_munmap_once;
 static std::uint64_t startup_epoch;
 static bool helper_called, helper_runs_target;
+static bool pool_refused, pool_published_first;
+static std::uintptr_t published_pool;
+static bool publish_pool(void* context, std::uintptr_t pool, std::size_t size)
+{
+    assert(context == &published_pool && size == 0x4000 && maps.at(static_cast<intptr_t>(pool)) == size);
+    assert(rwx_seen && !helper_called);
+    published_pool = pool;
+    return !pool_refused;
+}
 static constexpr size_t image_size = sizeof(Elf64_Ehdr) + sizeof(Elf64_Phdr) + 1;
 
 static void make_elf(uint8_t (&elf)[image_size])
@@ -79,6 +88,8 @@ static void reset()
     cancel_after_mmap = mmaps = cancel_after_socket = munmap_cleanup_calls = 0;
     fail_stager_copy = rwx_seen = dirty = dirty_after_mmap = fail_munmap_once = false;
     helper_called = helper_runs_target = false;
+    pool_refused = pool_published_first = false;
+    published_pool = 0;
     closed.clear();
 }
 extern "C" {
@@ -231,6 +242,7 @@ long call_until_breakpoint_on_private_stack(pid_t, uintptr_t entry, uint64_t, ui
     assert(trap == entry + (local_trap - begin));
     assert(*commonfps_stable_stager_trap == 0xcc);
     helper_called = true;
+    pool_published_first = published_pool != 0;
     if (registers_restored) *registers_restored = !dirty;
     if (target_executed) *target_executed = helper_runs_target;
     return -1; // e.g. pt_getfpregs failed before the target ever executed.
@@ -287,6 +299,36 @@ int main()
         assert(maps.size() == 4 && fds.size() == 4 && closed.empty());
         maps.clear();
         fds.clear();
+    }
+    // Trampoline pool: published before the bootstrap, released with the payload, kept once
+    // target code ran, dropped when it cannot be published, and unwound when cancelled.
+    {
+        const auto inject = [&] {
+            return common_fps::ps5::inject_shellui_stable(42, elf, sizeof elf,
+                common_fps::ps5::StableInjectionMode::StartRendererThread, 1, publish_pool, &published_pool);
+        };
+        reset();
+        assert(inject().trampoline_pool_ready && helper_called && pool_published_first);
+        assert(maps.empty() && fds.empty());
+
+        reset();
+        helper_runs_target = true;
+        assert(inject().trampoline_pool_ready);
+        assert(maps.size() == 5 && maps.count(static_cast<intptr_t>(published_pool)));
+        maps.clear();
+        fds.clear();
+
+        reset();
+        pool_refused = helper_runs_target = true;
+        assert(!inject().trampoline_pool_ready && helper_called);
+        assert(maps.size() == 4 && !maps.count(static_cast<intptr_t>(published_pool)));
+        maps.clear();
+        fds.clear();
+
+        reset();
+        cancel_after_mmap = 3; // ELF, payload args, pool
+        assert(!inject().trampoline_pool_ready && !published_pool && !helper_called);
+        assert(maps.empty() && fds.empty());
     }
     // R17-6: completed-before-cancel mmap/socket still records ownership so cleanup releases it.
     for (int which : {1, 2, 3, 4}) {

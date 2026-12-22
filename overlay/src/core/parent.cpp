@@ -3,6 +3,7 @@
 #include "protocol.hpp"
 #include "log_rotation.hpp"
 #include "legacy_locks.hpp"
+#include "shellui_lock.hpp"
 #include "stable_shellui_injector.hpp"
 extern "C" int pt_stub_syscall_at;
 #include <ps5/kernel.h>
@@ -60,6 +61,13 @@ static bool target(Request& r){
         at+=info->ki_structsize;
     }
     std::free(data);return matches==1&&r.pid>1&&r.epoch;
+}
+// The pool exists only once the injector has stopped ShellUI: rewrite the request with it before
+// the worker thread starts. On failure the first request.bin, without a pool, stays in place.
+[[maybe_unused]] static bool publish_pool(void* context,std::uintptr_t pool,std::size_t size){
+    Request with_pool=*static_cast<const Request*>(context);
+    with_pool.trampoline_pool=pool;with_pool.trampoline_pool_size=size;
+    return write_file(parent_dir,"request.bin",with_pool);
 }
 static int run(){
     // kabuki-style SDK probe: works without the kernel bridge (kern.sdk_version).
@@ -149,6 +157,10 @@ static int run(){
     {alignas(16) unsigned char info[256]{};
      if(sceKernelGetAppInfo(r.pid,info)==0)std::memcpy(&r.shell_app,info,sizeof r.shell_app);
      note("ShellUI app id 0x%08x",unsigned(r.shell_app));}
+    // Before the identity check and the deadline: waiting must not make either stale.
+    ShelluiLock turn;
+    if(turn.result!=ShelluiLock::Result::held)
+        note("shellui-coord lock %s; continuing without it",turn.result==ShelluiLock::Result::timed_out?"busy":"unavailable");
     Request current;
     if(!target(current)||current.pid!=r.pid||current.epoch!=r.epoch){
         note("REFUSED: ShellUI identity changed before injection");return 1;}
@@ -157,11 +169,13 @@ static int run(){
     Attempt a;a.pid=r.pid;a.epoch=r.epoch;a.token=r.token;
     if(!probe&&!write_file(parent_dir,"attempt.bin",a))return 1;
     auto result=common_fps::ps5::inject_shellui_stable(r.pid,overlay_worker_blob,overlay_worker_blob_size,
-        common_fps::ps5::StableInjectionMode::StartRendererThread,r.epoch);
-    note("LOADER target=%d epoch=%llu mapped=%u thread=%u detached=%u restored=%u stopped=%u auth_restored=%u unresolved=%u first=%s",r.pid,
+        common_fps::ps5::StableInjectionMode::StartRendererThread,r.epoch,
+        probe?nullptr:publish_pool,&r);
+    turn.release();
+    note("LOADER target=%d epoch=%llu mapped=%u thread=%u detached=%u restored=%u stopped=%u auth_restored=%u unresolved=%u pool=%u first=%s",r.pid,
         (unsigned long long)r.epoch,result.elf_loaded,result.pthread_create_ok,result.detached,
         result.registers_restored,result.target_left_stopped,result.auth_restored,result.imports_unresolved,
-        result.first_unresolved?result.first_unresolved:"");
+        result.trampoline_pool_ready,result.first_unresolved?result.first_unresolved:"");
     if(pt_stub_syscall_at==-1)note("getpid stub: unreadable, used +0xa");
     else if(pt_stub_syscall_at==-3)note("getpid stub: no syscall found");
     else note("getpid stub: syscall at +0x%x",pt_stub_syscall_at);

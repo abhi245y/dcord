@@ -13,6 +13,22 @@ using MprotectCall=int(*)(void*,std::size_t,int);
 // Same rule as mprotect: plain mmap/munmap do not resolve inside SceShellUI.
 using MmapCall=void*(*)(void*,std::size_t,int,int,int,std::int64_t);
 using MunmapCall=int(*)(void*,std::size_t);
+constexpr std::size_t trampoline_slot=64,gateway_offset=32;
+constexpr int prot_rwx=PROT_READ|PROT_WRITE|PROT_EXEC;
+// One RWX page the loader mapped into SceShellUI (Request::trampoline_pool): hooks take slots
+// from it, because an in-process mprotect(RX) of our own mapping can fail on 14.xx.
+// ponytail: slots are never reused; the page holds 256 and the worker prepares at most three.
+struct TrampolinePool {
+    std::uintptr_t next=0,end=0;
+    TrampolinePool()=default;
+    TrampolinePool(std::uint64_t base,std::uint64_t size){
+        if(!base||size<trampoline_slot||(base&(trampoline_slot-1)))return;
+        next=std::uintptr_t(base);end=next+std::uintptr_t(size);}
+    bool provided()const{return end!=0;}
+    void* take(){
+        if(end-next<trampoline_slot)return nullptr;
+        void* slot=reinterpret_cast<void*>(next);next+=trampoline_slot;return slot;}
+};
 struct Hook {
     void* target=nullptr;
     void* trampoline=nullptr;
@@ -24,6 +40,11 @@ struct Hook {
     bool restore_pending=false;
     bool installed=false;
     bool was_installed=false; // sticky: distinguishes "prepared" from "really patched"
+    bool pooled=false; // the trampoline is a pool slot: never unmap it
+    std::size_t chained=0; // length of another overlay's detour found at target, 0 if none
+    // Another overlay hooked target after us, so its bytes stay. Its trampoline may still call
+    // our replacement, which must only forward to the (still mapped) trampoline from now on.
+    bool passthrough=false;
 };
 inline bool replace16(void* at,const std::uint8_t expected[16],const std::uint8_t desired[16]){
     if(reinterpret_cast<std::uintptr_t>(at)&15)return false;
@@ -41,6 +62,12 @@ inline void preserving_jump(std::uint8_t* out,const void* to){
     out[0]=0xff;out[1]=0x25;std::memset(out+2,0,4);
     auto address=reinterpret_cast<std::uintptr_t>(to);std::memcpy(out+6,&address,8);
 }
+// Five-byte jump; false when to is out of rel32 range.
+inline bool near_jump(std::uint8_t* out,const void* from,const void* to){
+    const auto delta=std::int64_t(reinterpret_cast<std::uintptr_t>(to))-std::int64_t(reinterpret_cast<std::uintptr_t>(from))-5;
+    const auto relative=std::int32_t(delta);if(relative!=delta)return false;
+    out[0]=0xe9;std::memcpy(out+1,&relative,4);return true;
+}
 inline std::size_t native_patch_length(const std::uint8_t* code){
     if(!code)return 0;std::size_t length=0;
     while(length<12){
@@ -50,7 +77,7 @@ inline std::size_t native_patch_length(const std::uint8_t* code){
     return length<=16?length:0;
 }
 inline bool code_protection(int prot){
-    return prot==(PROT_READ|PROT_EXEC)||prot==PROT_EXEC||prot==(PROT_READ|PROT_WRITE|PROT_EXEC);}
+    return prot==(PROT_READ|PROT_EXEC)||prot==PROT_EXEC||prot==prot_rwx;}
 inline bool page_bounds(void* target,std::size_t page,ProtectionQuery query,void** page_out,
                         void** lo_out,void** hi_out,int* prot_out){
     if(!target||!query||page<16||(page&(page-1))||(reinterpret_cast<std::uintptr_t>(target)&15))return false;
@@ -66,9 +93,19 @@ inline bool restore_hook_protection(Hook& h){
     if(h.mprotect(h.page,h.page_size,h.original_prot))return false;
     h.restore_pending=false;return true;
 }
+// A page that is already RWX is left as it is: no mprotect now and none to undo.
+inline bool make_writable(Hook& h,void* page,int prot){
+    if(prot==prot_rwx)return true;
+    if(h.mprotect(page,h.page_size,prot_rwx))return false;
+    h.restore_pending=true;return true;
+}
+// With a pool the trampoline needs no mmap/mprotect/munmap; without one the hook maps its own.
 inline bool prepare_hook(Hook& h,void* target,void* replacement,ProtectionQuery query,MprotectCall mprotect,
-                         MmapCall do_mmap,MunmapCall do_munmap,void(*step)(const char*)=nullptr){
-    if(h.target||h.restore_pending||!replacement||!mprotect||!do_mmap||!do_munmap)return false;long size=sysconf(_SC_PAGESIZE);if(size<=0)return false;
+                         MmapCall do_mmap,MunmapCall do_munmap,void(*step)(const char*)=nullptr,
+                         TrampolinePool* pool=nullptr){
+    const bool pooled=pool&&pool->provided();
+    if(h.target||h.restore_pending||!replacement||!mprotect||(!pooled&&(!do_mmap||!do_munmap)))return false;
+    long size=sysconf(_SC_PAGESIZE);if(size<=0)return false;
     void* page=nullptr,*lo=nullptr,*hi=nullptr;int prot=0;
     if(!page_bounds(target,std::size_t(size),query,&page,&lo,&hi,&prot))return false;
     h.page=page;h.page_size=std::size_t(size);h.mprotect=mprotect;h.original_prot=prot;
@@ -81,41 +118,61 @@ inline bool prepare_hook(Hook& h,void* target,void* replacement,ProtectionQuery 
     if(step)step("restore begin");
     if(!restore_hook_protection(h))return false;
     if(step)step("decode begin");
-    auto length=native_patch_length(h.before);if(length<12||length>16||length+14>std::size_t(size))return false;
+    // Another overlay's detour already at target: the trampoline goes straight to its destination.
+    std::uintptr_t next=0;
+    const auto detour=home_bridge::decode_detour(h.before,reinterpret_cast<std::uintptr_t>(target),&next);
+    if(detour&&(next==reinterpret_cast<std::uintptr_t>(target)||next==reinterpret_cast<std::uintptr_t>(replacement)))return false;
+    const auto length=detour?std::size_t(0):native_patch_length(h.before);
+    if(!detour&&(length<12||length>16||length+14>std::size_t(size)))return false;
     if(step)step("decode done");
-    void* trampoline=do_mmap(nullptr,std::size_t(size),PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    // A 5-byte detour needs our slot within rel32 range: ask for a mapping near the target.
+    void* trampoline=pooled?pool->take():
+        do_mmap(detour==5?page:nullptr,std::size_t(size),PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     if(!trampoline||trampoline==reinterpret_cast<void*>(-1))return false;
-    if(step)step("mmap done");
-    std::memcpy(trampoline,h.before,length);preserving_jump(static_cast<std::uint8_t*>(trampoline)+length,static_cast<std::uint8_t*>(target)+length);
-    if(step)step("trampoline protect begin");
-    if(mprotect(trampoline,std::size_t(size),PROT_READ|PROT_EXEC)){do_munmap(trampoline,std::size_t(size));return false;}
-    std::memcpy(h.after,h.before,16);absolute_jump(h.after,replacement);for(std::size_t i=12;i<length;i++)h.after[i]=0x90;
-    h.target=target;h.trampoline=trampoline;h.page=page;h.page_size=std::size_t(size);
-    h.mprotect=mprotect;h.original_prot=prot;return true;
+    if(step)step(pooled?"pool slot taken":"mmap done");
+    auto* code=static_cast<std::uint8_t*>(trampoline);
+    std::memcpy(code,h.before,length);
+    preserving_jump(code+length,detour?reinterpret_cast<void*>(next):static_cast<std::uint8_t*>(target)+length);
+    std::memcpy(h.after,h.before,16);bool ok=true;
+    if(detour==5){
+        // The other overlay's trampoline may return to target+5 or later: change only the five
+        // bytes it owns, through a gateway in our slot. Out of range is refused.
+        preserving_jump(code+gateway_offset,replacement);
+        ok=near_jump(h.after,target,code+gateway_offset);
+    }else{
+        // For a 12/14-byte detour bytes 12..15 stay: its trampoline may return there.
+        absolute_jump(h.after,replacement);for(std::size_t i=12;i<length;i++)h.after[i]=0x90;
+    }
+    if(ok&&!pooled){
+        if(step)step("trampoline protect begin");
+        ok=!mprotect(trampoline,std::size_t(size),PROT_READ|PROT_EXEC);
+    }
+    if(!ok){if(!pooled)do_munmap(trampoline,std::size_t(size));return false;}
+    h.pooled=pooled;h.chained=detour;h.target=target;h.trampoline=trampoline;return true;
 }
 inline bool install_hook(Hook& h,ProtectionQuery query){
     if(!h.trampoline||h.installed||!h.mprotect||!restore_hook_protection(h))return false;
     void* page=nullptr,*lo=nullptr,*hi=nullptr;int prot=0;
     if(!page_bounds(h.target,h.page_size,query,&page,&lo,&hi,&prot))return false;
-    if(prot!=(PROT_READ|PROT_WRITE|PROT_EXEC)&&h.mprotect(page,h.page_size,PROT_READ|PROT_WRITE|PROT_EXEC))return false;
-    h.restore_pending=true;
+    if(!make_writable(h,page,prot))return false;
     h.installed=replace16(h.target,h.before,h.after);
     // A protection restoration failure is visible to the caller even if CAS worked.
     bool protected_ok=restore_hook_protection(h);
-    if(h.installed)h.was_installed=true;
+    if(h.installed){h.was_installed=true;h.passthrough=false;}
     return h.installed&&protected_ok;
 }
+// The caller first clears the flag its replacement checks: if another overlay stacked on top,
+// the replacement stays reachable and may only forward to the trampoline.
 inline bool remove_hook(Hook& h,ProtectionQuery query){
     if(!h.installed)return restore_hook_protection(h);
     void* page=nullptr,*lo=nullptr,*hi=nullptr;int prot=0;
     // Permit our page left RWX by a failed restore, but never change foreign code.
     if(!page_bounds(h.target,h.page_size,query,&page,&lo,&hi,&prot))return false;
-    if(prot!=(PROT_READ|PROT_WRITE|PROT_EXEC)&&h.mprotect(page,h.page_size,PROT_READ|PROT_WRITE|PROT_EXEC))return false;
-    h.restore_pending=true;
-    bool removed=replace16(h.target,h.after,h.before);
-    bool protected_ok=restore_hook_protection(h);
-    if(removed)h.installed=false;
-    return removed&&protected_ok;
+    if(!make_writable(h,page,prot))return false;
+    // A mismatch means the bytes are no longer ours: leave them, and stay as a pass-through.
+    h.passthrough=!replace16(h.target,h.after,h.before);
+    h.installed=false;
+    return restore_hook_protection(h);
 }
 // Only safe when target bytes were never patched: never unmap a trampoline
 // that a concurrent CPU could still be entering.
@@ -124,7 +181,7 @@ inline void discard_uninstalled_hook(Hook& h,MunmapCall do_munmap){
     void* tramp=h.trampoline;
     h.trampoline=nullptr;
     h.target=nullptr;
-    if(do_munmap&&h.page_size)do_munmap(tramp,h.page_size);
+    if(!h.pooled&&do_munmap&&h.page_size)do_munmap(tramp,h.page_size);
 }
 // Keep a published trampoline mapped after removal: a CPU can already be
 // entering the hook before its in-flight counter becomes visible.

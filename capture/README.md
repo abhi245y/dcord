@@ -56,9 +56,10 @@ are unchanged.
 
 ## Record layouts
 
-The built-in shifts are -32 below 10.00, -24 on 10.x, +8 on 13.40–13.99, and zero
-otherwise. Negative shifts omit inner headers and use QP fields in place of rate
-fields. `/data/dcord/capture-layout` stores a firmware-specific successful shift;
+The built-in shifts are -176 on 4.x, -32 on other firmware below 10.00,
+-24 on 10.x, zero on 11.00–13.39, and +8 from 13.40 onward. The 9.x and 10.x
+layouts omit inner headers and use QP fields in place of rate fields.
+`/data/dcord/capture-layout` stores a firmware-specific successful shift;
 only regular files of exactly the expected size with a valid shift are accepted.
 
 OpenVideo errors `0x81950001`, `0x80c70010`, or Start error `0x80c78000` can begin

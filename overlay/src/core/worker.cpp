@@ -38,6 +38,7 @@ std::atomic<std::uint64_t> options_hold_ms{600}; // the app's setting (Builder::
 constexpr unsigned create_attempt_limit=3,create_delay_ticks=30,text_period_ticks=12;
 Request request;
 Hook update_hook_store,pad_hook_store,share_hook_store;
+TrampolinePool trampolines; // from the request; empty means each hook maps its own page
 void* domain=nullptr;
 void* resolved_update_entry=nullptr;
 Method* find_scene=nullptr;
@@ -1220,17 +1221,17 @@ void hook_failure(const Hook& hook,void* entry){
 bool prepare_update_hook(void* entry){
     auto query=fn<ProtectionQuery>(QueryProtection);
     note("HOOKSTEP prepare begin");
-    if(!prepare_hook(update_hook_store,entry,reinterpret_cast<void*>(&update_hook),query,fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),hook_step)){
+    if(!prepare_hook(update_hook_store,entry,reinterpret_cast<void*>(&update_hook),query,fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),hook_step,&trampolines)){
         hook_failure(update_hook_store,entry);
         note("REFUSED Update alignment, permissions or relocatable prologue");return false;}
     auto length=native_patch_length(update_hook_store.before);
-    note("HOOKSTEP prepared len=%zu bytes=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x tramp=%p",
+    note("HOOKSTEP prepared len=%zu bytes=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x tramp=%p chained=%zu",
         (std::size_t)length,
         update_hook_store.before[0],update_hook_store.before[1],update_hook_store.before[2],update_hook_store.before[3],
         update_hook_store.before[4],update_hook_store.before[5],update_hook_store.before[6],update_hook_store.before[7],
         update_hook_store.before[8],update_hook_store.before[9],update_hook_store.before[10],update_hook_store.before[11],
         update_hook_store.before[12],update_hook_store.before[13],update_hook_store.before[14],update_hook_store.before[15],
-        update_hook_store.trampoline);
+        update_hook_store.trampoline,update_hook_store.chained);
     original.store(reinterpret_cast<Update>(update_hook_store.trampoline),std::memory_order_release);
     note("HOOKSTEP install begin");
     if(!install_hook(update_hook_store,query)){cleanup_uninstalled_hooks();note("REFUSED hook installation/protection restore");return false;}
@@ -1246,7 +1247,7 @@ bool install_pad_hook(){
     if(!pad_entry||now_ms()>=request.deadline_ms)return false;
     auto query=fn<ProtectionQuery>(QueryProtection);
     if(!prepare_hook(pad_hook_store,pad_entry,reinterpret_cast<void*>(&pad_hook),query,
-                     fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap))){
+                     fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),nullptr,&trampolines)){
         hook_failure(pad_hook_store,pad_entry);
         note("REFUSED pad hook preparation");return false;}
     pad_original.store(reinterpret_cast<PadCall>(pad_hook_store.trampoline),std::memory_order_release);
@@ -1265,8 +1266,8 @@ bool resolve_input_methods(){
     note("RESOLVED GamePad.GetData=%p EventManager.OnShareButton=%p",pad_entry,share_entry);
     if(!pad_entry||!share_entry||now_ms()>=request.deadline_ms)return false;
     auto query=fn<ProtectionQuery>(QueryProtection);
-    if(!prepare_hook(pad_hook_store,pad_entry,reinterpret_cast<void*>(&pad_hook),query,fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),hook_step)||
-       !prepare_hook(share_hook_store,share_entry,reinterpret_cast<void*>(&share_hook),query,fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),hook_step)){
+    if(!prepare_hook(pad_hook_store,pad_entry,reinterpret_cast<void*>(&pad_hook),query,fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),hook_step,&trampolines)||
+       !prepare_hook(share_hook_store,share_entry,reinterpret_cast<void*>(&share_hook),query,fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),hook_step,&trampolines)){
         hook_failure(pad_hook_store,pad_entry);hook_failure(share_hook_store,share_entry);
         cleanup_uninstalled_hooks();
         note("REFUSED input hook preparation");return false;}
@@ -1360,6 +1361,7 @@ void drain_callbacks(){
 }
 State run(){
     if(request.mode==Mode::AudioProbe)return run_audio_probe();
+    trampolines=TrampolinePool(request.trampoline_pool,request.trampoline_pool_size);
     domain=fn<void*(*)()>(RootDomain)();if(!domain){note("REFUSED root domain missing");return State::Refused;}
     void* thread=fn<void*(*)(void*)>(ThreadAttach)(domain);if(!thread){note("REFUSED Mono thread attach");return State::Refused;}
     State result=State::Refused;
@@ -1441,7 +1443,8 @@ State run(){
     }
     auto query=fn<ProtectionQuery>(QueryProtection);
     // Every installed hook gets its removal attempted; a failed one must not
-    // short-circuit the rest.
+    // short-circuit the rest. drain_callbacks cleared the flags our hooks check, so one
+    // left in pass-through (another overlay hooked on top) only calls its trampoline.
     bool removed=true;
     if(share_hook_store.installed)removed&=remove_hook(share_hook_store,query);
     if(pad_hook_store.installed)removed&=remove_hook(pad_hook_store,query);
@@ -1450,6 +1453,8 @@ State run(){
     for(auto* hook:hooks)if(!restore_hook_protection(*hook)){
         note("HOOK protection restore unresolved page=%p size=%zu prot=%x",
             hook->page,hook->page_size,hook->original_prot);removed=false;}
+    for(auto* hook:hooks)if(hook->passthrough)
+        note("HOOK target=%p changed by another overlay after us; left as pass-through",hook->target);
     cleanup_uninstalled_hooks();
     if(!removed)result=State::RemoveFailed;
     // A pending callback may still use Mono and installed trampolines. The module and
@@ -1474,7 +1479,8 @@ extern "C" __attribute__((visibility("default"))) void* elf_main(void* context){
         close(lock);return nullptr;}
     if(!read_file(worker_dir,"request.bin",request)||!valid(request,getpid(),OVERLAY_BUILD,epoch,now_ms())){
         close(lock);return nullptr;}
-    note("START build=%016llx mode=%u",(unsigned long long)request.build,unsigned(request.mode));
+    note("START build=%016llx mode=%u pool=0x%llx+0x%llx",(unsigned long long)request.build,unsigned(request.mode),
+        (unsigned long long)request.trampoline_pool,(unsigned long long)request.trampoline_pool_size);
     State result=run();
     publish(result);close(lock);return nullptr;
 }

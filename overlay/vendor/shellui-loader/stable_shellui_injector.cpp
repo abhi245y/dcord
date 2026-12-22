@@ -125,7 +125,9 @@ StableInjectionResult inject_shellui_stable(
     const std::uint8_t* renderer_elf,
     std::size_t renderer_size,
     StableInjectionMode mode,
-    std::uint64_t expected_epoch) noexcept {
+    std::uint64_t expected_epoch,
+    PublishTrampolinePool publish_pool,
+    void* publish_context) noexcept {
 
     StableInjectionResult result{};
     result.thread_start_requested =
@@ -146,7 +148,7 @@ StableInjectionResult inject_shellui_stable(
         result.attached = true;
         pt_clear_regs_dirty();
 
-        intptr_t elf_base = 0, remote_stager = 0, remote_functions = 0;
+        intptr_t elf_base = 0, remote_stager = 0, remote_functions = 0, remote_pool = 0;
         std::size_t elf_size = 0, code_size = 0;
         elfldr_payload_resources payload{0, -1, -1, -1, -1, 0};
         bool bootstrap_attempted = false, bootstrap_completed = false;
@@ -184,6 +186,40 @@ StableInjectionResult inject_shellui_stable(
                     sizeof expected_epoch) != 0)
                 break;
             result.payload_args_ready = true;
+
+            // Optional: without a pool the renderer maps its own trampolines.
+            if (publish_pool) {
+                pt_call_result pool_res{0, -1};
+                const int pool_rc = pt_mmap_ex(
+                    shellui_pid,
+                    0,
+                    kTrampolinePoolSize,
+                    PROT_READ | PROT_WRITE,
+                    MAP_ANONYMOUS | MAP_PRIVATE,
+                    -1,
+                    0,
+                    &pool_res);
+                if (pool_res.completed && pool_res.value > 0)
+                    remote_pool = static_cast<intptr_t>(pool_res.value);
+                // Cancelled, or registers in doubt: stop, as for every remote call.
+                if (pool_rc != 0)
+                    break;
+                if (remote_pool > 0) {
+                    result.trampoline_pool_ready =
+                        kernel_mprotect(
+                            shellui_pid,
+                            remote_pool,
+                            kTrampolinePoolSize,
+                            PROT_READ | PROT_WRITE | PROT_EXEC) == 0 &&
+                        publish_pool(
+                            publish_context,
+                            static_cast<std::uintptr_t>(remote_pool),
+                            kTrampolinePoolSize);
+                    if (!result.trampoline_pool_ready &&
+                        pt_munmap_cleanup(shellui_pid, remote_pool, kTrampolinePoolSize) == 0)
+                        remote_pool = 0;
+                }
+            }
 
             code_size = stager_size();
             if (code_size == 0)
@@ -315,6 +351,8 @@ StableInjectionResult inject_shellui_stable(
         }
         if(stopped_safe && payload_safe) {
             elfldr_payload_release(shellui_pid, &payload);
+            if(remote_pool > 0 && !pt_regs_dirty() && pt_munmap_cleanup(shellui_pid, remote_pool, kTrampolinePoolSize))
+                std::puts("injector: trampoline pool unmap failed");
             if(elf_base > 0 && !pt_regs_dirty() && pt_munmap_cleanup(shellui_pid, elf_base, elf_size))
                 std::puts("injector: ELF unmap failed");
         } else if(!result.pthread_create_ok && (elf_base > 0 || payload.page > 0)) {

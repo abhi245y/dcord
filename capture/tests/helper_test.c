@@ -828,6 +828,8 @@ static void direct_cases(void)
     static const struct { uint32_t fw; int shift; uint8_t size[8], rate_block[8]; } known[] = {
         {0x13000000u, 0, {0xe0,2,0,0,0,0,0,0}, {0xe0,0,0,0,0,0,0,0}},
         {0x13600000u, 8, {0xe8,2,0,0,0,0,0,0}, {0xe8,0,0,0,0,0,0,0}},
+        {0x14000039u, 8, {0xe8,2,0,0,0,0,0,0}, {0xe8,0,0,0,0,0,0,0}},
+        {0x14100000u, 8, {0xe8,2,0,0,0,0,0,0}, {0xe8,0,0,0,0,0,0,0}},
         {0x10200000u, -0x18, {0xc8,2,0,0,0,0,0,0}, {0xc8,0,0,0,0,0,0,0}},
         {0x07000000u, -0x20, {0xc0,2,0,0,0,0,0,0}, {0xc0,0,0,0,0,0,0,0}},
         {0x09600000u, -0x20, {0xc0,2,0,0,0,0,0,0}, {0xc0,0,0,0,0,0,0,0}},
@@ -857,7 +859,8 @@ static void direct_cases(void)
             assert(cap_get32(record + 0xcc) == 0 && cap_get32(record + 0xd0) == 0);
         }
     }
-    assert(record_shift(0x133fffffu) == 0 && record_shift(0x13400000u) == 8 && record_shift(0x14000000u) == 0);
+    assert(record_shift(0x133fffffu) == 0 && record_shift(0x13400000u) == 8);
+    assert(record_shift(0x14000000u) == 8 && record_shift(0x14ffffffu) == 8);
     uint8_t nal[0x1a8] = {0}, annexb[512]; size_t length = 0;
     put64(nal, 0, sizeof nal); put64(nal, 0x10, sizeof real_sps); memcpy(nal + 0x18, real_sps, sizeof real_sps);
     put64(nal, 0x98, 2); memcpy(nal + 0xa0, "\x68\xee", 2);
@@ -1218,7 +1221,7 @@ static void hevc_cases(void)
         assert(get64(cfg + 0x188) == 0x10 && cfg[0x190] == 1 && cap_get32(cfg + 0x194) == 1);
         for (unsigned j = 0x220; j < 0x2a0; j++) assert(cfg[j] == 0xff);
         assert(get64(cfg + 0x2b8) == 0x10 && cap_get32(cfg + 0x2c0) == 1 && cap_get32(cfg + 0x2c4) == 0x6e);
-        const uint32_t fw[] = {0, 0x10200000, 0x12900000, 0x13400000, 0x13600000, 0x14000000};
+        const uint32_t fw[] = {0, 0x10200000, 0x12900000, 0x13400000, 0x13600000, 0x14000000, 0x14100000};
         for (unsigned j = 0; j < sizeof fw / sizeof *fw; j++) {
             firmware_sdk = fw[j];
             assert(!cap_hardware_h265(firmware_sdk));
@@ -1318,7 +1321,8 @@ static void hevc_cases(void)
         if (failure < 4) assert(!calls[OPEN_VIDEO] && !strcmp(seen.error, CAP_HEVC_ERROR));
         else assert(calls[TERMINATE] == 1);
     }
-    const uint32_t unsupported[] = {0, 0x10200009u, 0x13600000u, 0x14000000u};
+    // Without a downloaded profile, only 13.00 has a built-in HEVC record.
+    const uint32_t unsupported[] = {0, 0x10200009u, 0x13600000u, 0x14000000u, 0x14100000u};
     for (unsigned i = 0; i < sizeof unsupported / sizeof *unsupported; i++) {
         reset_fake(); scenario = OK; profile = profiles[0]; profile.h265 = 1;
         firmware_sdk = unsupported[i];

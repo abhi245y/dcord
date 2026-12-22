@@ -888,7 +888,7 @@ static void *racer_thread(void *arg)
 static void firmware_cases(void)
 {
     const uint32_t fw[] = {0x13000000u, 0x13000009u, 0x1300ffffu,
-                           0x10200000u, 0x13600000u, 0x14000000u, 0};
+                           0x10200000u, 0x13600000u, 0x14000000u, 0x14100000u, 0};
     unsigned before = launches;
     for (unsigned i = 0; i < sizeof fw / sizeof *fw; i++) {
         core_kernel = fw[i]; core_sdk = 0;
