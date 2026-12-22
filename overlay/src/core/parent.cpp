@@ -168,9 +168,10 @@ static int run(){
     if(!write_file(parent_dir,"request.bin",r)){note("request write failed");return 1;}
     Attempt a;a.pid=r.pid;a.epoch=r.epoch;a.token=r.token;
     if(!probe&&!write_file(parent_dir,"attempt.bin",a))return 1;
+    const bool needs_pool = !probe && r.mode != Mode::Resolve;
     auto result=common_fps::ps5::inject_shellui_stable(r.pid,overlay_worker_blob,overlay_worker_blob_size,
         common_fps::ps5::StableInjectionMode::StartRendererThread,r.epoch,
-        probe?nullptr:publish_pool,&r);
+        needs_pool?publish_pool:nullptr,&r);
     turn.release();
     note("LOADER target=%d epoch=%llu mapped=%u thread=%u detached=%u restored=%u stopped=%u auth_restored=%u unresolved=%u pool=%u first=%s",r.pid,
         (unsigned long long)r.epoch,result.elf_loaded,result.pthread_create_ok,result.detached,

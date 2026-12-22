@@ -241,9 +241,12 @@ void playing_now(char title[16], char *name, size_t cap)
     if (!title[0])
         return;
     if (strcmp(title, last_title) != 0) {
-        snprintf(last_title, sizeof last_title, "%s", title);
-        if (game_name(title, last_name, sizeof last_name) != 0)
+        if (game_name(title, last_name, sizeof last_name) == 0) {
+            snprintf(last_title, sizeof last_title, "%s", title);
+        } else {
+            last_title[0] = 0;
             last_name[0] = 0; // no "Playing PPSA01325"
+        }
     }
     snprintf(name, cap, "%s", last_name);
 #else
