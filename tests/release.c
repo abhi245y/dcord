@@ -627,6 +627,7 @@ static void overlay_build_id_regeneration(const char *directory, const char *cwd
         {"loader.o", 60},
         {"injector.o", 60},
         {"remote-call.o", 60},
+        {"kernel-1423-shim.o", 60},
         {"parent-service.o", 60},
         {"dcord-overlay-service.elf", 120},
     };
