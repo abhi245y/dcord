@@ -150,6 +150,79 @@ int main()
         exchange(body, 200, [&] { client.poll_state(); });
     };
     {
+        discord::Client setup(ntohs(address.sin_port));
+        discord::Request r;
+        r.kind = discord::Request::Kind::remoteplay_activate;
+        setup.submit(r);
+        setup.submit(r);
+        assert(setup.queue_.size() == 1 && setup.snapshot_.activation == discord::Activation::running);
+        setup.queue_.clear();
+        std::string request;
+        std::thread server([&] { serve_one("{}", 202, &request); });
+        setup.handle(r);
+        server.join();
+        assert(request.find("POST /api/remoteplay/activate ") == 0);
+        assert(setup.snapshot_.activation == discord::Activation::idle);
+        assert(setup.snapshot_.voice.rp_dummy.restart_needed && setup.snapshot_.voice.rp_dummy.activated);
+        exchange(R"({"state":"idle","broadcast":{"dummy":{"exists":true,"activated":false,"restart_needed":true,"remote_play":"off","in_front":true}}})",
+                 200, [&] { setup.poll_voice(); });
+        const auto &d = setup.snapshot_.voice.rp_dummy;
+        assert(d.loaded && d.in_front && d.activated && d.restart_needed && d.remote_play == "off");
+        // An older core has no such field: its pairing still counts. Empty means unreadable.
+        exchange(R"({"state":"idle","broadcast":{"dummy":{"exists":true,"activated":true}}})", 200,
+                 [&] { setup.poll_voice(); });
+        assert(d.remote_play == "on");
+        exchange(R"({"state":"idle","broadcast":{"dummy":{"exists":true,"activated":true,"remote_play":""}}})", 200,
+                 [&] { setup.poll_voice(); });
+        assert(d.remote_play.empty());
+        assert(setup.snapshot_.activation == discord::Activation::idle);
+        exchange("Activation failed. The previous settings were restored.", 409, [&] { setup.handle(r); });
+        assert(setup.snapshot_.activation == discord::Activation::failed);
+        exchange("Leave the call before activating the user.", 409, [&] { setup.handle(r); });
+        assert(setup.snapshot_.activation == discord::Activation::error);
+        exchange("Activation failed and the previous settings couldn't be restored. Don't continue the setup.",
+                 409, [&] { setup.handle(r); });
+        assert(setup.snapshot_.activation == discord::Activation::restore_failed);
+    }
+    {
+        discord::Client setup(ntohs(address.sin_port));
+        discord::Request r;
+        r.kind = discord::Request::Kind::remoteplay_enable;
+        auto &d = setup.snapshot_.voice.rp_dummy;
+        d.loaded = d.exists = true;
+        d.remote_play = "off";
+        setup.handle(r);
+        d.activated = d.restart_needed = true;
+        setup.handle(r);
+        d.restart_needed = false;
+        d.remote_play.clear();
+        setup.handle(r);
+        no_connection();
+
+        d.remote_play = "off";
+        setup.submit(r);
+        setup.submit(r);
+        assert(setup.queue_.size() == 1 && setup.snapshot_.remoteplay_enabling);
+        setup.queue_.clear();
+        exchange("Unavailable", 409, [&] { setup.handle(r); });
+        assert(!setup.snapshot_.remoteplay_enabling && d.remote_play == "off");
+        for (const char *value : {"off", "on"})
+        {
+            std::string post, poll;
+            std::thread server([&] {
+                serve_one("{}", 202, &post);
+                serve_one(std::string(R"({"state":"idle","broadcast":{"dummy":{"exists":true,"activated":true,"remote_play":")") +
+                          value + R"("}}})", 200, &poll);
+            });
+            setup.handle(r);
+            server.join();
+            assert(post.starts_with("POST /api/remoteplay/enable ") && poll.starts_with("GET /api/voice "));
+            assert(!setup.snapshot_.remoteplay_enabling && d.remote_play == value);
+        }
+        setup.handle(r);
+        no_connection();
+    }
+    {
         discord::Client health(ntohs(address.sin_port));
         static std::int64_t health_now = 100;
         health.steady_clock_ = []() -> std::int64_t { return health_now; };

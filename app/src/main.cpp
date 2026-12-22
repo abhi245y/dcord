@@ -704,10 +704,10 @@ int main()
         if (frames % 20 == 0)
         {
             poll_request();
-            if (quit_requested || client.quit_wanted() || collect_wait > kCollectSeconds)
+            if (shell.close_requested() || quit_requested || client.quit_wanted() || collect_wait > kCollectSeconds)
             {
                 sys::log("[HUI] closing: %s",
-                         quit_requested || client.quit_wanted() ? "quit requested" : "tour evidence window over");
+                         shell.close_requested() || quit_requested || client.quit_wanted() ? "quit requested" : "tour evidence window over");
                 voice_audio.stop();
                 pad.close();
                 sys::quit();

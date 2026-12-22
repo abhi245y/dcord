@@ -75,6 +75,39 @@ typedef struct {
     cap_layout_u8 u8_writes[CAP_LAYOUT_MAX_U8];
 } cap_layout_profile;
 
+// Built-in candidates tried by the helper. The cached winner only reorders them.
+// Bump the relevant revision for changes inside helper.c's private record builders.
+#define CAP_AVC_REVISION 1
+#define CAP_HEVC_REVISION 1
+#define CAP_SHIFT_FW_0403 (-0xb0)
+#define CAP_AVC_SHIFTS {0, 8, -0x18, -0x20, 0x10, -8, -0x10, 0x18, 0x20, -0x28, -0x30, -0x38, -0x40, CAP_SHIFT_FW_0403}
+
+static inline int cap_layout_shift(uint32_t fw)
+{
+    if (fw >= 0x04000000u && fw < 0x05000000u) return CAP_SHIFT_FW_0403;
+    if (fw < 0x10000000u) return -0x20;
+    if (fw < 0x11000000u) return -0x18;
+    return fw >= 0x13400000u && fw < 0x14000000u ? 8 : 0;
+}
+
+static inline int cap_layout_measured(uint32_t fw)
+{
+    fw &= 0xffff0000u;
+    return fw == 0x13000000u || fw == 0x10200000u || fw == 0x04030000u;
+}
+
+static inline const cap_layout_profile *cap_layout_find(const cap_layout_profile *profiles,
+                                                       uint32_t count, uint32_t fw, int h265)
+{
+    if (!fw) return NULL;
+    uint32_t want = h265 ? CAP_LAYOUT_HEVC : 0u;
+    for (uint32_t i = 0; i < count; i++)
+        if ((profiles[i].flags & CAP_LAYOUT_HEVC) == want &&
+            fw >= profiles[i].fw_min && fw <= profiles[i].fw_max)
+            return &profiles[i];
+    return NULL;
+}
+
 static inline void cap_le_put16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)v;

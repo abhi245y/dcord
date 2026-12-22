@@ -264,11 +264,11 @@ int main()
                 assert(Relay::pairing(room) && requests.empty());
             }
             press(hui::Action::back);
-            assert(!Relay::pairing(room) && requests.empty() && !room.take_settings());
+            assert(!Relay::pairing(room) && requests.empty() && !room.take_setup());
             press(hui::Action::confirm);
             press(hui::Action::confirm);
-            assert(!Relay::pairing(room) && requests.empty() && room.take_settings());
-            assert(!room.take_settings());
+            assert(!Relay::pairing(room) && requests.empty() && room.take_setup());
+            assert(!room.take_setup());
             press(hui::Action::confirm);
             press(hui::Action::north);
             assert(!Relay::pairing(room) && requests.size() == 1);
@@ -283,6 +283,7 @@ int main()
                 else if (!strcmp(why, "ready"))
                 {
                     s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+                    s.voice.rp_dummy.remote_play = "on";
                     s.voice.rp_use = "00000200";
                 }
                 else s.voice.broadcast = why; // started from the overlay
@@ -314,6 +315,7 @@ int main()
         s.prefs.golive_method = 1;
         s.voice.backend = "remote_play";
         s.voice.rp_dummy = {true, true, true, true, false, "00000200"};
+        s.voice.rp_dummy.remote_play = "on";
         s.voice.rp_use = "00000200";
         s.voice.replug = "replug";
         share(); press(hui::Action::confirm);

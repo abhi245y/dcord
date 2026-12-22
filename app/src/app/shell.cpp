@@ -158,6 +158,7 @@ void Shell::update(const InputFrame &input, float dt)
         forwarded = InputFrame{};
         forwarded.connected = input.connected;
     }
+    const bool restart = settings_.golive_restart;
     concepts_[current_]->update(forwarded, dt, feedback_);
 
     if (context_.settings_changed)
@@ -165,6 +166,11 @@ void Shell::update(const InputFrame &input, float dt)
         context_.settings_changed = false;
         settings_changed_ = true;
         save_delay_ = 0.75f; // sliders change every frame: save once they rest
+    }
+    if (restart != settings_.golive_restart)
+    {
+        save_delay_ = 0; // the user may restart or close the app immediately
+        save_settings();
     }
     if (save_delay_ > 0.0f)
     {

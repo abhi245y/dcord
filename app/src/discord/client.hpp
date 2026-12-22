@@ -128,6 +128,7 @@ class Client
     void fetch_images();
     void run_images();
     void run_events();
+    void replace_snapshot(Snapshot &&next); // retain console work across account changes (lock held)
     void publish(); // marks the snapshot changed (lock held by caller)
     std::int64_t monotonic_ms() const;
     const std::string &expected_version() const;

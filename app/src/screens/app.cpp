@@ -19,6 +19,7 @@
 #include "screens/server.hpp"
 #include "screens/signin.hpp"
 #include "screens/system_check.hpp"
+#include "screens/golive_setup.hpp"
 #include "screens/style.hpp"
 #include "screens/settings.hpp"
 #include "screens/update.hpp"
@@ -307,7 +308,7 @@ class DiscordApp final : public app::Concept
   public:
     explicit DiscordApp(app::Context &context)
         : context_(context), ink_{context.fonts, context.art}, home_(ink_), server_(ink_), chat_(ink_), voice_(ink_),
-          settings_(ink_), update_(ink_), system_check_(ink_)
+          settings_(ink_), update_(ink_), system_check_(ink_), setup_(ink_)
     {
     }
 
@@ -356,6 +357,7 @@ class DiscordApp final : public app::Concept
             quitting_ = overlay_prompt_ = reached_ready_ = false; // a new account must reach ready itself
             fade_.snap(0.0f);
         }
+        if (update_setup(input, feedback)) return;
         if (context_.snapshot.connection == discord::Connection::ready && context_.snapshot.session_unsaved &&
             !save_warning_shown_)
         {
@@ -632,6 +634,8 @@ class DiscordApp final : public app::Concept
             context_.settings_changed |= changed;
             if (settings_.take_update_dialog())
                 update_.open();
+            if (settings_.take_setup())
+                open_setup();
             if (settings_.take_system_check())
             {
                 system_from_ = Route::settings;
@@ -741,8 +745,8 @@ class DiscordApp final : public app::Concept
                     fade_.snap(0.0f);
                 }
             }
-            else if (voice_.take_settings()) // Remote Play needs pairing first
-                open_settings(feedback);
+            else if (voice_.take_setup())
+                open_setup();
         }
         else
         {
@@ -835,10 +839,17 @@ class DiscordApp final : public app::Concept
             draw_toasts(frame);
             return;
         }
+        if (setup_open_)
+        {
+            setup_.draw(context_.snapshot, frame.scene);
+            if (setup_reconnecting())
+                draw_reconnecting(frame.scene, ink_, context_.snapshot, time_, 0, true);
+            return;
+        }
         frame.scene.push_opacity(std::clamp(fade_.value, 0.0f, 1.0f));
         const bool reconnecting = context_.snapshot.connection == discord::Connection::reconnecting;
         if (route_ == Route::system_check)
-            system_check_.draw(system_health(), frame.scene, manual_system_);
+            system_check_.draw(system_health(), frame.scene, manual_system_, setup_offered());
         else if (context_.snapshot.connection == discord::Connection::signing_in)
             draw_sign_in(frame.scene, ink_, context_.snapshot, time_);
         else if (context_.snapshot.connection != discord::Connection::ready && !reconnecting)
@@ -908,6 +919,10 @@ class DiscordApp final : public app::Concept
     SettingsScreen settings_;
     UpdateDialog update_;
     SystemCheck system_check_;
+    GoLiveSetup setup_;
+    bool setup_open_ = false; // overlay keeps the caller's route and focus, including on resume
+    bool restart_seen_ = false;
+    bool setup_interrupted_ = false;
     bool health_acknowledged_ = false; // once per app run, including account switches
     bool health_required_ = false;
     bool manual_system_ = false;
@@ -968,18 +983,81 @@ class DiscordApp final : public app::Concept
     std::vector<Banner> banners_;   // newest first
     std::uint64_t notice_seen_ = 0; // notices only come from live messages, so any new one is news
 
+    bool setup_reconnecting() const
+    {
+        const auto &s = context_.snapshot;
+        return !s.core_error.empty() || s.connection == discord::Connection::reconnecting;
+    }
+
+    void open_setup()
+    {
+        setup_open_ = true;
+        setup_interrupted_ = false;
+        setup_.enter(context_.snapshot, restart_seen_);
+        if (setup_.waiting_restart()) context_.settings.golive_restart = true;
+    }
+
+    bool update_setup(const hui::InputFrame &input, app::Feedback &feedback)
+    {
+        const auto &s = context_.snapshot;
+        if (s.reinstall_needed) return false;
+        const auto &d = s.voice.rp_dummy;
+        bool resume = false;
+        // Kept until the user shows as activated: the first lookups after a restart can fail.
+        if (d.loaded && d.exists && d.activated && !d.restart_needed && context_.settings.golive_restart)
+        {
+            context_.settings.golive_restart = false;
+            restart_seen_ = true;
+            resume = !discord::golive_remote_play_ready(s);
+        }
+        if (!setup_open_)
+        {
+            if (!d.in_front && !resume) return false;
+            open_setup();
+            return true; // no input from the preceding screen
+        }
+        if (context_.close_requested) return true;
+        if (setup_reconnecting())
+        {
+            setup_interrupted_ = true;
+            if (input.is_pressed(Action::back))
+            {
+                if (d.in_front) context_.close_requested = true;
+                else setup_open_ = false;
+            }
+            else if (input.is_pressed(Action::confirm))
+            {
+                discord::Request request;
+                request.kind = discord::Request::Kind::reconnect;
+                submit(request);
+            }
+            return true;
+        }
+        std::vector<discord::Request> requests;
+        const hui::InputFrame idle{};
+        const auto action = setup_.update(s, setup_interrupted_ ? idle : input, feedback, requests);
+        setup_interrupted_ = false;
+        for (const auto &request : requests) submit(request);
+        if (setup_.waiting_restart()) context_.settings.golive_restart = true;
+        if (action == GoLiveSetup::Action::close) context_.close_requested = true;
+        if (action == GoLiveSetup::Action::back) setup_open_ = false;
+        return true;
+    }
+
     bool forced_system() const { return route_ == Route::system_check && !manual_system_; }
 
     void update_system_check(const discord::Health &health, const hui::InputFrame &input,
                              float dt, app::Feedback &feedback)
     {
-        const auto action = system_check_.update(health, input, dt, feedback);
+        const auto action = system_check_.update(health, input, dt, feedback, setup_offered());
         if (action == SystemCheck::Action::recheck)
         {
             discord::Request request;
             request.kind = discord::Request::Kind::recheck_health;
             submit(request);
         }
+        else if (action == SystemCheck::Action::setup)
+            open_setup(); // over this screen; Back returns here
         else if (action == SystemCheck::Action::proceed)
         {
             if (!manual_system_)
@@ -1025,6 +1103,13 @@ class DiscordApp final : public app::Concept
         if (!valid(settings_from_))
             settings_from_ = Route::home;
         return valid(system_from_) ? system_from_ : Route::home;
+    }
+
+    bool setup_offered() const
+    {
+        const auto &s = context_.snapshot;
+        return !discord::golive_health(s).empty() && discord::golive_remote_play_offered(s) &&
+               !discord::golive_remote_play_ready(s);
     }
 
     discord::Health system_health() const

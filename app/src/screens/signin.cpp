@@ -132,7 +132,7 @@ void draw_waiting(DrawList &list, const Ink &ink, const discord::Snapshot &s, fl
                   gfx::Align::center);
 }
 
-void draw_reconnecting(DrawList &list, const Ink &ink, const discord::Snapshot &s, float time, int focus)
+void draw_reconnecting(DrawList &list, const Ink &ink, const discord::Snapshot &s, float time, int focus, bool setup)
 {
     list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.74f));
     list.rounded_rect({0, 1000, 1920, 80}, 0.0f, Color::rgb(0x0f1015)); // the screen's own hints do nothing now
@@ -155,9 +155,10 @@ void draw_reconnecting(DrawList &list, const Ink &ink, const discord::Snapshot &
                  card.y + 326.0f, 23.0f, kDim, gfx::Align::center);
     // The focused button is the coral one (coral marks focus only).
     const char *labels[] = {"Retry now", "Settings"};
-    for (int i = 0; i < 2; ++i)
+    // Setup may belong to the managed user, who cannot open account settings.
+    for (int i = 0; i < (setup ? 1 : 2); ++i)
     {
-        const Rect b{card.cx() - 290.0f + i * 300.0f, card.y + 370.0f, 280.0f, 66.0f};
+        const Rect b{card.cx() - (setup ? 140.0f : 290.0f) + i * 300.0f, card.y + 370.0f, 280.0f, 66.0f};
         const bool on = i == focus;
         list.rounded_rect(b, 33.0f, on ? kCoral : kRaisedHigh);
         ui::text(list, ink.fonts.semibold, labels[i], b.cx(), b.cy() + 9.0f, 26.0f, on ? kOnCoral : kText,
@@ -165,12 +166,13 @@ void draw_reconnecting(DrawList &list, const Ink &ink, const discord::Snapshot &
         if (on)
             focus_outline(list, b, 33.0f, 1.0f);
     }
-    const ui::Hint hints[] = {{ui::Button::cross, "Select"}};
+    const ui::Hint hints[] = {{ui::Button::cross, "Select"},
+                              {ui::Button::circle, s.voice.rp_dummy.in_front ? "Close" : "Back"}};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;
     layout.cy = kHintsBaseline;
-    ui::draw_hints(list, ink.fonts, hint_glyphs(), hints, 1, 1920.0f - kMargin, true, layout);
+    ui::draw_hints(list, ink.fonts, hint_glyphs(), hints, setup ? 2 : 1, 1920.0f - kMargin, true, layout);
 }
 
 } // namespace screens

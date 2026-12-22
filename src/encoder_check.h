@@ -16,8 +16,11 @@ typedef struct {
 void encoder_check_init(encoder_check *s, uint32_t firmware, uint64_t key);
 // Invalidate layout-dependent evidence; retain firmware-valid success and live-run jam safety.
 int encoder_check_refresh(encoder_check *s, uint64_t key);
-// Key uses core version and CRC of the complete layouts file (zero if missing).
-uint64_t encoder_check_key(const char *version, const char *layouts_path);
+// Each codec has its own built-in candidates and first matching download.
+typedef struct { uint64_t h264, h265; } encoder_keys;
+encoder_keys encoder_check_keys(uint32_t firmware, const char *layouts_path);
+// A usable Remote Play pairing settles a pending refusal unless we have seen a picture.
+int encoder_check_paired(encoder_check *s);
 // Missing/corrupt files leave fresh state. No capture calls or threads in this module.
 int encoder_check_load(encoder_check *s, const char *path);
 int encoder_check_save(const encoder_check *s, const char *path);

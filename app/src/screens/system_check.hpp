@@ -19,19 +19,21 @@ class SystemCheck
         none,
         recheck,
         proceed,
+        setup, // open the Remote Play guide
     };
 
     explicit SystemCheck(const Ink &ink) : ink_(ink)
     {
     }
     void enter();
+    // setup: Go Live needs Remote Play, so offer its guide beside Continue.
     Action update(const discord::Health &health, const hui::InputFrame &input, float dt,
-                  hui::ui::Feedback &feedback);
-    void draw(const discord::Health &health, DrawList &list, bool manual = false) const;
+                  hui::ui::Feedback &feedback, bool setup = false);
+    void draw(const discord::Health &health, DrawList &list, bool manual = false, bool setup = false) const;
 
   private:
     const Ink &ink_;
-    int focus_ = 0; // 0 Check again, 1 Continue
+    int focus_ = 0; // 0 Check again, 1 Continue, 2 Set up Remote Play
     bool could_continue_ = false;
     float scroll_ = 0.0f;
     float time_ = 0.0f;

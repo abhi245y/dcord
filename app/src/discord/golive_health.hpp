@@ -13,25 +13,21 @@ inline bool golive_remote_play_ready(const Snapshot &s)
 {
     // Not voice.backend: it names the running stream's backend, and lags a method change.
     const auto &d = s.voice.rp_dummy;
-    return d.exists && d.activated && d.paired && !d.id.empty() && s.voice.rp_use == d.id;
+    return d.exists && d.activated && !d.restart_needed && d.remote_play == "on" && d.paired &&
+           !d.id.empty() && s.voice.rp_use == d.id;
 }
 
-inline std::string golive_next_step(const Snapshot &s)
+// A first refusal offers setup. The core promotes it to failed once pairing is usable.
+inline bool golive_remote_play_offered(const Snapshot &s)
 {
-    if (!golive_remote_play_wanted(s) || golive_remote_play_ready(s)) return {};
-    const auto &d = s.voice.rp_dummy;
-    if (!d.exists) return "Create the local user dcord-live-dummy.";
-    if (!d.activated) return "Activate dcord-live-dummy, then restart the PS5.";
-    if (!d.paired) return "Pair dcord-live-dummy in Settings > Go Live.";
-    return "Select dcord-live-dummy in Settings > Go Live > Pairing.";
+    return golive_remote_play_wanted(s) || s.voice.encoder == "refused";
 }
 
 inline std::string golive_problem(const Snapshot &s)
 {
-    const auto step = golive_next_step(s);
-    if (step.empty()) return {};
-    return (s.prefs.golive_method == 1 ? "Remote Play isn't set up. "
-                                     : "Go Live can't use this PS5's encoder. ") + step;
+    if (!golive_remote_play_wanted(s) || golive_remote_play_ready(s)) return {};
+    return s.prefs.golive_method == 1 ? "Go Live needs Remote Play, which isn't set up."
+                                      : "Go Live can't use this PS5's encoder. Set up Remote Play instead.";
 }
 
 inline std::vector<HealthCheck> golive_health(const Snapshot &s)
@@ -44,8 +40,8 @@ inline std::vector<HealthCheck> golive_health(const Snapshot &s)
         if (state == "testing" || s.voice.encoder_h265 == "testing")
             return {{"golive", HealthStatus::running, "Testing the encoder. This takes a few seconds.", ""}};
         if (state == "refused")
-            return {{"golive", HealthStatus::warn, s.voice.active() ? "The encoder didn't work this time. Leave the call, then check again in 10 minutes."
-                                                       : "The encoder didn't work this time. Check again in 10 minutes.", ""}};
+            return {{"golive", HealthStatus::warn, s.voice.active() ? "The encoder didn't work. Leave the call to check again or set up Remote Play."
+                                                       : "The encoder didn't work. Check again, or set up Remote Play instead.", ""}};
         if (state == "stuck")
             return {{"golive", HealthStatus::warn, "The encoder is stuck. Restart the PS5.", ""}};
         if (state != "ok" && state != "failed")

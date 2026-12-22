@@ -2,6 +2,7 @@
 // The control API's request helpers (src/web.c, included for its statics): ids, query
 // strings, %-decoding, the image proxy's allowlist, the REST reply wrapper and the core key.
 #define health_start web_health_start
+#define bc_encoder_pairing_changed web_encoder_pairing_changed
 #define bc_encoder_check_again web_encoder_check_again
 #define bc_encoder_h265_enable web_encoder_h265_enable
 #define bc_encoder_h265_state web_encoder_h265_state
@@ -13,6 +14,11 @@
 #define ga_tv_app_ready web_ga_tv_app_ready
 #define hs_power web_hs_power
 #define remote_auth_restart web_remote_auth_restart
+#define voice_wanted web_voice_wanted
+#define bc_state web_bc_state
+#define stream_state web_stream_state
+#define rp_activate_dummy web_activate_dummy
+#define rp_enable_remote_play web_enable_remote_play
 #define rp_users web_rp_users
 #define rp_used web_rp_used
 #define rp_foreground web_rp_foreground
@@ -26,6 +32,7 @@
 #define bc_notice web_bc_notice
 #include "../src/web.c"
 #undef health_start
+#undef bc_encoder_pairing_changed
 #undef bc_encoder_check_again
 #undef bc_encoder_h265_enable
 #undef bc_encoder_h265_state
@@ -37,6 +44,11 @@
 #undef ga_tv_app_ready
 #undef hs_power
 #undef remote_auth_restart
+#undef voice_wanted
+#undef bc_state
+#undef stream_state
+#undef rp_activate_dummy
+#undef rp_enable_remote_play
 #undef rp_users
 #undef rp_used
 #undef rp_foreground
@@ -137,9 +149,34 @@ static int32_t web_rp_use_val = -1, web_rp_fg_val = -1;
 static int web_bc_needs_pairing_val, web_bc_dummy_active_val;
 static const char *web_bc_notice_val = "";
 static const char *web_rp_pair_state_val = "idle", *web_rp_pair_error_val = "";
-static int web_pair_calls, web_unpair_calls, web_use_calls;
+static int web_pair_calls, web_unpair_calls, web_use_calls, web_pairing_changes;
+void web_encoder_pairing_changed(void)
+{
+    assert(!pthread_mutex_trylock(&setup_lock));
+    pthread_mutex_unlock(&setup_lock);
+    web_pairing_changes++;
+}
 static int32_t web_last_pair_user = -1, web_last_unpair_user = -1, web_last_use_user = -1;
 static char web_last_pair_pin[32];
+static int in_call, activations, enables;
+static rp_activate_result setup_result;
+static const char *picture = "off", *streaming = "off";
+int web_voice_wanted(void) { return in_call; }
+const char *web_bc_state(void) { return picture; }
+const char *web_stream_state(void) { return streaming; }
+rp_activate_result web_activate_dummy(void)
+{
+    ++activations;
+    assert(pthread_mutex_trylock(&setup_lock) != 0); // calls and pairing wait for this
+    return setup_result;
+}
+rp_activate_result web_enable_remote_play(void)
+{
+    ++enables;
+    assert(pthread_mutex_trylock(&setup_lock) != 0);
+    assert(rp_status.writing);
+    return setup_result;
+}
 
 int web_rp_users(rp_user *out, int max)
 {
@@ -565,8 +602,45 @@ static void effective_owner_json(void)
     audio_input = (vau_route_status){0, "app", 0};
 }
 
+static int remote_reads;
+static int web_registry(long key, void *data, int size, int writing)
+{
+    assert(!writing);
+    assert(pthread_mutex_trylock(&rp_status_lock) == 0);
+    pthread_mutex_unlock(&rp_status_lock);
+    long base = key - ((key - 125829376) / 65536) * 65536;
+    if (base == 125829376) {
+        assert(size == 4);
+        *(int *)data = key == base ? 0x200 : 0;
+    } else if (base == 125829632) {
+        assert(size == 17);
+        strcpy(data, key == base ? CONSOLE_DUMMY_NAME : "");
+    } else assert(0);
+    return 0;
+}
+
+static int web_get_allowed(int32_t uid, void *out)
+{
+    assert(uid == 0x200);
+    assert(pthread_mutex_trylock(&rp_status_lock) == 0);
+    pthread_mutex_unlock(&rp_status_lock);
+    ++remote_reads;
+    *(unsigned char *)out = 1;
+    return 0;
+}
+
+static int web_set_allowed(int32_t uid, int32_t on)
+{
+    (void)uid;
+    (void)on;
+    assert(0);
+    return -1;
+}
+
 static void remoteplay_dummy_api(void)
 {
+    rp_activate_test_init(web_registry, NULL, web_get_allowed, web_set_allowed);
+    rp_status.next = 0;
     // 1. No dummy user: /api/voice reports exists/activated/paired/in_use all false.
     console_user_test_reset();
     console_user_test_name(0x100, "Player", 1);
@@ -591,6 +665,10 @@ static void remoteplay_dummy_api(void)
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "paired")));
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "in_use")));
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "active")));
+    assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "in_front")));
+    assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "restart_needed")));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dummy, "remote_play")), ""));
+    assert(remote_reads == 0);
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dummy, "id")), ""));
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "notice")), ""));
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "backend")), "wireless"));
@@ -607,6 +685,7 @@ static void remoteplay_dummy_api(void)
     console_user_poll();
     web_rp_list[1] = (rp_user){.id = 0x200, .name = CONSOLE_DUMMY_NAME, .has_account = 0, .paired = 0};
     web_rp_count = 2;
+    rp_status.next = 0; // Expire the snapshot taken before the dummy existed.
     json = voice_json();
     o = cJSON_Parse(json);
     free(json);
@@ -615,6 +694,8 @@ static void remoteplay_dummy_api(void)
     dummy = cJSON_GetObjectItemCaseSensitive(bc, "dummy");
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dummy, "exists")));
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "activated")));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dummy, "remote_play")), "on"));
+    assert(remote_reads == 1);
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "paired")));
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(dummy, "in_use")));
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dummy, "id")), "00000200"));
@@ -627,6 +708,7 @@ static void remoteplay_dummy_api(void)
     web_rp_list[1] = (rp_user){.id = 0x200, .name = CONSOLE_DUMMY_NAME, .has_account = 1, .paired = 1,
                                .console = "PS5-LivingRoom", .since = 1700000000};
     web_rp_use_val = 0x200;
+    web_rp_fg_val = 0x200;
     web_bc_needs_pairing_val = 1;
     web_bc_dummy_active_val = 1;
     web_bc_notice_val = "Press the PS button on your controller and pick your account.";
@@ -641,6 +723,8 @@ static void remoteplay_dummy_api(void)
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dummy, "paired")));
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dummy, "in_use")));
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dummy, "active")));
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dummy, "in_front")));
+    assert(remote_reads == 1);
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "use")), "00000200"));
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(bc, "backend")), "remote_play"));
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(bc, "paired")));
@@ -650,8 +734,16 @@ static void remoteplay_dummy_api(void)
                    "Press the PS button on your controller and pick your account."));
     cJSON_Delete(o);
 
+    // An unreadable switch after activation must replace the cached "on".
+    rp_activate_test_init(web_registry, NULL, NULL, web_set_allowed);
+    rp_status.next = 0;
+    dummy = cJSON_CreateObject();
+    remoteplay_status(dummy);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(dummy, "remote_play")), ""));
+    cJSON_Delete(dummy);
+
     // 4. Remote Play endpoints forward explicit dummy uid without remapping to real owner.
-    web_pair_calls = web_unpair_calls = web_use_calls = 0;
+    web_pair_calls = web_unpair_calls = web_use_calls = web_pairing_changes = 0;
     const struct {
         const char *path;
         const char *body;
@@ -664,6 +756,7 @@ static void remoteplay_dummy_api(void)
         int sv[2];
         assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
         api_remoteplay(sv[0], reqs[i].path, reqs[i].body);
+        assert(web_pairing_changes == web_use_calls); // Pair completes asynchronously.
         close(sv[0]);
         char reply[1024];
         ssize_t n = read(sv[1], reply, sizeof reply - 1);
@@ -724,6 +817,8 @@ static void remoteplay_dummy_api(void)
     assert(rmdir(rpdir) == 0);
 
     // Reset identity and web fakes so later tests see clean defaults.
+    rp_activate_test_init(NULL, NULL, NULL, NULL);
+    rp_status.next = 0;
     console_user_test_reset();
     web_rp_count = 0;
     web_rp_use_val = web_rp_fg_val = -1;
@@ -823,6 +918,48 @@ static void health_api(const char *key)
             assert(encoder_checks == checks + (allowed && post && keyed));
             assert(health_snapshots == snapshots + allowed);
         }
+    }
+}
+
+static void rp_setup_api(const char *key, int enable)
+{
+    enum { NO_KEY, NO_NATIVE, LAN, GET_ONLY, CALL, STARTING, LIVE, PAIRING, SUCCESS, ALREADY, FAILED };
+    const char *expected[] = {"403 Forbidden", "403 Forbidden", "403 Forbidden", "404 Not Found",
+                              "Leave the call", "Stop Go Live", "Stop Go Live", "Wait for pairing",
+                              "202 Accepted", enable ? "409 Conflict" : "202 Accepted", "409 Conflict"};
+    for (int i = 0; i <= FAILED; ++i) {
+        in_call = i == CALL;
+        picture = i == STARTING ? "starting" : "off";
+        streaming = i == LIVE ? "live" : "off";
+        web_rp_pair_state_val = i == PAIRING ? "pairing" : "idle";
+        setup_result = i == FAILED ? RP_ACT_NOT_READY : i == ALREADY ? RP_ACT_ALREADY : RP_ACT_OK;
+        activations = enables = 0;
+        unsigned generation = rp_status.generation;
+        rp_status.restart = 0;
+        rp_status.remote = !(enable && i == SUCCESS);
+        rp_status.next = INT64_MAX;
+        int sv[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        char request[512], response[512];
+        int n = snprintf(request, sizeof request,
+                         "%s /api/remoteplay/%s HTTP/1.0\r\nHost: localhost\r\n%s"
+                         "X-Core-Key: %s\r\nContent-Length: 0\r\n\r\n",
+                         i == GET_ONLY ? "GET" : "POST", enable ? "enable" : "activate",
+                         i == NO_NATIVE ? "" : "X-Discord-Native: 1\r\n", i == NO_KEY ? "" : key);
+        assert(write(sv[1], request, (size_t)n) == n);
+        handle(sv[0], i != LAN);
+        close(sv[0]);
+        ssize_t got = read(sv[1], response, sizeof response - 1);
+        close(sv[1]);
+        assert(got > 0);
+        response[got] = 0;
+        assert(strstr(response, expected[i]));
+        if (enable && i > SUCCESS) assert(strstr(response, "couldn't turn on Remote Play"));
+        assert(activations == (!enable && i >= SUCCESS) && enables == (enable && i >= SUCCESS));
+        assert(!rp_status.writing && rp_status.generation == generation + (i >= SUCCESS));
+        assert(rp_status.next == (i >= SUCCESS ? 0 : INT64_MAX));
+        assert(rp_status.restart == (!enable && (i == SUCCESS || i == ALREADY)));
+        assert(rp_status.remote == (i < SUCCESS || (enable && i == SUCCESS) ? 1 : -1));
     }
 }
 
@@ -1294,6 +1431,8 @@ int main(void)
     assert(core_key_ok(disk, CORE_KEY_LEN) && !core_key_ok(disk, CORE_KEY_LEN - 1));
 
     health_api(disk);
+    rp_setup_api(disk, 0);
+    rp_setup_api(disk, 1);
     qr_restart_auth(disk);
     relay_api(disk);
     audio_ready_auth(disk);

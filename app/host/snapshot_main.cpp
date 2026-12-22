@@ -27,6 +27,7 @@
 #include "manifest.hpp"
 #include "ui/fonts.hpp"
 
+#include <cstring>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GL/glcorearb.h>
@@ -330,6 +331,66 @@ int main(int argc, char **argv)
             render(std::string("00-settings-h265-") + state);
         }
         snapshot = ready;
+        snapshot.prefs.golive_method = 1;
+        auto &voice = snapshot.voice;
+        voice = {};
+        auto &dummy = voice.rp_dummy;
+        dummy.loaded = true;
+        const auto capture_setup = [&](const char *state) {
+            settle();
+            render(std::string("00-golive-setup-") + state);
+        };
+        const auto cross = [&] { step(hui::Direction::none, hui::action_bit(hui::Action::confirm)); };
+        step(hui::Direction::down);
+        capture_setup("settings");
+        cross();
+        capture_setup("create");
+        voice.rp_users = {{"00000200", "Dcord_live_dummy", false, false, false, "", 0, false}};
+        capture_setup("wrong-name");
+        voice.rp_users.clear();
+        dummy.exists = true;
+        dummy.id = "00000200";
+        capture_setup("activate");
+        voice.state = discord::VoiceState::connected;
+        capture_setup("in-call");
+        voice.state = discord::VoiceState::idle;
+        settle();
+        cross();
+        capture_setup("confirm");
+        snapshot.activation = discord::Activation::running;
+        capture_setup("activating");
+        snapshot.activation = discord::Activation::failed;
+        capture_setup("failed");
+        snapshot.activation = discord::Activation::idle;
+        dummy.activated = dummy.restart_needed = true;
+        capture_setup("restart");
+        dummy.restart_needed = false;
+        dummy.remote_play = "off";
+        snapshot.remoteplay_enabling = true;
+        capture_setup("remote-play-enabling");
+        snapshot.remoteplay_enabling = false;
+        capture_setup("remote-play");
+        dummy.remote_play = "on";
+        capture_setup("switch");
+        dummy.in_front = true;
+        capture_setup("pair");
+        voice.pair_state = "pairing";
+        capture_setup("pairing");
+        voice.pair_state = "error";
+        voice.pair_error = "The console did not answer.";
+        capture_setup("pair-failed");
+        voice.pair_state = "paired";
+        voice.rp_use = dummy.id;
+        dummy.paired = true;
+        capture_setup("switch-back");
+        dummy.in_front = false;
+        settle(); // ready returns to the Go Live row
+        snapshot.prefs.golive_method = 0;
+        voice.encoder = "failed";
+        voice.encoder_failed = voice.encoder_present = true;
+        step(hui::Direction::up);
+        render("00-settings-h265-auto-remote-play");
+        snapshot = ready;
         step(hui::Direction::none, hui::action_bit(hui::Action::back)); // sections
         for (int i = 0; i < 5; ++i) step(hui::Direction::down); // About
         step(hui::Direction::right);
@@ -355,9 +416,10 @@ int main(int argc, char **argv)
         snapshot.voice.encoder_present = true;
         hui::InputFrame to_end = idle;
         to_end.nav = hui::Direction::down;
-        for (const char *encoder : {"", "testing", "stuck"})
+        for (const char *encoder : {"", "testing", "stuck", "failed"})
         {
             snapshot.voice.encoder = encoder;
+            snapshot.voice.encoder_failed = !std::strcmp(encoder, "failed");
             for (int press = 0; press < 12; ++press)
                 shell.update(to_end, kDt);
             settle();

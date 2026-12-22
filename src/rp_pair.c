@@ -7,7 +7,7 @@
 //                          account owner; may hold the managed dummy uid explicitly)
 // The first pairing (remoteplay.bin/.txt, one per console) moves to its real owner on first use.
 #include "rp_pair.h"
-#include "console_user.h"
+#include "broadcast.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -21,13 +21,14 @@
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static char dir[200];
-static char state[16] = "idle", error[160];
+static const char *_Atomic state = "idle"; // always a literal: read without the lock
+static const char *_Atomic error = "";
 
 static void set_pair(const char *s, const char *why)
 {
     pthread_mutex_lock(&lock);
-    snprintf(state, sizeof state, "%s", s);
-    snprintf(error, sizeof error, "%s", why ? why : "");
+    state = s;
+    error = why ? why : "";
     pthread_mutex_unlock(&lock);
 }
 
@@ -183,12 +184,16 @@ int rp_save_pairing(int32_t user, const void *host, size_t size, const char *con
     // First pairing, or explicit dummy pairing, becomes the stored Go Live capture choice.
     if ((read_use() < 0 || console_is_dummy(user)) && write_use(user) != 0)
         return -1;
+    bc_encoder_pairing_changed();
     return 0;
 }
 
 int rp_unpair(int32_t user)
 {
-    if (!dir[0] || user < 0)
+    pthread_mutex_lock(&lock);
+    int busy = strcmp(state, "pairing") == 0;
+    pthread_mutex_unlock(&lock);
+    if (busy || !dir[0] || user < 0)
         return -1;
     char p[256];
     path(p, sizeof p, user, "bin");
@@ -297,9 +302,7 @@ static uint64_t account_of(int32_t user)
     int (*acct)(int32_t, uint64_t *) =
         lib ? (int (*)(int32_t, uint64_t *))dlsym(lib, "sceUserServiceGetNpAccountId") : NULL;
     uint64_t id = 0;
-    if (acct)
-        acct(user, &id);
-    return id;
+    return acct && acct(user, &id) == 0 ? id : 0;
 }
 
 int rp_has_account(int32_t user) { return user >= 0 && account_of(user) != 0; }
@@ -488,6 +491,11 @@ static void *pair_main(void *arg)
 
 int rp_pair(int32_t user, const char *pin)
 {
+    pthread_mutex_lock(&lock);
+    int busy = strcmp(state, "pairing") == 0;
+    pthread_mutex_unlock(&lock);
+    if (busy) // before anything below can report an error over the pairing that is running
+        return 0;
     char *end = NULL;
     unsigned long n = pin && *pin ? strtoul(pin, &end, 10) : 0;
     if (pin && *pin && (strlen(pin) != 8 || *end)) {
@@ -501,9 +509,9 @@ int rp_pair(int32_t user, const char *pin)
         return -1;
     }
     pthread_mutex_lock(&lock);
-    int busy = strcmp(state, "pairing") == 0;
+    busy = strcmp(state, "pairing") == 0;
     if (!busy)
-        snprintf(state, sizeof state, "pairing"), error[0] = 0;
+        state = "pairing", error = "";
     pthread_mutex_unlock(&lock);
     if (busy)
         return 0;

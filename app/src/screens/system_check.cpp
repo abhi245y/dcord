@@ -22,9 +22,10 @@ namespace ui = hui::ui;
 
 constexpr float kLeft = 104.0f;
 constexpr float kWidth = 1712.0f;
-constexpr float kTop = 228.0f;
-constexpr float kViewHeight = 652.0f;
-constexpr float kTextWidth = kWidth - 148.0f;
+constexpr float kTop = 208.0f;
+constexpr float kViewHeight = 672.0f;
+constexpr float kRowWidth = kWidth - 24.0f; // the scroll bar has the rest
+constexpr float kDetailX = 432.0f;          // from the row's left edge
 
 ui::StatusKind kind_of(discord::HealthStatus status)
 {
@@ -45,28 +46,40 @@ struct Row
 {
     const discord::HealthCheck *check;
     std::vector<std::string> title, detail;
-    float y, height;
+    Rect box; // before scrolling
 };
 
+// A check with something to say gets the full width; the others go two to a line.
 std::vector<Row> layout(const Ink &ink, const discord::Health &health)
 {
     std::vector<Row> rows;
-    float y = 0.0f;
-    for (const auto &check : health.checks)
+    float y = kTop;
+    bool right = false; // the next short row goes beside the last one
+    for (const auto &check : health.checks) // problems already come first
     {
+        const bool wide = !check.detail.empty();
+        const float width = wide ? kRowWidth : (kRowWidth - 24.0f) / 2.0f;
+        if (right && wide)
+        {
+            y += 74.0f;
+            right = false;
+        }
         Row row{&check,
-                ink.fonts.semibold.font->wrap(discord::health_check_title(check.id), 30.0f, kTextWidth),
+                ink.fonts.semibold.font->wrap(discord::health_check_title(check.id), 30.0f,
+                                              (wide ? kDetailX : width) - 104.0f),
                 {},
-                y,
-                0.0f};
-        const std::string &detail = check.detail;
-        if (!detail.empty())
-            row.detail = ink.fonts.regular.font->wrap(detail, 25.0f, kTextWidth);
-        row.height =
-            32.0f + static_cast<float>(row.title.size()) * 38.0f +
-            (row.detail.empty() ? 0.0f : 8.0f + static_cast<float>(row.detail.size()) * 32.0f);
-        row.height = std::max(82.0f, row.height);
-        y += row.height + 12.0f;
+                {kLeft + (right ? width + 24.0f : 0.0f), y, width, 64.0f}};
+        if (wide)
+        {
+            row.detail = ink.fonts.regular.font->wrap(check.detail, 26.0f, width - kDetailX - 32.0f);
+            row.box.h = std::max(88.0f, 32.0f + 34.0f * static_cast<float>(std::max(row.title.size(), row.detail.size())));
+            y += row.box.h + 12.0f;
+        }
+        else
+        {
+            if (right) y += 74.0f;
+            right = !right;
+        }
         rows.push_back(std::move(row));
     }
     return rows;
@@ -74,7 +87,7 @@ std::vector<Row> layout(const Ink &ink, const discord::Health &health)
 
 float max_scroll(const std::vector<Row> &rows)
 {
-    return rows.empty() ? 0.0f : std::max(0.0f, rows.back().y + rows.back().height - kViewHeight);
+    return rows.empty() ? 0.0f : std::max(0.0f, rows.back().box.y + rows.back().box.h - kTop - kViewHeight);
 }
 
 bool can_continue(const discord::Health &health)
@@ -91,25 +104,34 @@ void SystemCheck::enter()
 }
 
 SystemCheck::Action SystemCheck::update(const discord::Health &health, const hui::InputFrame &input,
-                                        float dt, ui::Feedback &feedback)
+                                        float dt, ui::Feedback &feedback, bool setup)
 {
     time_ += dt;
     const bool proceed = can_continue(health);
     // A press on the frame the checks pass was aimed at Check again, still focused on screen.
     const bool jumped = proceed && !could_continue_;
+    if (focus_ == 2 && (!setup || !proceed)) // a press now was aimed at the button that left
+    {
+        focus_ = proceed ? 1 : 0;
+        could_continue_ = proceed;
+        return Action::none;
+    }
     if (!proceed)
         focus_ = 0;
     else if (jumped)
+    {
         focus_ = 1; // checks just passed: one press goes on
+        scroll_ = 0.0f; // and any problem is now at the top
+    }
     could_continue_ = proceed;
     const float limit = max_scroll(layout(ink_, health));
     scroll_ = std::clamp(scroll_, 0.0f, limit);
     const int old_focus = focus_;
     const float old_scroll = scroll_;
     if (input.nav == hui::Direction::left)
-        focus_ = 0;
+        focus_ = std::max(0, focus_ - 1);
     else if (input.nav == hui::Direction::right && proceed)
-        focus_ = 1;
+        focus_ = std::min(setup ? 2 : 1, focus_ + 1);
     else if (input.nav == hui::Direction::up)
         scroll_ = std::max(0.0f, scroll_ - 96.0f);
     else if (input.nav == hui::Direction::down)
@@ -121,6 +143,8 @@ SystemCheck::Action SystemCheck::update(const discord::Health &health, const hui
         feedback.play(hui::audio::Cue::select);
         if (focus_ == 1 && proceed && !jumped)
             return Action::proceed;
+        if (focus_ == 2 && proceed && !jumped)
+            return Action::setup;
         could_continue_ = false; // even a rerun completed before next frame must focus Continue
         focus_ = 0;
         return Action::recheck;
@@ -128,7 +152,7 @@ SystemCheck::Action SystemCheck::update(const discord::Health &health, const hui
     return Action::none;
 }
 
-void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manual) const
+void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manual, bool setup) const
 {
     list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
     ui::text(list, ink_.fonts.display, "System check", kLeft, 112.0f, 66.0f, kText);
@@ -151,29 +175,26 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
     list.push_clip({kLeft, kTop, kWidth, kViewHeight});
     for (const Row &row : rows)
     {
-        const float y = kTop + row.y - scroll;
-        if (y + row.height < kTop || y > kTop + kViewHeight)
+        Rect box = row.box;
+        box.y -= scroll;
+        if (box.y + box.h < kTop || box.y > kTop + kViewHeight)
             continue;
-        list.rounded_rect({kLeft, y, kWidth - 24.0f, row.height}, kCardRadius, kRaised);
+        list.rounded_rect(box, kCardRadius, kRaised);
         if (row.check->status == discord::HealthStatus::running)
-            spinner(list, kLeft + 42.0f, y + 40.0f, 16.0f, time_);
+            spinner(list, box.x + 42.0f, box.cy(), 14.0f, time_);
         else
-            ui::draw_status_icon(canvas, theme, kind_of(row.check->status), kLeft + 42.0f,
-                                 y + 40.0f, 32.0f);
-        float baseline = y + 42.0f;
-        for (const std::string &line : row.title)
-        {
-            if (baseline >= kTop && baseline - 38.0f <= kTop + kViewHeight)
-                ui::text(list, ink_.fonts.semibold, line, kLeft + 88.0f, baseline, 30.0f, kText);
-            baseline += 38.0f;
-        }
-        baseline += 2.0f;
-        for (const std::string &line : row.detail)
-        {
-            if (baseline >= kTop && baseline - 32.0f <= kTop + kViewHeight)
-                ui::text(list, ink_.fonts.regular, line, kLeft + 88.0f, baseline, 25.0f, kDim);
-            baseline += 32.0f;
-        }
+            ui::draw_status_icon(canvas, theme, kind_of(row.check->status), box.x + 42.0f, box.cy(), 30.0f);
+        const auto lines = [&](const std::vector<std::string> &text, const auto &font, float x, float size, Color color) {
+            float baseline = box.cy() + size * 0.35f - 17.0f * static_cast<float>(text.size() - 1);
+            for (const std::string &line : text)
+            {
+                ui::text(list, font, line, box.x + x, baseline, size, color);
+                baseline += 34.0f;
+            }
+        };
+        lines(row.title, ink_.fonts.semibold, 88.0f, row.detail.empty() ? 28.0f : 30.0f, kText);
+        if (!row.detail.empty())
+            lines(row.detail, ink_.fonts.regular, kDetailX, 26.0f, kDim);
     }
     list.pop_clip();
     if (limit > 0.0f)
@@ -188,8 +209,8 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
 
     const bool proceed = can_continue(health);
     const int focus = proceed ? focus_ : 0;
-    const char *labels[] = {"Check again", "Continue"};
-    for (int i = 0; i < 2; ++i)
+    const char *labels[] = {"Check again", "Continue", "Set up Remote Play"};
+    for (int i = 0; i < (setup ? 3 : 2); ++i)
     {
         const Rect button{kLeft + i * 320.0f, 932.0f, 300.0f, 66.0f};
         const bool enabled = i == 0 || proceed;

@@ -19,6 +19,7 @@
 #include "core/save_file.hpp"
 #include "core/version.hpp"
 #include "discord/golive_health.hpp"
+#include "discord/golive_setup.hpp"
 #include "screens/style.hpp"
 
 namespace screens
@@ -37,6 +38,7 @@ enum class Act
 {
     none,
     pair,
+    setup,
     sign_out,
     quit,
     system_check,
@@ -82,7 +84,7 @@ struct Row
 constexpr const char *kOverlayOpen[] = {"Hold Options", "Custom buttons"};
 // Prefs::golive_quality. Remote Play streams 1080p at most.
 constexpr const char *kQualities[] = {"720p · 30 fps", "720p · 60 fps", "1080p · 30 fps", "1080p · 60 fps"};
-constexpr const char *kMethods[] = {"Hardware encoder", "Remote Play"};
+constexpr const char *kMethods[] = {"Automatic", "Remote Play"};
 // Prefs::golive_bitrate: 0 is Auto (Nitro-aware in the core), level n
 // is n + 1 Mbit/s. Custom stops at what the stream tells Discord it may send: 10 Mbit/s at 720p,
 // 20 at 1080p (src/stream.c max_bitrate).
@@ -218,16 +220,18 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                 toggle_row("Mute TV when using a headset", "", "mute_tv", s.prefs.mute_tv)};
     }
     case 3: {
+        const bool auto_remote = s.prefs.golive_method == 0 && v.encoder_failed && discord::golive_remote_play_ready(s);
         std::vector<Row> rows = {
             choice_row("Stream quality", "From the next Go Live on. Above 720p · 30 fps may need Nitro.",
                        "golive_quality", kQualities, s.prefs.golive_quality),
             bitrate_row(s.prefs.golive_quality, s.prefs.golive_bitrate),
-            choice_row("Capture method", "", "golive_method", kMethods, s.prefs.golive_method),
+            choice_row("Capture method", auto_remote ? "Using Remote Play." : "",
+                       "golive_method", kMethods, s.prefs.golive_method),
         };
-        // One H.265 row, for the selected capture method: Remote Play defaults on, the encoder off.
+        const Row remote_h265 = toggle_row("H.265 (Remote Play)", "", "golive_rp_hevc", s.prefs.golive_rp_hevc);
         if (s.prefs.golive_method == 1)
-            rows.push_back(toggle_row("H.265", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
-        else
+            rows.push_back(remote_h265);
+        else // Automatic can use either once Remote Play is set up, so it shows both switches.
         {
             const auto &state = v.encoder_h265;
             const char *desc = state == "testing" ? "Testing H.265. This takes a few seconds."
@@ -237,26 +241,18 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                 : state == "busy" && s.voice.active() ? "Leave the call to turn on H.265."
                 : state == "unavailable" ? "There's no H.265 support for this firmware yet. Go Live uses H.264."
                 : state == "stuck" ? "The encoder is stuck. Restart the PS5." : "";
-            rows.push_back(toggle_row("H.265 (experimental)", desc, "golive_h265",
+            rows.push_back(toggle_row("H.265 (encoder, experimental)", desc, "golive_h265",
                                       s.prefs.golive_h265 || state == "testing"));
+            if (discord::golive_remote_play_ready(s)) rows.push_back(remote_h265);
         }
-        if (discord::golive_remote_play_wanted(s))
+        if (discord::golive_remote_play_offered(s))
         {
-            const discord::RemotePlayDummy &d = v.rp_dummy;
-            const bool ready = discord::golive_remote_play_ready(s);
-            // Activation before pairing: a pairing file can outlive the account ID.
-            const std::string val = ready          ? "Paired (dummy)"
-                                    : !d.exists    ? "No dummy user"
-                                    : !d.activated ? "Needs activation"
-                                    : d.paired     ? "Dummy paired"
-                                                   : "Not paired";
-            const std::string desc =
-                ready          ? "Remote Play runs as dcord-live-dummy; your controller stays yours."
-                : !d.exists    ? "Create and offline-activate dcord-live-dummy."
-                : !d.activated ? "Offline-activate dcord-live-dummy and reboot the PS5 before pairing."
-                : d.paired     ? "Select dcord-live-dummy for Go Live."
-                               : "Pair dcord-live-dummy to use Remote Play.";
-            rows.push_back({Kind::value, "Pairing", desc, val, 0, false, false, Act::pair});
+            const auto page = discord::setup_page(s);
+            rows.push_back({Kind::value, "Set up Remote Play", "", discord::setup_value(page), 0, false, false,
+                            page == discord::SetupPage::ready ? Act::pair : Act::setup});
+            if (page != discord::SetupPage::ready &&
+                std::any_of(v.rp_users.begin(), v.rp_users.end(), [](const auto &u) { return u.paired; }))
+                rows.push_back({Kind::value, "Manage pairings", "", "Open", 0, false, false, Act::pair});
         }
         return rows;
     }
@@ -412,7 +408,6 @@ const char *row_help_id(const Row &row)
 {
     if (row.key) return row.key;
     switch (row.act) {
-    case Act::pair: return "golive_pairing";
     case Act::sign_out: return "sign_out";
     case Act::quit: return "quit";
     case Act::bt_power: return "bluetooth";
@@ -421,6 +416,7 @@ const char *row_help_id(const Row &row)
     case Act::overlay_reload: return "reload_overlay";
     case Act::update: return "updates";
     case Act::system_check: return "system_check";
+    case Act::setup: return "golive_pairing"; // Act::pair draws its own help
     case Act::restore: return "previous_version";
     case Act::ui_volume: return "ui_volume";
     case Act::sfx_volume: return "sfx_volume";
@@ -447,7 +443,7 @@ std::vector<Row> rows_for(int section, const discord::Snapshot &s, const hui::Se
         const bool live = row.act == Act::bt_power || row.act == Act::bt_devices || row.act == Act::usb_devices ||
                           row.act == Act::pair || row.act == Act::update || row.act == Act::restore ||
                           row.act == Act::overlay_reload ||
-                          (row.key && (!std::strcmp(row.key, "overlay") ||
+                          (row.key && (!std::strcmp(row.key, "overlay") || !std::strcmp(row.key, "golive_method") ||
                                        !std::strcmp(row.key, "golive_bitrate") || !std::strcmp(row.key, "golive_h265"))) ||
                           (row.title == "Bluetooth") || row.title == "Overlay";
         if (!live) row.desc.clear();
@@ -635,7 +631,7 @@ SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink), version_(app_version
 
 void SettingsScreen::open()
 {
-    system_check_ = update_dialog_ = false;
+    setup_ = system_check_ = update_dialog_ = false;
     section_ = 0;
     row_ = 0;
     in_rows_ = false;
@@ -662,8 +658,7 @@ void SettingsScreen::start_pin()
 {
     pair_ = Pair::pin;
     pin_sent_ = false;
-    std::fill(std::begin(pin_), std::end(pin_), -1);
-    pin_at_ = 0;
+    pin_.reset();
 }
 
 namespace
@@ -691,9 +686,9 @@ std::vector<Option> options_for(const discord::Voice &v, const std::string &id)
             if (!u.paired)
                 return {{"Pair", Do::pair}};
             std::vector<Option> o;
-            if (v.rp_use != u.id)
+            if (u.account && v.rp_use != u.id)
                 o.push_back({"Use for Go Live", Do::use});
-            if (u.on_screen) // the console pairs only the user signed in on screen
+            if (u.account && u.on_screen) // the console pairs only the user signed in on screen
                 o.push_back({"Pair again", Do::pair});
             o.push_back({"Remove pairing", Do::remove});
             return o;
@@ -709,11 +704,14 @@ void SettingsScreen::update_pair(const discord::Snapshot &s, const hui::InputFra
                                  hui::ui::Feedback &feedback, std::vector<discord::Request> &requests)
 {
     const discord::Voice &v = s.voice;
-    auto send = [&](discord::Request::Kind kind, const std::string &pin = {}) {
+    auto pair = [&] {
+        request_pairing(requests, target_);
+        sent_time_ = 0.0f;
+    };
+    auto send = [&](discord::Request::Kind kind) {
         discord::Request r;
         r.kind = kind;
         r.user_id = target_;
-        r.content = pin;
         requests.push_back(r);
         sent_time_ = 0.0f;
     };
@@ -741,12 +739,12 @@ void SettingsScreen::update_pair(const discord::Snapshot &s, const hui::InputFra
             target_ = u.id;
             // The PS5 pairs only the user on screen: another user's account id is refused as
             // 0x80108b02 Invalid PSN ID (tested 2026-12-10 with the Go Live dummy).
-            if (!u.account || (!u.paired && !u.on_screen))
+            if (!u.paired && (!u.account || !u.on_screen))
                 feedback.play(hui::audio::Cue::error); // needs a PSN account, and to be the user on screen
             else if (!u.paired)
             {
                 pair_ = Pair::wait; // the core gets the PIN itself; the boxes only if it cannot
-                send(discord::Request::Kind::remoteplay_pair);
+                pair();
                 feedback.play(hui::audio::Cue::select);
             }
             else
@@ -758,7 +756,7 @@ void SettingsScreen::update_pair(const discord::Snapshot &s, const hui::InputFra
         }
         return;
     }
-    if (input.is_pressed(Action::back) || (done && input.is_pressed(Action::confirm)))
+    if (input.is_pressed(Action::back) || (pair_ != Pair::menu && done && input.is_pressed(Action::confirm)))
     {
         pair_ = Pair::users;
         feedback.play(hui::audio::Cue::back);
@@ -783,7 +781,7 @@ void SettingsScreen::update_pair(const discord::Snapshot &s, const hui::InputFra
                 feedback.play(hui::audio::Cue::toggle);
                 break;
             case Do::pair:
-                send(discord::Request::Kind::remoteplay_pair);
+                pair();
                 pair_ = Pair::wait;
                 feedback.play(hui::audio::Cue::select);
                 break;
@@ -801,7 +799,7 @@ void SettingsScreen::update_pair(const discord::Snapshot &s, const hui::InputFra
         if (!fresh && st == "need_pin")
             start_pin(); // the console wants its own PIN typed
         else if (!fresh && st == "error" && input.is_pressed(Action::confirm))
-            send(discord::Request::Kind::remoteplay_pair);
+            pair();
         else if (!fresh && st == "error" && input.is_pressed(Action::west))
             start_pin();
         return;
@@ -809,51 +807,10 @@ void SettingsScreen::update_pair(const discord::Snapshot &s, const hui::InputFra
     // The PIN boxes.
     if (pin_sent_ && (fresh || st == "pairing"))
         return; // waiting for the console
-    for (char c : input.typed) // a hardware keyboard types the digits straight in
+    if (pin_.update(input, feedback, target_, requests))
     {
-        if (c >= '0' && c <= '9')
-        {
-            pin_[pin_at_] = c - '0';
-            pin_at_ = std::min(7, pin_at_ + 1);
-        }
-        else if (c == '\b')
-        {
-            if (pin_[pin_at_] < 0 && pin_at_ > 0)
-                --pin_at_;
-            pin_[pin_at_] = -1;
-        }
-    }
-    if (input.nav == Direction::up || input.nav == Direction::down)
-    {
-        const int step = input.nav == Direction::up ? 1 : 9;
-        pin_[pin_at_] = pin_[pin_at_] < 0 ? 0 : (pin_[pin_at_] + step) % 10;
-        feedback.play(hui::audio::Cue::slider);
-    }
-    if (input.nav == Direction::left || input.nav == Direction::right)
-    {
-        const int next = pin_at_ + (input.nav == Direction::right ? 1 : -1);
-        if (next >= 0 && next < 8)
-        {
-            pin_at_ = next;
-            feedback.play(hui::audio::Cue::focus);
-        }
-        else
-            feedback.play(hui::audio::Cue::error, 1.0f, 0.0f, 0.5f);
-    }
-    if (input.is_pressed(Action::confirm))
-    {
-        std::string pin;
-        for (int d : pin_)
-            if (d >= 0)
-                pin += static_cast<char>('0' + d);
-        if (pin.size() == 8)
-        {
-            send(discord::Request::Kind::remoteplay_pair, pin);
-            pin_sent_ = true;
-            feedback.play(hui::audio::Cue::select);
-        }
-        else
-            feedback.play(hui::audio::Cue::error);
+        sent_time_ = 0.0f;
+        pin_sent_ = true;
     }
 }
 
@@ -1039,6 +996,11 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
 {
     if (pair_ != Pair::none)
     {
+        if (discord::setup_lock(s.voice))
+        {
+            pair_ = Pair::none;
+            return true;
+        }
         update_pair(s, input, feedback, requests);
         return true;
     }
@@ -1168,6 +1130,12 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
         row_ = first_row();
     if (row_ < 0) return true;
     const Row &row = rows[row_];
+    const std::string key = row.key ? row.key : "";
+    const bool swapped = section_ == shown_section_ && row_ == shown_row_ && key != shown_key_;
+    shown_section_ = section_;
+    shown_row_ = row_;
+    shown_key_ = key;
+    if (swapped && input.is_pressed(Action::confirm)) return true; // meant for the row that was here
     const bool is_slider = row.kind == Kind::slider || row.kind == Kind::choice;
     if (input.is_pressed(Action::back) || (input.nav == Direction::left && !is_slider))
     {
@@ -1306,7 +1274,16 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
             confirm_ = row.act == Act::quit ? Confirm::quit : Confirm::sign_out;
             feedback.play(hui::audio::Cue::modal_open);
             break;
+        case Act::setup:
+            setup_ = true;
+            feedback.play(hui::audio::Cue::modal_open);
+            break;
         case Act::pair:
+            if (discord::setup_lock(s.voice))
+            {
+                feedback.play(hui::audio::Cue::error);
+                break;
+            }
             feedback.play(hui::audio::Cue::modal_open);
             pair_ = Pair::users;
             user_at_ = 0; // start on the Go Live user, else the managed dummy, else the one on screen
@@ -1452,6 +1429,12 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         const float x = panel.x + panel.w + 48.0f;
         const float width = 1920.0f - kMargin - x;
         float y = kPanelY + 64.0f;
+        if (row.act == Act::pair)
+        {
+            const auto *lock = discord::setup_lock(s.voice);
+            help_paragraph(list, ink_.fonts.regular, lock ? lock : "Select a user to manage or remove a pairing.",
+                           x, y, 25.0f, width, kDim);
+        }
         if (help)
             y = help_paragraph(list, ink_.fonts.semibold, help->title, x, y, 32.0f, width, kText) + 18.0f;
         if (!row.desc.empty())
@@ -1699,16 +1682,16 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
         {
             const discord::RemotePlayUser &u = v.rp_users[i];
             const Rect r{card.x + 56.0f, card.y + 180.0f + (i - first) * 104.0f, card.w - 112.0f, 90.0f};
-            list.push_opacity(u.account && (u.paired || u.on_screen) ? 1.0f : 0.45f);
+            list.push_opacity(u.paired || (u.account && u.on_screen) ? 1.0f : 0.45f);
             list.rounded_rect(r, kCardRadius, kRaisedHigh);
             ui::text(list, ink_.fonts.semibold,
                      u.name + (u.dummy ? "  · Go Live dummy" : "") + (u.on_screen ? "  · on screen" : ""),
                      r.x + 28.0f, r.y + 40.0f, 28.0f, kText);
             const std::string line =
-                !u.account ? (u.dummy ? "Not activated: offline-activate this user and reboot the PS5."
+                !u.account ? (u.dummy ? "Not activated."
                                       : "No PSN account: Remote Play cannot pair this user.")
                 : !u.paired && u.on_screen ? "Not paired. Select to pair."
-                : !u.paired && u.dummy     ? "Not paired. Switch to this user once and pair; Dcord keeps your account."
+                : !u.paired && u.dummy     ? "Not paired."
                 : !u.paired                ? "Not paired. To pair, switch to this user on the PS5."
                 : u.dummy                  ? "Paired · Remote Play fallback, your controller stays yours"
                 : u.on_screen              ? "Paired · controller on USB, with voice"
@@ -1730,8 +1713,7 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             ui::text(list, ink_.fonts.regular, std::to_string(focused + 1) + " / " + std::to_string(n),
                      left, card.y + card.h - 36.0f, 22.0f, kDim);
         ui::paragraph(list, ink_.fonts.regular,
-                      "Only the user on screen can pair: for another, switch to them on the PS5 and open the app "
-                      "there. Turn Remote Play on first (PS5 Settings › System › Remote Play). Removing a pairing "
+                      "Removing a pairing "
                       "here leaves the PS5's own list of linked devices as it is.",
                       left, card.y + 600.0f, 22.0f, width, 30.0f, kFaint, 3, gfx::Align::left);
         hints = {{ui::Button::cross, "Select"}, {ui::Button::circle, "Close"}};
@@ -1776,23 +1758,7 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
     }
     else
     {
-        ui::text(list, ink_.fonts.regular, "On the PS5: Settings  ›  System  ›  Remote Play  ›  Link Device.", left,
-                 card.y + 150.0f, 26.0f, kDim);
-        ui::text(list, ink_.fonts.regular, "Enter the 8-digit number it shows. Up and down change a digit.", left,
-                 card.y + 190.0f, 26.0f, kDim);
-        constexpr float kBox = 84.0f, kGap = 20.0f;
-        const float x0 = card.cx() - (8 * kBox + 7 * kGap + 24.0f) * 0.5f;
-        for (int i = 0; i < 8; ++i)
-        {
-            const float x = x0 + i * (kBox + kGap) + (i >= 4 ? 24.0f : 0.0f);
-            const Rect b{x, card.y + 250.0f, kBox, 108.0f};
-            list.rounded_rect(b, 16.0f, kRaisedHigh);
-            if (pin_[i] >= 0)
-                ui::text(list, ink_.fonts.display, std::string(1, static_cast<char>('0' + pin_[i])), b.cx(),
-                         b.y + 76.0f, 56.0f, kText, gfx::Align::center);
-            if (i == pin_at_ && !pin_sent_)
-                focus_outline(list, b, 16.0f, 1.0f);
-        }
+        pin_.draw(ink_, list, card, pin_sent_);
         std::string status;
         Color tone = kDim;
         if (pin_sent_)

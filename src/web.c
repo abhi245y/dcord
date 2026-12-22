@@ -41,7 +41,7 @@
 #include "headset.h"
 #include "game_audio.h"
 #include "overlay.h"
-#include "console_user.h"
+#include "rp_activate.h"
 #include "rp_pair.h"
 #include "stream.h"
 #include "browser_auth.h"
@@ -510,6 +510,17 @@ static const char *body_channel(int c, cJSON *in)
     return NULL;
 }
 
+// Hold off calls and pairing while changing the dummy account or its Remote Play switch.
+// Go Live needs a call, so it is covered too.
+static pthread_mutex_t setup_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void join_call(const char *guild, const char *channel)
+{
+    pthread_mutex_lock(&setup_lock);
+    voice_join(guild, channel);
+    pthread_mutex_unlock(&setup_lock);
+}
+
 // Join a server voice channel: {channel, guild}. The gateway thread sends op 4.
 static void api_voice_join(int c, const char *body)
 {
@@ -522,7 +533,7 @@ static void api_voice_join(int c, const char *body)
     }
     if (channel) {
         stream_forget_error();
-        voice_join(guild, channel);
+        join_call(guild, channel);
         reply_ok(c);
     }
     cJSON_Delete(in);
@@ -558,7 +569,7 @@ static void api_voice_call(int c, const char *body)
     if (channel) {
         const int ring = !chat_call_active(channel); // a call already there (they rang us): join it
         stream_forget_error();
-        voice_join(NULL, channel);
+        join_call(NULL, channel);
         pthread_t t;
         char *arg = ring ? strdup(channel) : NULL;
         if (arg && pthread_create(&t, NULL, ring_when_joined, arg) == 0)
@@ -663,11 +674,104 @@ static int32_t body_user(cJSON *in)
     return u && *u ? (int32_t)strtoul(u, NULL, 16) : -1;
 }
 
+// One poll refreshes outside the lock. Other workers keep the last snapshot.
+static pthread_mutex_t rp_status_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    int64_t next;
+    int refreshing, writing, restart, remote;
+    unsigned generation;
+} rp_status = {.remote = -1};
+
+static void remoteplay_status(cJSON *dummy)
+{
+    pthread_mutex_lock(&rp_status_lock);
+    if (!rp_status.refreshing && !rp_status.writing && web_mono_ms() >= rp_status.next) {
+        unsigned generation = rp_status.generation;
+        rp_status.refreshing = 1;
+        pthread_mutex_unlock(&rp_status_lock);
+        int restart = rp_activate_restart_needed();
+        int remote = rp_activate_remote_play_on();
+        pthread_mutex_lock(&rp_status_lock);
+        if (generation == rp_status.generation) { // else read before a setup change
+            rp_status.restart = restart;
+            rp_status.remote = remote;
+            rp_status.next = web_mono_ms() + 5000;
+        }
+        rp_status.refreshing = 0;
+    }
+    int restart = rp_status.restart, remote = rp_status.remote;
+    pthread_mutex_unlock(&rp_status_lock);
+    cJSON_AddBoolToObject(dummy, "restart_needed", restart);
+    cJSON_AddStringToObject(dummy, "remote_play", remote < 0 ? "" : remote ? "on" : "off");
+}
+
+static int golive_busy(const char *state)
+{
+    return !strcmp(state, "live") || !strcmp(state, "starting");
+}
+
+static void rp_setup_locked(int c, int enable)
+{
+    if (golive_busy(bc_state()) || golive_busy(stream_state())) {
+        refuse(c, "409 Conflict", enable ? "Stop Go Live before turning on Remote Play." :
+                                           "Stop Go Live before activating the user.");
+        return;
+    }
+    if (voice_wanted() || voice_wait_stopped(0) != 0) { // or a call still ending
+        refuse(c, "409 Conflict", enable ? "Leave the call before turning on Remote Play." :
+                                           "Leave the call before activating the user.");
+        return;
+    }
+    if (!strcmp(rp_pair_state(), "pairing")) {
+        refuse(c, "409 Conflict", enable ? "Wait for pairing to finish before turning on Remote Play." :
+                                           "Wait for pairing to finish before activating the user.");
+        return;
+    }
+    static const char *const errors[] = {
+        [RP_ACT_NO_USER] = "Create the user " CONSOLE_DUMMY_NAME " first.",
+        [RP_ACT_AMBIGUOUS] = "Dcord can't tell which user to activate. Nothing was changed.",
+        [RP_ACT_BUSY] = "Activation is already in progress.",
+        [RP_ACT_NOT_READY] = "Dcord couldn't save its setup progress. Nothing was changed.",
+        [RP_ACT_RESTORED] = "Activation failed. The previous settings were restored.",
+        [RP_ACT_NOT_RESTORED] = "Activation failed and the previous settings couldn't be restored. Don't continue the setup."
+    };
+    pthread_mutex_lock(&rp_status_lock);
+    ++rp_status.generation; // a poll that is still reading must not publish old values
+    rp_status.writing = 1; // nor a new one values that may be undone
+    pthread_mutex_unlock(&rp_status_lock);
+    rp_activate_result result = enable ? rp_enable_remote_play() : rp_activate_dummy();
+    int ok = result == RP_ACT_OK || (!enable && result == RP_ACT_ALREADY);
+    pthread_mutex_lock(&rp_status_lock);
+    rp_status.writing = 0;
+    rp_status.next = 0;
+    if (!enable && ok) rp_status.restart = 1;
+    rp_status.remote = enable && ok ? 1 : -1;
+    pthread_mutex_unlock(&rp_status_lock);
+    if (ok)
+        reply_ok(c);
+    else
+        refuse(c, "409 Conflict", enable ? "Dcord couldn't turn on Remote Play." : errors[result]);
+}
+
+static void api_rp_setup(int c, int enable)
+{
+    pthread_mutex_lock(&setup_lock);
+    rp_setup_locked(c, enable);
+    pthread_mutex_unlock(&setup_lock);
+}
+
 static void api_remoteplay(int c, const char *path, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     int32_t user = body_user(in);
     int r;
+    pthread_mutex_lock(&setup_lock);
+    if (strcmp(path, "/api/remoteplay/unpair") == 0 && !strcmp(rp_pair_state(), "pairing")) {
+        pthread_mutex_unlock(&setup_lock);
+        cJSON_Delete(in);
+        refuse(c, "409 Conflict", "Wait for pairing to finish first.");
+        return;
+    }
     if (strcmp(path, "/api/remoteplay/pair") == 0)
         r = rp_pair(user, cJSON_GetStringValue(cJSON_GetObjectItem(in, "pin")));
     else if (user < 0)
@@ -676,6 +780,8 @@ static void api_remoteplay(int c, const char *path, const char *body)
         r = rp_unpair(user);
     else
         r = rp_use(user);
+    pthread_mutex_unlock(&setup_lock);
+    if (!r && !strcmp(path, "/api/remoteplay/use")) bc_encoder_pairing_changed();
     cJSON_Delete(in);
     if (r == 0)
         reply_ok(c);
@@ -849,6 +955,8 @@ static char *voice_json(void)
     cJSON *dummy = cJSON_AddObjectToObject(bc, "dummy");
     cJSON_AddBoolToObject(dummy, "exists", dummy_exists);
     cJSON_AddBoolToObject(dummy, "activated", dummy_activated);
+    cJSON_AddBoolToObject(dummy, "in_front", dummy_exists && fg == dummy_id);
+    remoteplay_status(dummy);
     cJSON_AddBoolToObject(dummy, "paired", dummy_paired);
     cJSON_AddBoolToObject(dummy, "in_use", dummy_in_use);
     cJSON_AddBoolToObject(dummy, "active", dummy_active);
@@ -1246,6 +1354,10 @@ static void handle(int c, int local)
             api_voice_broadcast(c, body);
         else
             reply(c, "404 Not Found", "text/plain", "not found", 9);
+    } else if (post && strcmp(path, "/api/remoteplay/activate") == 0) {
+        api_rp_setup(c, 0);
+    } else if (post && strcmp(path, "/api/remoteplay/enable") == 0) {
+        api_rp_setup(c, 1);
     } else if (post && (strcmp(path, "/api/remoteplay/pair") == 0 || strcmp(path, "/api/remoteplay/unpair") == 0 ||
                         strcmp(path, "/api/remoteplay/use") == 0)) {
         api_remoteplay(c, path, body);
