@@ -218,6 +218,25 @@ int main(int argc,char** argv){
         on_chat(people,b);
         for(int i=0;i<6;i++)on_pad(kDown,0,0,b);
         on_pad(kCross,0,0,b);person_top=6;render(b);snap("call-person-scrolled");
+        // Rooms e–i, tmp/mockups/overlay-people-rooms.html.
+        auto live_rooms=[&](bool ended){
+            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t4\t555\t123\n%sL\t0\t%d\tc\n"
+                "R\t10\t555\t4\tCinder Circuit\tEmber Run\tYou, Zavi, Pimra\n%s"
+                "R\t\t22\t2\tGroup call\tMidnight Crew\tVexa, Orryn\n"
+                "R\t12\t23\t7\tLumen Yard\tAfter Hours\tNemi, Lox, Kipo\n"
+                "R\t13\t24\t2\tNight Shift\tRaid Night\tMira, Theo\n"
+                "R\t14\t25\t1\tCo-op Club\tLobby\tKenji\nR\t15\t26\t1\tLab\tVoice\tNova\n",
+                first,ended?6:7,ended?"":"R\t11\t21\t3\tDrift Club\tMoonwell\tSovi, Tallow, Ryn\n");
+            on_chat(people,b);
+        };
+        live_rooms(false);on_pad(kL1,0,0,b);settle();snap("rooms-e-active");
+        on_pad(kCross,0,0,b);snap("rooms-f-switch");
+        on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);snap("rooms-h-joining");
+        rooms.join_until=0;live_rooms(true);snap("rooms-i-ended"); // the join gave up first
+        on_pad(kCross,0,0,b);
+        on_chat("H\t-\t\t\t\t\t12\t\t0\nL\t0\t0\t-\n",b);
+        on_pad(kR1,0,0,b);settle();on_pad(kL1,0,0,b);settle();snap("rooms-g-empty");
+        on_pad(kR1,0,0,b);settle();
         on_chat("H\t-\t\t\t\t\t0\t\t0\n",b);
     }
     feed(four);
@@ -308,7 +327,7 @@ int main(int argc,char** argv){
     on_pad(kUp,0,0,b);snap("r20-18-selection-within-page");
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n","");
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t3\t\n",mentions);
-    on_pad(kL1,0,0,b);settle();on_pad(kL1,0,0,b);settle();snap("mentions");
+    on_pad(kR1,0,0,b);settle();snap("mentions");
     on_pad(0x8,0,0,b);snap("mentions-second");
     on_pad(0x8,0,0,b);on_pad(0x8,0,0,b);on_pad(0x8,0,0,b);snap("mentions-scrolled");
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n","");snap("mentions-empty");

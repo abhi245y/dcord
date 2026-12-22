@@ -182,7 +182,7 @@ int main(){
         FILE* f=std::fopen(path,"wb");assert(f);std::fputs("sentinel",f);assert(std::fclose(f)==0);};
     reset();
     assert(build(b));
-    assert(used==220&&used<=224);
+    assert(used==221&&used<=224);
     for(int i=0;i<used;i++)assert(!widgets[i].visible); // nothing before the core says anything
 
     // In a call, only talkers appear: no call title, self row, header or hints.
@@ -640,7 +640,7 @@ int main(){
     on_gesture(oui::Gesture::Chord,b);assert(!kb&&!capturing);
     on_text("3|-|o|1||0||||0.5.5.1.0.3.1.1.1.0.0.1.1|1~~|",b);
 
-    // ---- the tabs, Chat and Mentions ----
+    // ---- four tabs, Chat and Mentions ----
     const char* kCall="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1|1~~|11~11_ab~Mira~t";
     std::uint64_t frame=20000;
     on_tick(frame,b);on_text(kCall,b); // (a quiet stretch: the core's beat is stale after the long jump)
@@ -660,12 +660,12 @@ int main(){
                           "N\t903\t557\tSpeedrun Lab \xc2\xb7 #routes\t11_ab\tSam\t1h\tcheck this skip\n"
                           "N\t904\t558\tCo-op Club \xc2\xb7 #general\t\tNova\t3h\tgg last night\n"
                           "N\t905\t559\tCo-op Club \xc2\xb7 #general\t\tMiro\t5h\tolder one\n";
-    auto strip_on=[&]{return w(tabs_bg)->visible&&w(page_word[0])->visible&&w(page_word[1])->visible&&w(page_word[2])->visible;};
+    auto strip_on=[&]{return w(tabs_bg)->visible&&w(page_word[0])->visible&&w(page_word[1])->visible&&w(page_word[2])->visible&&w(page_word[3])->visible;};
     chat_feed(kHead,kConvo);
     // The tab strip is on the panel (not on the settings); the card and a closed panel show none of it.
     assert(!strip_on()&&!w(head_title)->visible);
     on_gesture(oui::Gesture::Chord,b);
-    assert(strip_on()&&page==0&&shows("Call")&&shows("Chat")&&shows("Mentions")&&w(tab_on)->r.x==1347+3);
+    assert(strip_on()&&page==0&&shows("Call")&&shows("Chat")&&shows("Mentions")&&shows("Rooms")&&w(tab_on)->r.x==1347+3);
     // The timer: a fixed box as wide as its format's widest text (probe measured two frames on),
     // right-aligned, ending at the cards' edge; the seconds change nothing; both on one baseline.
     assert(w(title)->valign==1&&w(timer)->valign==1&&w(timer)->r.y==kTitleY+12&&w(title)->r.y==kTitleY);
@@ -686,18 +686,20 @@ int main(){
     {const float ry=w(rule)->r.y,mh=w(dock_mid)->r.h; // the panel is already the new page's size
      for(int i=0;i<kSlide;i++)on_tick(++frame,b);assert(w(rule)->r.y==ry&&w(dock_mid)->r.h==mh&&w(head_title)->visible);
      on_pad(0x400,0,0,b);for(int i=0;i<kSlide;i++)on_tick(++frame,b);on_pad(0x800,0,0,b);assert(!w(head_title)->visible);}
-    on_tick(++frame,b);assert(!w(head_title)->visible&&w(tab_on)->r.x>1347+3&&w(tab_on)->r.x<1347+3+173);
+    on_tick(++frame,b);assert(!w(head_title)->visible&&w(tab_on)->r.x>1347+3&&w(tab_on)->r.x<1347+3+105);
     on_tick(++frame,b);assert(w(head_title)->visible);
-    for(int i=0;i<6;i++)on_tick(++frame,b);assert(w(tab_on)->r.x==1347+3+173);
+    for(int i=0;i<6;i++)on_tick(++frame,b);assert(w(tab_on)->r.x==1347+3+105);
     on_pad(0x400,0,0,b);on_pad(0x800,0,0,b);assert(page==1&&!w(head_title)->visible); // fast: the last one shows
-    for(int i=0;i<kSlide;i++)on_tick(++frame,b);assert(w(head_title)->visible&&w(tab_on)->r.x==1347+3+173);
+    for(int i=0;i<kSlide;i++)on_tick(++frame,b);assert(w(head_title)->visible&&w(tab_on)->r.x==1347+3+105);
     on_pad(0x400,0,0,b);for(int i=0;i<kSlide;i++)on_tick(++frame,b);assert(page==0&&w(tile[0])->visible);
     assert(!w(head_title)->visible&&!w(mrow[0].bg)->visible&&w(tile[0])->visible&&shows("Raid Night"));
     // L1/R1 switch (wrapping); a held button's repeats do not.
-    padx(0x800);assert(page==1&&w(tab_on)->r.x==1347+3+173&&w(head_title)->visible&&!w(tile[0])->visible&&!w(row_bg[0])->visible);
-    step(40);padx(0x800);assert(page==2&&w(tab_on)->r.x==1347+3+346);
-    step(40);padx(0x800);assert(page==0&&w(tile[0])->visible);
-    step(40);padx(0x400);assert(page==2); // L1 from Call wraps to Mentions
+    padx(0x800);assert(page==1&&w(tab_on)->r.x==1347+3+105&&w(head_title)->visible&&!w(tile[0])->visible&&!w(row_bg[0])->visible);
+    step(40);padx(0x800);assert(page==2&&w(tab_on)->r.x==1347+3+213);
+    step(40);padx(kR1);assert(page==3&&w(tab_on)->r.x==1743&&w(tab_on)->r.w==120);
+    step(40);padx(0x800);assert(page==0&&w(tile[0])->visible&&w(tab_on)->r.w==99);
+    step(40);padx(kL1);assert(page==3); // L1 from Call wraps to Rooms
+    step(40);padx(kL1);assert(page==2);
     step(40);padx(0x400);assert(page==1);
     step(40);padx(0x400);step(0);assert(page==0);
     // Held R1: the press switches once; the engine's repeats (kPadRepeat) do not.
@@ -705,7 +707,7 @@ int main(){
     for(int i=0;i<8;i++){step(4);padx(0x800|kPadRepeat);}
     assert(page==1);
     padx(0x800);assert(page==2); // quick new presses always switch (no gate)
-    padx(0x800);assert(page==0);
+    padx(kR1);assert(page==3);padx(kR1);assert(page==0);
     padx(0x8|kPadRepeat);assert(page==0&&focus==1);padx(kUp);assert(focus==1); // no roster
     padx(kLeft);assert(focus==0);
     // Not while the settings are open: L1/R1 are the settings' tabs there.
@@ -833,7 +835,7 @@ int main(){
     chat_feed("H\td\t777\tTheo\tDirect message\t14_ef\t0\t902\n",("M\t900\t\tTheo\t5:00 PM\t0\tfirst\nM\t901\t\tYou\t5:01 PM\t0\tmine\nM\t902\t\tTheo\t5:02 PM\t1\tcan you stream it later?\nM\t903\t\tTheo\t5:03 PM\t0\tafter\n"+men2).c_str());
     assert(scroll==0);
     // Back to Mentions and open a channel one whose messages are many: the mentioned one is third of four.
-    step(40);padx(0x400);assert(page==0);step(40);padx(0x400);assert(page==2);
+    step(40);padx(kR1);assert(page==2);
     assert(men_sel==2);
     {std::string many="";for(int i=1;i<=20;i++){char one[96];std::snprintf(one,sizeof one,"M\t%d\t\tP%d\t5:%02d PM\t0\tmessage %d\n",100+i,i,i,i);many+=one;}
      sent[0]=0;padx(0x2);assert(men_sel==1);padx(0x80);padx(kTriangle);assert(!std::strcmp(sent,"chat 555 901")&&pend_chan[0]);
@@ -843,14 +845,14 @@ int main(){
      padx(0x2);assert(scroll==9&&msg_sel==8);
      chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t110\n",(many+men2).c_str());assert(scroll==9&&msg_sel==8);} // the same focus does not pull it back
     // A slow Open chat must never enable compose against the previous channel.
-    step(40);padx(0x400);step(40);padx(0x400);assert(page==2);padx(0x80);padx(kTriangle);assert(pend_chan[0]&&page==1);
+    step(40);padx(kR1);assert(page==2);padx(0x80);padx(kTriangle);assert(pend_chan[0]&&page==1);
     chat_feed("H\tc\t556\t#other\tSomewhere\t\t0\t\n",men2.c_str()); // the core still has another chat
     assert(!std::strcmp(w(empty_text)->text,"Loading\xe2\x80\xa6")&&!std::strcmp(w(head_title)->text,"#raid-night"));
     step(60*4+1);assert(pend_chan[0]&&loading()&&!w(in_field)->visible);
     padx(0x20);assert(!kb); // timeout cannot send to #other
     padx(0x10);assert(picker&&!std::strcmp(sent,"targets 0"));padx(kCircle);pend_chan[0]=0;render(b);
     // An oversized command is not sent (cmd.bin holds 47 bytes).
-    padx(0x400);step(40);padx(0x400);
+    step(40);padx(kR1);
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n","N\t12345678901234567890123\t12345678901234567890123\tX\t\tA\t1m\tt\n");
     padx(0x80);sent[0]=0;padx(kTriangle);assert(!sent[0]&&page==2&&men_reader);padx(kCircle);
     // No mentions.
@@ -862,6 +864,7 @@ int main(){
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t12\t\n","");
     assert(!w(tab_badge)->visible); // read as it comes in, on the tab
     step(40);padx(0x400);assert(page==1);chat.unseen=12;render(b);assert(w(tab_badge)->visible&&!std::strcmp(w(tab_count)->text,"9+"));
+    assert(w(tab_badge)->r.x==1700&&w(page_word[2])->r.w==142);
 
     // A feed that is not one, or is damaged, changes nothing and breaks nothing.
     step(40);padx(0x800);step(40);padx(0x400);
@@ -898,7 +901,7 @@ int main(){
     // Not beating for ten seconds: inert too, from the Mentions tab.
     on_text(kCall,b);
     chat_feed(kHead,kMentions);
-    on_gesture(oui::Gesture::Chord,b);assert(page==0);step(40);padx(0x400);assert(page==2&&w(men_focus)->visible);
+    on_gesture(oui::Gesture::Chord,b);assert(page==0);step(40);padx(kL1);padx(kL1);assert(page==2&&w(men_focus)->visible);
     on_tick(frame+1000,b);
     assert(!capturing&&!w(dock)->visible&&!strip_on()&&!w(men_focus)->visible&&!w(mrow[0].bg)->visible);
     on_text(kCall,b);
@@ -1262,6 +1265,8 @@ int main(){
             assert(w(reader_line[i])->r.w==kReaderWidth&&w(reader_line[i])->r.h==30);
         }
         sent[0]=0;on_pad(kR1,0,0,b);assert(!men_reader&&!std::strcmp(sent,"read 0"));
+        on_tick(frame_now+19,b);assert(!std::strcmp(sent,"read 0"));
+        on_tick(frame_now+1,b);assert(!std::strcmp(sent,"rooms 0"));
         expand();sent[0]=0;on_pad(kOptionsButton,0,0,b);assert(settings&&!men_reader&&!std::strcmp(sent,"read 0"));
         on_pad(kCircle,0,0,b);expand();sent[0]=0;
         on_gesture(oui::Gesture::Chord,b);assert(!men_reader&&!open&&!std::strcmp(sent,"read 0"));
@@ -1439,7 +1444,7 @@ int main(){
         on_pad(kCross,0,0,b);assert(expanded&&option==0);
         // Mentions shrink: 8 mentions scrolled to bottom (men_top=4, men_sel=6), then shrink to 5 keeping id "m5" at index 4.
         on_pad(kCircle,0,0,b);on_pad(kCircle,0,0,b);assert(!settings);
-        on_pad(kL1,0,0,b);assert(page==2); // Mentions tab
+        on_pad(kL1,0,0,b);on_pad(kL1,0,0,b);assert(page==2); // Mentions tab
         on_chat("H\t-\t\t\t\t\t0\t\t1\n"
                 "N\tm1\t10\tS\t\tA\t1m\tt1\nN\tm2\t10\tS\t\tA\t2m\tt2\n"
                 "N\tm3\t10\tS\t\tA\t3m\tt3\nN\tm4\t10\tS\t\tA\t4m\tt4\n"
@@ -1525,7 +1530,7 @@ int main(){
         on_tick(100,b);
         on_text("3|c|o|0||0|Call||720p|0.5.5.1.0.3.1.1.1.0.0.1.1|0~~|",b);
         on_gesture(oui::Gesture::Chord,b);
-        on_pad(kL1,0,0,b);assert(page==2); // Mentions tab
+        on_pad(kL1,0,0,b);on_pad(kL1,0,0,b);assert(page==2); // Mentions tab
         on_pad(kOptionsButton,0,0,b);assert(settings&&page==2);
         sent[0]=0;
         on_chat("H\tc\t555\t#raid-night\tNight Shift\t\t2\t\n"
@@ -1633,7 +1638,7 @@ int main(){
 
     // Call roster is independent of the chat destination and the line's talker order.
     {
-        reset();used=0;assert(build(b)&&used==220);
+        reset();used=0;assert(build(b)&&used==221);
         on_text(kCall,b);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto roster=[&](const char* ids,int gain=130,int muted=0,int since=123){
@@ -1716,14 +1721,155 @@ int main(){
         assert(w(chat_position)->visible&&w(chat_position)->align==0&&!w(set_focus)->visible);
         press(kR1);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
         assert(w(mrow[1].loc)->visible&&w(mrow[1].loc)->ink.g==kDim.g&&w(men_focus)->r.h==kMenH);
-        press(kR1);roster("01234");
+        press(kR1);press(kR1);roster("01234");
         assert(!w(chat_position)->visible); // borrowed: laid out first, shown with the page
         on_tick(frame_now+1,b);on_tick(frame_now+1,b);
         assert(shows("1-4 / 5")&&w(title)->r.w<kDockW-74-170);
         on_text("3|-|o|0||0||||1~~||",b);
         assert(shows("Not in a call")&&w(title)->r.w==kDockW-74-170&&!w(chat_position)->visible);
         on_text(kCall,b);roster("01234");press(kUp);press(kCross);
-        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==220);
+        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==221);
+    }
+
+    // Rooms: only complete live pages are actionable. No input falls through to tiles.
+    {
+        reset();used=0;assert(build(b)&&used==221);
+        auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
+        auto settle=[&]{for(int i=0;i<kSlide;i++)on_tick(frame_now+1,b);};
+        const char* idle="3|-|o|0||0||||||";
+        const std::string group="R\t\t21\t2\tGroup call\tCrew\tMira, Bob\n";
+        const std::string raid="R\t10\t555\t4\tNight Shift\tRaid Night\tYou, Jo, Bo\n";
+        const std::string moon="R\t11\t22\t3\tDrift Club\tMoonwell\tSovi, Tallow, Ryn\n";
+        const std::string last="R\t12\t23\t7\tLumen Yard\tAfter Hours\tNemi, Lox, Kipo\n";
+        const std::string call="C\t0\t555\t123\n",four=call+"L\t0\t4\tc\n"+raid+group+moon+last;
+        auto live=[&](const std::string& body){chat_feed(kHead,body.c_str());};
+        auto deferred=[&](const char* command,const char* request="rooms 0"){
+            assert(!std::strcmp(sent,command));
+            on_tick(frame_now+19,b);assert(!std::strcmp(sent,command));
+            on_tick(frame_now+1,b);assert(!std::strcmp(sent,request));
+        };
+        // cmd.bin: the last command wins immediately, even on another tab.
+        on_text(kCall,b);on_gesture(oui::Gesture::Chord,b);
+        press(kCross);on_tick(10,b);press(kRight);press(kCross);press(kL1);deferred("deafen");
+        press(kR1);press(kR1);press(kSquare);press(kR1);press(kR1);deferred("targets 0");
+        press(kL1);chat_feed("H\t-\t\t\t\t\t1\t\n","");press(kR1);deferred("seen");
+
+        // The list expired under Settings. Both exits start a new load, even after a long USB pick.
+        press(kOptionsButton);on_tick(rooms.deadline+1,b);press(kRight);press(kCircle);
+        assert(!settings&&rooms.deadline>frame_now);deferred("set mic_gain 6");
+        on_text("3|-|o|0||0|||||||0.0.0.0;in:0:0.0.0~Automatic,4.4660.22136~USB Mic;out:0:0.0.0~Automatic",b);
+        press(kOptionsButton);on_tick(rooms.deadline+1,b);
+        row=3;press(kCross);press(kDown);press(kCross);press(kOptionsButton);
+        assert(!settings&&audio_pick.active&&rooms.deadline>frame_now);
+        on_tick(frame_now+200,b);assert(!std::strcmp(sent,"set usb_in_vid 4660"));
+        st.audio_vid[0]=4660;on_tick(frame_now+30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
+        st.audio_pid[0]=22136;on_tick(frame_now+30,b);assert(!audio_pick.active);deferred("set microphone 4");
+
+        reset();used=0;assert(build(b)&&used==221);
+        on_text(idle,b);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
+        assert(page==3&&shows("Finding rooms…")&&!std::strcmp(sent,"rooms 0"));
+        live("L\t0\t1\t-\nR\t1\t+5\t2\tServer\tRoom\tBob\n");
+        assert(shows("Finding rooms…"));
+        on_tick(rooms.deadline,b);assert(shows("Couldn’t load rooms")&&shows("Retry"));
+        press(kCross);assert(shows("Finding rooms…"));
+        live("L\t0\t0\t-\n");assert(shows("No active rooms")&&!w(hint_icon[0])->visible);
+        const std::string crew="L\t0\t1\t-\n"+group;
+        const std::string refused="J\t4294967296\t21\tRoom full\n",accepted="J\t4294967298\t21\t\n";
+        const std::string joining="C\t0\t21\t0\nL\t0\t1\tj\n"+group;
+        live(crew);
+        assert(shows("Crew")&&shows("Join")&&ends(w(mrow[0].avatar)->path,"headphones.png"));
+        sent[0]=0;press(kRight);press(kTriangle);press(kCross|kPadRepeat);assert(!sent[0]&&!kb);
+        press(kCross);assert(!std::strcmp(sent,"join 0 21")&&shows("Joining…"));
+        sent[0]=0;press(kCross);press(kCross|kPadRepeat);assert(!sent[0]);
+        live(crew+refused);
+        assert(shows("Room full")&&shows("Retry")&&!rooms.join_until);
+        press(kR1);press(kL1);deferred("");settle();
+        fail_send=true;sent[0]=0;press(kCross);fail_send=false;
+        assert(!rooms.join_until&&shows("Couldn’t join"));
+        press(kR1);press(kL1);deferred("");settle();
+        press(kCross);live(crew+refused);assert(shows("Joining…")); // retry, same refusal still in the feed
+        live(joining+"J\t4294967297\t22\tOther room\n");live(crew+refused);
+        assert(rooms.join_until&&shows("Joining…")); // neither the other result nor a pre-acceptance j
+        live(crew+"J\t18446744073709551616\t21\tOverflow\n");
+        live("C\t0\t22\t0\nL\t0\t1\tj\n"+group+accepted);live(crew+accepted);
+        assert(rooms.join_until&&shows("Joining…")); // another channel's j
+        live(joining+accepted);live(crew+accepted);
+        assert(!rooms.join_until&&shows("Couldn’t join")&&shows("Retry"));
+        press(kCross);live(joining+accepted);live(crew+accepted);
+        assert(rooms.join_until); // stale acceptance cannot arm a second attempt
+        press(kR1);live(accepted);press(kL1);deferred("join 0 21","rooms 0 21");settle();
+        assert(rooms.join_until&&shows("Finding rooms…"));
+        live(crew+"J\t4294967299\t21\t\n");assert(shows("Joining…"));
+        for(int i=0;i<3;i++){on_text(idle,b);on_tick(frame_now+360,b);}
+        on_tick(rooms.join_until,b);
+        assert(shows("Couldn’t join")&&!rooms.join_until);
+        live("C\t0\t22\t123\nL\t0\t1\tc\n"+group);assert(shows("Couldn’t join"));
+        live("C\t0\t21\t123\nL\t0\t1\tc\n"+group+"J\t4294967299\t21\t\n");
+        assert(page==3&&shows("In call")&&shows("Mira, Bob")&&!rooms.error[0]);
+        on_text(kCall,b);live(four);press(kR1);settle();press(kL1);
+        assert(!w(mrow[0].bg)->visible&&!w(chat_position)->visible);settle();
+        assert(rooms.sel==1&&shows("In call")&&shows("Nemi, Lox, Kipo +4")&&shows("1–4 / 4"));
+        sent[0]=0;press(kUp);press(kCross);assert(!sent[0]&&rooms.choice<0&&!w(hint_icon[0])->visible);
+        on_pad(0,0,0.7f,b);on_pad(0,0,0,b);press(kDown);press(kCross);
+        assert(rooms.choice==0&&shows("Stay in Raid Night")&&shows("Switch to Moonwell"));
+        assert(!shows("Tabs")&&!w(mrow[0].bg)->visible&&w(set_focus)->r.y==324);
+        press(kOptionsButton);press(kR1);assert(!settings&&page==3);
+        press(kCross);assert(rooms.choice<0&&rooms.sel==2&&!sent[0]);
+        press(kCross);press(kDown);press(kCircle);assert(open&&rooms.sel==2&&rooms.choice<0&&!sent[0]);
+        press(kCross);live(call+"L\t0\t4\tc\n"+raid+moon+group+last);
+        assert(rooms.choice==0&&rooms.sel==1);
+        live(call+"L\t0\t3\tc\n"+raid+group+last);
+        assert(rooms.choice<0&&shows("Room ended")&&shows("Moonwell")&&!w(mrow[1].time)->text[0]);
+        press(kCross);assert(!std::strcmp(sent,"rooms 0")&&!shows("Room ended"));
+        live(four);press(kCross);assert(rooms.choice==0);
+        live("C\t0\t999\t222\nL\t0\t4\tj\n"+raid+group+moon+last);assert(rooms.choice<0);
+        live(four);press(kDown);press(kCross);press(kDown);press(kCross);
+        assert(!std::strcmp(sent,"join 11 22")&&shows("Joining…"));
+        sent[0]=0;press(kCross);assert(!sent[0]);
+        live("C\t0\t22\t0\nL\t0\t1\tj\n"+moon+"J\t4294967300\t22\t\n");assert(page==3);
+        live("C\t0\t22\t456\nL\t0\t1\tc\n"+moon);settle();
+        assert(page==0&&focus==0&&!rooms.join_until&&w(tile_focus)->visible);
+        assert(w(mrow[0].avatar)->tint.r==1&&w(mrow[0].text)->size==24&&!w(set_focus)->visible);
+        auto many=[&](int offset){
+            std::string body="L\t"+std::to_string(offset)+"\t10\t-\n";
+            for(int i=offset;i<offset+8&&i<10;i++)
+                body+="R\t1\t"+std::to_string(30+i)+"\t1\tServer\tRoom "+std::to_string(i)+"\tJo\n";
+            live(body);
+        };
+        on_text(idle,b);many(0);press(kL1);settle();on_tick(frame_now+4,b);
+        for(int i=0;i<8;i++)press(kDown);
+        assert(!std::strcmp(sent,"rooms 5"));many(5);assert(shows("6–9 / 10")&&rooms.sel==3);
+        press(kDown);press(kDown);assert(shows("7–10 / 10")&&rooms.sel==4);
+        for(int i=0;i<5;i++)press(kUp);
+        assert(!std::strcmp(sent,"rooms 0"));many(0);assert(shows("5–8 / 10")&&rooms.sel==4);
+        for(int i=0;i<4;i++)press(kDown);
+        many(5);press(kCross);assert(!std::strcmp(sent,"join 1 38"));
+        const std::string pinned="R\t1\t38\t1\tServer\tRoom 8\tJo\n";
+        live("L\t5\t10\t-\n"+last+raid+group+moon+
+             "R\t1\t39\t1\tServer\tRoom 9\tJo\nJ\t4294967301\t38\t\n");
+        assert(rooms.join_until&&!rooms.ended.chan[0]&&!shows("Room ended"));
+        live("C\t0\t38\t0\nL\t0\t1\tj\n"+pinned+"J\t4294967301\t38\t\n");
+        assert(rooms.want==0&&rooms.join_until&&shows("Joining…"));
+        press(kCircle);assert(!open&&rooms.join_until);
+        live("C\t0\t38\t123\nL\t0\t1\tc\n"+pinned);assert(!rooms.join_until&&!open);
+        live("A\t1\n"+four);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
+        press(kCross);assert(rooms.choice==0);
+        sent[0]=0;live("A\t2\n");settle();on_tick(frame_now+4,b);
+        assert(rooms.choice<0&&shows("Finding rooms…")&&!std::strcmp(sent,"rooms 0"));
+        on_text(idle,b);live("A\t2\n"+crew);press(kCross);
+        live("A\t2\n"+crew+"J\t1\t21\tRoom full\n"); // a restarted core counts from 1 again
+        assert(!rooms.join_until&&shows("Room full"));press(kCross);assert(rooms.join_until);
+        live("A\t2\n"+joining+"J\t4294967302\t21\t\n");live("A\t2\n"+crew);
+        assert(shows("Couldn’t join")&&!rooms.join_until);
+        press(kCross); // the last person leaves while we connect: still joining
+        live("A\t2\nC\t0\t21\t0\nL\t0\t0\tj\nJ\t4294967303\t21\t\n");
+        assert(rooms.join_until&&!rooms.ended.chan[0]&&!shows("Room ended"));
+        live("A\t2\nC\t0\t21\t123\nL\t0\t1\tc\n"+group);settle();
+        assert(page==0&&!rooms.join_until);
+        live("A\t2\n"+crew);press(kL1);settle();assert(page==3&&shows("Crew"));
+        press(kCross);press(kL1); // Mentions gets the result even without L/R.
+        live("A\t2\nJ\t18446744073709551615\t21\tFull\n");
+        assert(page==2&&!rooms.join_until&&!std::strcmp(rooms.error,"Full"));
     }
 
     // Bounded removal of this test's own flat temporary cache .

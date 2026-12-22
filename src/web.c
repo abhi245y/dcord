@@ -551,19 +551,30 @@ static void *ring_when_joined(void *arg)
     return NULL;
 }
 
+// Live rooms and the overlay never start a call or schedule a ring. Recheck after
+// waiting for setup, before voice_join can replace the current call.
+const char *web_join_room(const char *guild, const char *channel, int wait)
+{
+    const char *why = web_room_lock(&setup_lock, wait);
+    if (why) return why;
+    const int active = chat_join_room(guild, channel, voice_join);
+    if (active) stream_forget_error();
+    pthread_mutex_unlock(&setup_lock);
+    return active ? NULL : *guild ? "Room ended" : "The call has ended.";
+}
+
 // Chat sends {channel}. Live rooms sends {join_only: {channel}} and must never ring.
 static void api_voice_call(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     cJSON *join_only = cJSON_GetObjectItem(in, "join_only");
     const char *channel = body_channel(c, join_only ? join_only : in);
-    if (channel) {
-        const int ring = !chat_call_active(channel); // a call already there (they rang us): join it
-        if (ring && join_only) {
-            refuse(c, "409 Conflict", "The call has ended.");
-            cJSON_Delete(in);
-            return;
-        }
+    if (channel && join_only) {
+        const char *why = web_join_room("", channel, 1);
+        if (why) refuse(c, "409 Conflict", why);
+        else reply_ok(c);
+    } else if (channel) {
+        const int ring = !chat_call_active(channel);
         stream_forget_error();
         join_call(NULL, channel);
         pthread_t t;

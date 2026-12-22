@@ -213,6 +213,7 @@ static void set_string(cJSON *o, const char *key, const char *value)
 #define PERM_ADMINISTRATOR (1ull << 3)
 #define PERM_VIEW_CHANNEL (1ull << 10)
 #define PERM_SEND_MESSAGES (1ull << 11)
+#define PERM_CONNECT (1ull << 20)
 
 static uint64_t perm_bits(cJSON *o, const char *key)
 {
@@ -320,9 +321,10 @@ static void put_channel(cJSON *og, cJSON *c)
     copy(oc, c, "type");
     copy(oc, c, "position");
     copy(oc, c, "parent_id");
-    if (type == 2 || type == 13) // voice and stage
+    if (type == 2 || type == 13) { // voice and stage
+        cJSON_AddBoolToObject(oc, "can_connect", (perms & PERM_CONNECT) != 0);
         cJSON_AddItemToArray(cJSON_GetObjectItem(og, "rooms"), oc);
-    else if (type == 0 || type == 4 || type == 5) // text, category, announcement
+    } else if (type == 0 || type == 4 || type == 5) // text, category, announcement
     {
         copy(oc, c, "topic");
         copy(oc, c, "last_message_id");
@@ -1000,10 +1002,15 @@ int chat_me_id(char *out, size_t cap)
     return ok;
 }
 
+static cJSON *active_call(const char *channel_id)
+{
+    return cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "calls"), channel_id);
+}
+
 int chat_call_active(const char *channel_id)
 {
     pthread_mutex_lock(&lock);
-    int on = tree && cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "calls"), channel_id) != NULL;
+    int on = active_call(channel_id) != NULL;
     pthread_mutex_unlock(&lock);
     return on;
 }
@@ -1013,6 +1020,134 @@ static const char *display_name(const char *user_id)
 {
     cJSON *u = user_id ? cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "users"), user_id) : NULL;
     return str(u, "global_name") ? str(u, "global_name") : str(u, "username") ? str(u, "username") : "Someone";
+}
+
+// Listing and dispatch use the same eligibility check under lock. Voice seats can
+// outlive CALL_DELETE. Only an entry in calls makes a group joinable.
+static cJSON *live_channel(cJSON *guild, const char *channel, cJSON *seats)
+{
+    cJSON *c;
+    if (guild ? !cJSON_GetArraySize(seats) : !active_call(channel)) return NULL;
+    cJSON_ArrayForEach(c, (guild ? cJSON_GetObjectItem(guild, "rooms") : cJSON_GetObjectItem(tree, "dms")))
+        if (str(c, "id") && !strcmp(str(c, "id"), channel) &&
+            (guild ? cJSON_IsTrue(cJSON_GetObjectItem(c, "can_connect")) : json_int(c, "type", 0) == 3))
+            return c;
+    return NULL;
+}
+
+int chat_join_room(const char *guild, const char *channel, void (*join)(const char *, const char *))
+{
+    pthread_mutex_lock(&lock);
+    cJSON *g = *guild ? guild_of(guild) : NULL;
+    cJSON *seats = cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "voice"), channel);
+    int active = (!*guild || g) && live_channel(g, channel, seats);
+    pthread_mutex_unlock(&lock);
+    if (active) join(*guild ? guild : NULL, channel);
+    return active;
+}
+
+typedef struct {
+    cJSON *guild, *channel, *seats;
+    uint64_t rank;
+    int ours;
+} live_room;
+
+static int room_order(const void *a, const void *b)
+{
+    const live_room *x = a, *y = b;
+    if (x->ours != y->ours) return y->ours - x->ours;
+    if ((x->guild == NULL) != (y->guild == NULL)) return x->guild ? 1 : -1;
+    if (x->rank != y->rank) return x->rank > y->rank ? -1 : 1;
+    return strcmp(str(x->channel, "id"), str(y->channel, "id"));
+}
+
+static int room_id(const char *s)
+{
+    return s && *s && *s != '0' && strlen(s) <= 20 && strspn(s, "0123456789") == strlen(s);
+}
+
+// Bound each name separately so a long first name cannot consume the whole line.
+static void room_name(char *dst, size_t cap, const char *name, size_t limit)
+{
+    size_t at = strlen(dst), n = strlen(name);
+    if (n > limit) n = limit;
+    while (n && ((unsigned char)name[n] & 0xc0) == 0x80) n--;
+    if (at + n + (at ? 2 : 0) < cap) snprintf(dst + at, cap - at, "%s%.*s", at ? ", " : "", (int)n, name);
+}
+
+int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *out, int cap, int *total)
+{
+    *total = 0;
+    pthread_mutex_lock(&lock);
+    cJSON *calls = cJSON_GetObjectItem(tree, "calls"), *voice = cJSON_GetObjectItem(tree, "voice");
+    const char *me = str(cJSON_GetObjectItem(tree, "me"), "id");
+    // Sort only references to live channels, never every channel in every server.
+    const int size = cJSON_GetArraySize(calls) + cJSON_GetArraySize(voice);
+    live_room *list = size ? calloc((size_t)size, sizeof *list) : NULL;
+    if (!me || (size && !list) || *offset < 0 || cap <= 0) {
+        free(list);
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+    int n = 0;
+    for (int server = 0; server <= 1; server++) {
+        cJSON *entry;
+        cJSON_ArrayForEach(entry, (server ? voice : calls)) {
+            const char *id = entry->string;
+            if (!room_id(id)) continue;
+            cJSON *seats = server ? entry : cJSON_GetObjectItem(voice, id);
+            if (server && !seats->child) continue;
+            const char *gid = server ? str(seats->child, "guild_id") : NULL;
+            cJSON *g = room_id(gid) ? guild_of(gid) : NULL;
+            cJSON *c = NULL;
+            if (server && !gid) { // Some voice states carry only the channel.
+                cJSON_ArrayForEach(g, cJSON_GetObjectItem(tree, "guilds"))
+                    if (room_id(str(g, "id")) && (c = live_channel(g, id, seats))) break;
+            } else if (!server || g)
+                c = live_channel(g, id, seats);
+            if (!c) continue;
+            const char *msg = str(entry, "message_id");
+            uint64_t rank = server ? (uint64_t)cJSON_GetArraySize(seats) : msg ? strtoull(msg, NULL, 10) : 0;
+            list[n++] = (live_room){g, c, seats, rank, !strcmp(id, ours)};
+        }
+    }
+    if (n > 1) qsort(list, (size_t)n, sizeof *list, room_order);
+    *total = n;
+    int copied = 0;
+    // Reordering can move the selected channel outside the window (especially
+    // when joining pins it first). Keep three rows of overlap between pages.
+    const int step = cap > 3 ? cap - 3 : 1;
+    if (focus && *focus)
+        for (int i = 0; i < n; i++)
+            if (!strcmp(str(list[i].channel, "id"), focus) && (i < *offset || i - *offset >= cap)) {
+                *offset = i < cap ? 0 : (1 + (i - cap) / step) * step;
+                break;
+            }
+    for (int i = *offset; i < n && copied < cap; i++) {
+        live_room *r = list + i;
+        chat_room *row = out + copied++;
+        memset(row, 0, sizeof *row);
+        row->ours = r->ours;
+        const char *name = str(r->channel, "name"), *server = str(r->guild, "name");
+        if (r->guild) strcpy(row->guild, str(r->guild, "id"));
+        strcpy(row->chan, str(r->channel, "id"));
+        room_name(row->server, sizeof row->server, !r->guild ? "Group call" : server ? server : "Server", 63);
+        if (name && *name) room_name(row->name, sizeof row->name, name, 63);
+        cJSON *v;
+        if (!row->name[0])
+            cJSON_ArrayForEach(v, cJSON_GetObjectItem(r->channel, "recipient_ids"))
+                if (cJSON_IsString(v) && strcmp(v->valuestring, me))
+                    room_name(row->name, sizeof row->name, display_name(v->valuestring), 30);
+        if (!row->name[0]) strcpy(row->name, r->guild ? "Voice room" : "Group call");
+        cJSON_ArrayForEach(v, r->seats) {
+            const char *id = str(v, "user_id");
+            if (row->count++ < 3)
+                room_name(row->names, sizeof row->names, id && !strcmp(id, me) ? "You" : display_name(id), 30);
+        }
+    }
+    free(list);
+    pthread_mutex_unlock(&lock);
+    return copied;
 }
 
 int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_person *out, int max, chat_person *self)

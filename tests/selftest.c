@@ -25,6 +25,7 @@
 #include "../src/voice.h"
 #include "../src/voice_audio.h"
 #include "../src/voice_proto.h"
+#include "../src/web.h"
 #include "../src/ws.h"
 #include "../src/zstream.h"
 
@@ -1447,6 +1448,97 @@ static int lines_of(const char *feed, char kind)
     return n;
 }
 
+static int room_joins;
+static void joined_room(const char *guild, const char *channel)
+{
+    assert(guild ? !strcmp(guild, "10") && !strcmp(channel, "31") : !strcmp(channel, "21"));
+    room_joins++;
+}
+
+static void test_rooms(void)
+{
+    pthread_mutex_t setup = PTHREAD_MUTEX_INITIALIZER;
+    assert(!web_room_lock(&setup, 1)); // HTTP
+    const char *busy = web_room_lock(&setup, 0); // overlay during setup
+    assert(busy && !strcmp(busy, "Setup is running"));
+    pthread_mutex_unlock(&setup);
+    assert(!web_room_lock(&setup, 0));
+    pthread_mutex_unlock(&setup);
+    pthread_mutex_destroy(&setup);
+
+    // Identical refusals change chat.bin even without a Rooms page.
+    static overlay_chat result;
+    char first[256], again[256];
+    overlay_join_result(&result, "21", busy);
+    uint64_t seq = result.join_seq;
+    assert(seq && overlay_chat_feed(first, sizeof first, &result, 0));
+    overlay_join_result(&result, "21", busy);
+    assert(result.join_seq > seq && overlay_chat_feed(again, sizeof again, &result, 0));
+    assert(strcmp(first, again) && strstr(again, "\t21\tSetup is running\n"));
+    seq = result.join_seq;
+    memset(&result, 0, sizeof result); // account reset
+    overlay_join_result(&result, "21", NULL);
+    assert(result.join_seq > seq && overlay_chat_feed(again, sizeof again, &result, 0));
+    assert(lines_of(again, 'J') == 1 && strstr(again, "\t21\t\n"));
+
+    char guild[21], channel[21];
+    assert(overlay_parse_join("join 0 21", guild, channel) && !*guild && !strcmp(channel, "21"));
+    assert(overlay_parse_join("join 12345678901234567890 12345678901234567890", guild, channel));
+    assert(!strcmp(guild, "12345678901234567890") && !strcmp(channel, guild));
+    const char *bad[] = {"join", "join 0", "join  21", "join 0  21", "join 1 21 ", "join -1 21",
+                         "join 1 +21", "join 0 0", "join 00 21", "join 0 021", "join 0 21x", "join 1x 21",
+                         "join 123456789012345678901 2", "join 1 123456789012345678901", "join 0\t21"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        assert(!overlay_parse_join(bad[i], guild, channel));
+
+    chat_room page[OVERLAY_ROOMS];
+    int total, offset = 0;
+    chat_reset();
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) < 0);
+    cJSON *d = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"users\":[{\"id\":\"2\",\"username\":\"Bob\"}],"
+        "\"private_channels\":[{\"id\":\"20\",\"type\":1},{\"id\":\"21\",\"type\":3,\"name\":\"Crew\"},"
+        "{\"id\":\"22\",\"type\":3,\"recipient_ids\":[\"2\"]}],"
+        "\"guilds\":[{\"id\":\"10\",\"name\":\"Night Shift\",\"owner_id\":\"1\",\"channels\":[]}]}");
+    chat_dispatch("READY", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == 0 && !total);
+    for (int i = 20; i <= 22; i++) {
+        char call[160];
+        snprintf(call, sizeof call, "{\"channel_id\":\"%d\",\"message_id\":\"%d\"}", i, i);
+        d = cJSON_Parse(call);chat_dispatch("CALL_CREATE", d);cJSON_Delete(d);
+        assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == i-20);
+    }
+    assert(!strcmp(page[0].name, "Bob") && !strcmp(page[1].name, "Crew"));
+    assert(!page[1].guild[0] && !strcmp(page[1].server, "Group call") && !page[1].count);
+    assert(!chat_join_room("", "20", joined_room) && chat_join_room("", "21", joined_room));
+    for (int i = 30; i <= 38; i++) {
+        char json[160];
+        snprintf(json, sizeof json, "{\"guild_id\":\"10\",\"id\":\"%d\",\"type\":2,\"name\":\"Raid %d\"}", i, i);
+        d = cJSON_Parse(json);chat_dispatch("CHANNEL_CREATE", d);cJSON_Delete(d);
+        if (i == 38) continue; // visible but empty
+        for (int j = 0; j < (i == 31 ? 4 : 1); j++) {
+            snprintf(json, sizeof json, "{\"guild_id\":\"10\",\"channel_id\":\"%d\",\"user_id\":\"%d\"}", i, i*10+j);
+            d = cJSON_Parse(json);chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+        }
+        if (i == 31) assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == 4);
+    }
+    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total) == OVERLAY_ROOMS && total == 10);
+    assert(page[0].ours && !page[1].ours && !page[3].ours);
+    assert(!strcmp(page[0].chan, "30") && !strcmp(page[1].chan, "22") && !strcmp(page[2].chan, "21"));
+    assert(!strcmp(page[3].chan, "31") && !strcmp(page[3].server, "Night Shift") && page[3].count == 4);
+    assert(!strcmp(page[3].names, "Someone, Someone, Someone"));
+    offset = 5;
+    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total) == 5 && !strcmp(page[4].chan, "37"));
+    assert(chat_room_page("37", "37", &offset, page, OVERLAY_ROOMS, &total) == 8 && !offset && !strcmp(page[0].chan, "37"));
+    assert(chat_join_room("10", "31", joined_room) && !chat_join_room("11", "31", joined_room));
+    assert(!chat_join_room("10", "38", joined_room) && !chat_join_room("", "31", joined_room));
+    d = cJSON_Parse("{\"channel_id\":\"21\",\"user_id\":\"2\"}");chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    d = cJSON_Parse("{\"channel_id\":\"21\"}");chat_dispatch("CALL_DELETE", d);cJSON_Delete(d);
+    // Stale voice seats must never turn a join-only request into a new call or a ring.
+    assert(!chat_call_active("21") && !chat_join_room("", "21", joined_room) && room_joins == 2);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total) == OVERLAY_ROOMS && total == 9);
+    assert(!strcmp(page[0].chan, "22") && !strcmp(page[1].chan, "31"));
+}
+
 static void test_overlay_feed(void)
 {
     char id[21];
@@ -1712,6 +1804,26 @@ static void test_overlay_feed(void)
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
     assert(n > 0 && n < OVERLAY_FEED_MAX && feed[n - 1] == '\n' && lines_of(feed, 'U') == OVERLAY_PEOPLE);
     assert(lines_of(feed, 'M') == OVERLAY_MSGS && lines_of(feed, 'N') == OVERLAY_MENTIONS && !lines_of(feed, 'B'));
+    assert(!lines_of(feed, 'L'));
+    c.rooms_loaded = 1;
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n && strstr(feed, "\nL\t0\t0\t-\n") && !lines_of(feed, 'R'));
+    c.nrooms = OVERLAY_ROOMS;c.room_total = 10;
+    c.join_seq = UINT64_MAX;
+    memset(c.join_channel, '2', 20);memset(c.room_error, 'e', 63);
+    for (int i = 0; i < OVERLAY_ROOMS; i++) {
+        chat_room *r = c.rooms + i;
+        if (i) memset(r->guild, '1', 20);
+        memset(r->chan, '2', 20);
+        memset(r->server, 's', 63);memset(r->name, 'r', 63);memset(r->names, 'n', 95);
+        r->names[1] = '\t';r->names[2] = '\n';r->count = 999;
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n && n < OVERLAY_FEED_MAX && lines_of(feed, 'U') == OVERLAY_PEOPLE && lines_of(feed, 'B') == 1);
+    assert(lines_of(feed, 'N') == OVERLAY_MENTIONS && lines_of(feed, 'T') == OVERLAY_TARGETS);
+    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && strstr(feed, "\nL\t0\t10\t-\nR\t\t") && strstr(feed, "\tn  n"));
+    assert(strstr(feed, "\nJ\t18446744073709551615\t22222222222222222222\te"));
+    c.rooms_loaded = 0;
     // Short messages leave room for all 20 plus the full reader and max-size roster.
     for (int i = 0; i < OVERLAY_MSGS; i++) {
         snprintf(c.msgs[i].id, sizeof c.msgs[i].id, "%d", 100 + i);
@@ -1723,6 +1835,7 @@ static void test_overlay_feed(void)
     assert(n > 0 && n < OVERLAY_FEED_MAX && lines_of(feed, 'U') == OVERLAY_PEOPLE && lines_of(feed, 'B') == 1);
     assert(lines_of(feed, 'T') == OVERLAY_TARGETS && lines_of(feed, 'N') == OVERLAY_MENTIONS);
     assert(lines_of(feed, 'M') == OVERLAY_MSGS && feed[n - 1] == '\n');
+    assert(lines_of(feed, 'J') == 1 && !lines_of(feed, 'L')); // reader still gets the result
     assert(strstr(feed, "\nC\t16\t12\t1234567890123\nU\t") && strstr(feed, "\t-\t200\t0\t1\n"));
     assert(strstr(feed, "\tm\t200\t1\t0\n"));
     c.call.people[0].person.flag = 't'; // speech belongs only in text.bin
@@ -2072,6 +2185,7 @@ int main(void)
     test_voice_state();
     test_calls();
     test_audio();
+    test_rooms();
     test_overlay_feed();
     test_overlay_sink();
     test_account_cleanup_order();

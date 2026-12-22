@@ -24,10 +24,12 @@
 //    call's text chat. D-pad or stick moves, Cross types, Square erases, Triangle is a space,
 //    L1/R1 move the caret, L2 is Shift (twice: caps lock), R2 sends (send.bin, the core posts
 //    it), Circle closes it and keeps the draft. Three pages (lower/upper, symbols).
-// - the tabs (mockups d-chat, e-mentions): Call, Chat and Mentions on the panel's top; L1/R1 switch
+// - the tabs (mockups d-chat, e-mentions): Call, Chat, Mentions and Rooms; L1/R1 switch
 //   them (not in the settings). Chat defaults to call/app chat; Square chooses a sticky target.
 //   Triangle types, D-pad selects/scrolls, R2 jumps latest. Mentions
-//   lists recent ones (up/down, Cross reads, Triangle opens its chat). Both come from chat.bin:
+//   lists recent ones (up/down, Cross reads, Triangle opens its chat). Rooms (Booskazed, #60,
+//   tmp/mockups/overlay-people-rooms.html e–i): up/down selects, Cross joins or asks
+//   before switching calls. Stay is first. Circle backs out. All come from chat.bin:
 //   H<TAB>kind<TAB>channel<TAB>title<TAB>sub<TAB>icon<TAB>unseen<TAB>focus<TAB>rev  (one per feed)
 //   M<TAB>id<TAB>avatar<TAB>name<TAB>time<TAB>mine<TAB>text                       (the chat, oldest first)
 //   N<TAB>id<TAB>channel<TAB>place<TAB>avatar<TAB>name<TAB>age<TAB>text          (mentions, newest first)
@@ -37,6 +39,9 @@
 //   C<TAB>count<TAB>call_channel<TAB>since_ms  (up to 16, including self)
 //   U<TAB>id<TAB>avatar<TAB>name<TAB>mic<TAB>volume<TAB>muted<TAB>self
 //   mic m/d/-; only the core's line below signals speech, matched by id.
+//   L<TAB>offset<TAB>total<TAB>call state, then up to eight complete rows (no L until ready)
+//   R<TAB>guild or empty<TAB>channel<TAB>count<TAB>server<TAB>room<TAB>names
+//   J<TAB>seq<TAB>channel<TAB>error (empty if accepted). Commands: rooms <offset> [focused channel], join <guild or 0> <channel>.
 //   Command: person <id> <volume 0-200> <muted 0/1> (both absolute).
 //   H optionally appends send_error then desired destination (digits, or - for none).
 //   Commands: read <id> (0 closes), targets <offset>, target <channel> (pins), chat back (Automatic).
@@ -176,7 +181,7 @@ Kind kind_of(int s){
 struct Person { char id[24]; char avatar[64]; char name[64]; char flag; };
 struct Pending { int value=0; std::uint64_t until=0; };
 // The chat feed (chat.bin).
-constexpr int kMsgMax=20,kMenMax=10,kPeopleMax=16;
+constexpr int kMsgMax=20,kMenMax=10,kPeopleMax=16,kRoomMax=8;
 struct Member {
     Person who;
     int volume,muted,self;
@@ -187,7 +192,11 @@ struct Member {
 struct Msg { char id[24],avatar[64],name[40],time[12],text[140]; bool mine; };
 struct Men { char id[24],chan[24],place[80],avatar[64],name[40],age[8],text[140]; };
 struct Target { char chan[24],title[72],sub[72];bool readonly; }; // R20-17
+struct Room { char guild[21],chan[21],server[64],name[64],names[96];int count; };
 struct Chat {
+    Room rooms[kRoomMax];int nrooms=0,room_offset=0,room_total=-1;
+    char call_state='-',join_room[21]="",room_error[64]="";
+    std::uint64_t join_seq=0;
     char kind='-',chan[24]="",title[72]="",sub[72]="",icon[64]="",focus[24]="";
     char target[24]="";int revision=0,account_epoch=0;
     char send_error[96]="";
@@ -224,7 +233,7 @@ Chat chat;
 // presses otherwise step back to a value from a line already on its way).
 Pending pending[kSettingCount+1]; // the last: Bluetooth on/off
 struct AudioPick { bool active=false; int direction=0; AudioOption device; std::uint64_t next=0,until=0; } audio_pick;
-std::uint64_t frame_now=0;
+std::uint64_t frame_now=0,rooms_after=0,last_join_seq=0;
 std::uint64_t alive_at=0; char seen[2048]=""; // the last line without its beat
 // the frame of the core's last line: it changes every second (the beat)
 constexpr std::uint64_t kStaleFrames=60*10; // 10 s without one: the core crashed or was killed
@@ -244,8 +253,17 @@ void* combo_note[8]={};
 bool expanded=false; // the focused row's choices are open
 int option=0;     // the focused choice
 int stick=0,stick_hold=0;
-int page=0;       // the tab: 0 Call, 1 Chat, 2 Mentions
-constexpr int kPages=3,kMsgRows=4;
+int page=0;       // the tab: 0 Call, 1 Chat, 2 Mentions, 3 Rooms
+constexpr int kPages=4,kMsgRows=4;
+struct Rooms {
+    int sel=0,top=0,want=0,choice=-1; // choice: closed, Stay, Switch
+    Room ended{};
+    std::uint64_t refresh=0,deadline=0;
+    char joining[21]="",error[64]="";
+    std::uint64_t join_until=0;
+    bool accepted=false,saw_joining=false;
+} rooms;
+bool room_layout=false;
 int msg_sel=-1; // R20-18: selected message index, reconciled by ID
 int scroll=0;     // Chat: how many messages newer than the last row shown
 int men_sel=0,men_top=0; char men_id[24]=""; // Mentions: the selected one (kept by id) and the first row shown
@@ -274,7 +292,7 @@ void* row_icon[kRows]={};
 void* tile[kTiles]={}; void* tile_icon[kTiles]={}; void* tile_label[kTiles]={}; void* tile_sub=nullptr;
 void* tile_focus=nullptr; void* rule=nullptr;
 void* hint_icon[4]={}; void* hint_text[4]={};
-// The tabs, and Chat/Mentions: the four rows are shared (never both at once).
+// The tabs, and Chat/Mentions/Rooms: the four rows are shared.
 void* tabs_bg=nullptr; void* tab_on=nullptr; void* page_word[kPages]={}; void* tab_badge=nullptr; void* tab_count=nullptr;
 void* head_icon=nullptr; void* head_title=nullptr; void* head_sub=nullptr;
 struct MsgRow { void *bg,*avatar,*name,*time,*text,*chip,*loc; } mrow[kMsgRows]={};
@@ -287,7 +305,7 @@ int rows_layout=0; bool row_mine[kMsgRows]={}; int strip_page=-1,title_mode=1;
 // text out lazily: a fast switch drew the new text in the old layout, past the panel), and the
 // tab highlight slides over (ease-out, 8 frames).
 int reveal=0;           // frames until the new page's content shows
-float pill_x=-1,pill_from=0; int slide_t=99; // the highlight's x now, where the slide began, its frame
+float pill_x=-1,pill_from=0,pill_w=99,width_from=99; int slide_t=99; // the highlight's x now, where the slide began, its frame
 constexpr int kSlide=8;
 // The talking card.
 void* card=nullptr;
@@ -405,11 +423,12 @@ bool audio_name(const char* from,char* out,std::size_t cap){
 }
 
 // Strict decimal tokens: no scanf overflow, signs, suffixes or missing separators.
-bool audio_number(const char*& p,const char* end,int max,char stop,int& value){
+template<class T>
+bool audio_number(const char*& p,const char* end,T max,char stop,T& value){
     value=0;
     const char* start=p;
     while(p<end&&*p>='0'&&*p<='9'){
-        const int digit=*p++-'0';
+        const T digit=*p++-'0';
         if(value>max/10||(value==max/10&&digit>max%10))return false;
         value=value*10+digit;
     }
@@ -540,6 +559,8 @@ bool wire_field(const char*& p,char* out,std::size_t cap,bool last=false){
 bool parse_chat(const char* feed,Chat& next){
     if(!feed||std::strncmp(feed,"H\t",2))return false;
     int expected=0;
+    next.nrooms=next.room_offset=0;next.room_total=-1;next.call_state='-';
+    next.join_seq=0;next.join_room[0]=next.room_error[0]=0;
     next.count=0;next.call[0]=next.since[0]=0;
     next.ntargets=next.target_offset=next.target_total=next.target_rev=0;next.targets_loaded=false; // R20-17
     next.reader_id[0]=next.reader_text[0]=next.target[0]=0;next.revision=next.account_epoch=0;
@@ -555,7 +576,7 @@ bool parse_chat(const char* feed,Chat& next){
         one[copy]=0;
         p+=nl?len+1:len;
         if(len<2||one[1]!='\t')continue;
-        if(std::strchr("BPTACU",one[0])&&len>=sizeof one)continue;
+        if(std::strchr("BPTACULRJ",one[0])&&len>=sizeof one)continue;
         const char* q=one+2;
         char f[32];
         if(one[0]=='H'&&!header){
@@ -591,6 +612,24 @@ bool parse_chat(const char* feed,Chat& next){
                audio_number(q,one+copy,1,0,m.self)){
                 m.who.flag=flag[0];next.people[next.count++]=m;
             }
+        }else if(one[0]=='L'&&next.room_total<0){
+            int offset,total;
+            if(audio_number(q,one+copy,999999,'\t',offset)&&audio_number(q,one+copy,999999,'\t',total)&&
+               q[0]&&!q[1]&&std::strchr("cj-",q[0])){
+                next.room_offset=offset;next.room_total=total;next.call_state=*q;
+            }
+        }else if(one[0]=='R'&&next.room_total>=0&&next.nrooms<kRoomMax){
+            Room r{};
+            if(wire_field(q,r.guild,sizeof r.guild)&&(!r.guild[0]||(decimal_id(r.guild)&&r.guild[0]!='0'))&&
+               wire_field(q,r.chan,sizeof r.chan)&&decimal_id(r.chan)&&r.chan[0]!='0'&&
+               audio_number(q,one+copy,999999,'\t',r.count)&&(!r.guild[0]||r.count)&&
+               wire_field(q,r.server,sizeof r.server)&&wire_field(q,r.name,sizeof r.name)&&r.name[0]&&
+               wire_field(q,r.names,sizeof r.names,true))next.rooms[next.nrooms++]=r;
+        }else if(one[0]=='J'){
+            std::uint64_t seq;
+            if(audio_number(q,one+copy,UINT64_MAX,'\t',seq)&&
+               wire_field(q,next.join_room,sizeof next.join_room)&&decimal_id(next.join_room)&&
+               wire_field(q,next.room_error,sizeof next.room_error,true))next.join_seq=seq;
         }else if(one[0]=='P'&&!next.targets_loaded){ // complete, aligned page plus fresh revision
             int offset=0,total=0,revision=0;const char* end=q+std::strlen(q);
             if(audio_number(q,end,100000,'\t',offset)&&audio_number(q,end,100000,'\t',total)&&
@@ -627,6 +666,8 @@ bool parse_chat(const char* feed,Chat& next){
             field(&q,m.text,sizeof m.text,'\t');
         }
     }
+    const int left=next.room_total-next.room_offset;
+    if(next.nrooms!=(left<0?0:left<kRoomMax?left:kRoomMax)){next.room_total=-1;next.nrooms=0;}
     if(next.count!=expected)next.count=0;
     return true;
 }
@@ -662,6 +703,7 @@ void place(Builder& b,float tiles_top,float content_end){
     for(int i=0;i<4;i++){
         b.set_rect(hint_icon[i],back?back_g[i]:lists?list_g[i]:call_g[i]);
         b.set_rect(hint_text[i],back?back_w[i]:lists?list_w[i]:call_w[i]);}
+    if(!settings&&page==3)b.set_rect(hint_text[0],{1392,hy+5,118,40});
     if(!settings&&!page&&person_sel>=0){
         b.set_rect(hint_text[0],{1392,hy+5,92,40});
         b.set_rect(hint_icon[1],{1486,hy+1,37,37});
@@ -1123,13 +1165,14 @@ void render_kb(Builder& b){
     place_hl(b);
 }
 
-// The tabs, Chat and Mentions. The panel's top: the tab strip; under it Chat's header and four
-// messages and the input row, or Mentions' four rows (the same row widgets).
-constexpr float kStripY=46,kSegW=173,kStripH=64;
+// The tabs, Chat, Mentions and Rooms. The panel's top: the tab strip; under it Chat's header and four
+// messages and the input row, or four Mentions or Rooms rows (the same widgets).
+constexpr float kStripY=46,kStripH=64;
+constexpr float kPageX[kPages+1]={1347,1452,1560,1740,1866};
 constexpr float kTitleY=118,kTitleH=44; // the call page's title line, under the tab strip (the timer shares it)
 constexpr float kHeadY=124,kChatY=208,kChatH=126,kChatStep=136,kInputY=kChatY+kChatStep*kMsgRows+2,kInputH=72;
 constexpr float kMenY=124,kMenH=172,kMenStep=182;
-const char* const kPageNames[kPages]={"Call","Chat","Mentions"};
+const char* const kPageNames[kPages]={"Call","Chat","Mentions","Rooms"};
 
 // "Night Shift \xc2\xb7 #raid-night" splits into the server and the channel; a DM has no
 // separator.
@@ -1163,12 +1206,22 @@ void follow_latest(){
     scroll=0;msg_sel=-1;latest_pending=true;latest_revision=chat.revision;
 }
 
+// cmd.bin has one slot. Only Rooms refreshes wait for the core to read the last command.
+bool send_command(Builder& b,const char* command){
+    if(std::strncmp(command,"rooms ",6))rooms_after=frame_now+20;
+    else if(frame_now<rooms_after||audio_pick.active){
+        rooms.refresh=rooms_after;
+        return false;
+    }
+    return b.send(command);
+}
+
 // Retire the core's optional full-text record on every reader exit. A successful
 // chat command supersedes read 0 in the single-slot mailbox and retires it in core.
 void close_reader(Builder& b,bool superseded=false){
     if(!men_reader)return;
     men_reader=reader_failed=false;reader_scroll=0;reader_deadline=reader_retry_at=0;rows_layout=0;
-    if(!superseded)b.send("read 0");
+    if(!superseded)send_command(b,"read 0");
 }
 void close_picker(){
     picker=picker_wait=picker_failed=false;picker_retry_at=picker_deadline=0;target_sel=target_want=picker_rev=0;rows_layout=0;
@@ -1240,7 +1293,8 @@ void set_key_avatar(Builder& b,void* w,const char* key){
     b.set_image(w,p);
 }
 
-float pill_target(){return kRowX+3+kSegW*page;}
+float pill_target(){return kPageX[page]+3;}
+float pill_width(){return kPageX[page+1]-kPageX[page]-6;}
 void render_tabs(Builder& b,bool on){
     show(b,tabs_bg,on);show(b,tab_on,on);
     for(void* w:page_word)show(b,w,on);
@@ -1248,14 +1302,14 @@ void render_tabs(Builder& b,bool on){
     show(b,tab_badge,badge);show(b,tab_count,badge);
     if(!on)return;
     b.set_rect(tabs_bg,{kRowX,kStripY,kRowW,kStripH});
-    if(slide_t>=kSlide){pill_x=pill_target();b.set_rect(tab_on,{pill_x,kStripY+4,167,56});} // else on_tick slides it
+    if(slide_t>=kSlide){pill_x=pill_target();pill_w=pill_width();b.set_rect(tab_on,{pill_x,kStripY+4,pill_w,56});} // else on_tick slides it
     for(int i=0;i<kPages;i++)
-        b.set_rect(page_word[i],{kRowX+kSegW*i-(i==2&&badge?22:0),kStripY+14,kSegW,36});
+        b.set_rect(page_word[i],{kPageX[i],kStripY+14,kPageX[i+1]-kPageX[i]-(i==2&&badge?38:0),36});
     if(strip_page!=page){
         strip_page=page;
         for(int i=0;i<kPages;i++)b.set_text_style(page_word[i],24,3,i==page?kWhite:kDim,1);}
     if(badge){
-        const Rect r{kRowX+474,kStripY+17,30,30};
+        const Rect r{1700,kStripY+17,30,30};
         char n[16];
         if(chat.unseen>9)std::memcpy(n,"9+",3);
         else std::snprintf(n,sizeof n,"%d",chat.unseen);
@@ -1321,10 +1375,121 @@ float render_targets(Builder& b){
     return kChatY+kChatStep*3+kChatH;
 }
 
+bool rooms_ready(){return chat.room_total>=0&&chat.room_offset==rooms.want;}
+bool ours(const Room& r){return !std::strcmp(r.chan,chat.call);}
+const char* room_action(){
+    if(rooms.choice>=0)return "Select";
+    if(rooms.join_until)return nullptr;
+    if(!rooms_ready())return rooms.deadline?nullptr:"Retry";
+    if(rooms.ended.chan[0])return "Refresh";
+    if(rooms.sel>=chat.nrooms||ours(chat.rooms[rooms.sel]))return nullptr;
+    return rooms.error[0]&&!std::strcmp(rooms.joining,chat.rooms[rooms.sel].chan)?"Retry":"Join";
+}
+
+// Leave the overflow count visible even when PUI would trim the names.
+void room_names(const Room& r,char* out,std::size_t cap){
+    char suffix[20]="";
+    if(r.count>3)std::snprintf(suffix,sizeof suffix," +%d",r.count-3);
+    float width=help_width(suffix,22);
+    int n=0,fit=0;
+    for(;r.names[n];n++){
+        const auto c=static_cast<unsigned char>(r.names[n]);
+        if((c&0xc0)==0x80)continue;
+        if(width<=kReaderWidth-22)fit=n;
+        width+=reader_glyph_width(c);
+        if(width>kReaderWidth)break;
+    }
+    std::snprintf(out,cap,"%.*s%s%s",r.names[n]?fit:n,r.names,r.names[n]?"…":"",suffix);
+}
+
+// The shared page and settings widgets have been hidden. Lay out even during reveal.
+float render_rooms(Builder& b){
+    room_layout=true;rows_layout=0;
+    const bool on=!reveal;
+    if(rooms.choice>=0){
+        const Room& r=chat.rooms[rooms.sel];
+        const char* source=st.call[0]?st.call:"your call";
+        char from[112],to[160];
+        std::snprintf(from,sizeof from,"Leave %s and join",source);
+        std::snprintf(to,sizeof to,"%s / %s?",r.name,r.server);
+        const bool long_names=help_width(from,24)>471||help_width(to,25)>471;
+        b.set_text(head_title,"Switch calls?");b.set_rect(head_title,{1371,138,471,54});show(b,head_title,on);
+        if(long_names){
+            std::snprintf(from,sizeof from,"From %s",source);
+            std::snprintf(to,sizeof to,"To %s",r.name);
+        }
+        b.set_text(reader_line[0],from);b.set_rect(reader_line[0],{1371,205,471,38});
+        b.set_text_style(reader_line[0],24,0,kText,0);
+        b.set_text(reader_line[1],to);b.set_rect(reader_line[1],{1371,246,471,42});
+        b.set_text_style(reader_line[1],25,3,kWhite,0);
+        for(int i=0;i<2;i++){
+            char label[96];const float y=324+i*kItemStep;
+            if(long_names)std::snprintf(label,sizeof label,"%s",i?"Switch":"Stay");
+            else std::snprintf(label,sizeof label,"%s%s",i?"Switch to ":"Stay in ",i?r.name:source);
+            b.set_rect(set_bg[i],{kRowX,y,kRowW,kItemH});
+            setting_label(b,set_name[i],label,1369,y,475,22,3,0);
+            show(b,set_bg[i],on);show(b,set_name[i],on);show(b,reader_line[i],on);
+        }
+        b.set_rect(set_focus,{kRowX,324+kItemStep*rooms.choice,kRowW,kItemH});show(b,set_focus,on);
+        return 514;
+    }
+    const int count=chat.nrooms+!!rooms.ended.chan[0];
+    if(!rooms_ready()||!count){
+        b.set_text(empty_text,rooms_ready()?"No active rooms":rooms.deadline?"Finding rooms…":"Couldn’t load rooms");
+        b.set_rect(empty_text,{kRowX,170,kRowW,48});show(b,empty_text,on);
+        b.set_text(head_sub,"Voice rooms and group calls appear here.");
+        b.set_rect(head_sub,{kRowX,224,kRowW,36});b.set_text_style(head_sub,20,0,kDim,1);show(b,head_sub,on);
+        return 306;
+    }
+    const int n=count<kMsgRows?count:kMsgRows;
+    if(rooms.top>count-n)rooms.top=count-n;
+    if(rooms.sel<rooms.top)rooms.top=rooms.sel;
+    if(rooms.sel>=rooms.top+n)rooms.top=rooms.sel-n+1;
+    for(int i=0;i<n;i++){
+        const int at=rooms.top+i;
+        const bool selected=at==rooms.sel,ended=selected&&rooms.ended.chan[0];
+        const Room& r=ended?rooms.ended:chat.rooms[at-(rooms.ended.chan[0]&&at>rooms.sel)];
+        const bool mine=ours(r)&&!ended;
+        const bool joining=!std::strcmp(rooms.joining,r.chan);
+        const char* status=ended?"Room ended":joining&&rooms.join_until?"Joining…":
+                           joining&&rooms.error[0]?rooms.error:nullptr;
+        MsgRow& w=mrow[i];const float y=kMenY+kMenStep*i;
+        art(b,w.bg,"men_row");b.set_rect(w.bg,{kRowX,y,kRowW,kMenH});
+        b.set_rect(w.loc,{1371,y+14,360,30});b.set_text_style(w.loc,19,0,kDim,0);b.set_text(w.loc,r.server);
+        char num[16],names[128];std::snprintf(num,sizeof num,"%d",r.count);room_names(r,names,sizeof names);
+        b.set_rect(w.time,{1756,y+14,86,30});b.set_text_style(w.time,19,0,mine?kOnline:kDim,2);
+        b.set_text(w.time,ended?"":mine&&chat.call_state=='c'?"In call":num);
+        b.set_rect(w.avatar,{1371,y+62,42,42});art(b,w.avatar,r.guild[0]?"bars":"headphones");
+        b.set_tint(w.avatar,mine?kOnline:kDim);
+        b.set_rect(w.name,{1433,y+54,409,56});b.set_text(w.name,r.name);
+        b.set_rect(w.text,{1371,y+120,471,38});b.set_text_style(w.text,22,0,status?kCoral:kText,0);
+        b.set_text(w.text,status?status:names);
+        void* const parts[]={w.bg,w.loc,w.time,w.avatar,w.name,w.text};
+        for(void* part:parts)show(b,part,on);
+        if(selected)b.set_rect(men_focus,{kRowX,y,kRowW,kMenH});
+    }
+    show(b,men_focus,on);
+    const float end=kMenY+kMenStep*(n-1)+kMenH;
+    const int first=rooms.want+rooms.top+1;
+    char range[48];std::snprintf(range,sizeof range,"%d–%d / %d",first,first+n-1,chat.room_total+!!rooms.ended.chan[0]);
+    b.set_text_style(chat_position,19,0,kDim,2);b.set_text(chat_position,range);
+    b.set_rect(chat_position,{kRowX,end+4,kRowW,26});show(b,chat_position,on);
+    return end;
+}
+
 // The rows' texts and pictures for the open tab; returns where the panel's content ends (0: neither tab).
 float render_pages(Builder& b){
     const bool shown=open&&!settings;
     render_tabs(b,shown);
+    if(room_layout&&(!shown||page!=3)){
+        room_layout=false;
+        b.set_text_style(head_sub,20,0,kDim,0);
+        for(int i=0;i<2;i++)b.set_text_style(reader_line[i],kReaderSize,0,kText,0);
+        for(MsgRow& r:mrow){
+            b.set_text_style(r.time,19,0,kDim,2);b.set_text_style(r.text,24,0,kText,0);
+            b.set_tint(r.avatar,kWhite);
+        }
+    }
     show(b,chat_position,shown&&page==1&&!picker&&!loading()&&chat.kind!='-'&&chat.n>0&&!reveal); // R20-18
     if(shown&&page==1&&picker)return render_targets(b);
     const bool chat_on=shown&&page==1,men_on=shown&&page==2,wait=chat_on&&loading();
@@ -1715,7 +1880,7 @@ void render(Builder& b){
         show(b,talk_shadow[i],on&&shadow);show(b,talk_name[i],on&&names);
         show(b,talk_bars[i],on&&talks[i]&&style==0);}
 
-    // A: the panel (call page, Chat, Mentions, or the mini settings).
+    // A: the panel (call page, Chat, Mentions, Rooms, or the mini settings).
     const bool call_page=open&&!settings&&page==0;
     if(title_mode!=(settings?0:1)){ // the call page's title shares its line with the timer, under the tabs
         title_mode=settings?0:1;
@@ -1742,9 +1907,11 @@ void render(Builder& b){
     b.set_text(tile_label[2],st.live[0]?"Stop":"Go Live");
     b.set_text(tile_label[3],"Leave");
     b.set_text(tile_sub,st.live[0]?st.live:st.quality);
-    const float pages_end=render_pages(b);
+    float pages_end=render_pages(b);
     render_settings(b);
     const int n=render_people(b,call_page&&in_call);
+    const bool room_page=open&&!settings&&page==3;
+    if(room_page)pages_end=render_rooms(b);
     const float tiles_top=kRowY+kRowStep*n+(n?10:0);
     if(settings)place(b,0,settings_end());
     else if(page>0)place(b,0,pages_end);
@@ -1759,17 +1926,18 @@ void render(Builder& b){
     // Hints: Cross, Circle and Options (Chat and Mentions: the action, L1/R1, Close); their words follow the page.
     const bool lists=!settings&&page>0;
     const char* action=person_sel<0?"Select":control<0?"Volume":control?"Toggle":"Reset";
-    b.set_text(hint_text[0],settings?"Select":page==2?(men_reader?"Chat":"Read"):page==1?(picker?(picker_failed?"Retry":"Pick"):"Type"):action);
+    if(room_page)action=room_action();
+    b.set_text(hint_text[0],settings?"Select":page==2?(men_reader?"Chat":"Read"):page==1?(picker?(picker_failed?"Retry":"Pick"):"Type"):action?action:"");
     art(b,hint_icon[0],!settings&&((page==1&&!picker)||(page==2&&men_reader))?"glyph_triangle":"glyph_cross");
-    b.set_text(hint_text[1],(settings&&!expanded)||(!settings&&(men_reader||picker||control>=0))?"Back":"Close");
+    b.set_text(hint_text[1],(settings&&!expanded)||(!settings&&(men_reader||picker||control>=0||rooms.choice>=0))?"Back":"Close");
     const bool help_hint=settings&&!settings_help&&!expanded&&!recording&&selected_help();
     b.set_text(hint_text[2],help_hint?"Help":lists?"Tabs":"Settings");
     art(b,hint_icon[2],help_hint?"glyph_triangle":lists?"chip_l1r1":"chip_options");
 
     b.set_text(hint_text[3],picker?"Auto":"Chats");
     art(b,hint_icon[3],picker?"glyph_triangle":"glyph_square");
-    const bool act=settings?!settings_help:page==0||(page==1?(picker?(picker_failed||(!picker_wait&&target_sel>=0&&target_sel<chat.ntargets&&!chat.targets[target_sel].readonly)):chat_ready()):chat.nmen>0);
-    const bool hints[4]={act,true,!settings||help_hint,!settings&&page==1&&!kb}; // picker available even without a current destination
+    const bool act=settings?!settings_help:room_page?action!=nullptr:page==0||(page==1?(picker?(picker_failed||(!picker_wait&&target_sel>=0&&target_sel<chat.ntargets&&!chat.targets[target_sel].readonly)):chat_ready()):chat.nmen>0);
+    const bool hints[4]={act,true,(!settings&&rooms.choice<0)||help_hint,!settings&&page==1&&!kb}; // picker available even without a current destination
     for(int i=0;i<4;i++){
         const bool on=open&&hints[i];
         show(b,hint_icon[i],on);show(b,hint_text[i],on);}
@@ -1779,6 +1947,8 @@ void render(Builder& b){
 }  // namespace
 
 void reset(){
+    rooms=Rooms{};room_layout=false;chat.nrooms=chat.room_offset=0;chat.room_total=-1;
+    rooms_after=last_join_seq=chat.join_seq=0;chat.join_room[0]=chat.room_error[0]=0;chat.call_state='-';
     person_sel=control=-1;person_top=stick_hold=0;chat.count=0;chat.call[0]=chat.since[0]=0;
     st=State{};chat.n=chat.nmen=chat.unseen=0;chat.kind='-';chat.chan[0]=chat.title[0]=chat.sub[0]=chat.icon[0]=chat.focus[0]=0;chat.send_error[0]=0;
     clear_pending_chat();latest_pending=false;latest_revision=0;
@@ -1917,7 +2087,7 @@ bool build(Builder& b){
         if(talk_bars[i])b.set_tint(talk_bars[i],kCoral);
     }
 
-    // The tabs, Chat and Mentions (placed in render_pages).
+    // The tabs, Chat, Mentions and Rooms (placed in render_pages).
     tabs_bg=image(b,{kRowX,kStripY,kRowW,kStripH},"tabs_bg");
     tab_on=image(b,at,"tab_on");
     for(int i=0;i<kPages;i++)page_word[i]=label(b,at,24,3,kDim,1,kPageNames[i]);
@@ -1993,7 +2163,7 @@ void send_audio(Builder& b){
         std::snprintf(command,sizeof command,"set %s %d",audio_pick.direction?"speaker":"microphone",d.choice);
         final_step=true;
     }
-    if(b.send(command)&&final_step)audio_pick.active=false;
+    if(send_command(b,command)&&final_step)audio_pick.active=false;
     audio_pick.next=frame_now+30;
 }
 
@@ -2004,7 +2174,7 @@ void apply(int s,int v,Builder& b){
     st.set[s]=v;
     pending[s]={v,frame_now+kPendingFrames};
     char command[48];std::snprintf(command,sizeof command,"set %s %d",set.key,v);
-    b.send(command);
+    send_command(b,command);
     if(s==5)b.set_hold((v+3)*100);
     if(s==kOpenMode||s==kOpenCombo)b.set_open(st.set[kOpenMode],std::uint32_t(st.set[kOpenCombo]));
 }
@@ -2081,7 +2251,13 @@ void kb_pad(std::uint32_t down,float lx,float ly,Builder& b){
 }
 
 void mark_mentions_seen(Builder& b){
-    if(open&&!settings&&page==2&&chat.unseen>0){chat.unseen=0;b.send("seen");}
+    if(open&&!settings&&page==2&&chat.unseen>0){chat.unseen=0;send_command(b,"seen");}
+}
+
+void close_settings(Builder& b){
+    settings=false;
+    if(page==3&&!rooms_ready()){rooms.refresh=frame_now;rooms.deadline=frame_now+180;}
+    mark_mentions_seen(b);render(b);
 }
 
 // The mini settings' buttons. ponytail: the D-pad only; the stick moves the call page's tiles.
@@ -2116,7 +2292,7 @@ void settings_pad(std::uint32_t down,Builder& b){
                     else{
                         audio_pick.active=false;
                         char command[48];std::snprintf(command,sizeof command,"set %s %d",dir?"speaker":"microphone",d.choice);
-                        b.send(command);}
+                        send_command(b,command);}
                 }
             }
             else if(s>=0)apply(s,kSettings[s].min+option,b);
@@ -2124,10 +2300,10 @@ void settings_pad(std::uint32_t down,Builder& b){
                 char command[48];
                 if(option>=st.devices)std::snprintf(command,sizeof command,"bt disconnect");
                 else std::snprintf(command,sizeof command,"bt connect %s",st.dev_addr[option]);
-                if(option>=st.devices||std::strcmp(st.dev_addr[option],st.connected))b.send(command);}
+                if(option>=st.devices||std::strcmp(st.dev_addr[option],st.connected))send_command(b,command);}
             expanded=false;}
         render(b);return;}
-    if(down&kCircle){settings=false;mark_mentions_seen(b);render(b);return;}
+    if(down&kCircle){close_settings(b);return;}
     const int switch_tab=((down&kR1)?1:0)-((down&kL1)?1:0);
     if(switch_tab){tab=((tab+switch_tab)%kTabCount+kTabCount)%kTabCount;row=0;render(b);return;}
     const int n=rows_in(t);
@@ -2143,7 +2319,7 @@ void settings_pad(std::uint32_t down,Builder& b){
         }else if(s==kBluetooth){
             st.bt_on=!st.bt_on;
             pending[kSettingCount]={st.bt_on,frame_now+kPendingFrames*4}; // the adapter takes a few seconds
-            b.send(st.bt_on?"bt on":"bt off");}
+            send_command(b,st.bt_on?"bt on":"bt off");}
         else if(s>=0&&kind_of(s)==Kind::toggle)apply(s,!st.set[s],b);
         else if(can_open(s)){
             const char* names[kOptions];int current=0;
@@ -2152,6 +2328,80 @@ void settings_pad(std::uint32_t down,Builder& b){
     if(move||change||(down&kCross))render(b);
 }
 }  // namespace
+
+// Renew while viewing. A pending join can move outside the current window.
+void request_rooms(Builder& b,bool follow=false){
+    const char* id="";
+    if(rooms.join_until)id=rooms.joining;
+    else if(follow&&rooms_ready()&&chat.room_total>kRoomMax){
+        if(rooms.ended.chan[0])id=rooms.ended.chan;
+        else if(rooms.sel<chat.nrooms)id=chat.rooms[rooms.sel].chan;
+    }
+    char command[48];std::snprintf(command,sizeof command,"rooms %d%s%s",rooms.want,*id?" ":"",id);
+    rooms.refresh=frame_now+(rooms_ready()?240:60);
+    send_command(b,command);
+}
+
+void load_rooms(int offset,int sel,Builder& b){
+    rooms.want=offset;rooms.sel=sel;rooms.top=0;rooms.choice=-1;rooms.ended={};
+    rooms.deadline=frame_now+180;
+    if(!rooms.join_until){rooms.error[0]=rooms.joining[0]=0;}
+    if(rooms.join_until&&rooms_ready())rooms.refresh=frame_now;
+    else request_rooms(b);
+}
+
+int find_room(const Chat& feed,const char* channel){
+    for(int i=0;i<feed.nrooms;i++)if(!std::strcmp(channel,feed.rooms[i].chan))return i;
+    return -1;
+}
+
+void room_failure(const char* reason){
+    rooms.join_until=0;
+    std::snprintf(rooms.error,sizeof rooms.error,"%s",reason);
+}
+
+void rooms_pad(int dy,bool cross,Builder& b){
+    if(rooms.choice>=0){
+        if(dy){rooms.choice=dy>0;render(b);return;}
+        if(!cross)return;
+        const bool stay=rooms.choice==0;
+        rooms.choice=-1;
+        if(stay){render(b);return;}
+    }else if(rooms.ended.chan[0]&&(dy||cross)){
+        rooms.ended={};
+        if(dy<0&&rooms.sel)rooms.sel--;
+        if(rooms.sel>=chat.nrooms)rooms.sel=chat.nrooms?chat.nrooms-1:0;
+        if(!chat.nrooms&&rooms.want)load_rooms(0,0,b);
+        else if(cross)request_rooms(b);
+        render(b);return;
+    }else if(dy&&rooms_ready()&&chat.nrooms){
+        const int at=rooms.sel+dy;
+        if(at>=0&&at<chat.nrooms){
+            rooms.sel=at;
+            if(chat.room_total>kRoomMax)rooms.refresh=frame_now+15;
+        }
+        else if(!rooms.join_until){
+            // Overlap three rows so crossing the page boundary scrolls one row.
+            const int step=kRoomMax-kMsgRows+1;
+            if(at<0&&rooms.want>=step){load_rooms(rooms.want-step,step-1,b);rooms.top=step-1;}
+            else if(at>=chat.nrooms&&rooms.want+at<chat.room_total)load_rooms(rooms.want+step,kMsgRows-1,b);
+        }
+        render(b);return;
+    }else{
+        if(!cross||!room_action())return;
+        if(!rooms_ready()){load_rooms(rooms.want,0,b);render(b);return;}
+        if(chat.call[0]||st.state=='c'||st.state=='j'){
+            rooms.choice=0;render(b);return;
+        }
+    }
+    const Room& r=chat.rooms[rooms.sel];
+    char command[48];std::snprintf(command,sizeof command,"join %s %s",r.guild[0]?r.guild:"0",r.chan);
+    std::snprintf(rooms.joining,sizeof rooms.joining,"%s",r.chan);
+    rooms.error[0]=0;rooms.accepted=rooms.saw_joining=false;
+    if(send_command(b,command))rooms.join_until=frame_now+60*21; // voice.c gives the gateway 20 s
+    else room_failure("Couldn’t join");
+    render(b);
+}
 
 void on_gesture(Gesture gesture,Builder& b){
     if(gesture==Gesture::ForcedClose){
@@ -2165,6 +2415,7 @@ void on_gesture(Gesture gesture,Builder& b){
         open=!open;
     }
     close_reader(b);close_picker();if(pend_auto){clear_pending_chat();latest_pending=false;}
+    rooms.choice=-1;reveal=0;slide_t=kSlide;
     focus=0;stick=stick_hold=person_top=0;person_sel=control=-1;
     settings=false;settings_help=false;expanded=false;kb=false;page=0; // the draft stays
     b.set_capture(open);
@@ -2174,8 +2425,17 @@ void on_gesture(Gesture gesture,Builder& b){
 // Switches the tab. Mentions seen: the badge goes and the core is told.
 void set_page(int to,Builder& b){
     person_sel=control=-1;
-    if(to!=page){reveal=2;pill_from=pill_x<0?pill_target():pill_x;slide_t=0;}
     close_reader(b);close_picker();if(pend_auto){clear_pending_chat();latest_pending=false;}
+    if(to!=3)rooms.choice=-1;
+    if(to==3&&page!=to){
+        int sel=chat.nrooms>1&&ours(chat.rooms[0])?1:0;
+        if(rooms.join_until){
+            const int at=find_room(chat,rooms.joining);
+            if(at>=0)sel=at;
+        }
+        load_rooms(rooms.join_until?chat.room_offset:0,sel,b);
+    }
+    if(to!=page){reveal=2;pill_from=pill_x<0?pill_target():pill_x;width_from=pill_w;slide_t=0;}
     page=to;
     mark_mentions_seen(b);
     render(b);
@@ -2198,7 +2458,7 @@ void open_kb(const char* channel,const char* name,Builder& b){
 void request_targets(int offset,Builder& b){
     if(offset<0||offset>100000||offset%4)return;
     char command[48];std::snprintf(command,sizeof command,"targets %d",offset);
-    if(!b.send(command))return;
+    if(!send_command(b,command))return;
     if(pend_auto){clear_pending_chat();latest_pending=false;}
     target_want=offset;picker=true;picker_rev=chat.target_rev;picker_failed=false;
     picker_wait=true;target_sel=0;picker_retry_at=frame_now+60;picker_deadline=frame_now+300;
@@ -2207,7 +2467,7 @@ void request_targets(int offset,Builder& b){
 void targets_pad(std::uint32_t down,Builder& b){
     if(down&kCircle){close_picker();render(b);return;}
     if(down&kTriangle){ // reachable unpin: core returns to current voice call/app chat
-        if(!b.send("chat back"))return;
+        if(!send_command(b,"chat back"))return;
         close_picker();clear_pending_chat();pend_auto=true;pend_auto_rev=chat.revision;
         picker_retry_at=frame_now+60;picker_deadline=frame_now+300;
         std::snprintf(pend_title,sizeof pend_title,"Automatic");
@@ -2223,7 +2483,7 @@ void targets_pad(std::uint32_t down,Builder& b){
     if((down&kCross)&&target_sel>=0&&target_sel<chat.ntargets&&!chat.targets[target_sel].readonly){
         const Target& t=chat.targets[target_sel];char command[48];
         std::snprintf(command,sizeof command,"target %s",t.chan);
-        if(!b.send(command))return;
+        if(!send_command(b,command))return;
         std::snprintf(pend_chan,sizeof pend_chan,"%s",t.chan);std::snprintf(pend_title,sizeof pend_title,"%s",t.title);
         std::snprintf(pend_sub,sizeof pend_sub,"%s",t.sub);
         close_picker();pend_auto=false;follow_latest();render(b);
@@ -2264,14 +2524,14 @@ void men_pad(std::uint32_t down,Builder& b){
     if((down&kCross)&&!men_reader&&men_sel>=0&&men_sel<chat.nmen){
         const Men& m=chat.men[men_sel];char command[48];
         std::snprintf(command,sizeof command,"read %s",m.id);
-        if(b.send(command)){men_reader=true;reader_failed=false;reader_deadline=frame_now+180;reader_retry_at=frame_now+60;reader_scroll=0;std::snprintf(men_id,sizeof men_id,"%s",m.id);render(b);}
+        if(send_command(b,command)){men_reader=true;reader_failed=false;reader_deadline=frame_now+180;reader_retry_at=frame_now+60;reader_scroll=0;std::snprintf(men_id,sizeof men_id,"%s",m.id);render(b);}
         return;
     }
     if((down&kTriangle)&&men_reader&&men_sel>=0&&men_sel<chat.nmen){
         const Men& m=chat.men[men_sel];
         char command[64];
         if(std::snprintf(command,sizeof command,"chat %s %s",m.chan,m.id)>=48)return; // cmd.bin holds 47
-        if(!b.send(command))return;
+        if(!send_command(b,command))return;
         close_reader(b,true);clear_pending_chat();latest_pending=false;
         std::snprintf(pend_chan,sizeof pend_chan,"%s",m.chan);
         char server[80],chan[80];split_place(m.place,server,sizeof server,chan,sizeof chan);
@@ -2290,7 +2550,16 @@ void on_pad(std::uint32_t down,float lx,float ly,Builder& b){
     if(!open||recording||record_release||combo_save)return;
     const bool repeated=down&kPadRepeat;down&=~kPadRepeat; // the engine's repeat of a held button
     if(kb){kb_pad(down,lx,ly,b);return;}
-    if(down&kOptionsButton){close_reader(b);person_sel=control=-1;settings=!settings;settings_help=false;tab=row=0;expanded=false;mark_mentions_seen(b);render(b);return;}
+    if(rooms.choice>=0){
+        if(down&kCircle){rooms.choice=-1;render(b);return;}
+        if(down&(kOptionsButton|kL1|kR1))return;
+    }
+    if(down&kOptionsButton){
+        close_reader(b);person_sel=control=-1;settings_help=false;tab=row=0;expanded=false;
+        if(settings)close_settings(b);
+        else{settings=true;render(b);}
+        return;
+    }
     if(settings){settings_pad(down,b);return;}
     if(page==1&&picker&&(down&kCircle)){targets_pad(down,b);return;}
     if(page==2&&men_reader&&(down&kCircle)){men_pad(down,b);return;}
@@ -2302,7 +2571,7 @@ void on_pad(std::uint32_t down,float lx,float ly,Builder& b){
         if(repeated)return;}
     if(page==1){if(picker)targets_pad(down,b);else chat_pad(down,b);return;}
     if(page==2){men_pad(down,b);return;}
-    if(st.state!='c'&&st.state!='j')return;
+    if(page!=3&&st.state!='c'&&st.state!='j')return;
     const float ax=lx<0?-lx:lx,ay=ly<0?-ly:ly;
     if(ax>kStickMove||ay>kStickMove){
         const int dir=ax>=ay?(lx<0?kLeft:kRight):(ly<0?kUp:kDown);
@@ -2311,13 +2580,14 @@ void on_pad(std::uint32_t down,float lx,float ly,Builder& b){
     }else if(ax<kStickRest&&ay<kStickRest)stick=0;
     const int dx=!!(down&kRight)-!!(down&kLeft),dy=!!(down&kDown)-!!(down&kUp);
     const bool cross=!repeated&&(down&kCross);
+    if(page==3){if(dy||cross)rooms_pad(dy,cross,b);return;}
     if(!dx&&!dy&&!cross)return;
     if(person_sel<0){
         if(dy<0){
             const int end=person_top+kRows<chat.count?person_top+kRows:chat.count;
             person_sel=other_person(chat,end-1,-1);
         }else if(dx||dy)focus=(focus+kTiles+(dy?dy:dx))%kTiles;
-        else if(cross)b.send(kCommands[focus]);
+        else if(cross)send_command(b,kCommands[focus]);
     }else if(dy){
         if(control>=0&&control+dy>=0&&control+dy<2)control+=dy;
         else{
@@ -2337,13 +2607,14 @@ void on_pad(std::uint32_t down,float lx,float ly,Builder& b){
         if(!cross&&volume==m.gain())return;
         char command[48];
         std::snprintf(command,sizeof command,"person %s %d %d",m.who.id,volume,muted);
-        if(b.send(command)){m.edit={volume,frame_now+kPendingFrames};m.edit_mute=muted;}
+        if(send_command(b,command)){m.edit={volume,frame_now+kPendingFrames};m.edit_mute=muted;}
     }
     render(b);
 }
 
 // The core is gone (state x): close an open panel so the game gets its pad back.
 void go_inert(Builder& b){
+    rooms=Rooms{};
     close_reader(b);close_picker();clear_pending_chat();latest_pending=false;
     recording=record_release=false;combo_save=0;b.set_recording(false);
     if(!open)return;
@@ -2363,7 +2634,10 @@ void on_text(const char* line,Builder& b){
     if(same&&!combo_save&&!pending_expired&&st.state!='x'){alive_at=frame_now;return;}
     const int hold=st.set[5];
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,3); // state parse
+    char source[64];
+    if(rooms.choice>=0)std::snprintf(source,sizeof source,"%s",st.call);
     if(!parse(line,st))return;
+    if(rooms.choice>=0&&((st.state!='c'&&st.state!='j')||std::strcmp(source,st.call)))rooms.choice=-1;
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,4); // parsed; reconcile UI state
     // Only the actual core echo acknowledges a save, before optimistic values merge.
     if(combo_save==1&&st.set[kOpenCombo]==recorded_combo){combo_save=2;combo_next=0;}
@@ -2399,7 +2673,54 @@ void on_text(const char* line,Builder& b){
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,6); // widget updates returned
 }
 
-// A new chat feed: the chat's messages and the mentions. The view stays on what it showed.
+// Follow the channel, never transfer a prompt to the new occupant of its row.
+void update_rooms(const Chat& next,Builder& b){
+    const bool same=rooms.joining[0]&&!std::strcmp(next.call,rooms.joining);
+    const bool pending=rooms.join_until!=0;
+    if(same&&(next.room_total>=0?next.call_state=='c':st.state=='c')){
+        rooms.join_until=0;rooms.joining[0]=rooms.error[0]=0;
+        if(pending&&open&&!settings&&page==3){focus=person_top=0;set_page(0,b);}
+    }else if(pending){
+        if(next.join_seq>last_join_seq&&!std::strcmp(next.join_room,rooms.joining)){
+            if(next.room_error[0])room_failure(next.room_error);
+            else rooms.accepted=true;
+        }
+        // The core samples the call after dispatch. This may be the only feed with 'j'.
+        if(rooms.join_until&&rooms.accepted&&next.room_total>=0){
+            if(next.call_state=='j')rooms.saw_joining=same;
+            else if(rooms.saw_joining)room_failure("Couldn’t join");
+        }
+    }
+    if(page!=3)return;
+    const Room* old=rooms.ended.chan[0]?&rooms.ended:
+                    rooms_ready()&&rooms.sel<chat.nrooms?&chat.rooms[rooms.sel]:nullptr;
+    // A join can pin the room to another page. Reacquire it if it dropped out of view.
+    const bool selected_join=old&&!std::strcmp(old->chan,rooms.joining);
+    const bool follow=rooms.join_until&&rooms.joining[0]&&(!old||selected_join||find_room(chat,rooms.joining)<0);
+    const int at=follow?find_room(next,rooms.joining):old?find_room(next,old->chan):-1;
+    if(next.room_total<0||(next.room_offset!=rooms.want&&at<0)){
+        rooms.choice=-1;
+        if(rooms_ready()){rooms.deadline=frame_now+180;rooms.refresh=frame_now;}
+        return;
+    }
+    if(std::strcmp(chat.call,next.call))rooms.choice=-1;
+    if(at>=0){
+        if(!old||std::strcmp(old->guild,next.rooms[at].guild))rooms.choice=-1;
+        rooms.want=next.room_offset;rooms.sel=at;rooms.ended={};
+    }else if(old&&!rooms.ended.chan[0]&&!follow){ // while joining, J, the call or the timeout decides
+        rooms.ended=*old;rooms.choice=-1;
+        if(selected_join){
+            rooms.join_until=0;rooms.joining[0]=rooms.error[0]=0;
+        }
+        if(next.room_total>kRoomMax)rooms.refresh=frame_now;
+    }else if(!old&&!rooms.want&&!rooms.sel&&next.nrooms>1&&
+             !std::strcmp(next.rooms[0].chan,next.call))rooms.sel=1;
+    if(!next.nrooms&&rooms.want&&!rooms.ended.chan[0]){load_rooms(0,0,b);return;}
+    const int count=next.nrooms+!!rooms.ended.chan[0];
+    if(rooms.sel>=count)rooms.sel=count?count-1:0;
+}
+
+// A new chat feed: messages, mentions, the call and live rooms. The view stays on what it showed.
 void on_chat(const char* feed,Builder& b){
     const int was_account=chat.account_epoch;
     char selected[24]="";const bool follow=scroll==0&&(latest_pending||msg_sel<0||msg_sel==chat.n-1);
@@ -2437,9 +2758,13 @@ void on_chat(const char* feed,Builder& b){
         }
         person_sel=found;
     }
+    const bool account_changed=was_account>0&&next.account_epoch>0&&was_account!=next.account_epoch;
+    if(!account_changed)update_rooms(next,b);
+    last_join_seq=next.join_seq; // a restarted core counts from 1 again; its first feed has no J
     chat=next;
-    const bool account_changed=was_account>0&&chat.account_epoch>0&&was_account!=chat.account_epoch;
     if(account_changed){
+        rooms=Rooms{};
+        if(page==3)rooms.deadline=frame_now+180;
         close_reader(b,true);close_picker();clear_pending_chat();latest_pending=false;
         kb=false;kb_text[0]=0;kb_len=kb_chars=kb_caret=0;kb_channel[0]=kb_title[0]=0;
         for(KbDraft& d:kb_drafts)d=KbDraft{};
@@ -2489,6 +2814,15 @@ void on_chat(const char* feed,Builder& b){
 
 void on_tick(std::uint64_t frame,Builder& b){
     frame_now=frame;
+    if(rooms.join_until&&frame>=rooms.join_until){
+        room_failure("Couldn’t join");
+        if(open&&!settings&&page==3)render(b);
+    }
+    if(open&&!settings&&page==3&&(!rooms.join_until||!rooms_ready())){
+        if(audio_pick.active){if(rooms.deadline)rooms.deadline=frame+180;}
+        else if(!rooms_ready()&&rooms.deadline&&frame>=rooms.deadline){rooms.deadline=0;render(b);}
+        else if(frame>=rooms.refresh&&(rooms_ready()||rooms.deadline))request_rooms(b,true);
+    }
     // A failed save may never change chat.bin, so expire edits even without a feed.
     bool reverted=false;
     for(int i=0;i<chat.count;i++){
@@ -2511,33 +2845,34 @@ void on_tick(std::uint64_t frame,Builder& b){
         if(frame_now>=picker_deadline){
             clear_pending_chat();latest_pending=false;std::snprintf(chat.send_error,sizeof chat.send_error,"Auto not confirmed. Open Chats.");render(b);
         }else if(frame_now>=picker_retry_at&&!combo_save&&!audio_pick.active){
-            b.send("chat back");picker_retry_at=frame_now+60;
+            send_command(b,"chat back");picker_retry_at=frame_now+60;
         }
     }
     if(picker&&picker_wait&&!settings){
         if(frame_now>=picker_deadline){picker_wait=false;picker_failed=true;render(b);}
         else if(frame_now>=picker_retry_at&&!combo_save&&!audio_pick.active){
             char command[48];std::snprintf(command,sizeof command,"targets %d",target_want);
-            b.send(command);picker_retry_at=frame_now+60;
+            send_command(b,command);picker_retry_at=frame_now+60;
         }
     }
     if(men_reader&&std::strcmp(chat.reader_id,men_id)&&!settings){
         if(!reader_failed&&frame_now>=reader_deadline){reader_failed=true;render(b);}
         else if(!reader_failed&&frame_now>=reader_retry_at&&!combo_save&&!audio_pick.active){
             char command[48];std::snprintf(command,sizeof command,"read %s",men_id);
-            b.send(command);reader_retry_at=frame_now+60;
+            send_command(b,command);reader_retry_at=frame_now+60;
         }
     }
     if(combo_save){
         if(frame_now>=combo_deadline){combo_save=0;combo_status="Save failed. Retry";render(b);}
         else if(frame_now>=combo_next){
             char command[48];std::snprintf(command,sizeof command,"set %s %d",combo_save==1?"overlay_combo":"overlay_open",combo_save==1?recorded_combo:1);
-            b.send(command);combo_next=frame_now+60;}
+            send_command(b,command);combo_next=frame_now+60;}
     }else send_audio(b);
     if(open&&slide_t<kSlide){ // the tab highlight slides to its tab
         const float t=float(++slide_t)/kSlide,e=1-(1-t)*(1-t);
         pill_x=pill_from+(pill_target()-pill_from)*e;
-        b.set_rect(tab_on,{pill_x,kStripY+4,167,56});}
+        pill_w=width_from+(pill_width()-width_from)*e;
+        b.set_rect(tab_on,{pill_x,kStripY+4,pill_w,56});}
     if(reveal&&open&&!--reveal)render(b); // the content, laid out by now
     poll_live_io(b);
     if(!open&&st.state!='x'&&st.live[0]&&!live_io_in_flight&&!live_want_pending&&live_retry_at&&frame_now>=live_retry_at)
