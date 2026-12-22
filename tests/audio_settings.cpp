@@ -183,11 +183,16 @@ int main()
                     s.prefs_loaded = false;
                     assert(discord::golive_health(s).empty());
                     s.prefs_loaded = true;
-                    const bool remote = method == 1 || (s.voice.encoder_failed && ready);
-                    const auto codec = screens::rows_for(3, s, {}, "test")[3];
-                    assert(codec.title == (remote ? "H.265 (Remote Play)" : "H.265 (encoder, experimental)"));
-                    assert(!std::strcmp(codec.key, remote ? "golive_rp_hevc" : "golive_h265"));
-                    assert(codec.on == remote);
+                    // One switch per method; Automatic shows both once Remote Play is set up.
+                    const auto shown = screens::rows_for(3, s, {}, "test");
+                    const auto has = [&](const char *key) {
+                        return std::count_if(shown.begin(), shown.end(),
+                                             [&](const auto &r) { return r.key && !std::strcmp(r.key, key); });
+                    };
+                    assert(has("golive_h265") == (method == 0));
+                    assert(has("golive_rp_hevc") == (method == 1 || ready));
+                    assert(shown[3].title == (method == 1 ? "H.265 (Remote Play)" : "H.265 (encoder, experimental)"));
+                    assert(shown[3].on == (method == 1));
                     const auto rows = discord::golive_health(s);
                     assert(rows.size() == 1);
                     if (method == 0 && s.voice.encoder != "ok" && s.voice.encoder != "failed")
@@ -879,7 +884,7 @@ int main()
             assert(requests.size() == 2 && requests[0].value == 0x1111 && requests[1].value == 0x2222);
             assert(!screens::SettingsTestAccess::usb_open(screen));
 
-            // A press meant for the encoder's H.265 row must not flip Remote Play's, which just replaced it.
+            // A press meant for "Set up Remote Play" must not flip the H.265 row that just took its place.
             snapshot = {};
             snapshot.voice.encoder_failed = true;
             snapshot.voice.rp_dummy = {true, true, true, true, false, "00000200"};
@@ -888,7 +893,7 @@ int main()
             screen.open();
             for (int i = 0; i < 3; ++i) step(Direction::down); // Go Live
             step(Direction::right);
-            for (int i = 0; i < 3; ++i) step(Direction::down); // H.265 (encoder, experimental)
+            for (int i = 0; i < 4; ++i) step(Direction::down); // Set up Remote Play
             step();
             snapshot.voice.rp_dummy.remote_play = "on";
             requests.clear();

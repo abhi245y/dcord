@@ -228,9 +228,10 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row("Capture method", auto_remote ? "Using Remote Play." : "",
                        "golive_method", kMethods, s.prefs.golive_method),
         };
-        if (s.prefs.golive_method == 1 || auto_remote)
-            rows.push_back(toggle_row("H.265 (Remote Play)", "", "golive_rp_hevc", s.prefs.golive_rp_hevc));
-        else
+        const Row remote_h265 = toggle_row("H.265 (Remote Play)", "", "golive_rp_hevc", s.prefs.golive_rp_hevc);
+        if (s.prefs.golive_method == 1)
+            rows.push_back(remote_h265);
+        else // Automatic can use either once Remote Play is set up, so it shows both switches.
         {
             const auto &state = v.encoder_h265;
             const char *desc = state == "testing" ? "Testing H.265. This takes a few seconds."
@@ -242,6 +243,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                 : state == "stuck" ? "The encoder is stuck. Restart the PS5." : "";
             rows.push_back(toggle_row("H.265 (encoder, experimental)", desc, "golive_h265",
                                       s.prefs.golive_h265 || state == "testing"));
+            if (discord::golive_remote_play_ready(s)) rows.push_back(remote_h265);
         }
         if (discord::golive_remote_play_offered(s))
         {
