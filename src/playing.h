@@ -10,6 +10,12 @@
 // Returns 1 when that app is Dcord itself (open or suspended, not closed).
 // No metadata lookup or shared cache; safe outside the gateway thread.
 int playing_title(char title[16]);
+// Does the running Big App have focus? 1 yes, 0 no, -1 if unknown.
+int playing_game_focused(void);
+// Parse the running app's kernel info. 0 for a game, 1 for Dcord (empty title),
+// -1 for another app or no usable title. Focus status starts with the focused app ID.
+int playing_app_info_title(const void *raw, size_t len, int app_id, char title[16]);
+int playing_focus_status(int app_id, const int status[4]);
 // The running game's title and name (empty name when metadata is missing).
 // Gateway thread only: it keeps the last title's name.
 void playing_now(char title[16], char *name, size_t cap);

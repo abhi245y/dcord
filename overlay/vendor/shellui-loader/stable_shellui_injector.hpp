@@ -42,11 +42,21 @@ struct StableInjectionResult {
     bool detached = false;
     bool trace_continue_seen = false;
     bool trace_stop_seen = false;
+    bool trampoline_pool_ready = false;
     int pthread_create_rc = -1;
     unsigned imports_resolved = 0;
     unsigned imports_unresolved = 0;
     const char* first_unresolved = nullptr;
 };
+
+// Hook trampolines for the renderer: one RWX page, protected from here because
+// an mprotect inside SceShellUI can be refused on 14.xx.
+inline constexpr std::size_t kTrampolinePoolSize = 0x4000;
+
+// Called with the mapped pool before the renderer thread starts. Returning
+// false releases the pool; injection then continues without one.
+using PublishTrampolinePool =
+    bool (*)(void* context, std::uintptr_t pool, std::size_t size);
 
 /*
  * Reconstruct the hardware-proven v0.28b loader contract:
@@ -62,6 +72,8 @@ struct StableInjectionResult {
     std::size_t renderer_size,
     StableInjectionMode mode =
         StableInjectionMode::StartRendererThread,
-    std::uint64_t expected_epoch = 0) noexcept;
+    std::uint64_t expected_epoch = 0,
+    PublishTrampolinePool publish_pool = nullptr,
+    void* publish_context = nullptr) noexcept;
 
 } // namespace common_fps::ps5

@@ -47,10 +47,11 @@ vpad-usb-call-restore-probe.elf: PROBE_FLAGS := $(USB_FLAGS) -DPROBE_USB_CALL=1 
 controller-audio.elf: PROBE_FLAGS := $(USB_FLAGS) -DPROBE_USB_CALL=1 -DPROBE_USB_SERVICE=1 -DDS5_USB_RESTORE_CONFIG=2
 vpad-usb-call-probe.elf vpad-usb-call-restore-probe.elf controller-audio.elf: CALL_SOURCE := ../ds5-usb-bridge/pcm_stream.c
 
-$(USB_TARGETS): $(USB_SOURCES) $(USB_HEADERS) ../ds5-usb-bridge/pcm_stream.c Makefile
+$(USB_TARGETS): $(USB_SOURCES) $(USB_HEADERS) ../ds5-usb-bridge/pcm_stream.c ../../src/platform/kernel_1423_shim.c Makefile
 	@echo "  CC    $@"
 	@PS5_PAYLOAD_SDK=$(SDK) $(PS5_CC) -std=gnu11 -Wall -Wextra -Werror $(HARDEN) -O2 $(PROBE_FLAGS) \
-		-I../ds5-usb-bridge -o $@ $(USB_SOURCES) $(CALL_SOURCE) -lkernel_sys -lSceUserService -lpthread
+		-Wl,--wrap=__kernel_init -Wl,--wrap=__crt_syscall \
+		-I../ds5-usb-bridge -o $@ $(USB_SOURCES) $(CALL_SOURCE) ../../src/platform/kernel_1423_shim.c -lkernel_sys -lSceUserService -lpthread
 
 test: usb_mirror_log.h test_usb_forward.c ../../tests/usb_owner.c ../ds5-usb-bridge/ds5_usb_owner.c ../ds5-usb-bridge/ds5_usb_owner.h usb_forward_report.h usb_test_tone.h ../ds5-usb-bridge/ds5_usb.h ../ds5-usb-bridge/ds5_usb_pcm.h ../ds5-usb-bridge/ds5_usb_format.h
 	@mkdir -p $(dir $(HOST_TEST))

@@ -1106,9 +1106,13 @@ int main(){
         holding.store(true);impose_held.store(true);game_app.store(0x60000001);
         fail_impose_release=true;
         request.deadline_ms=now_ms()+50;
+        // The hook takes its trampoline from the request's pool.
+        void* pool=mmap(nullptr,hook_code_size,prot_rwx,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(pool!=MAP_FAILED);
+        request.trampoline_pool=reinterpret_cast<std::uintptr_t>(pool);request.trampoline_pool_size=hook_code_size;
         const State result=run();
         assert(result==State::Failed&&impose_held.load()&&!update_hook_store.installed);
-        if(update_hook_store.trampoline)munmap(update_hook_store.trampoline,update_hook_store.page_size);
+        assert(update_hook_store.was_installed&&update_hook_store.pooled&&update_hook_store.trampoline==pool&&!munmap_calls);
+        munmap(pool,hook_code_size);
         munmap(hook_code_page,hook_code_size);
         hook_code_page=nullptr;hook_code_size=0;
     }

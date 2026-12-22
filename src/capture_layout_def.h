@@ -87,7 +87,7 @@ static inline int cap_layout_shift(uint32_t fw)
     if (fw >= 0x04000000u && fw < 0x05000000u) return CAP_SHIFT_FW_0403;
     if (fw < 0x10000000u) return -0x20;
     if (fw < 0x11000000u) return -0x18;
-    return fw >= 0x13400000u && fw < 0x14000000u ? 8 : 0;
+    return fw >= 0x13400000u ? 8 : 0;
 }
 
 static inline int cap_layout_measured(uint32_t fw)

@@ -8,7 +8,12 @@ The [UI layer](../app/README.md) owns layout and call controls.
 
 - `parent.cpp`: loader modes, SceShellUI targeting, symbol resolution and supervision.
 - `protocol.hpp`: request/status formats, build identity, modes and symbol tables.
-- `hook.hpp`: atomic 16-byte patches, trampolines and page protection.
+- `hook.hpp`: atomic 16-byte patches, trampolines and page protection. Trampolines are slots in
+  the RWX page the loader maps (`Request::trampoline_pool`); without one, each hook maps its own.
+  A hook chains over another overlay's jump at the entry, and becomes a pass-through on teardown
+  if another overlay hooked on top.
+- `shellui_lock.hpp`: `/data/shellui-coord/pt.lock`, an advisory lock for payloads that take
+  turns tracing SceShellUI.
 - `worker.cpp`: Update/pad hooks, scene lifecycle, Builder methods and file polling.
 - `relay_worker.inc`: the Service worker's audio thread and connection lifecycle.
 - `relay_audio.hpp`: bounded playback queue, priming and drift correction.

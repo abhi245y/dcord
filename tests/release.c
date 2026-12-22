@@ -627,6 +627,7 @@ static void overlay_build_id_regeneration(const char *directory, const char *cwd
         {"loader.o", 60},
         {"injector.o", 60},
         {"remote-call.o", 60},
+        {"kernel-1423-shim.o", 60},
         {"parent-service.o", 60},
         {"dcord-overlay-service.elf", 120},
     };
@@ -771,7 +772,7 @@ static void dep_fetch_and_stamp_checks(const char *directory)
     assert(unlink(marker) == 0);
 
     // Matching stamp: skips SDK download and moves on to mbedtls.
-    put(stamp, "8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da\n");
+    put(stamp, "2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2\n");
     assert(run_sh_capture(cmd, NULL) != 0);
     log = read_file(marker);
     assert(!strstr(log, "ps5-payload-sdk.zip") && strstr(log, "mbedtls-3.6.4"));
