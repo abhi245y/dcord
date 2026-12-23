@@ -194,7 +194,7 @@ static void open_browser(int quiet)
                 errno = 0;
                 int rc = foreground(&user), error = errno;
                 can_launch = rc == 0 && user >= 0;
-                if (can_launch) screen_user = user;
+                if (can_launch && screen_user < 0) screen_user = user; // the first one: a retry may see another
                 if (!can_launch) launch_error("sceUserServiceGetForegroundUser (no foreground user)",
                                               rc, error, user_seen, &user_count);
             }
