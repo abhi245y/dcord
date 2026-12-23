@@ -324,8 +324,13 @@ void Keyboard::draw(DrawList &list) const
     float caret_x = field.x + 24.0f;
     for (const std::string &line : lines)
     {
-        caret_x = field.x + 24.0f +
-                  draw_marked(list, ink_, ink_.fonts.regular, line, field.x + 24.0f, ly, 27.0f, kText, emojis, next);
+        const float width =
+            draw_marked(list, ink_, ink_.fonts.regular, line, field.x + 24.0f, ly, 27.0f, kText, emojis, next);
+        // A right-to-left line grows at its left end, or after the left-to-right words standing there.
+        const std::size_t words = hui::gfx::last_words(line);
+        caret_x = field.x + (!hui::gfx::reads_right_to_left(line) ? 24.0f + width
+                             : words == line.size()               ? 18.0f
+                                                                  : 24.0f + ink_.fonts.regular.measure(line.substr(words), 27.0f));
         ly += 34.0f;
     }
     if (text_.empty())

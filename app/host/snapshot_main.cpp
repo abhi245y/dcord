@@ -75,6 +75,7 @@ bool open_context()
 // Two Hebrew words with a time between them: the second word is leftmost, the time reads as typed.
 bool words_run_from_the_right(const hui::gfx::Font &font)
 {
+    const auto wrong = [](int line) { return std::fprintf(stderr, "snapshot_main.cpp:%d\n", line) < 0; };
     const auto quads = [&](const char *text) {
         std::vector<hui::gfx::GlyphQuad> out;
         font.layout(text, 0.0f, 0.0f, 30.0f, hui::gfx::Align::left, out);
@@ -82,24 +83,36 @@ bool words_run_from_the_right(const hui::gfx::Font &font)
     };
     const auto line = quads("אב 12:30 גד"), last = quads("ד"), first = quads("א"), time = quads("12:30");
     if (line.size() != 9 || last.size() != 1 || first.size() != 1 || time.size() != 5)
-        return false;
+        return wrong(__LINE__);
     for (std::size_t i = 0; i < time.size(); ++i)
         if (line[2 + i].u0 != time[i].u0 || line[2 + i].v0 != time[i].v0)
-            return false;
+            return wrong(__LINE__);
     // A time at the end is leftmost, a number at the start rightmost, and emoji keep their number.
     const auto after = quads("אב 12:30"), before = quads("אב"), arabic = quads("١٢سلام"), alone = quads("سلام");
     if (after.size() != 7 || after.front().u0 != time.front().u0 || after.back().u0 != before.back().u0 ||
-        arabic.size() != alone.size() + 2 || arabic.back().u0 != alone.back().u0)
-        return false;
+        arabic.size() != alone.size() + 2 || arabic.front().u0 != alone.front().u0)
+        return wrong(__LINE__);
     const auto price = quads("سلام ١٢٫٣٤"), number = quads("١٢٫٣٤");
     for (std::size_t i = 0; i < number.size(); ++i)
         if (number.size() != 5 || price.size() < 5 || price[i].u0 != number[i].u0)
-            return false;
-    const std::vector<float> marks = font.positions("אב \u2003 גד \u2003\u2003 x \u2003", 0x2003, 30.0f);
-    if (marks.size() != 4 || marks[1] < marks[0] || marks[2] <= marks[1] || marks[3] <= marks[2])
-        return false;
-    return line.front().u0 == last.front().u0 && line.front().v0 == last.front().v0 &&
-           line.back().u0 == first.front().u0 && line.back().v0 == first.front().v0;
+            return wrong(__LINE__);
+    // The first letter decides which end a line starts at, and its emoji follow.
+    const std::vector<float> right = font.positions("אב \u2003 גד \u2003\u2003 x \u2003", 0x2003, 30.0f);
+    const std::vector<float> left = font.positions("x \u2003 אב \u2003 גד \u2003", 0x2003, 30.0f);
+    if (right.size() != 4 || !(right[0] > right[1] && right[1] > right[2] && right[2] > right[3]) || left.size() != 3 ||
+        !(left[0] < left[1] && left[1] < left[2]))
+        return wrong(__LINE__);
+    // Two chat lines: the English word sits inside, or at the left end, and keeps its own order.
+    const auto lobby = quads("אחי, תפתח lobby"), word = quads("lobby"), ranked = quads("یار ranked کیا؟"), kya = quads("کیا؟");
+    if (lobby.size() < 6 || lobby.front().u0 != word.front().u0 || lobby[4].u0 != word[4].u0 ||
+        ranked.size() < kya.size() || ranked.front().u0 != kya.front().u0)
+        return wrong(__LINE__);
+    // Wrapped lines run as their paragraph does.
+    const auto wrapped = font.wrap("אבגד lobby 9 אבגד", 30.0f, font.measure("lobby 9", 30.0f) + 1.0f);
+    if (wrapped.size() != 3 || !hui::gfx::reads_right_to_left(wrapped[1]))
+        return wrong(__LINE__);
+    return (line.front().u0 == last.front().u0 && line.front().v0 == last.front().v0 &&
+           line.back().u0 == first.front().u0 && line.back().v0 == first.front().v0) || wrong(__LINE__);
 }
 
 bool load_font(hui::gfx::Renderer &renderer, const std::string &path, hui::gfx::Font *font,

@@ -34,6 +34,11 @@ enum class Align : std::uint8_t
     right,
 };
 
+// True when a line starts in Hebrew, Arabic or another script written from the right.
+bool reads_right_to_left(std::string_view text);
+// Where the left-to-right words at the end of a right-to-left line start; its size when there are none.
+std::size_t last_words(std::string_view text);
+
 class Font
 {
   public:
@@ -138,9 +143,10 @@ class Font
     using Mark = std::pair<const char *, float>;
     float walk(std::string_view text, float x, float y, float size, float tracking, std::vector<GlyphQuad> *quads,
                std::uint32_t mark = 0, std::vector<Mark> *marks = nullptr) const;
-    float walk_right_to_left(std::string_view text, std::size_t start, std::size_t *end, int face, float x, float y,
-                             float size, float tracking, std::vector<GlyphQuad> *quads, std::uint32_t mark,
-                             std::vector<Mark> *marks) const;
+    float walk_left_to_right(std::string_view text, float x, float y, float size, float tracking,
+                             std::vector<GlyphQuad> *quads, std::uint32_t mark, std::vector<Mark> *marks) const;
+    float walk_right_to_left(std::string_view text, float x, float y, float size, float tracking,
+                             std::vector<GlyphQuad> *quads, std::uint32_t mark, std::vector<Mark> *marks) const;
     float kern(std::uint32_t first, std::uint32_t second) const;
     // The glyph for *codepoint here or in a fallback; a face that has none
     // draws '?' (and *codepoint becomes '?'). glyph is null when even that is

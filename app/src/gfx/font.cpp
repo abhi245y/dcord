@@ -86,11 +86,38 @@ bool right_to_left(std::uint32_t c)
 bool left_to_right(std::uint32_t c)
 {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c < 0x20 ||
-           (c >= 0xc0 && c < 0x1f000 && !(c >= 0x2000 && c < 0x2c00) && !(c >= 0xfe00 && c <= 0xfe0f) && !digit(c) &&
+           (c >= 0xc0 && c < 0x1f000 && c != 0xd7 && c != 0xf7 && !(c >= 0x2000 && c < 0x2c00) && !(c >= 0xfe00 && c <= 0xfe0f) && !digit(c) &&
             !arabic_number_sign(c) && !right_to_left(c));
 }
 
+// Marks that only steer the order: never drawn.
+bool order_mark(std::uint32_t c)
+{
+    return c == 0x200e || c == 0x200f || c == 0x061c || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
+}
+
+// A bracket as it faces in a right-to-left passage.
+std::string_view mirrored(std::string_view piece)
+{
+    constexpr std::string_view kPairs = "()[]{}<>";
+    const std::size_t at = piece.size() == 1 ? kPairs.find(piece[0]) : std::string_view::npos;
+    return at == std::string_view::npos ? piece : kPairs.substr(at ^ 1u, 1);
+}
+
 } // namespace
+
+bool reads_right_to_left(std::string_view text)
+{
+    for (std::size_t at = 0; at < text.size();)
+    {
+        const std::uint32_t c = next_codepoint(text, &at);
+        if (c == 0x200f || right_to_left(c))
+            return true;
+        if (c == 0x200e || left_to_right(c))
+            return false;
+    }
+    return false;
+}
 
 void next_cluster(std::string_view text, std::size_t *index)
 {
@@ -229,58 +256,130 @@ Font::Resolved Font::resolve(std::uint32_t *codepoint) const
     return {this, find('?'), 0};
 }
 
-// Words of a right-to-left passage run from its right end; numbers and emoji inside keep their order.
-// ponytail: the passages of a mixed line stay left to right; the full Unicode algorithm if that reads badly.
-float Font::walk_right_to_left(std::string_view text, std::size_t start, std::size_t *end, int face, float x, float y,
-                               float size, float tracking, std::vector<GlyphQuad> *quads, std::uint32_t mark,
-                               std::vector<Mark> *marks) const
+// One right-to-left passage: its words, emoji and signs run from its right end, each number as typed.
+float Font::walk_right_to_left(std::string_view text, float x, float y, float size, float tracking,
+                               std::vector<GlyphQuad> *quads, std::uint32_t mark, std::vector<Mark> *marks) const
 {
-    // To the last right-to-left letter or digit before a left-to-right letter.
-    for (std::size_t probe = *end; probe < text.size();)
-    {
-        const std::uint32_t next = next_codepoint(text, &probe);
-        if (left_to_right(next))
-            break;
-        if (right_to_left(next) || digit(next))
-            *end = probe;
-    }
     struct Piece
     {
         std::size_t from, to;
-        bool shaped;
+        int face; // the shaper's; -1: a number, an emoji or a sign
+        bool number;
     };
     std::vector<Piece> pieces;
     std::uint32_t previous = 0;
-    for (std::size_t at = start; at < *end;)
+    for (std::size_t at = 0; at < text.size();)
     {
         const std::size_t from = at;
         const std::uint32_t c = next_codepoint(text, &at);
         std::size_t probe = at;
-        const std::uint32_t next = at < *end ? next_codepoint(text, &probe) : 0;
-        const bool in_number = digit(previous) && digit(next) && (c == '.' || c == ',' || c == ':' || c == '/' || c == '-' ||
-                                arabic_number_sign(c));
+        const std::uint32_t next = at < text.size() ? next_codepoint(text, &probe) : 0;
+        if (order_mark(c))
+            continue;
+        const bool sign = c == '.' || c == ',' || c == ':' || c == '/' || c == '-' || arabic_number_sign(c);
+        const bool number = digit(c) || (sign && digit(previous) && digit(next)) || (c == '%' && digit(previous));
+        const int last = pieces.empty() ? -1 : pieces.back().face;
+        int face = -1;
+        if (c != mark && !number && shaper_ != nullptr)
+            face = right_to_left(c) ? shaper_->face_for(c) : last >= 0 && shaper_->covers(last, c) ? last : -1;
         // The joiners stay with what they join, a word or an emoji.
-        const bool joiner = c == 0x200c || c == 0x200d;
-        const bool shaped = joiner ? pieces.empty() || pieces.back().shaped
-                                   : c != mark && !digit(c) && !in_number && shaper_->covers(face, c);
-        if (pieces.empty() || pieces.back().shaped != shaped)
-            pieces.push_back({from, at, shaped});
-        else
+        const bool joined = !pieces.empty() && ((number && pieces.back().number) || (face >= 0 && face == last) ||
+                                                (face < 0 && !number && Shaper::joins(previous, c)));
+        if (joined)
             pieces.back().to = at;
+        else
+            pieces.push_back({from, at, face, number});
         previous = c;
     }
     float pen = x;
     for (auto piece = pieces.rbegin(); piece != pieces.rend(); ++piece)
     {
         const std::string_view part = text.substr(piece->from, piece->to - piece->from);
-        pen += piece->shaped ? shaper_->shape(face, part, pen, y, size, quads, true)
-                             : walk(part, pen, y, size, tracking, quads, mark, marks);
+        pen += piece->face >= 0 ? shaper_->shape(piece->face, part, pen, y, size, quads, true)
+                                : walk_left_to_right(mirrored(part), pen, y, size, tracking, quads, mark, marks);
     }
     return pen - x;
 }
 
+std::size_t last_words(std::string_view text)
+{
+    std::size_t start = text.size();
+    bool words = false;
+    for (std::size_t at = 0; at < text.size();)
+    {
+        const std::size_t from = at;
+        const std::uint32_t c = next_codepoint(text, &at);
+        if (right_to_left(c))
+            start = text.size();
+        else if (start == text.size() && (left_to_right(c) || digit(c)))
+            start = from;
+        words = left_to_right(c) || digit(c);
+    }
+    return words ? start : text.size(); // a sign after them stands at the left end again
+}
+
+// A line that starts in a right-to-left script starts at its right end, as in Discord: its
+// left-to-right words keep their own order inside it.
 float Font::walk(std::string_view text, float x, float y, float size, float tracking,
                  std::vector<GlyphQuad> *quads, std::uint32_t mark, std::vector<Mark> *marks) const
+{
+    if (!reads_right_to_left(text))
+        return walk_left_to_right(text, x, y, size, tracking, quads, mark, marks);
+    struct Passage
+    {
+        std::size_t from, to;
+        bool words; // left to right
+    };
+    std::vector<Passage> passages;
+    std::size_t done = 0;
+    for (std::size_t at = 0; at < text.size();)
+    {
+        const std::size_t from = at;
+        if (!left_to_right(next_codepoint(text, &at)))
+            continue;
+        // To the last left-to-right letter or digit before a right-to-left letter.
+        std::size_t to = at;
+        int open = 0, open_words = 0; // brackets since the first letter, and those with words after them
+        for (std::size_t probe = at; probe < text.size();)
+        {
+            const std::uint32_t next = next_codepoint(text, &probe);
+            if (right_to_left(next))
+                break;
+            open += next == '(' || next == '[' || next == '{';
+            if (left_to_right(next) || digit(next) || Shaper::joins(0, next))
+            {
+                to = probe;
+                open_words = open;
+            }
+            else if (next == ')' || next == ']' || next == '}') // closes one of theirs: it belongs to them
+            {
+                if (open_words > 0)
+                {
+                    to = probe;
+                    --open_words;
+                }
+                open -= open > 0;
+            }
+        }
+        if (from > done)
+            passages.push_back({done, from, false});
+        passages.push_back({from, to, true});
+        done = at = to;
+    }
+    if (done < text.size())
+        passages.push_back({done, text.size(), false});
+    float pen = x;
+    for (auto passage = passages.rbegin(); passage != passages.rend(); ++passage)
+    {
+        const std::string_view part = text.substr(passage->from, passage->to - passage->from);
+        pen += passage->words ? walk_left_to_right(part, pen, y, size, tracking, quads, mark, marks)
+                              : walk_right_to_left(part, pen, y, size, tracking, quads, mark, marks);
+    }
+    return pen - x;
+}
+
+float Font::walk_left_to_right(std::string_view text, float x, float y, float size, float tracking,
+                               std::vector<GlyphQuad> *quads, std::uint32_t mark, std::vector<Mark> *marks) const
 {
     float pen = x;
     std::uint32_t previous = 0;
@@ -290,7 +389,7 @@ float Font::walk(std::string_view text, float x, float y, float size, float trac
     {
         const std::size_t start = index;
         std::uint32_t codepoint = next_codepoint(text, &index);
-        if (plain_letter(codepoint) == 0)
+        if (plain_letter(codepoint) == 0 || order_mark(codepoint))
             continue;
         if (marks != nullptr && codepoint == mark)
             marks->push_back({text.data() + start, pen});
@@ -301,7 +400,16 @@ float Font::walk(std::string_view text, float x, float y, float size, float trac
         {
             if (glyphs++ > 0)
                 pen += tracking;
-            pen += walk_right_to_left(text, start, &index, shaped, pen, y, size, tracking, quads, mark, marks);
+            // To the last right-to-left letter or digit before a left-to-right letter.
+            for (std::size_t probe = index; probe < text.size();)
+            {
+                const std::uint32_t next = next_codepoint(text, &probe);
+                if (left_to_right(next))
+                    break;
+                if (right_to_left(next) || digit(next))
+                    index = probe;
+            }
+            pen += walk_right_to_left(text.substr(start, index - start), pen, y, size, tracking, quads, mark, marks);
             previous = 0;
             previous_face = nullptr;
             continue;
@@ -407,6 +515,7 @@ std::vector<std::string> Font::wrap_uncached(std::string_view text, float size, 
         const std::size_t newline = text.find('\n', index);
         const std::string_view paragraph = text.substr(
             index, newline == std::string_view::npos ? std::string_view::npos : newline - index);
+        const std::size_t first = lines.size();
         std::size_t word_start = 0;
         line.clear();
         while (word_start <= paragraph.size())
@@ -448,6 +557,11 @@ std::vector<std::string> Font::wrap_uncached(std::string_view text, float size, 
             word_start = word_end + 1;
         }
         lines.push_back(line);
+        // Every line runs as its paragraph does, whatever letter it starts with.
+        const bool right = reads_right_to_left(paragraph);
+        for (std::size_t i = first + 1; i < lines.size(); ++i)
+            if (reads_right_to_left(lines[i]) != right)
+                lines[i].insert(0, right ? "\u200f" : "\u200e");
         if (newline == std::string_view::npos)
             break;
         index = newline + 1;
