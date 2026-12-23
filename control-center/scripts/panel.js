@@ -317,6 +317,7 @@
   var asking = false, more = false, posting = 0, era = 0;
   function sync() {
     if (!ui.open || core.up === false) return; // nobody is looking, or nobody answers
+    markRead();
     more = true;
     if (asking || posting) return;
     asking = true;
@@ -531,7 +532,7 @@
   function inChat() { return nav.view === "chat" || nav.view === "message"; }
   function openChat(q) {
     chat = { id: q.id, name: q.name, server: q.server || "", guild: q.guild || "", icon: q.icon || "", canSend: q.can_send !== false,
-      list: [], more: false, oldest: "", newest: null, stale: true, next: 0, loading: false, closed: false, sent: 0, turn: 0, error: "", read: "", box: boxOf(q.id) };
+      list: [], more: false, oldest: "", newest: null, stale: true, next: 0, loading: false, closed: false, sent: 0, turn: 0, error: "", unread: "", shown: "", read: "", tryRead: 0, box: boxOf(q.id) };
     openView("chat", "back");
     nav.empty = nav.visit;
     loadChat();
@@ -584,13 +585,22 @@
       c.newest = d.newest;
       c.next = now + 2000;
       merge(c, d, was);
-      if (d.unread && d.last && c.read !== d.last && ui.open && inChat()) { // read up to what is here, no further
-        c.read = d.last;
-        api("POST", "/api/ack", { channel: c.id, message: d.last });
-      }
+      c.unread = d.unread ? d.last : ""; // read up to what is here, no further
       emit();
     }, false, SLOW);
     emit();
+  }
+  // Read once its end has been on screen: not while they are further up or in a single message.
+  function markRead() {
+    var c = chat;
+    var id = c && c.unread;
+    if (!id || c.shown !== id || c.read === id || nav.view !== "chat" || Date.now() < c.tryRead) return;
+    c.tryRead = Infinity; // one at a time
+    api("POST", "/api/ack", { channel: c.id, message: id }, function (http, d) {
+      var ok = http === 200 && d && d.status >= 200 && d.status < 300;
+      if (ok) c.read = id;
+      c.tryRead = ok ? 0 : Date.now() + 10000;
+    });
   }
   function merge(c, d, was) {
     var ids = {}, now = d.messages, last = was.length ? rowOf(was[was.length - 1]) : "";
@@ -1295,7 +1305,13 @@
     var c = chat;
     if (!c) return [header("Messages", null, true)];
     var rows = (c.more && !c.closed ? [null] : []).concat(c.list);
-    var feed = windowed(rows, FEED_ROWS, function (m) { return m ? rowOf(m) : "older"; }).map(function (w) {
+    var list = windowed(rows, FEED_ROWS, function (m) { return m ? rowOf(m) : "older"; });
+    c.shown = nav.top + FEED_ROWS >= rows.length ? c.unread : "";
+    // As in the lists: a message that moved loses the real focus. The box and Send stay where they are.
+    var order = list.map(function (w) { return w.item ? rowOf(w.item) : "older"; }).join();
+    if (order !== nav.order && (nav.cursor === "older" || nav.cursor.indexOf("msg-") === 0)) nav.refocus = true;
+    nav.order = order;
+    var feed = list.map(function (w) {
       return w.item ? messageRow(w.item, w.keys)
         : tap("older", "Show older messages", { height: FEED_ROW, alignItems: "center", justifyContent: "center" }, w.keys, T(c.loading ? "Loading\u2026" : "Show older messages", 26, { color: DIM }));
     });
@@ -1353,6 +1369,7 @@
     }, [view, state.connected, nav.picker, core.up]);
     // Lists change under the focus: the focus follows the cursor.
     React.useEffect(function () {
+      if (nav.cursor !== drawn) return; // a key moved it since: its row comes with the next drawing
       if (!nav.picker && focused !== null && (focused !== nav.cursor || nav.refocus)) focusItem(nav.cursor);
       else if (!nav.picker && !refs[nav.cursor]) focusItem(nav.cursor);
       nav.refocus = false;
@@ -1364,6 +1381,7 @@
       return function () { clearInterval(t); };
     }, []);
 
+    var page = (VIEWS[view] || settingsPage)(), drawn = nav.cursor; // a list may move the cursor
     var size = menuSize();
     var Layer = RN.FocusLayerPS || RN.View;
     return h(Layer, {
@@ -1383,7 +1401,7 @@
         jumpRooms();
         return false;
       }
-    }].concat((VIEWS[view] || settingsPage)())), picker());
+    }].concat(page)), picker());
   }
 
   // Native list used only if the custom view cannot render on this firmware.

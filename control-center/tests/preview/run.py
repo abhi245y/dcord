@@ -67,6 +67,20 @@ with sync_playwright() as p:
     pg.focus('[data-id=dcord-send]'); press('Escape'); chk('chats again','chat-22'); press('Escape'); chk('home again','chat'); go('rooms'); go('room-2'); pg.wait_for_timeout(300); press('Escape')
     go('voice'); go('leave'); shot('leave'); go('exit'); shot('left'); chk('left','rooms')
     go('chat'); shot('chatoff'); press('Escape'); go('rooms'); chk('rooms off','room-1','room-2'); go('room-1'); pg.wait_for_timeout(200); chk('rejoin','mic'); press('Escape'); chk('rejoin back','voice')
+    # Keys at any moment of a refresh: the highlight must stay in the list of messages.
+    pg.reload(); pg.wait_for_timeout(500); go('chat'); go('chat-20')
+    tries,lost=pg.evaluate("""async()=>{
+      const id=()=>document.activeElement.dataset.id||'none', wait=ms=>new Promise(r=>setTimeout(r,ms));
+      const key=k=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));
+      const task=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});
+      let n=0, lost=0; const end=performance.now()+8000;
+      while(performance.now()<end){
+        if(document.querySelector('[data-id=dcord-older]')) for(let i=0;i<30;i++){[...document.querySelectorAll('[data-id^=dcord-msg]')].pop().focus(); key('ArrowDown'); await wait(5)}
+        document.querySelector('[data-id^=dcord-msg]').focus(); await wait(5);
+        __dcordPanel.sync(); const at=performance.now()+Math.random()*6; while(performance.now()<at) await task();
+        key('ArrowUp'); await wait(20); n++; if(!/msg|older/.test(id())) lost++;
+      } return [n,lost]}""")
+    say('KEYS during a refresh:',tries,'tries,',lost,'lost',ok=tries>50 and not lost)
     print('\n'.join(pg.evaluate('logs')[:4])); print('ERRORS',errs[:8]); b.close()
 if errs or bad: sys.exit('\n'.join(['FAILED']+bad+errs))
 print('PASS: every page of the menu in a browser')

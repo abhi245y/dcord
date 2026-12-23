@@ -118,7 +118,8 @@ class FakeXhr {
     else if (file.startsWith("/api/menu/messages")) this.responseText = JSON.stringify(page(new URL(this.url).searchParams));
     else if (file === "/api/send") { talk.sent.push(JSON.parse(body)); this.responseText = JSON.stringify({ status: talk.status, body: {} }); }
     else if (file === "/api/dm") this.responseText = JSON.stringify({ status: talk.status, body: { id: "77" } });
-    else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; }
+    else if (file === "/api/ack" && talk.lost) { talk.lost++; this.responseText = JSON.stringify({ status: 500 }); }
+    else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; this.responseText = JSON.stringify({ status: 200 }); }
     else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists ? settings : undefined, waiting: 2,
       chats: file.includes("chats=1") ? talk.chats : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
       ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "" } : {}) });
@@ -490,17 +491,21 @@ for (let i = 1; i < 14; i++) { const t = screen().tap[nav.cursor]; if (t.onDownK
 back({}); assert.equal(nav.cursor, "guild-10"); back({});
 
 // A chat opens at its newest message, marks it read and loads older ones on request.
-press("chat-20"); assert.equal(nav.view, "chat"); assert.equal(nav.cursor, "msg-200"); assert.deepEqual(talk.acked, { channel: "20", message: "200" });
+press("chat-20"); assert.equal(nav.view, "chat"); assert.equal(nav.cursor, "msg-200"); screen(); sync(); assert.deepEqual(talk.acked, { channel: "20", message: "200" });
 assert.deepEqual(Object.keys(screen().tap).filter((k) => k.startsWith("msg-")), ["msg-196", "msg-197", "msg-198", "msg-199", "msg-200"]);
 for (let i = 199; i >= 171; i--) { const t = screen().tap[nav.cursor]; if (t.onUpKeyDown) t.onUpKeyDown({}); else nav.cursor = "msg-" + i; assert.equal(nav.cursor, "msg-" + i); }
 screen().tap["msg-171"].onUpKeyDown({}); assert.equal(nav.cursor, "older"); press("older"); assert.equal(nav.cursor, "msg-170"); assert.ok(screen().tap["msg-170"] && screen().tap["msg-166"]);
 // Reading further up: a new message does not move them, and what was loaded stays.
 const wait = (sec) => { now = (now || Date.now()) + sec * 1000; sync(); };
 talk.all[20].push({ ...lines(201, 201)[0], hidden: true }); wait(3); assert.equal(nav.cursor, "msg-170"); const reads = talk.reads; wait(3); wait(3); assert.equal(talk.reads, reads, "a message that is not listed is asked for once");
-talk.all[20].push(lines(202, 202)[0]); wait(3); assert.equal(nav.cursor, "msg-170"); assert.ok(screen().tap["msg-170"]);
-press("msg-170"); assert.equal(nav.view, "message"); assert.ok(screen().text.includes("Line 170")); back({}); assert.equal(nav.cursor, "msg-170");
-press("back"); press("chat-20"); assert.equal(nav.cursor, "msg-202");
+talk.all[20].push(lines(202, 202)[0]); talk.unread = true; talk.acked = null; wait(3); assert.equal(nav.cursor, "msg-170"); assert.ok(screen().tap["msg-170"]);
+wait(3); assert.equal(talk.acked, null, "further up: the new message was not seen");
+press("msg-170"); assert.equal(nav.view, "message"); assert.ok(screen().text.includes("Line 170")); wait(3); assert.equal(talk.acked, null, "nor in a single message"); back({}); assert.equal(nav.cursor, "msg-170");
+press("back"); press("chat-20"); assert.equal(nav.cursor, "msg-202"); screen(); wait(1); assert.deepEqual(talk.acked, { channel: "20", message: "202" });
 talk.all[20].push(lines(203, 203)[0]); wait(3); assert.equal(nav.cursor, "msg-203", "at the end the view follows");
+// Rows that move take the focus with them, but nothing takes it from the message box.
+screen(); nav.refocus = false; screen(); assert.equal(nav.refocus, false); talk.all[20].splice(-2, 1); wait(15); talk.newest = "x"; wait(3); screen(); assert.equal(nav.refocus, true, "a deleted message moves the rows");
+talk.all[20].splice(-1, 0, lines(202, 202)[0]); nav.cursor = "compose"; nav.refocus = false; talk.newest = "y"; wait(3); screen(); assert.equal(nav.refocus, false); assert.equal(nav.cursor, "compose"); talk.newest = ""; wait(3);
 
 // Writing: once, to the chat it was typed in, and never lost.
 const box = () => { let found; (function walk(el) { if (Array.isArray(el)) return el.forEach(walk); if (!el || typeof el !== "object") return; if (el.type === "TextInput") found = el.props; walk(el.props.children); })(renderTree(btnEl.props.getMenu(), stateStore)); return found; };
@@ -525,7 +530,9 @@ box().onChangeText("kept"); talk.status = 500; press("send"); wait(3); talk.stat
 { talk.all[20].push({ ...lines(205, 205)[0], who: "77", hash: "ab", icon: "" }); wait(3); wait(1); assert.ok(fake.last.endsWith("&faces=77_ab"));
   fake.menu.faces = { 77: "77_new" }; wait(1); delete fake.menu.faces; wait(1); assert.ok(!fake.last.includes("faces")); talk.all[20].pop(); wait(3); }
 // Access lost later on: asked once, then left alone. And read only up to what was loaded.
-talk.unread = true; talk.newest = "999"; wait(3); wait(3); assert.deepEqual(talk.acked, { channel: "20", message: "203" }); talk.newest = "";
+talk.unread = true; talk.newest = "999"; talk.acked = null; wait(3); wait(12); assert.equal(talk.acked, null, "not drawn yet");
+press("msg-203"); assert.equal(nav.view, "message"); screen(); wait(12); assert.equal(talk.acked, null, "a single message, opened from the end"); back({}); screen();
+talk.lost = 1; wait(12); wait(1); assert.equal(talk.lost, 2, "a failed one waits a little"); talk.lost = 0; wait(12); assert.deepEqual(talk.acked, { channel: "20", message: "203" }); talk.newest = "";
 talk.status = 403; talk.all[20].push(lines(204, 204)[0]); wait(15); const lost = talk.reads; wait(15); wait(15); assert.equal(talk.reads, lost); talk.status = 200; talk.all[20].pop(); back({});
 // A friend you never wrote to: Discord makes the chat first.
 press("friends"); talk.status = 500; press("friend-3"); assert.ok(screen().text.includes("Could not open this chat.")); assert.equal(nav.view, "friends");
