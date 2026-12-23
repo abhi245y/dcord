@@ -37,7 +37,7 @@
 //   B<TAB>id<TAB>text  (R20-16: requested full mention, at most 8191 UTF-8 bytes)
 //   P<TAB>offset<TAB>total<TAB>revision and T<TAB>channel<TAB>title<TAB>sub<TAB>readonly (four targets)
 //   A<TAB>account_epoch retires transient state on sign-out/account change.
-//   C<TAB>count<TAB>call_channel<TAB>since_ms  (up to 16, including self)
+//   C<TAB>count<TAB>call_channel<TAB>since_ms[<TAB>server]  (up to 16, including self)
 //   U<TAB>id<TAB>avatar<TAB>name<TAB>mic<TAB>volume<TAB>muted<TAB>self
 //   mic m/d/-; only the core's line below signals speech, matched by id.
 //   L<TAB>offset<TAB>total<TAB>call state<TAB>live count<TAB>rooms commands handled, then up to eight rows
@@ -210,7 +210,7 @@ struct Chat : RoomPage {
     int unseen=0;
     Msg msgs[kMsgMax]; int n=0;
     Men men[kMenMax]; int nmen=0;
-    char call[24]="",since[24]="";
+    char call[24]="",since[24]="",call_server[64]="";
     Member people[kPeopleMax];int count=0;
 };
 struct AudioOption { int choice=0,vid=0,pid=0; char name[40]="Automatic"; };
@@ -570,7 +570,7 @@ bool parse_chat(const char* feed,Chat& next){
     next.nrooms=next.room_offset=next.room_live=0;next.room_total=-1;next.call_state='-';
     next.room_focus[0]=0;
     next.join_seq=0;next.join_room[0]=next.room_error[0]=0;
-    next.count=0;next.call[0]=next.since[0]=0;
+    next.count=0;next.call[0]=next.since[0]=next.call_server[0]=0;
     next.ntargets=next.target_offset=next.target_total=next.target_rev=0;next.targets_loaded=false; // R20-17
     next.reader_id[0]=next.reader_text[0]=next.target[0]=0;next.revision=next.account_epoch=0;
     next.n=next.nmen=0;next.kind='-';next.chan[0]=next.title[0]=next.sub[0]=next.icon[0]=next.focus[0]=0;next.unseen=0;next.send_error[0]=0;
@@ -611,7 +611,8 @@ bool parse_chat(const char* feed,Chat& next){
             int count=0;
             if(audio_number(q,one+copy,kPeopleMax,'\t',count)&&
                wire_field(q,next.call,sizeof next.call)&&decimal_id(next.call)&&
-               wire_field(q,next.since,sizeof next.since,true)&&decimal_id(next.since))expected=count;
+               wire_field(q,next.since,sizeof next.since,!std::strchr(q,'\t'))&&decimal_id(next.since)&&
+               wire_field(q,next.call_server,sizeof next.call_server,true))expected=count;
         }else if(one[0]=='U'&&next.count<expected){
             Member m{};char flag[2];
             if(wire_field(q,m.who.id,sizeof m.who.id)&&decimal_id(m.who.id)&&
@@ -1423,6 +1424,24 @@ void room_names(const Room& r,char* out,std::size_t cap){
     std::snprintf(out,cap,"%.*s%s%s",r.names[n]?fit:n,r.names,r.names[n]?"…":"",suffix);
 }
 
+// Split the available width, giving either short name's spare space to the other.
+void switch_line(char (&line)[144],const char* prefix,const char* room,const char* server,float size){
+    const char* sep=*server?": ":"";
+    char a[68],b[68];
+    std::snprintf(a,sizeof a,"%s",room);
+    std::snprintf(b,sizeof b,"%s",server);
+    int na=std::strlen(a),nb=std::strlen(b);
+    for(;;){
+        std::snprintf(line,sizeof line,"%s%s%s%s",prefix,a,sep,b);
+        if(help_width(line,size)<=471)return;
+        if(help_width(a,size)>help_width(b,size)){
+            na=cp_before(a,na);std::strcpy(a+na,"…");
+        }else{
+            nb=cp_before(b,nb);std::strcpy(b+nb,"…");
+        }
+    }
+}
+
 // The shared page and settings widgets have been hidden. Lay out even during reveal.
 float render_rooms(Builder& b){
     room_layout=true;rows_layout=0;
@@ -1430,25 +1449,18 @@ float render_rooms(Builder& b){
     if(rooms.choice>=0){
         const Room& r=chat.rooms[rooms.sel];
         const char* source=st.call[0]?st.call:"your call";
-        char from[112],to[160];
-        std::snprintf(from,sizeof from,"Leave %s and join",source);
-        std::snprintf(to,sizeof to,"%s / %s?",r.name,r.server);
-        const bool long_names=help_width(from,24)>471||help_width(to,25)>471;
+        char from[144],to[144];
+        switch_line(from,"From ",source,chat.call_server,24);
+        switch_line(to,"To ",r.name,r.guild[0]?r.server:"",25);
         b.set_text(head_title,"Switch calls?");b.set_rect(head_title,{1371,138,471,54});show(b,head_title,on);
-        if(long_names){
-            std::snprintf(from,sizeof from,"From %s",source);
-            std::snprintf(to,sizeof to,"To %s",r.name);
-        }
         b.set_text(reader_line[0],from);b.set_rect(reader_line[0],{1371,205,471,38});
         b.set_text_style(reader_line[0],24,0,kText,0);
         b.set_text(reader_line[1],to);b.set_rect(reader_line[1],{1371,246,471,42});
         b.set_text_style(reader_line[1],25,3,kWhite,0);
         for(int i=0;i<2;i++){
-            char label[96];const float y=324+i*kItemStep;
-            if(long_names)std::snprintf(label,sizeof label,"%s",i?"Switch":"Stay");
-            else std::snprintf(label,sizeof label,"%s%s",i?"Switch to ":"Stay in ",i?r.name:source);
+            const float y=324+i*kItemStep;
             b.set_rect(set_bg[i],{kRowX,y,kRowW,kItemH});
-            setting_label(b,set_name[i],label,1369,y,475,22,3,0);
+            setting_label(b,set_name[i],i?"Switch":"Stay",1369,y,475,22,3,0);
             show(b,set_bg[i],on);show(b,set_name[i],on);show(b,reader_line[i],on);
         }
         b.set_rect(set_focus,{kRowX,324+kItemStep*rooms.choice,kRowW,kItemH});show(b,set_focus,on);
@@ -1498,7 +1510,7 @@ float render_rooms(Builder& b){
         const float width=joining&&rooms.join_until?140.f:184.f;
         art(b,w.bg,"men_row");b.set_rect(w.bg,{kRowX,y,kRowW,h});
         b.set_rect(w.loc,{1371,y+14,quiet?(status?458-width:471):360,30});
-        b.set_text_style(w.loc,19,0,kDim,0);b.set_text(w.loc,r.server);
+        b.set_text_style(w.loc,19,0,{0.80f,0.82f,0.86f,1},0);b.set_text(w.loc,r.server);
         if(!quiet){
             char num[16],names[128];std::snprintf(num,sizeof num,"%d",r.count);room_names(r,names,sizeof names);
             b.set_rect(w.time,{1756,y+14,86,30});b.set_text_style(w.time,19,0,mine?kOnline:kDim,2);
@@ -1999,7 +2011,7 @@ void reset(){
     rooms=Rooms{};room_layout=false;chat.nrooms=chat.room_offset=chat.room_live=0;chat.room_total=-1;
     chat.room_focus[0]=0;
     rooms_after=last_join_seq=chat.join_seq=0;chat.join_room[0]=chat.room_error[0]=0;chat.call_state='-';
-    person_sel=control=-1;person_top=stick_hold=0;chat.count=0;chat.call[0]=chat.since[0]=0;
+    person_sel=control=-1;person_top=stick_hold=0;chat.count=0;chat.call[0]=chat.since[0]=chat.call_server[0]=0;
     st=State{};chat.n=chat.nmen=chat.unseen=0;chat.kind='-';chat.chan[0]=chat.title[0]=chat.sub[0]=chat.icon[0]=chat.focus[0]=0;chat.send_error[0]=0;
     clear_pending_chat();latest_pending=false;latest_revision=0;
     msg_sel=-1;chat_position=live_heading=other_heading=nullptr;

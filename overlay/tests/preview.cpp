@@ -220,7 +220,7 @@ int main(int argc,char** argv){
         on_pad(kCross,0,0,b);person_top=6;render(b);snap("call-person-scrolled");
         // Rooms e–i, tmp/mockups/overlay-people-rooms.html.
         auto live_rooms=[&](bool ended){
-            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t4\t555\t123\n%sL\t0\t%d\tc\n"
+            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t4\t555\t123\tCinder Circuit\n%sL\t0\t%d\tc\n"
                 "R\t10\t555\t4\tCinder Circuit\tEmber Run\tYou, Zavi, Pimra\n%s"
                 "R\t\t22\t2\tGroup call\tMidnight Crew\tVexa, Orryn\n"
                 "R\t12\t23\t7\tLumen Yard\tAfter Hours\tNemi, Lox, Kipo\n"
@@ -231,6 +231,18 @@ int main(int argc,char** argv){
         };
         live_rooms(false);on_pad(kL1,0,0,b);settle();snap("rooms-e-active");
         on_pad(kCross,0,0,b);snap("rooms-f-switch");
+        auto question=[&](const char* room,const char* from,const char* to,const char* picture){
+            std::snprintf(people,sizeof people,"3|c|o|1||0|%s|18:42|720p|||",room);
+            on_text(people,b);
+            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t0\t555\t123\t%s\nL\t0\t1\tc\n"
+                "R\t11\t21\t3\t%s\t%s\tSovi, Tallow, Ryn\n",from,to,room);
+            on_chat(people,b);on_pad(kCross,0,0,b);snap(picture);
+        };
+        question("General","Kalamadan server","Starcraft's server","rooms-switch-general");
+        question("Weekend tournament planning and practice room","Kalamadan competitive gaming community",
+                 "Starcraft's international strategy club","rooms-switch-long");
+        on_text("3|c|o|1||0|Ember Run|18:42|720p · 30 fps||0~~|18~~Vexa~t,17~~Orryn~m",b);
+        live_rooms(false);on_pad(kCross,0,0,b);
         on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);snap("rooms-h-joining");
         rooms.join_until=0;live_rooms(true);snap("rooms-i-ended"); // the join gave up first
         on_pad(kCross,0,0,b);

@@ -1146,6 +1146,10 @@ static void test_overlay_line(void)
     assert(strcmp(line, "3|c|o|1||0|Raid Night|42:10|720p|0.5.5|1~68:A5:93:5E:57:B2~68:A5:93:5E:57:B2^Air Pods ;"
                         "00:1B:66:00:00:02^Buds|3~3_cd~Mira~t,1~1_ab~Ana~m,2~~Ki m o ~-") == 0);
     overlay_headset none = {0};
+    char room[64] = {0};
+    memset(room, 'w', 63);
+    overlay_line(line, sizeof line, 'c', 'o', 1, "", 0, room, "", "", "", &none, p, 0, "");
+    assert(strstr(line, room));
     const char *settings = "3.10.10.2.5.12.1.2.1.4.1.3.3.10.1.1048575.2.4";
     overlay_line(line, sizeof line, 'c', 'o', 1, "", 0, "Raid", "", "", settings, &none, p, 0, "");
     assert(strstr(line, "|3.10.10.2.5.12.1.2.1.4.1.3.3.10.1.1048575.2.4|0~~|"));
@@ -1900,6 +1904,13 @@ static void test_overlay_feed(void)
     assert(lines_of(feed, 'R') == OVERLAY_ROOMS && strstr(feed, "\nL\t0\t10\t-\t8\t22222222222222222222\nR\t\t"));
     assert(strstr(feed, "\tn  n"));
     assert(strstr(feed, "\nJ\t18446744073709551615\t22222222222222222222\te"));
+    memset(c.call.server, 'K', 63);
+    assert(overlay_chat_feed(no_reader, sizeof no_reader, &c, 1000) > 0);
+    assert(strstr(no_reader, "\nC\t16\t12\t1234567890123\tK") && strstr(no_reader, c.call.server));
+    assert(lines_of(no_reader, 'R') == OVERLAY_ROOMS && lines_of(no_reader, 'B') == 1);
+    c.call.server[0] = 'L'; // A rename alone must change the feed.
+    assert(overlay_chat_feed(feed, sizeof feed, &c, 1000) > 0 && strcmp(feed, no_reader));
+    c.call.server[0] = 0;
     c.rooms_loaded = 0;
     // Short messages leave room for all 20 plus the full reader and max-size roster.
     for (int i = 0; i < OVERLAY_MSGS; i++) {
@@ -1965,11 +1976,13 @@ static void test_overlay_feed(void)
         cJSON_Delete(v);
     }
     chat_person people[OVERLAY_PEOPLE], self;
-    char call[64];
-    assert(chat_call_people("12", call, sizeof call, people, OVERLAY_PEOPLE - 1, &self) == 11);
+    char call[64], server[64];
+    assert(chat_call_people("12", call, sizeof call, server, people, OVERLAY_PEOPLE - 1, &self) == 11);
     assert(!strcmp(call, "Raid Voice") && !strcmp(self.id, "1") && !strcmp(self.name, "me"));
     assert(!strcmp(people[0].id, "2") && people[0].muted && !strcmp(people[10].id, "12"));
-    assert(chat_call_people("12", call, sizeof call, people, 8, &self) == 8);
+    assert(chat_call_people("12", call, sizeof call, server, people, 8, &self) == 8);
+    assert(!strcmp(server, "Night Shift"));
+    assert(!chat_call_people("21", call, sizeof call, server, people, 8, &self) && !server[0]);
     chat_msg cm;
     cJSON *j = cJSON_Parse("{\"id\":\"900\",\"channel_id\":\"11\",\"type\":0,\"content\":\"<@1> hi <@2>!\","
                            "\"timestamp\":\"2026-11-06T18:14:03.123000+00:00\",\"mentions\":[{\"id\":\"1\"}],"

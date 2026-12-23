@@ -1814,10 +1814,28 @@ int main(){
         assert(rooms.sel==1&&shows("In call")&&shows("Nemi, Lox, Kipo +4")&&shows("1–4 / 4"));
         sent[0]=0;press(kUp);press(kCross);assert(!sent[0]&&rooms.choice<0&&!w(hint_icon[0])->visible);
         on_pad(0,0,0.7f,b);on_pad(0,0,0,b);press(kDown);press(kCross);
-        assert(rooms.choice==0&&shows("Stay in Raid Night")&&shows("Switch to Moonwell"));
+        assert(rooms.choice==0&&shows("Stay")&&shows("Switch"));
+        assert(shows("From Raid Night")&&shows("To Moonwell: Drift Club")); // old C line
         assert(!shows("Tabs")&&!w(mrow[0].bg)->visible&&w(set_focus)->r.y==324);
         press(kOptionsButton);press(kR1);assert(!settings&&page==3);
         press(kCross);assert(rooms.choice<0&&rooms.sel==2&&!sent[0]);
+        press(kUp);press(kCross);assert(shows("To Crew"));press(kCircle);press(kDown);
+        auto question=[&](const std::string& room,const std::string& from,const std::string& to){
+            on_text(("3|c|o|1||0|"+room+"|1:00|720p|||").c_str(),b);
+            live("C\t0\t555\t123\t"+from+"\nL\t0\t1\tc\nR\t11\t22\t2\t"+to+"\t"+room+"\tJo, Bo\n");
+            press(kCross);assert(rooms.choice==0);
+        };
+        question("General","Kalamadan server","Starcraft's server");
+        assert(shows("From General: Kalamadan server")&&shows("To General: Starcraft's server"));
+        std::string wide;
+        for(int i=0;i<21;i++)wide+="界";
+        question(wide,wide,wide); // changing the source name closed the previous question
+        for(int i=0;i<2;i++){
+            const auto* line=w(reader_line[i]);
+            assert(help_width(line->text,line->size)<=471&&line->r.y+line->r.h<=324);
+            assert(std::strstr(line->text,"界…: 界")&&std::string(line->text).ends_with("界…"));
+        }
+        on_text(kCall,b);assert(rooms.choice<0);live(four);assert(!chat.call_server[0]);
         press(kCross);press(kDown);press(kCircle);assert(open&&rooms.sel==2&&rooms.choice<0&&!sent[0]);
         press(kCross);live(call+"L\t0\t4\tc\n"+raid+moon+group+last);
         assert(rooms.choice==0&&rooms.sel==1);
@@ -1903,6 +1921,10 @@ int main(){
             assert(w(hint_icon[2])->r.x==1599&&w(hint_icon[1])->r.x==1745&&end+130<=1016);
         };
         assert(shows("Live rooms · 2")&&shows("Other rooms · 2")&&shows("Other")&&shows("1–4 / 4"));
+        for(int i:{0,2}){
+            const auto ink=w(mrow[i].loc)->ink;
+            assert(ink.r==0.80f&&ink.g==0.82f&&ink.b==0.86f);
+        }
         assert(w(live_heading)->r.y==124&&w(live_heading)->ink.g==kOnline.g&&w(other_heading)->r.y==542);
         assert(rooms.sel==1&&w(men_focus)->r.y==350&&w(men_focus)->r.h==172);
         assert(w(mrow[2].bg)->r.y==586&&w(mrow[2].bg)->r.h==116&&w(mrow[3].bg)->r.y==712);

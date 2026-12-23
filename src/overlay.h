@@ -80,7 +80,7 @@ typedef struct {
     int volume, muted, self;
 } overlay_member;
 typedef struct {
-    char channel[24];
+    char channel[24], server[64];
     uint64_t since_ms;
     int count;
     overlay_member people[OVERLAY_PEOPLE];

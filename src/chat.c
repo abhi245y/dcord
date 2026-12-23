@@ -1198,10 +1198,11 @@ int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *
     return copied;
 }
 
-int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_person *out, int max, chat_person *self)
+int chat_call_people(const char *channel_id, char *name, size_t name_cap, char server[64],
+                     chat_person *out, int max, chat_person *self)
 {
     int n = 0;
-    name[0] = 0;
+    name[0] = server[0] = 0;
     memset(self, 0, sizeof *self);
     pthread_mutex_lock(&lock);
     if (!tree || !channel_id) {
@@ -1218,14 +1219,16 @@ int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_p
     cJSON *g, *c;
     cJSON_ArrayForEach(g, cJSON_GetObjectItem(tree, "guilds"))
         cJSON_ArrayForEach(c, cJSON_GetObjectItem(g, "rooms"))
-            if (str(c, "id") && strcmp(str(c, "id"), channel_id) == 0 && str(c, "name"))
-                snprintf(name, name_cap, "%s", str(c, "name"));
+            if (str(c, "id") && strcmp(str(c, "id"), channel_id) == 0) {
+                room_name(name, name_cap, room_title(c, ""), name_cap - 1);
+                room_name(server, 64, room_title(g, ""), 63);
+            }
     cJSON_ArrayForEach(c, cJSON_GetObjectItem(tree, "dms"))
     {
         if (!str(c, "id") || strcmp(str(c, "id"), channel_id) != 0)
             continue;
         cJSON *r = cJSON_GetArrayItem(cJSON_GetObjectItem(c, "recipient_ids"), 0);
-        snprintf(name, name_cap, "%s", str(c, "name") ? str(c, "name") : display_name(cJSON_GetStringValue(r)));
+        room_name(name, name_cap, str(c, "name") ? str(c, "name") : display_name(cJSON_GetStringValue(r)), name_cap - 1);
     }
     cJSON *s;
     cJSON_ArrayForEach(s, cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "voice"), channel_id))
