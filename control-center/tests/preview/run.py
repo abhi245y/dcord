@@ -1,24 +1,38 @@
-"""Walks the menu in a browser. Prints focus and overflow, and fails when one is wrong. Run from control-center/."""
-import os, sys
+"""Walks the menu in a browser. Prints focus and overflow, and fails when one is wrong. Run from control-center/.
+
+  run.py [code...]   in these languages (de, pt_BR...; en: English, the default), all at once"""
+import json, os, re, subprocess, sys
+if len(sys.argv)>2:
+    runs=[(c,subprocess.Popen([sys.executable,__file__,c],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)) for c in sys.argv[1:]]
+    outs=[(c,r.communicate()[0],r.returncode) for c,r in runs]
+    for c,out,failed in outs: print(c+':',out if len(outs)==1 else (out[out.rfind('FAILED'):] if 'FAILED' in out else out[-600:]).strip() if failed else out.strip().splitlines()[-1])
+    sys.exit(any(failed for _,_,failed in outs))
+CODE=sys.argv[1] if len(sys.argv)>1 else 'en'
+language,words=1,{} # as GET /api/menu sends them
+if CODE!='en':
+    table=re.findall(r'^    // (\w+)\n((?:    ".*"\n?)+)',open('../src/menu_words.inc').read().replace('",\n','"\n'),re.M)
+    language=2+[c for c,_ in table].index(CODE)
+    words=json.loads(''.join(json.loads(x) for x in re.findall(r'^    (".*")$',dict(table)[CODE],re.M)))
+OUT='build/preview'+('' if CODE=='en' else '/'+CODE)
 bad=[]
 LONG=('Rin the Magnificent','long name','long-name','never ends') # names that are too long on purpose: cut with dots
 def say(*a,ok=True):
     print(*a)
     if not ok: bad.append(' '.join(map(str,a)))
 from playwright.sync_api import sync_playwright
-os.makedirs('build/preview',exist_ok=True)
+os.makedirs(OUT,exist_ok=True)
 E=os.environ.get('CHROMIUM') # when Playwright's own browser is missing
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=E); pg=b.new_page(viewport=dict(width=1920,height=1080))
     pg.set_default_timeout(4000); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m:errs.append(m.text) if m.type in('error','warning') else None)
-    pg.add_init_script('globalThis.settingsList='+open('tests/settings.json').read())
+    pg.add_init_script('globalThis.settingsList='+open('tests/settings.json').read()+';globalThis.menuWords='+json.dumps(dict(language=language,words=words)))
     pg.goto('file://'+os.path.abspath('tests/preview/index.html')); pg.wait_for_timeout(500)
     foc=lambda:pg.evaluate("document.activeElement.dataset.id")
     clip=dict(x=40,y=60,width=1250,height=860)
     fits=lambda:pg.evaluate("""(()=>{const P=document.querySelector('#popup').getBoundingClientRect();let bad=[];document.querySelectorAll('#popup *').forEach(e=>{const r=e.getBoundingClientRect();if(r.bottom>P.bottom+1||r.right>P.right+1||r.left<P.left-1||r.top<P.top-1)bad.push((e.dataset.id||e.textContent.slice(0,20)||e.src||e.tagName)+' '+Math.round(r.right-P.right)+','+Math.round(r.bottom-P.bottom))});
           document.querySelectorAll('.t').forEach(e=>{if(e.scrollWidth>e.clientWidth+1)bad.push('CLIP '+e.textContent)});return bad})()""")
     def shot(n):
-        pg.wait_for_timeout(350); pg.screenshot(path=f'build/preview/{n}.png',clip=clip)
+        pg.wait_for_timeout(350); pg.screenshot(path=f'{OUT}/{n}.png',clip=clip)
         o=fits()
         say(n,'focus',foc(),'overflow',o[:6],ok=all(x.startswith('CLIP') and any(l in x for l in LONG) for x in o))
     press=lambda k:(pg.keyboard.press(k),pg.wait_for_timeout(60))
@@ -74,13 +88,13 @@ with sync_playwright() as p:
       const key=k=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));
       const task=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0)});
       let n=0, lost=0; const end=performance.now()+8000;
-      while(performance.now()<end){
+      while(performance.now()<end&&menuWords.language===1){
         if(document.querySelector('[data-id=dcord-older]')) for(let i=0;i<30;i++){[...document.querySelectorAll('[data-id^=dcord-msg]')].pop().focus(); key('ArrowDown'); await wait(5)}
         document.querySelector('[data-id^=dcord-msg]').focus(); await wait(5);
         __dcordPanel.sync(); const at=performance.now()+Math.random()*6; while(performance.now()<at) await task();
         key('ArrowUp'); await wait(20); n++; if(!/msg|older/.test(id())) lost++;
       } return [n,lost]}""")
-    say('KEYS during a refresh:',tries,'tries,',lost,'lost',ok=tries>50 and not lost)
+    say('KEYS during a refresh:',tries,'tries,',lost,'lost',ok=(tries>50 or CODE!='en') and not lost)
     print('\n'.join(pg.evaluate('logs')[:4])); print('ERRORS',errs[:8]); b.close()
 if errs or bad: sys.exit('\n'.join(['FAILED']+bad+errs))
 print('PASS: every page of the menu in a browser')

@@ -42,6 +42,8 @@
 #include "usb_headset.h"
 #include "build_config.h"
 #include "headset.h"
+#include "languages.h"
+#include "menu_words.inc"
 #include "game_audio.h"
 #include "overlay.h"
 #include "rp_activate.h"
@@ -1199,8 +1201,13 @@ static char *menu_json(int with_rooms, int with_settings, const char *query)
     free(rooms);
     free(people);
     cJSON_AddItemToObject(o, "prefs", prefs_json());
-    if (with_settings)
+    const int language = console_language();
+    cJSON_AddNumberToObject(o, "language", language); // the menu asks for the words again when it changes
+    if (with_settings) {
         cJSON_AddItemToObject(o, "settings", menu_settings_json());
+        if (language >= LANGUAGE_FIRST_TRANSLATED)
+            cJSON_AddItemToObject(o, "words", cJSON_CreateRaw(kMenuWords[language - LANGUAGE_FIRST_TRANSLATED]));
+    }
     menu_add_page(o, query);
     s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);

@@ -2386,6 +2386,272 @@ msgstr[1] "{0} okunmamış"
 msgid "↪ Forwarded"
 msgstr "↪ İletildi"
 
+msgctxt "menu"
+msgid "Browse Rooms"
+msgstr "Odalara göz at"
+
+msgctxt "menu"
+msgid "Call Volume"
+msgstr "Arama sesi"
+
+msgctxt "menu"
+msgid "Check Again"
+msgstr "Yeniden denetle"
+
+msgctxt "menu"
+msgid "Connecting"
+msgstr "Bağlanıyor"
+
+msgctxt "menu"
+msgid "Could not join."
+msgstr "Katılınamadı."
+
+msgctxt "menu"
+msgid "Could not load messages."
+msgstr "Mesajlar yüklenemedi."
+
+msgctxt "menu"
+msgid "Could not open this chat."
+msgstr "Bu sohbet açılamadı."
+
+msgctxt "menu"
+msgid "Dcord did not answer. Try again."
+msgstr "Dcord yanıt vermedi. Tekrar dene."
+
+msgctxt "menu"
+msgid "Dcord is not running. Open the Dcord app to start it."
+msgstr "Dcord çalışmıyor. Başlatmak için Dcord uygulamasını aç."
+
+msgctxt "menu"
+msgid "Direct call"
+msgstr "Direkt arama"
+
+msgctxt "menu"
+msgid "Do Not Disturb"
+msgstr "Rahatsız etmeyin"
+
+msgctxt "menu"
+msgid "Group"
+msgstr "Grup"
+
+msgctxt "menu"
+msgid "Group calls"
+msgstr "Grup aramaları"
+
+msgctxt "menu"
+msgid "Higher quality may need Discord Nitro."
+msgstr "Daha yüksek kalite için Discord Nitro gerekebilir."
+
+msgctxt "menu"
+msgid "How other people see you on Discord."
+msgstr "Diğerleri seni Discord'da böyle görür."
+
+msgctxt "menu"
+msgid "Idle"
+msgstr "Boşta"
+
+msgctxt "menu"
+msgid "Invisible"
+msgstr "Görünmez"
+
+msgctxt "menu"
+msgid "Join a room to share your game."
+msgstr "Oyununu paylaşmak için bir odaya katıl."
+
+msgctxt "menu"
+msgid "Leave Voice Chat"
+msgstr "Sesten ayrıl"
+
+msgctxt "menu"
+msgid "Leaving also ends your stream."
+msgstr "Ayrılırsan yayının da biter."
+
+msgctxt "menu"
+msgid "Loading channels…"
+msgstr "Kanallar yükleniyor…"
+
+msgctxt "menu"
+msgid "Loading friends…"
+msgstr "Arkadaşlar yükleniyor…"
+
+msgctxt "menu"
+msgid "Loading rooms…"
+msgstr "Odalar yükleniyor…"
+
+msgctxt "menu"
+msgid "Loading servers…"
+msgstr "Sunucular yükleniyor…"
+
+msgctxt "menu"
+msgid "Messages"
+msgstr "Mesajlar"
+
+msgctxt "menu"
+msgid "Mic Volume"
+msgstr "Mikrofon sesi"
+
+msgctxt "menu"
+msgid "Mute Mic"
+msgstr "Mikrofonu kapat"
+
+msgctxt "menu"
+msgid "No answer. It may have been sent: check before you send it again."
+msgstr "Yanıt yok. Gönderilmiş olabilir: tekrar göndermeden önce kontrol et."
+
+msgctxt "menu"
+msgid "No chats yet."
+msgstr "Henüz sohbet yok."
+
+msgctxt "menu"
+msgid "No friends yet."
+msgstr "Henüz arkadaş yok."
+
+msgctxt "menu"
+msgid "No messages yet."
+msgstr "Henüz mesaj yok."
+
+msgctxt "menu"
+msgid "No servers yet."
+msgstr "Henüz sunucu yok."
+
+msgctxt "menu"
+msgid "No text channels."
+msgstr "Metin kanalı yok."
+
+msgctxt "menu"
+msgid "No voice channels to join."
+msgstr "Katılacak ses kanalı yok."
+
+msgctxt "menu"
+msgid "Nobody else is here yet"
+msgstr "Henüz başka kimse yok"
+
+msgctxt "menu"
+msgid "Not sent. Try again."
+msgstr "Gönderilemedi. Tekrar dene."
+
+msgctxt "menu"
+msgid "Open Dcord to join a call"
+msgstr "Aramaya katılmak için Dcord'u aç"
+
+msgctxt "menu"
+msgid "Opening…"
+msgstr "Açılıyor…"
+
+msgctxt "menu"
+msgid "Read only"
+msgstr "Salt okunur"
+
+msgctxt "menu"
+msgid "Recent"
+msgstr "Son"
+
+msgctxt "menu"
+msgid "Sending…"
+msgstr "Gönderiliyor…"
+
+msgctxt "menu"
+msgid "Server"
+msgstr "Sunucu"
+
+msgctxt "menu"
+msgid "Share your game with everyone in {0}."
+msgstr "Oyununu {0} içindeki herkesle paylaş."
+
+msgctxt "menu"
+msgid "Show older messages"
+msgstr "Eski mesajları göster"
+
+msgctxt "menu"
+msgid "Start Streaming"
+msgstr "Yayını başlat"
+
+msgctxt "menu"
+msgid "Status"
+msgstr "Durum"
+
+msgctxt "menu"
+msgid "Streaming"
+msgstr "Yayında"
+
+msgctxt "menu"
+msgid "The call ended."
+msgstr "Arama sona erdi."
+
+msgctxt "menu"
+msgid "This message was deleted."
+msgstr "Bu mesaj silindi."
+
+msgctxt "menu"
+msgid "Too many messages. Wait a moment."
+msgstr "Çok fazla mesaj. Biraz bekle."
+
+msgctxt "menu"
+msgid "Unmute Mic"
+msgstr "Mikrofonu aç"
+
+msgctxt "menu"
+msgid "Unread"
+msgstr "Okunmamış"
+
+msgctxt "menu"
+msgid "Voice Chat"
+msgstr "Sesli sohbet"
+
+msgctxt "menu"
+msgid "Voice call"
+msgstr "Sesli arama"
+
+msgctxt "menu"
+msgid "Voice channels"
+msgstr "Ses kanalları"
+
+msgctxt "menu"
+msgid "You can join again from Rooms."
+msgstr "Odalar'dan tekrar katılabilirsin."
+
+msgctxt "menu"
+msgid "You can't read this chat."
+msgstr "Bu sohbeti okuyamazsın."
+
+msgctxt "menu"
+msgid "You can't send messages here."
+msgstr "Buraya mesaj gönderemezsin."
+
+msgctxt "menu"
+msgid "You will leave {0} and your stream will end."
+msgstr "{0} kanalından ayrılacaksın ve yayının bitecek."
+
+msgctxt "menu"
+msgid "You will leave {0}."
+msgstr "{0} kanalından ayrılacaksın."
+
+msgctxt "menu"
+msgid "{0} channel"
+msgid_plural "{0} channels"
+msgstr[0] "{0} kanal"
+msgstr[1] "{0} kanal"
+
+msgctxt "menu"
+msgid "{0} live"
+msgstr "{0} yayın"
+
+msgctxt "menu"
+msgid "{0} online"
+msgstr "{0} çevrimiçi"
+
+msgctxt "menu"
+msgid "{0} server"
+msgid_plural "{0} servers"
+msgstr[0] "{0} sunucu"
+msgstr[1] "{0} sunucu"
+
+msgctxt "menu"
+msgid "{0} voice channel"
+msgid_plural "{0} voice channels"
+msgstr[0] "{0} ses kanalı"
+msgstr[1] "{0} ses kanalı"
+
 msgctxt "overlay"
 msgid "  D-pad scroll  Triangle chat"
 msgstr "  Yön: kaydır  Üçgen sohbet"

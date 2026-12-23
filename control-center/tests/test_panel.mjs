@@ -570,4 +570,17 @@ nav.view = "set-Go Live"; press("pref-golive_quality"); const old = screen().pic
 old.onClose({}); old.onItemSelect({ nativeEvent: { position: 0 } }); assert.equal(screen().picker?.open, true);
 screen().picker.onItemSelect({ nativeEvent: { position: null } }); assert.equal(typeof state.status, "number"); screen().picker.onClose({});
 
+// Another language: its words come with the list of settings, asked for again when it changes.
+ui.open = true; pullAt(120, "3|c9|oo|0||0||"); pullAt(122, "3|c8|oo|0||0||"); pullAt(124, "3|c7|oo|0||0||");
+nav.view = "home"; nav.stack.length = 0; state.connected = false;
+const speak = (language, words) => { Object.assign(fake.menu, { language, words }); sandbox.__dcordPanel.sync(); sandbox.__dcordPanel.sync(); return screen().text; };
+const listed = fake.lists;
+assert.ok(speak(8, { Rooms: "\u041a\u043e\u043c\u043d\u0430\u0442\u044b", "{0} live": "\u0412 \u044d\u0444\u0438\u0440\u0435: {0}", "{0} channel": ["{0} one", "{0} few", "{0} many"], Voice: "\u0413\u043e\u043b\u043e\u0441" }).includes("\u041a\u043e\u043c\u043d\u0430\u0442\u044b"));
+assert.ok(screen().text.includes("\u0412 \u044d\u0444\u0438\u0440\u0435: 3") && screen().text.includes("Messages"), "a text without a translation stays English");
+assert.equal(fake.lists, listed + 1); speak(8, fake.menu.words); assert.equal(fake.lists, listed + 1, "asked for once");
+nav.view = "guilds"; state.chats = talk.chats;
+for (const [n, form] of [[1, "one"], [2, "few"], [5, "many"], [11, "many"], [21, "one"], [22, "few"], [112, "many"]]) { talk.chats.servers[0].channels = n; assert.ok(screen().text.includes(n + " " + form), n + " " + form); }
+nav.view = "settings"; assert.ok(screen().text.includes("\u0413\u043e\u043b\u043e\u0441") && screen().tap["set-Voice"], "ids stay English");
+nav.view = "home"; assert.ok(speak(1, undefined).includes("Rooms"));
+
 console.log("PASS: capture, injection, Customize guard, rooms, settings, and every menu view");

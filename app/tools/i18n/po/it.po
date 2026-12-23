@@ -2386,6 +2386,272 @@ msgstr[1] "{0} non letti"
 msgid "↪ Forwarded"
 msgstr "↪ Inoltrato"
 
+msgctxt "menu"
+msgid "Browse Rooms"
+msgstr "Sfoglia stanze"
+
+msgctxt "menu"
+msgid "Call Volume"
+msgstr "Volume call"
+
+msgctxt "menu"
+msgid "Check Again"
+msgstr "Ricontrolla"
+
+msgctxt "menu"
+msgid "Connecting"
+msgstr "Connessione"
+
+msgctxt "menu"
+msgid "Could not join."
+msgstr "Impossibile entrare."
+
+msgctxt "menu"
+msgid "Could not load messages."
+msgstr "Impossibile caricare i msg."
+
+msgctxt "menu"
+msgid "Could not open this chat."
+msgstr "Impossibile aprire la chat."
+
+msgctxt "menu"
+msgid "Dcord did not answer. Try again."
+msgstr "Dcord non risponde. Riprova."
+
+msgctxt "menu"
+msgid "Dcord is not running. Open the Dcord app to start it."
+msgstr "Dcord non è in esecuzione. Apri l'app Dcord per avviarlo."
+
+msgctxt "menu"
+msgid "Direct call"
+msgstr "Chiamata diretta"
+
+msgctxt "menu"
+msgid "Do Not Disturb"
+msgstr "Non disturbare"
+
+msgctxt "menu"
+msgid "Group"
+msgstr "Gruppo"
+
+msgctxt "menu"
+msgid "Group calls"
+msgstr "Call di gruppo"
+
+msgctxt "menu"
+msgid "Higher quality may need Discord Nitro."
+msgstr "Per una qualità più alta può servire Discord Nitro."
+
+msgctxt "menu"
+msgid "How other people see you on Discord."
+msgstr "Come ti vedono gli altri su Discord."
+
+msgctxt "menu"
+msgid "Idle"
+msgstr "Inattivo"
+
+msgctxt "menu"
+msgid "Invisible"
+msgstr "Invisibile"
+
+msgctxt "menu"
+msgid "Join a room to share your game."
+msgstr "Entra in una stanza per condividere il gioco."
+
+msgctxt "menu"
+msgid "Leave Voice Chat"
+msgstr "Esci dalla vocale"
+
+msgctxt "menu"
+msgid "Leaving also ends your stream."
+msgstr "Uscendo termini anche la diretta."
+
+msgctxt "menu"
+msgid "Loading channels…"
+msgstr "Carico i canali…"
+
+msgctxt "menu"
+msgid "Loading friends…"
+msgstr "Carico gli amici…"
+
+msgctxt "menu"
+msgid "Loading rooms…"
+msgstr "Carico le stanze…"
+
+msgctxt "menu"
+msgid "Loading servers…"
+msgstr "Carico i server…"
+
+msgctxt "menu"
+msgid "Messages"
+msgstr "Messaggi"
+
+msgctxt "menu"
+msgid "Mic Volume"
+msgstr "Volume mic"
+
+msgctxt "menu"
+msgid "Mute Mic"
+msgstr "Disattiva mic"
+
+msgctxt "menu"
+msgid "No answer. It may have been sent: check before you send it again."
+msgstr "Nessuna risposta. Forse è stato inviato: controlla prima di reinviarlo."
+
+msgctxt "menu"
+msgid "No chats yet."
+msgstr "Ancora nessuna chat."
+
+msgctxt "menu"
+msgid "No friends yet."
+msgstr "Ancora nessun amico."
+
+msgctxt "menu"
+msgid "No messages yet."
+msgstr "Ancora nessun messaggio."
+
+msgctxt "menu"
+msgid "No servers yet."
+msgstr "Ancora nessun server."
+
+msgctxt "menu"
+msgid "No text channels."
+msgstr "Nessun canale testuale."
+
+msgctxt "menu"
+msgid "No voice channels to join."
+msgstr "Nessun canale vocale disponibile."
+
+msgctxt "menu"
+msgid "Nobody else is here yet"
+msgstr "Ancora non c'è nessun altro"
+
+msgctxt "menu"
+msgid "Not sent. Try again."
+msgstr "Non inviato. Riprova."
+
+msgctxt "menu"
+msgid "Open Dcord to join a call"
+msgstr "Apri Dcord per la call"
+
+msgctxt "menu"
+msgid "Opening…"
+msgstr "Apertura…"
+
+msgctxt "menu"
+msgid "Read only"
+msgstr "Sola lettura"
+
+msgctxt "menu"
+msgid "Recent"
+msgstr "Recenti"
+
+msgctxt "menu"
+msgid "Sending…"
+msgstr "Invio…"
+
+msgctxt "menu"
+msgid "Server"
+msgstr "Server"
+
+msgctxt "menu"
+msgid "Share your game with everyone in {0}."
+msgstr "Condividi il gioco con tutti in {0}."
+
+msgctxt "menu"
+msgid "Show older messages"
+msgstr "Mostra msg precedenti"
+
+msgctxt "menu"
+msgid "Start Streaming"
+msgstr "Avvia diretta"
+
+msgctxt "menu"
+msgid "Status"
+msgstr "Stato"
+
+msgctxt "menu"
+msgid "Streaming"
+msgstr "In diretta"
+
+msgctxt "menu"
+msgid "The call ended."
+msgstr "La chiamata è terminata."
+
+msgctxt "menu"
+msgid "This message was deleted."
+msgstr "Questo messaggio è stato eliminato."
+
+msgctxt "menu"
+msgid "Too many messages. Wait a moment."
+msgstr "Troppi messaggi. Aspetta un attimo."
+
+msgctxt "menu"
+msgid "Unmute Mic"
+msgstr "Attiva mic"
+
+msgctxt "menu"
+msgid "Unread"
+msgstr "Non letti"
+
+msgctxt "menu"
+msgid "Voice Chat"
+msgstr "Chat vocale"
+
+msgctxt "menu"
+msgid "Voice call"
+msgstr "Chiamata vocale"
+
+msgctxt "menu"
+msgid "Voice channels"
+msgstr "Canali vocali"
+
+msgctxt "menu"
+msgid "You can join again from Rooms."
+msgstr "Puoi rientrare da Stanze."
+
+msgctxt "menu"
+msgid "You can't read this chat."
+msgstr "Non puoi leggere questa chat."
+
+msgctxt "menu"
+msgid "You can't send messages here."
+msgstr "Non puoi inviare messaggi qui."
+
+msgctxt "menu"
+msgid "You will leave {0} and your stream will end."
+msgstr "Uscirai da {0} e la diretta terminerà."
+
+msgctxt "menu"
+msgid "You will leave {0}."
+msgstr "Uscirai da {0}."
+
+msgctxt "menu"
+msgid "{0} channel"
+msgid_plural "{0} channels"
+msgstr[0] "{0} canale"
+msgstr[1] "{0} canali"
+
+msgctxt "menu"
+msgid "{0} live"
+msgstr "{0} in diretta"
+
+msgctxt "menu"
+msgid "{0} online"
+msgstr "{0} online"
+
+msgctxt "menu"
+msgid "{0} server"
+msgid_plural "{0} servers"
+msgstr[0] "{0} server"
+msgstr[1] "{0} server"
+
+msgctxt "menu"
+msgid "{0} voice channel"
+msgid_plural "{0} voice channels"
+msgstr[0] "{0} canale vocale"
+msgstr[1] "{0} canali vocali"
+
 msgctxt "overlay"
 msgid "  D-pad scroll  Triangle chat"
 msgstr "  Frecce scorri  Triangolo chat"

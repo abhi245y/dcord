@@ -28,7 +28,7 @@ Rules:
 - Keep leading and trailing spaces, line breaks, and the symbols of the original.
 - "Go Live" is Discord's name for streaming your game: use Discord's own word for it in this language, the same one everywhere.
 - "Overlay" is Dcord's panel over the game. "Core" is Dcord's background program.
-- "where":"overlay" marks words in very narrow boxes: use the shortest natural word, no longer than the English if possible.
+- "where":"overlay" or "menu" marks words in very narrow boxes: use the shortest natural word, no longer than the English if possible.
 - "forms" is the number of plural forms wanted, for the gettext rule %(rule)s, first form first. Keep {0} in every form.
 Already translated, for consistent wording: %(known)s
 Answer with only a JSON array: one item per text, in order, each an array of strings with exactly "forms" items.
@@ -43,7 +43,10 @@ def ask(command, language, items, known):
     run = subprocess.run(shlex.split(command) + [prompt], stdin=subprocess.DEVNULL, capture_output=True, text=True)
     found = re.search(r"\[.*\]", run.stdout, re.S)
     try:
-        answer = json.loads(found.group(0))
+        try:
+            answer = json.loads(found.group(0))
+        except ValueError:  # one array a line instead of an array of them
+            answer = [json.loads(line.rstrip(",")) for line in found.group(0).splitlines() if line.strip()]
         assert len(answer) == len(items)
     except (AttributeError, ValueError, AssertionError):
         print("%s: no usable answer for %d texts: %s" % (language[0], len(items), (run.stdout[-300:] or run.stderr[-200:]).strip()))

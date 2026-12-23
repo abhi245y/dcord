@@ -2396,6 +2396,275 @@ msgstr[2] "{0} непрочитанных"
 msgid "↪ Forwarded"
 msgstr "↪ Переслано"
 
+msgctxt "menu"
+msgid "Browse Rooms"
+msgstr "Обзор комнат"
+
+msgctxt "menu"
+msgid "Call Volume"
+msgstr "Громк. звонка"
+
+msgctxt "menu"
+msgid "Check Again"
+msgstr "Ещё раз"
+
+msgctxt "menu"
+msgid "Connecting"
+msgstr "Подключение"
+
+msgctxt "menu"
+msgid "Could not join."
+msgstr "Не удалось войти."
+
+msgctxt "menu"
+msgid "Could not load messages."
+msgstr "Сообщения не загрузились."
+
+msgctxt "menu"
+msgid "Could not open this chat."
+msgstr "Не удалось открыть чат."
+
+msgctxt "menu"
+msgid "Dcord did not answer. Try again."
+msgstr "Dcord не отвечает. Попробуй снова."
+
+msgctxt "menu"
+msgid "Dcord is not running. Open the Dcord app to start it."
+msgstr "Dcord не запущен. Открой приложение Dcord, чтобы запустить."
+
+msgctxt "menu"
+msgid "Direct call"
+msgstr "Личный звонок"
+
+msgctxt "menu"
+msgid "Do Not Disturb"
+msgstr "Не беспокоить"
+
+msgctxt "menu"
+msgid "Group"
+msgstr "Группа"
+
+msgctxt "menu"
+msgid "Group calls"
+msgstr "Групповые звонки"
+
+msgctxt "menu"
+msgid "Higher quality may need Discord Nitro."
+msgstr "Для качества повыше может понадобиться Discord Nitro."
+
+msgctxt "menu"
+msgid "How other people see you on Discord."
+msgstr "Каким тебя видят другие в Discord."
+
+msgctxt "menu"
+msgid "Idle"
+msgstr "Неактивен"
+
+msgctxt "menu"
+msgid "Invisible"
+msgstr "Невидимый"
+
+msgctxt "menu"
+msgid "Join a room to share your game."
+msgstr "Зайди в комнату, чтобы показать игру."
+
+msgctxt "menu"
+msgid "Leave Voice Chat"
+msgstr "Выйти из чата"
+
+msgctxt "menu"
+msgid "Leaving also ends your stream."
+msgstr "Выход завершит и твой эфир."
+
+msgctxt "menu"
+msgid "Loading channels…"
+msgstr "Загрузка каналов…"
+
+msgctxt "menu"
+msgid "Loading friends…"
+msgstr "Загрузка друзей…"
+
+msgctxt "menu"
+msgid "Loading rooms…"
+msgstr "Загрузка комнат…"
+
+msgctxt "menu"
+msgid "Loading servers…"
+msgstr "Загрузка серверов…"
+
+msgctxt "menu"
+msgid "Messages"
+msgstr "Сообщения"
+
+msgctxt "menu"
+msgid "Mic Volume"
+msgstr "Громк. микр."
+
+msgctxt "menu"
+msgid "Mute Mic"
+msgstr "Выкл. микр."
+
+msgctxt "menu"
+msgid "No answer. It may have been sent: check before you send it again."
+msgstr "Нет ответа. Возможно, отправлено: проверь перед повторной отправкой."
+
+msgctxt "menu"
+msgid "No chats yet."
+msgstr "Чатов пока нет."
+
+msgctxt "menu"
+msgid "No friends yet."
+msgstr "Друзей пока нет."
+
+msgctxt "menu"
+msgid "No messages yet."
+msgstr "Сообщений пока нет."
+
+msgctxt "menu"
+msgid "No servers yet."
+msgstr "Серверов пока нет."
+
+msgctxt "menu"
+msgid "No text channels."
+msgstr "Нет текстовых каналов."
+
+msgctxt "menu"
+msgid "No voice channels to join."
+msgstr "Нет доступных голосовых каналов."
+
+msgctxt "menu"
+msgid "Nobody else is here yet"
+msgstr "Пока никого больше нет"
+
+msgctxt "menu"
+msgid "Not sent. Try again."
+msgstr "Не отправлено. Попробуй снова."
+
+msgctxt "menu"
+msgid "Open Dcord to join a call"
+msgstr "Открой Dcord для звонка"
+
+msgctxt "menu"
+msgid "Opening…"
+msgstr "Открытие…"
+
+msgctxt "menu"
+msgid "Read only"
+msgstr "Только чтение"
+
+msgctxt "menu"
+msgid "Recent"
+msgstr "Недавние"
+
+msgctxt "menu"
+msgid "Sending…"
+msgstr "Отправка…"
+
+msgctxt "menu"
+msgid "Server"
+msgstr "Сервер"
+
+msgctxt "menu"
+msgid "Share your game with everyone in {0}."
+msgstr "Покажи свою игру всем в {0}."
+
+msgctxt "menu"
+msgid "Show older messages"
+msgstr "Показать старые сообщения"
+
+msgctxt "menu"
+msgid "Start Streaming"
+msgstr "Начать эфир"
+
+msgctxt "menu"
+msgid "Status"
+msgstr "Статус"
+
+msgctxt "menu"
+msgid "Streaming"
+msgstr "В эфире"
+
+msgctxt "menu"
+msgid "The call ended."
+msgstr "Звонок завершён."
+
+msgctxt "menu"
+msgid "This message was deleted."
+msgstr "Это сообщение удалено."
+
+msgctxt "menu"
+msgid "Too many messages. Wait a moment."
+msgstr "Слишком много сообщений. Подожди немного."
+
+msgctxt "menu"
+msgid "Unmute Mic"
+msgstr "Вкл. микр."
+
+msgctxt "menu"
+msgid "Unread"
+msgstr "Новые"
+
+msgctxt "menu"
+msgid "Voice Chat"
+msgstr "Голосовой чат"
+
+msgctxt "menu"
+msgid "Voice call"
+msgstr "Голосовой звонок"
+
+msgctxt "menu"
+msgid "Voice channels"
+msgstr "Голосовые каналы"
+
+msgctxt "menu"
+msgid "You can join again from Rooms."
+msgstr "Можно снова войти через «Комнаты»."
+
+msgctxt "menu"
+msgid "You can't read this chat."
+msgstr "Тебе недоступен этот чат."
+
+msgctxt "menu"
+msgid "You can't send messages here."
+msgstr "Сюда нельзя отправлять сообщения."
+
+msgctxt "menu"
+msgid "You will leave {0} and your stream will end."
+msgstr "Ты выйдешь из {0}, и эфир завершится."
+
+msgctxt "menu"
+msgid "You will leave {0}."
+msgstr "Ты выйдешь из {0}."
+
+msgctxt "menu"
+msgid "{0} channel"
+msgid_plural "{0} channels"
+msgstr[0] "{0} канал"
+msgstr[1] "{0} канала"
+msgstr[2] "{0} каналов"
+
+msgctxt "menu"
+msgid "{0} live"
+msgstr "{0} в эфире"
+
+msgctxt "menu"
+msgid "{0} online"
+msgstr "{0} в сети"
+
+msgctxt "menu"
+msgid "{0} server"
+msgid_plural "{0} servers"
+msgstr[0] "{0} сервер"
+msgstr[1] "{0} сервера"
+msgstr[2] "{0} серверов"
+
+msgctxt "menu"
+msgid "{0} voice channel"
+msgid_plural "{0} voice channels"
+msgstr[0] "{0} голос. канал"
+msgstr[1] "{0} голос. канала"
+msgstr[2] "{0} голос. каналов"
+
 msgctxt "overlay"
 msgid "  D-pad scroll  Triangle chat"
 msgstr "  Крестовина листать  Треуг. чат"

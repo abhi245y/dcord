@@ -9,6 +9,7 @@
 
 A new language: add a line to LANGUAGES (at the end: the numbers are saved in users'
 settings), run --update, translate po/<code>.po, run gen.py."""
+import json
 import os
 import re
 import sys
@@ -49,6 +50,9 @@ def unescape(s):
             digits = re.match(r"[0-9a-fA-F]+", s[i + 2:]).group(0)
             out.append(int(digits, 16))
             i += 2 + len(digits)
+        elif s[i + 1] == "u":  # panel.js
+            out += chr(int(s[i + 2:i + 6], 16)).encode()
+            i += 6
         else:
             out += {"n": "\n", "t": "\t", "r": "\r"}.get(s[i + 1], s[i + 1]).encode()
             i += 2
@@ -116,17 +120,43 @@ def source_texts():
         scan(path, ("tr", "TN"), "overlay")
     for text in help_texts():
         found.setdefault(("", text), None)
+    # The Control Center menu shares the overlay's and the app's translations; only the rest is its own.
+    for text, many in menu_texts().items():
+        if ("overlay", text) not in found and found.get(("", text), "none") != many:
+            found["menu", text] = many
     for text in model_texts():
         found.setdefault(("overlay", text), None)
     core = " ".join(strip_comments(read(os.path.join("src", f))) for f in sorted(os.listdir(os.path.join(ROOT, "src")))
                     if f.endswith(".c")) + strip_comments(read("src/bt/headset.cpp"))
     core = core.replace("CONSOLE_DUMMY_NAME", re.search(r'CONSOLE_DUMMY_NAME ("[^"]*")', read("src/console_user.h")).group(1))
     known = set(joined(core))
-    for text in read("app/tools/i18n/core_messages.txt").splitlines():
-        if text and not text.startswith("#"):
-            if text not in known:
-                sys.exit("core_messages.txt: no longer in src/: %r" % text)
-            found.setdefault(("", text), None)
+    for text in core_messages():
+        if text not in known:
+            sys.exit("core_messages.txt: no longer in src/: %r" % text)
+        found.setdefault(("", text), None)
+    return found
+
+
+def core_messages():
+    return [t for t in read("app/tools/i18n/core_messages.txt").splitlines() if t and not t.startswith("#")]
+
+
+def menu_texts():
+    """The texts of control-center/scripts/panel.js: {one: many or None}."""
+    source = read("control-center/scripts/panel.js")
+    found = {}
+    for name, args in calls(re.sub(r"(?<!:)//[^\n]*", " ", source), ("tr", "TN", "Tf", "Tn")):
+        texts = [t for t in joined(re.sub(r"[=!]=\s*" + LIT.pattern, "", args)) if re.search(r"[^\W\d_]", t)]
+        if name == "Tn":
+            if texts:  # not Tn's own definition
+                found[texts[0]] = texts[1]
+        else:
+            for t in texts[:1] if name == "Tf" else texts:
+                found.setdefault(t, None)
+    status = re.search(r'title: ("Status").*?labels: \[(.*?)\], help: (".*?") \} // gen\.py: menu', source)
+    for group in status.groups():
+        for t in joined(group.replace(", ", ",")):
+            found.setdefault(t, None)
     return found
 
 
@@ -316,7 +346,26 @@ def generated(texts, tables):
         overlay.setdefault(text, shared[text])
     inc = BANNER + "struct TrEntry { const char* english; const char* text[%d]; };\n" % count
     inc += "constexpr TrEntry kTranslations[]={\n" + "".join("    %s\n" % entry(k, t) for k, t in overlay.items()) + "};\n"
-    return {"src/languages.h": header, "app/src/core/i18n_tables.cpp": app,
+
+    # What the core sends the Control Center menu, a JSON object for each language.
+    menu = BANNER + "static const char *const kMenuWords[%d] = {\n" % count
+    shown = dict.fromkeys(list(menu_texts()) + model_texts() + help_texts())
+    shown.update(dict.fromkeys(one for (ctx, one), many in texts.items() if ctx == "" and one in core_messages()))
+    rows_of_settings = set(model_texts())
+    for lang in LANGUAGES:
+        words = {}
+        for one in shown:
+            # The app's full words where there is room, the overlay's short ones in the rows of settings.
+            order = ("menu", "overlay", "") if one in rows_of_settings else ("menu", "", "overlay")
+            context = next(c for c in order if (c, one) in texts)
+            forms = tables[lang[0]].get((context, one)) or [""]
+            if all(forms) and forms != [one]:
+                words[one] = forms if texts[context, one] else forms[0]
+        # Pieces: compilers need not take a literal over 4095 bytes.
+        body = json.dumps(words, separators=(",", ":"))
+        menu += "    // %s\n%s,\n" % (lang[0], "\n".join("    " + c_literal(body[i:i + 100]) for i in range(0, len(body), 100)))
+    menu += "};\n"
+    return {"src/menu_words.inc": menu, "src/languages.h": header, "app/src/core/i18n_tables.cpp": app,
             "app/src/core/i18n_tables.hpp": tables_h, "overlay/src/app/i18n_tables.inc": inc}
 
 

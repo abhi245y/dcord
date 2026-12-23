@@ -1473,6 +1473,12 @@ static void settings_model(void)
             assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 5)), "100%"));
     }
     assert(panel == 0); // every row meant for the Control Center is sent
+    for (size_t i = 0; i < sizeof kMenuWords / sizeof *kMenuWords; i++) { // its words in each language
+        cJSON *words = cJSON_Parse(kMenuWords[i]);
+        assert(words && cJSON_GetArraySize(words) > 150 && cJSON_GetArraySize(cJSON_GetObjectItem(words, "{0} server")) >= 2);
+        assert(cJSON_IsString(cJSON_GetObjectItem(words, "Rooms")));
+        cJSON_Delete(words);
+    }
     {   // The menu's own tests run on this list. After a change: SETTINGS_JSON=1 prints the new one.
         FILE *f = fopen("control-center/tests/settings.json", "rb");
         static char text[32768];
