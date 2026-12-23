@@ -78,6 +78,35 @@
     "help": "Resolution and frame rate of your stream. Above 720p 30 fps may need Nitro or a boosted server. Applies from your next stream.",
     "type": "choice",
     "min": 0
+   },
+   {
+    "labels": [
+     "Auto",
+     "2 Mbit/s",
+     "3 Mbit/s",
+     "4 Mbit/s",
+     "5 Mbit/s",
+     "6 Mbit/s",
+     "7 Mbit/s",
+     "8 Mbit/s",
+     "9 Mbit/s",
+     "10 Mbit/s",
+     "11 Mbit/s",
+     "12 Mbit/s",
+     "13 Mbit/s",
+     "14 Mbit/s",
+     "15 Mbit/s",
+     "16 Mbit/s",
+     "17 Mbit/s",
+     "18 Mbit/s",
+     "19 Mbit/s",
+     "20 Mbit/s"
+    ],
+    "key": "golive_bitrate",
+    "title": "Bitrate",
+    "help": "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live.",
+    "type": "choice",
+    "min": 0
    }
   ],
   "title": "Go Live"

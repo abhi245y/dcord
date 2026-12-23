@@ -14,8 +14,11 @@ namespace dcord_panel {
 constexpr std::uint64_t kMagic = 0x444350414E454C32ULL; // "DCPANEL2"
 constexpr std::uint32_t kVersion = 2;
 
-constexpr const char* kParentDir = "/data/dcord-panel-poc";
-constexpr const char* kWorkerDir = "/user/data/dcord-panel-poc";
+constexpr const char* kParentDir = "/data/dcord/menu";
+constexpr const char* kWorkerDir = "/user/data/dcord/menu";
+// The logs people send with a report: menu-loader.log, menu-worker.log and their .prev.log.
+constexpr const char* kParentLogs = "/data/dcord/logs";
+constexpr const char* kWorkerLogs = "/user/data/dcord/logs";
 
 enum Function : unsigned {
     RootDomain = 0,
@@ -133,10 +136,14 @@ inline bool write_pod(const char* dir, const char* name, const T& value) {
     if (std::snprintf(tmp, sizeof tmp, "%s.tmp", p) >= int(sizeof tmp)) return false;
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
-    bool ok = write(fd, &value, sizeof value) == ssize_t(sizeof value);
+    // To the disk at once: loads.bin has to outlive a console that goes down right after.
+    bool ok = write(fd, &value, sizeof value) == ssize_t(sizeof value) && fsync(fd) == 0;
     close(fd);
     if (!ok) { unlink(tmp); return false; }
-    return rename(tmp, p) == 0;
+    if (rename(tmp, p) != 0) return false;
+    int folder = open(dir, O_RDONLY); // the new name too, where the file system lets us
+    if (folder >= 0) { (void)fsync(folder); close(folder); }
+    return true;
 }
 
 template <class T>

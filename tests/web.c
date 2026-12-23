@@ -1441,7 +1441,8 @@ static void settings_model(void)
     static const char *const slots[] = {
         "golive_quality", "mic_gain", "call_volume", "overlay_glance", "overlay_pos", "overlay_hold", "notify_dm",
         "notify_server", "notify_system", "quiet_hours", "bt_handsfree", "overlay_pill_corner", "overlay_card_corner",
-        "headset_volume", "overlay_open", "overlay_combo", "overlay_card_style", "overlay_card_opacity"};
+        "headset_volume", "overlay_open", "overlay_combo", "overlay_card_style", "overlay_card_opacity",
+        "golive_bitrate"};
     assert(SETTINGS_SLOTS >= sizeof slots / sizeof *slots);
     size_t line = 0;
     int panel = 0;
@@ -1472,6 +1473,16 @@ static void settings_model(void)
             assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 5)), "100%"));
     }
     assert(panel == 0); // every row meant for the Control Center is sent
+    {   // The menu's own tests run on this list. After a change: SETTINGS_JSON=1 prints the new one.
+        FILE *f = fopen("control-center/tests/settings.json", "rb");
+        static char text[32768];
+        assert(f);
+        text[fread(text, 1, sizeof text - 1, f)] = 0;
+        fclose(f);
+        cJSON *sample = cJSON_Parse(text);
+        assert(sample && (getenv("SETTINGS_JSON") || cJSON_Compare(sample, o, 1)));
+        cJSON_Delete(sample);
+    }
     if (getenv("SETTINGS_JSON")) { // prints the sample for control-center/tests
         char *s = cJSON_PrintUnformatted(o);
         puts(s);

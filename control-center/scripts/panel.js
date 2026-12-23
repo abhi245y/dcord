@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Dcord PS5 Control Center (NPXS40003) PoC panel.
+// Dcord PS5 Control Center (NPXS40003) menu.
 // Renders the Dcord menu inside the dock button's own popup, using the
 // react-native build that Control Center already ships. Falls back to Sony's
-// FunctionControl list if the custom view cannot render. Demo data only.
+// FunctionControl list if the custom view cannot render.
 // Pure ASCII so RNPS EvalScript (UTF-16 length) never truncates bytes.
 (function (g) {
   if (g.__dcordPanelInstalled) return;
 
-  var ASSETS = "/user/data/dcord-panel-poc/";
+  var ASSETS = "/user/data/dcord/menu/";
   var CONTROL_ID = "dcord";
   var hasOwn = Object.prototype.hasOwnProperty;
 
@@ -114,7 +114,7 @@
   };
   // A group is a page, or for a single setting a row on the Settings page.
   var PAGES = {}, SINGLES = [], learned = false;
-  var GLYPHS = { Voice: "speaker", Overlay: "live", Alerts: "bell" }, JOINS = { Headset: "Voice" };
+  var GLYPHS = { Voice: "speaker", "Go Live": "live", Overlay: "chat", Alerts: "bell" }, JOINS = { Headset: "Voice" };
   function learn(groups) {
     SETTINGS = { status: SETTINGS.status };
     PAGES = {};
@@ -142,7 +142,12 @@
     var v = id === "status" ? state.status : state.prefs[id];
     return typeof v === "number" ? v : SETTINGS[id].min;
   }
-  function valueText(id) { return SETTINGS[id].labels[valueOf(id) - SETTINGS[id].min] || ""; }
+  // The value texts to choose from. A 720p stream sends at most 10 Mbit/s: broadcast.c bitrate_for.
+  function labelsOf(id) {
+    var all = SETTINGS[id].labels;
+    return id === "pref-golive_bitrate" && valueOf("pref-golive_quality") < 2 ? all.slice(0, 10) : all;
+  }
+  function valueText(id) { var all = labelsOf(id); return all[Math.min(valueOf(id) - SETTINGS[id].min, all.length - 1)] || ""; }
 
   var state = {
     connected: false, joining: false, muted: false, deaf: false, live: false,
@@ -657,6 +662,7 @@
   }
 
   function choose(id, at) {
+    if (fixedWhileLive(id)) return emit(); // went live elsewhere while the list was open
     if (id !== "status") {
       state.prefs[id] = SETTINGS[id].min + at;
       act("/api/prefs", pref(id));
@@ -667,12 +673,14 @@
     }
     emit();
   }
+  // A stream keeps the quality and bitrate it started with.
+  function fixedWhileLive(id) { return state.live && /^pref-golive_(quality|bitrate)$/.test(id); }
   function openPicker(id) {
-    if (id === "pref-golive_quality" && state.live) return;
+    if (fixedWhileLive(id)) return;
     if (nav.picker) return; // the last list is still closing
     clearTimeout(shutTimer);
     if (hasPicker() && refs[id] && RN.findNodeHandle(refs[id])) { nav.picker = id; nav.pickerOpen = true; nav.pickerRun++; }
-    else choose(id, (valueOf(id) - SETTINGS[id].min + 1) % SETTINGS[id].labels.length);
+    else choose(id, valueOf(id) - SETTINGS[id].min + 1 < labelsOf(id).length ? valueOf(id) - SETTINGS[id].min + 1 : 0);
     emit();
   }
   // Asks Sony's list to close. It stays mounted until onClose, because the choice may be
@@ -801,7 +809,7 @@
       case "chat": return { menuWidth: W_CHAT, menuHeight: 113 + FEED_ROWS * FEED_ROW + (chat && chat.canSend ? 105 : 60) };
       case "message": return { menuWidth: W_CHAT, menuHeight: 790 };
       case "settings": return { menuWidth: W, menuHeight: settingsHeight(settingIds()) };
-      case "live": return { menuWidth: W, menuHeight: c ? 475 : 285 };
+      case "live": return { menuWidth: W, menuHeight: c ? 393 + 82 * (SETTINGS["pref-golive_bitrate"] ? 2 : 1) : 285 };
       case "leave": case "switch": return { menuWidth: W, menuHeight: 463 };
       default: return { menuWidth: W, menuHeight: core.up === false ? 300 : (c ? 620 : 376) + (state.error ? 60 : 0) };
     }
@@ -965,7 +973,7 @@
 
   function status() {
     var text = core.up === false ? "Offline" : !state.connected ? valueText("status") : state.joining ? "Connecting" : state.live ? "Live" : state.deaf ? "Deafened" : state.muted ? "Muted" : "Connected";
-    return V(ROW, P("status-" + statusBadge(), 18, { marginRight: 13 }),
+    return V(ROW, statusMark(18, { marginRight: 13 }),
       T(text, 25, { color: "#e1e5ed" }));
   }
 
@@ -1144,7 +1152,7 @@
     var set = SETTINGS[id];
     if (!set) return null;
     if (set.type === "slider") return levelRow(id, null, set.title, 236, keys);
-    var on = valueOf(id) !== 0, text = id === "pref-golive_quality" && state.live ? "Live now" : valueText(id);
+    var on = valueOf(id) !== 0, text = fixedWhileLive(id) ? "Live now" : valueText(id);
     if (set.type === "toggle") {
       return row(id, null, set.title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: on ? "flex-end" : "flex-start", backgroundColor: on ? "#6571d5" : "#ffffff40" },
         V({ width: 26, height: 26, borderRadius: 13, backgroundColor: "#ffffff" })), mix({ accessibilityLabel: set.title + (on ? " on" : " off") }, keys), 82, last);
@@ -1173,14 +1181,14 @@
       menuStyle: { menuPosition: "center", verticalAlign: "center", horizontalAlign: "right", collision: "fit", verticalOffset: 0 },
       style: { minWidth: 280, maxWidth: 560 },
       targetComponent: target,
-      initialFocusItem: { sectionIndex: 0, itemIndex: valueOf(id) - SETTINGS[id].min },
+      initialFocusItem: { sectionIndex: 0, itemIndex: Math.min(valueOf(id) - SETTINGS[id].min, labelsOf(id).length - 1) },
       soundEffectsEnabled: true,
-      contextItems: SETTINGS[id].labels.map(function (name, i) {
-        return h(RN.MenuListItemPS.Selectable, { key: name, value: i, label: name, checked: i === valueOf(id) - SETTINGS[id].min });
+      contextItems: labelsOf(id).map(function (name, i) {
+        return h(RN.MenuListItemPS.Selectable, { key: name, value: i, label: name, checked: name === valueText(id) });
       }),
       onItemSelect: mine(function (e) {
         var at = e && e.nativeEvent ? e.nativeEvent.position : -1;
-        if (typeof at === "number" && at >= 0 && at < SETTINGS[id].labels.length) choose(id, at);
+        if (typeof at === "number" && at >= 0 && at < labelsOf(id).length) choose(id, at);
         shutPicker();
       }),
       onRequestClose: mine(shutPicker),
@@ -1208,7 +1216,7 @@
   function live() {
     if (!state.connected) return [header("Go Live", null, true), note("Join a room to share your game."), pad(primary("rooms", "Browse Rooms"))];
     return [header("Go Live", status(), true), identity(),
-      pad(settingRow("pref-golive_quality", true), primary("broadcast", "Start Streaming")),
+      pad(settingRow("pref-golive_quality"), settingRow("pref-golive_bitrate", true), primary("broadcast", "Start Streaming")),
       note(state.prefs["pref-golive_quality"] ? "Higher quality may need Discord Nitro." : "Share your game with everyone in " + here().name + ".")];
   }
 
@@ -1485,13 +1493,18 @@
     if (known && (had || core.line === null)) settle(); // also when nothing answers any more
   }
 
-  function statusBadge() { return core.up === false ? "offline" : state.connected && state.live ? "streaming" : STATUS[state.status]; }
+  function badge() { return core.up === false ? "offline" : state.connected && state.live ? "live" : STATUS[state.status]; }
+  // Live is a pill with the broadcast mark, the others are Discord's round badges.
+  function statusMark(size, style) {
+    return badge() === "live" ? P("status-live", size, mix({ width: size * 22 / 15 }, style)) : P("status-" + badge(), size, style);
+  }
 
   // Sony tints the icon dark while selected. The status badge is its own view on top, like
   // Sony's badges, so it keeps its colour. Offsets are inside ControlButton's 64x64 icon box.
   function dockIcon(props) {
     return h(React.Fragment, {}, h(RN.Button, props),
-      h(RN.View, { renderFrontOfFocus: true, testID: "dcord-status", style: { position: "absolute", left: 39, top: 9.5, width: 16, height: 16 } }, P("status-" + statusBadge(), 16)));
+      h(RN.View, { renderFrontOfFocus: true, testID: "dcord-status", style: badge() === "live" ? { position: "absolute", left: 35, top: 9, width: 22, height: 15 } : { position: "absolute", left: 39, top: 9.5, width: 16, height: 16 } },
+        statusMark(badge() === "live" ? 15 : 16)));
   }
 
   function DcordControl() {
@@ -1521,7 +1534,7 @@
 
     return h(ControlButton, mix({
       label: "Dcord",
-      icon: { uri: ASSETS + ["dock"].concat(dockState()).join("-") + ".png" },
+      icon: { uri: ASSETS + ["dock"].concat(dockState(), badge() === "live" ? "live" : []).join("-") + ".png" },
       getIcon: RN && RN.Button ? dockIcon : undefined,
       additionalAccessibilityLabel: [core.up === false ? "Offline" : state.connected && state.live ? "Streaming" : valueText("status")].concat(dockState()).join(", ").replace("deaf", "deafened"),
       visible: true,

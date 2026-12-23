@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Standalone PS5 payload loader for the Dcord Control Center PoC.
+// Loader of the Control Center menu: sent to elfldr by the core (src/overlay.c menu_tick).
 // Extracts the panel PNGs, resolves SceShellUI Mono/kernel symbols, injects the
 // worker ELF safely alongside nexHEN, and reports status.
 #include "assets.h"
 #include "loader_control.h"
 #include "protocol.hpp"
+#include "../../overlay/src/core/log_rotation.hpp"
 #include "shellui_lock.hpp"
 #include "stable_shellui_injector.hpp"
 
@@ -33,6 +34,7 @@ using namespace dcord_panel;
 namespace {
 
 FILE* g_log = nullptr;
+char g_log_path[256];
 
 void note(const char* fmt, ...) {
     char line[512];
@@ -40,9 +42,10 @@ void note(const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
-    std::fprintf(stderr, "[dcord-panel-poc] %s\n", line);
+    std::fprintf(stderr, "[menu-loader] %s\n", line);
+    g_log = overlay::rotate_log(g_log, g_log_path);
     if (g_log) {
-        std::fprintf(g_log, "[dcord-panel-poc ms=%llu] %s\n", (unsigned long long)now_ms(), line);
+        std::fprintf(g_log, "[menu-loader pid=%d ms=%llu] %s\n", getpid(), (unsigned long long)now_ms(), line);
         std::fflush(g_log);
     }
 }
@@ -103,16 +106,24 @@ bool publish_pool(void* ctx, std::uintptr_t pool, std::size_t size) {
     return write_pod(kParentDir, "request.bin", copy);
 }
 
+// One load per SceShellUI process: its hooks stay until it ends.
+bool already_loaded(const Request& r) {
+    Attempt prior{};
+    if (!read_pod(kParentDir, "attempt.bin", prior) || prior.signature != kMagic || prior.pid != r.pid || prior.epoch != r.epoch) return false;
+    note("REFUSED: already injected into SceShellUI pid=%d epoch=%llu", r.pid, (unsigned long long)r.epoch);
+    return true;
+}
+
 } // namespace
 
 int main() {
-    sceKernelSetProcessName("dcord-panel-poc.elf");
+    sceKernelSetProcessName("dcord-menu.elf");
     if (mkdir(kParentDir, 0755) != 0 && errno != EEXIST) return 1;
     chmod(kParentDir, 0755);
 
-    char log_path[256];
-    if (join_path(log_path, sizeof log_path, kParentDir, "loader.log")) {
-        g_log = std::fopen(log_path, "a");
+    (void)mkdir(kParentLogs, 0700);
+    if (join_path(g_log_path, sizeof g_log_path, kParentLogs, "menu-loader.log")) {
+        g_log = std::fopen(g_log_path, "a");
     }
 
     note("START firmware=%08x", kernel_get_fw_version());
@@ -123,12 +134,7 @@ int main() {
         return 1;
     }
 
-    Attempt prior{};
-    if (read_pod(kParentDir, "attempt.bin", prior) &&
-        prior.signature == kMagic && prior.pid == r.pid && prior.epoch == r.epoch) {
-        note("REFUSED: already injected into SceShellUI pid=%d epoch=%llu", r.pid, (unsigned long long)r.epoch);
-        return 1;
-    }
+    if (already_loaded(r)) return 1;
 
     unsigned extracted = 0;
     for (unsigned i = 0; i < dcord_asset_count; ++i) {
@@ -185,6 +191,7 @@ int main() {
         note("REFUSED: SceShellUI identity changed before injection");
         return 1;
     }
+    if (already_loaded(r)) return 1; // another loader had the turn before us
 
     r.token = (now_ms() << 17) ^ std::uint64_t(getpid());
     if (!write_pod(kParentDir, "request.bin", r)) {
@@ -195,7 +202,18 @@ int main() {
     a.pid = r.pid;
     a.epoch = r.epoch;
     a.token = r.token;
-    (void)write_pod(kParentDir, "attempt.bin", a);
+    std::int32_t loads = 0; // the core clears it once a menu stayed, and stops at two
+    errno = 0;
+    if (!read_pod(kParentDir, "loads.bin", loads) || loads < 0 || loads > 99) loads = errno == ENOENT ? 0 : 1; // there but unreadable: one
+    if (!write_pod(kParentDir, "loads.bin", ++loads)) {
+        note("REFUSED: could not count this load (errno=%d)", errno);
+        return 1;
+    }
+    if (!write_pod(kParentDir, "attempt.bin", a)) { // without it a second load could follow
+        note("REFUSED: could not mark this home screen (errno=%d)", errno);
+        return 1;
+    }
+    note("LOAD pid=%d epoch=%llu token=%llu unproven=%d", r.pid, (unsigned long long)r.epoch, (unsigned long long)r.token, loads);
 
     auto res = common_fps::ps5::inject_shellui_stable(
         r.pid, dcord_worker_blob, dcord_worker_blob_size,
@@ -248,6 +266,6 @@ int main() {
         note("READY (hooks active; open Control Center or wait for NPXS40003 reload)");
         return 0;
     }
-    note("TIMEOUT waiting for worker status; check %s/worker.log", kParentDir);
+    note("TIMEOUT waiting for worker status; check %s/menu-worker.log", kParentLogs);
     return 1;
 }

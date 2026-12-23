@@ -1,29 +1,29 @@
 # Control Center menu
 
-**In development:** most of the menu still shows sample data. It is not part of a release yet.
+**In development:** it is not part of a release yet.
 
-Standalone PS5 payload (`dist/dcord-control-center.elf`) that injects a **Dcord** icon and interactive menu directly into the actual PS5 **Control Center** (`NPXS40003`), designed to **work alongside `nexHEN`**.
+Adds a **Dcord** icon and menu to the PS5's own **Control Center** (`NPXS40003`), alongside `nexHEN` and the in-game overlay. The app ships `dist/dcord-control-center.elf` and the core loads it by itself (`menu_tick` in `src/overlay.c`): about 15 seconds after the home screen has settled, and again whenever the home screen restarted. It never reloads the home screen.
+
+- **Setting:** `control_center`, in the app's Settings under Overlay. Off takes the icon away without a restart (`/data/dcord/menu/off`).
+- **Is it loaded:** the worker holds `/data/dcord/menu/worker.lock` for as long as the system UI runs.
+- **Crash guard:** the loader counts every load in `/data/dcord/menu/loads.bin`, and the core clears it once the menu stayed for 30 seconds. After two loads that did not stay, the core turns the setting off.
 
 ## How it works (and how it coexists with nexHEN)
 
 `nexHEN` adds its own PS5 Control Center entry by patching the Hermes bytecode (`.hbc`) of `NPXS40003` inside `JavaScriptBundleDecryptor::Decrypt`. Patching HBC bytecode a second time would collide on donor strings and function shapes — and HBC patching can only build static `FunctionControl` link lists.
 
 Instead, this payload uses the other RNPS extension mechanism `nexHEN` uses for HomeUI/Library folders:
-1. **Parent loader (`src/parent.cpp`)** extracts the embedded icons to `/data/dcord-panel-poc/`, acquires the cooperative `/data/shellui-coord/pt.lock` lock, maps an RWX trampoline pool, and injects `dcord-panel-worker.elf` into `SceShellUI`.
+1. **Parent loader (`src/parent.cpp`)** extracts the embedded icons to `/data/dcord/menu/`, acquires the cooperative `/data/shellui-coord/pt.lock` lock, maps an RWX trampoline pool, and injects `dcord-panel-worker.elf` into `SceShellUI`.
 2. **ShellUI worker (`src/worker.cpp`)** hooks `ReactNative.JavaScriptCore.Executor.JSJavaScriptExecutor::RunScript` (plus `ConsoleLog`, `SetIconSource`, and a one-shot `Application.Update` to call `ReloadApp("NPXS40003")` on the UI thread).
-   - Uses atomic 16-byte `lock cmpxchg16b` patching (`src/hook.hpp`) that recognizes and chains over `nexHEN`'s 13/14-byte `mov r11, addr; jmp r11; nop` detour — and relocates >=14 bytes so `nexHEN` can also load *after* this payload without `SIGILL`.
+   - Uses atomic 16-byte `lock cmpxchg16b` patching (`overlay/src/core/hook.hpp`, shared with the overlay) that recognizes and chains over `nexHEN`'s 13/14-byte `mov r11, addr; jmp r11; nop` detour — and relocates >=14 bytes so `nexHEN` can also load *after* this payload without `SIGILL`.
 3. **Control Center JS (`scripts/capture.js` + `scripts/panel.js`)** runs only when `BundlePath` matches `/NPXS40003/`:
    - Uses isolated `__dcord*` globals and `__dcordWrapped` JSX wrappers so `nexHEN`'s `__nexhen*` hooks remain untouched.
    - Sniffs Control Center's stock `ControlButton` component and injects `{ id: "dcord", Component: DcordControl }` into `unfilteredFunctionControls` right after `"nexhen"` (or at slot 0 if `nexHEN` is not loaded).
-   - Renders the Dcord menu (home, Rooms, voice mixer, chat, Go Live, settings, leave) with demo data inside Control Center's native `getMenu` popup, using Sony's own react-native components. Falls back to a native `FunctionControl` list if the custom view fails.
+   - Renders the Dcord menu (home, Rooms, voice mixer, chat, Go Live, settings, leave) inside Control Center's native `getMenu` popup, using Sony's own react-native components. Falls back to a native `FunctionControl` list if the custom view fails.
 
-## Usage on PS5
+## On the PS5
 
-1. Send `dist/dcord-control-center.elf` to your PS5's ELF loader (port `9021`), before or after `nexHEN`.
-2. Control Center (`NPXS40003`) reloads automatically. Press the **PS button** to open Control Center — the **Dcord** icon appears in the bottom dock next to `nexHEN`.
-3. Check diagnostics on console if needed:
-   - `/data/dcord-panel-poc/loader.log`
-   - `/data/dcord-panel-poc/worker.log` (includes `[dcord]` JS logs from inside Control Center)
+Logs: `/data/dcord/logs/menu-loader.log` and `/data/dcord/logs/menu-worker.log` (with the `[dcord]` lines from inside Control Center). The loader takes one load per system UI process, so a new build needs a home screen reload first.
 
 The dock icon shows a slashed mic when muted, a slashed headset when deafened, and your Discord status: online, idle, do not disturb, invisible or streaming. It shows offline while Dcord is not running.
 

@@ -2132,6 +2132,70 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
     }
 }
 
+// The Control Center menu lives in the system UI like the overlay, but needs no reload to load:
+// whenever it is not there (the PS5 or the home screen started again) it is loaded once more.
+// Its loader counts every load it begins and only a menu that stayed clears the count, so a menu
+// that takes the console down with it is not loaded a third time.
+#define MENU_SETTLE_MS 15000 // the system UI has started, and nexHEN is done with it
+#define MENU_PROVEN_MS 30000
+#define MENU_MAX_TRIES 2
+typedef struct {
+    uint64_t down_since, up_since, next;
+    int tries, proven;
+} menu_lifecycle;
+
+typedef struct {
+    int (*launch)(void);
+    int (*unproven)(void); // loads begun since the last one that stayed
+    int (*clear)(void); // 0: try again
+    void (*give_up)(void);
+} menu_lifecycle_ops;
+
+static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up, int wait, const menu_lifecycle_ops *ops)
+{
+    if (!on) {
+        if (ops->unproven())
+            ops->clear(); // turning it on again is a new try
+        *m = (menu_lifecycle){0};
+        return;
+    }
+    if (up) {
+        m->down_since = 0;
+        if (!m->up_since) {
+            m->up_since = now;
+            LOG("menu: loaded");
+        }
+        if (!m->proven && now - m->up_since >= MENU_PROVEN_MS && ops->clear()) {
+            m->proven = 1;
+            LOG("menu: stayed loaded");
+        }
+        if (now - m->up_since >= 600000)
+            m->tries = 0;
+        return;
+    }
+    if (m->up_since)
+        LOG("menu: gone after %llu s, the home screen restarted", (unsigned long long)(now - m->up_since) / 1000);
+    m->up_since = 0;
+    m->proven = 0;
+    if (wait) {
+        m->down_since = 0;
+        return;
+    }
+    if (!m->down_since)
+        m->down_since = now;
+    if (now - m->down_since < MENU_SETTLE_MS || now < m->next)
+        return;
+    const int unproven = ops->unproven();
+    if (unproven >= MENU_MAX_TRIES) {
+        ops->give_up();
+        return;
+    }
+    // Longer and longer: the loader refuses a home screen that already had one.
+    const int sent = ops->launch();
+    LOG("menu: %s (try %d, %d not proven)", sent ? "loader sent" : "loader not sent, again in 10 s", m->tries + 1, unproven);
+    m->next = now + (sent ? 60000ULL << (m->tries < 5 ? m->tries++ : 5) : 10000);
+}
+
 #endif
 
 #ifdef __PROSPERO__
@@ -2431,6 +2495,25 @@ static void sync_runtime_assets(void)
     }
 }
 
+#define MENU_DIR "/data/dcord/menu"
+// The worker holds this lock for as long as the system UI it is in runs.
+static int menu_running(void)
+{
+    const int fd = open(MENU_DIR "/worker.lock", O_RDONLY);
+    if (fd < 0)
+        return 0; // not there or not ours to see: its loader refuses a second one
+    const int busy = flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    close(fd);
+    return busy;
+}
+static int menu_unproven(void)
+{
+    int32_t n = 0;
+    size_t got = 0;
+    return read_regular_file(MENU_DIR "/loads.bin", &n, sizeof n, &got, 0) && got == sizeof n ? n : 0;
+}
+static int menu_clear(void) { return unlink(MENU_DIR "/loads.bin") == 0 || errno == ENOENT; }
+
 #include "overlay_launch.inc"
 
 // The running overlay is from another build than the app's (an update came): its build id
@@ -2454,6 +2537,44 @@ static int outdated(void)
     }
     const uint64_t bundled = strtoull(want, NULL, 16);
     return running_build && bundled && running_build != bundled;
+}
+
+static void menu_give_up(void)
+{
+    LOG("menu: did not stay loaded twice, turning it off (see menu-loader.log and menu-worker.log)");
+    if (prefs_set("control_center", 0) == 0)
+        notify_system("Dcord",
+                      "The Control Center menu failed to load twice, so Dcord turned it off. You can turn it on in Dcord's "
+                      "Settings, under Overlay.", NULL);
+}
+static void menu_tick(const overlay_lifecycle *lc)
+{
+    static uint64_t next;
+    static menu_lifecycle m;
+    static int was = -1;
+    const uint64_t now = mono_ms();
+    if (now < next)
+        return;
+    next = now + 2000;
+    const int on = prefs_get("control_center") == 1;
+    if (on != was) { // a loaded menu takes its icon away while this file is there
+        mkdir(MENU_DIR, 0755);
+        const int fd = on ? -1 : open(MENU_DIR "/off", O_WRONLY | O_CREAT, 0644);
+        if (fd >= 0)
+            close(fd);
+        if (on ? unlink(MENU_DIR "/off") == 0 || errno == ENOENT : fd >= 0) {
+            LOG("menu: turned %s", on ? "on" : "off");
+            was = on;
+        }
+    }
+    // The overlay goes first: it may reload the home screen at its start or for an update.
+    int wait = launch_state(NULL) || lc->reload_at;
+    if (!wait && prefs_get("overlay") == 1)
+        wait = running() ? !lc->auto_reloaded && now - lc->started < 60000 && outdated() : now - lc->started < 60000;
+    static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_give_up};
+    // ponytail: a menu from before an app update stays until the home screen restarts; it takes
+    // any core's answers. Reload it here once that stops being true.
+    menu_lifecycle_step(&m, now, on, menu_running(), wait, &ops);
 }
 
 const char *overlay_state(void)
@@ -2508,6 +2629,7 @@ static void *feed(void *arg)
         pthread_mutex_unlock(&chat_mu);
         overlay_lifecycle_step(&lc, mono_ms(), gen, prefs_get("overlay") == 1,
                                prefs_get("overlay_load_on_start") == 1, running(), launch_state(NULL), &ops);
+        menu_tick(&lc);
         // Apply edits before taking this tick's snapshot, including when the call has no chat.
         // Any other seq is a new command: the overlay's come from the console's uptime clock,
         // which starts over at a reboot (newer ones were smaller and were all ignored).

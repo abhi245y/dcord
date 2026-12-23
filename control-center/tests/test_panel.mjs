@@ -12,6 +12,16 @@ const panelSrc = fs.readFileSync(path.join(here, "../scripts/panel.js"), "utf8")
 assert.equal(Buffer.byteLength(captureSrc, "utf8"), captureSrc.length, "capture.js must be pure ASCII");
 assert.equal(Buffer.byteLength(panelSrc, "utf8"), panelSrc.length, "panel.js must be pure ASCII");
 
+// The three programs agree on their folder: ShellUI sees /data as /user/data.
+{
+  const read = (file) => fs.readFileSync(path.join(here, "../..", file), "utf8");
+  const dir = read("src/overlay.c").match(/#define MENU_DIR "([^"]+)"/)[1], protocol = read("control-center/src/protocol.hpp");
+  assert.ok(protocol.includes(`kParentDir = "${dir}"`) && protocol.includes(`kWorkerDir = "/user${dir}"`), "loader and worker folders");
+  assert.ok(panelSrc.includes(`ASSETS = "/user${dir}/"`), "the menu's pictures");
+  for (const file of ["worker.lock", "off"]) assert.ok(read("src/overlay.c").includes(`MENU_DIR "/${file}"`) && read("control-center/src/worker.cpp").includes(`kWorkerDir, "${file}"`), file);
+  assert.ok(read("src/overlay.c").includes('MENU_DIR "/loads.bin"') && read("control-center/src/parent.cpp").includes('kParentDir, "loads.bin"'), "loads.bin");
+}
+
 function makeFakeReact() {
   let activeHookStates = [];
   let hookIndex = 0;
@@ -71,7 +81,7 @@ const madeUp = (key, type, labels) => ({ key, title: "New " + key, help: "Help f
 settings.find((g) => g.title === "Alerts").rows.push(madeUp("made_up", "toggle", ["Off", "On"]), madeUp("mic", "toggle", ["Off", "On"]), madeUp("later", "colour wheel", []));
 settings.push({ title: "Extras", rows: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => madeUp("extra" + n, "choice", ["A", "B", "C"])) });
 const fake = { posts: [], refuse: null, headers: null, down: false, held: null, slow: false, gets: 0, lists: 0, menu: {
-  ready: true, rooms_total: 9, rooms_live: 3, prefs: { mic_gain: 4, call_volume: 5, headset_volume: 10, golive_quality: 0 },
+  ready: true, rooms_total: 9, rooms_live: 3, prefs: { mic_gain: 4, call_volume: 5, headset_volume: 10, golive_quality: 0, golive_bitrate: 0 },
   call: { state: "connected", channel: "101", guild: "10", name: "Room 1", server: "Server 1", icon: "10_beef", mute: false, system_mute: false, deaf: false, since_ms: 1000, live: "off", viewers: 0, speaking: ["2"],
     people: [person("1", "Me", { self: true }), person("2", "Bob"), person("3", "Cy"), person("4", "Dee", { mute: true }), person("5", "\u00c9lo"), person("6", "Fay")] },
   rooms: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => room(n, n <= 3 ? 6 - n : 0)).concat([
@@ -336,11 +346,11 @@ fake.refuse = "Join a call first."; press("live"); press("broadcast"); assert.eq
 assert.ok(screen().text.includes("Join a call first.")); fake.refuse = null;
 
 // Dock icon follows the call.
-for (const [muted, deaf, isLive, want] of [[0, 0, 0, "dock"], [1, 0, 0, "dock-muted"], [1, 1, 0, "dock-deaf"], [0, 0, 1, "dock"], [1, 0, 1, "dock-muted"], [0, 1, 1, "dock-deaf"]]) {
+for (const [muted, deaf, isLive, want] of [[0, 0, 0, "dock"], [1, 0, 0, "dock-muted"], [1, 1, 0, "dock-deaf"], [0, 0, 1, "dock-live"], [1, 0, 1, "dock-muted-live"], [0, 1, 1, "dock-deaf-live"]]) {
   Object.assign(state, { muted: !!muted, deaf: !!deaf, live: !!isLive });
   for (const [i, name] of ["online", "idle", "dnd", "offline"].entries()) {
     state.status = i;
-    const want = `status-${isLive ? "streaming" : name}.png`;
+    const want = `status-${isLive ? "live" : name}.png`;
     assert.ok(JSON.stringify(barEl.props.unfilteredFunctionControls[1].Component().props.getIcon({})).includes(want), want);
     assert.ok(assets.has(want));
   }
@@ -427,16 +437,21 @@ sandbox.__dcordKey("cd".repeat(32)); sync(); assert.equal(fake.lists, 2, "a new 
 
 // Settings: every setting the core lists is there, changes and is saved, with no code of its own here.
 assert.equal(fake.lists, 2, "the list is asked for once from each core: a new key is a new core");
-press("settings"); state.live = false; assert.deepEqual(Object.keys(screen().tap), ["back", "set-Voice", "set-Overlay", "set-Alerts", "set-Extras", "pref-golive_quality", "status"]);
+press("settings"); state.live = false; assert.deepEqual(Object.keys(screen().tap), ["back", "set-Voice", "set-Go Live", "set-Overlay", "set-Alerts", "set-Extras", "status"]);
+press("set-Go Live");
 pick("pref-golive_quality", 2); assert.equal(state.prefs["pref-golive_quality"], 2);
-press("pref-golive_quality"); assert.equal(back({}), false); assert.equal(screen().picker.open, false, "Circle closes the list first"); assert.equal(nav.view, "settings");
-press("status"); assert.equal(nav.picker, "pref-golive_quality", "no second list while one is closing");
-back({}); assert.equal(screen().picker, null, "a list Sony never finished closing is dropped"); assert.equal(nav.view, "settings");
+press("pref-golive_quality"); assert.equal(back({}), false); assert.equal(screen().picker.open, false, "Circle closes the list first"); assert.equal(nav.view, "set-Go Live");
+press("pref-golive_bitrate"); assert.equal(nav.picker, "pref-golive_quality", "no second list while one is closing");
+back({}); assert.equal(screen().picker, null, "a list Sony never finished closing is dropped"); assert.equal(nav.view, "set-Go Live");
 press("pref-golive_quality"); screen().picker.onItemSelect({ nativeEvent: { position: 1 } }); assert.equal(screen().picker.open, false, "a choice alone closes the list"); assert.equal(state.prefs["pref-golive_quality"], 1);
 screen().picker.onClose({}); assert.equal(screen().picker, null);
-state.live = true; press("pref-golive_quality"); assert.equal(screen().picker, null, "quality is locked while live"); state.live = false;
-const seen = ["pref-golive_quality"];
-for (const page of ["set-Voice", "set-Overlay", "set-Alerts", "set-Extras"]) {
+state.live = true; for (const id of ["pref-golive_quality", "pref-golive_bitrate"]) { press(id); assert.equal(screen().picker, null, id + " is locked while live"); } state.live = false;
+// 720p sends at most 10 Mbit/s, 1080p 20: the list offers what the stream can do.
+pick("pref-golive_quality", 2); pick("pref-golive_bitrate", 19); assert.deepEqual(lastPost(), ["/api/prefs", { golive_bitrate: 19 }]); assert.ok(screen().text.includes("20 Mbit/s"));
+pick("pref-golive_quality", 0); press("pref-golive_bitrate"); assert.equal(screen().picker.contextItems.length, 10); assert.equal(screen().picker.initialFocusItem.itemIndex, 9); assert.ok(screen().text.includes("10 Mbit/s"));
+screen().picker.onItemSelect({ nativeEvent: { position: 0 } }); screen().picker.onClose({}); assert.ok(screen().text.includes("Auto")); back({});
+const seen = [];
+for (const page of ["set-Voice", "set-Go Live", "set-Overlay", "set-Alerts", "set-Extras"]) {
   press(page);
   for (;;) {
     const id = nav.cursor, tap = screen().tap[id], before = state.prefs[id]; seen.push(id); tap.onFocus();
@@ -540,11 +555,11 @@ assert.equal(pullAt(106, "3|x|o|0||"), "offline"); assert.equal(pullAt(108, "3|c
 
 // With the menu closed the state line alone drives the icon.
 pullAt(110, "3|c1|mo|0|||Room|"); pullAt(112, "3|c2|mo|0|||Room|"); assert.equal(icon(), "dock-muted.png");
-assert.equal(pullAt(114, "3|c3|do|0|18:42|2|Room|"), "streaming"); assert.equal(icon(), "dock-deaf.png");
+assert.equal(pullAt(114, "3|c3|do|0|18:42|2|Room|"), "live"); assert.equal(icon(), "dock-deaf-live.png");
 pullAt(116, "3|-4|oo|0||0||"); assert.equal(icon(), "dock.png");
 
 // A late event of an earlier list leaves the next one alone.
-nav.view = "settings"; press("pref-golive_quality"); const old = screen().picker; back({}); back({}); press("status");
+nav.view = "set-Go Live"; press("pref-golive_quality"); const old = screen().picker; back({}); back({}); nav.view = "settings"; press("status");
 old.onClose({}); old.onItemSelect({ nativeEvent: { position: 0 } }); assert.equal(screen().picker?.open, true);
 screen().picker.onItemSelect({ nativeEvent: { position: null } }); assert.equal(typeof state.status, "number"); screen().picker.onClose({});
 

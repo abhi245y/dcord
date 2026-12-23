@@ -28,7 +28,7 @@ build/capture_js.o: build/capture_js.c
 build/panel_js.o: build/panel_js.c
 	$(CC_PS5) -O2 -fPIC -c $< -o $@
 
-build/worker.o: src/worker.cpp src/protocol.hpp src/hook.hpp $(VENDOR)/prologue.hpp
+build/worker.o: src/worker.cpp src/protocol.hpp ../overlay/src/core/hook.hpp ../overlay/src/core/log_rotation.hpp $(VENDOR)/prologue.hpp
 	@mkdir -p build
 	$(CXX_PS5) $(WORKER_FLAGS) -c $< -o $@
 
@@ -67,7 +67,7 @@ build/kernel-1423-shim.o: ../src/platform/kernel_1423_shim.c
 	@mkdir -p build
 	$(CC_PS5) -std=gnu11 -O2 -fPIC -Wall -Wextra -Werror $(HARDEN) -c $< -o $@
 
-build/parent.o: src/parent.cpp src/assets.h src/protocol.hpp src/shellui_lock.hpp
+build/parent.o: src/parent.cpp src/assets.h src/protocol.hpp src/shellui_lock.hpp ../overlay/src/core/log_rotation.hpp
 	@mkdir -p build
 	$(CXX_PS5) $(FLAGS) -c $< -o $@
 
@@ -81,12 +81,16 @@ inspect: build/dcord-panel-worker.elf
 test:
 	node tests/test_panel.mjs
 
-# The menu in a browser with real React, for layout and focus. PREVIEW_DEPS is a folder with
-# react, react-dom and esbuild in node_modules; needs Playwright for Python.
-PREVIEW_DEPS ?= build/preview-deps
-preview:
+# The menu in a browser with real React: walks every page and fails on lost focus, text that does
+# not fit or an error. Pictures go to build/preview. Needs Playwright for Python and its Chromium
+# (or CHROMIUM=path).
+tests/preview/node_modules: tests/preview/package-lock.json
+	cd tests/preview && npm ci --no-audit --no-fund
+	touch $@
+
+preview: tests/preview/node_modules
 	@mkdir -p build/preview
-	$(PREVIEW_DEPS)/node_modules/.bin/esbuild tests/preview/entry.js --bundle --outfile=build/preview/react.js
+	tests/preview/node_modules/.bin/esbuild tests/preview/entry.js --bundle --outfile=build/preview/react.js
 	python3 tests/preview/run.py
 
 clean:

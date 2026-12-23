@@ -19,6 +19,7 @@ Connect to the console by FTP and copy the whole folder **`/data/dcord/logs/`**.
 |---|---|
 | `core.log`, `core.prev.log` | The background core: sign-in, chat, calls, headsets, updates. |
 | `overlay-loader.log`, `overlay-worker.log` (and `.prev.log`) | The in-game overlay. |
+| `menu-loader.log`, `menu-worker.log` (and `.prev.log`) | The Control Center menu. |
 | `capture.log`, `capture.prev.log` | Go Live. |
 
 Each log rolls over to its `.prev.log` at 1 MiB, so send both.

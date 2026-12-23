@@ -27,7 +27,6 @@ static pref prefs[] = {
     {"golive_method", 0, 1, 0, 0}, // 0 automatic (default), 1 prefer Remote Play
     {"golive_h265", 0, 1, 0, 0}, // experimental SDR HEVC, hardware encoder on FW13
     {"golive_rp_hevc", 0, 1, 1, 1}, // Remote Play HEVC: on by default, its H.264 breaks up at Discord bitrates
-    {"golive_bitrate", 0, 19, 0, 0}, // broadcast.c bitrate_for: 0 recommended, n: n + 1 Mbit/s (wireless)
     {"mic_sensitivity", 0, 10, 5, 5}, // 5 = RMS 150, 2 dB more sensitive per step
     {"mic_agc", 0, 1, 1, 1},        // automatic mic level (mic_agc.h)
     {"mute_tv", 0, 1, 1, 1},        // TV silent while a Bluetooth or USB-audio headset has the game sound (game_audio.cpp)
@@ -47,6 +46,7 @@ static pref prefs[] = {
     {"overlay", 0, 1, 1, 1},        // in-game overlay (overlay/, loaded into the system UI): enabled by default
     {"overlay_load_on_start", 0, 1, 1, 1}, // overlay not loaded when the core starts: reload the home screen.
     // On by default; renamed from overlay_autoload (saved as 0 for everyone) so upgrades get it on too.
+    {"control_center", 0, 1, 1, 1}, // the Control Center menu (control-center/), loaded into the system UI
 #define PREF(group, key, title, type, min, max, def, ...) {#key, min, max, def, def},
 #define NO_PREF(...)
     SETTINGS_MODEL(PREF, NO_PREF) // the quick settings of the overlay and the Control Center menu

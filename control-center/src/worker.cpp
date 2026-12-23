@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Injected SceShellUI worker for the Dcord PS5 Control Center PoC.
+// Injected SceShellUI worker for the Dcord Control Center menu.
 // Fixes from peer review:
 // - Uses mono_compile_method ONLY (never mono_aot_get_method on PS5).
 // - Preserves `this` (void* self) on Application.Update instance method detour.
 // - Checks mono_thread_attach result and uses full /system_ex/common_ex/lib paths.
 // - Minimal hook surface: RunScript + one-shot Application.Update reload only.
 // - Step-by-step logging before/after resolve, prepare_hook, and install_hook.
-#include "hook.hpp"
+#include "../../overlay/src/core/hook.hpp"
+#include "../../overlay/src/core/log_rotation.hpp"
 #include "protocol.hpp"
 
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <sys/file.h>
 #include <unistd.h>
 
 extern "C" {
@@ -73,6 +75,7 @@ std::uintptr_t this_thread() {
     return self;
 }
 std::atomic<bool> g_reload_pending{false};
+std::atomic<bool> g_off{false}; // the user turned the menu off: the Control Center starts without it
 std::atomic<unsigned> g_run_script_seen{0};
 
 template <class Fn>
@@ -82,15 +85,16 @@ Fn sym(Function f) {
 
 void log_line(const char* fmt, ...) {
     char p[256];
-    if (!join_path(p, sizeof p, kWorkerDir, "worker.log")) return;
-    FILE* f = std::fopen(p, "a");
+    if (!join_path(p, sizeof p, kWorkerLogs, "menu-worker.log")) return;
+    FILE* f = overlay::rotate_log(std::fopen(p, "a"), p);
     if (!f) return;
     char msg[768];
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
-    std::fprintf(f, "[dcord-panel-worker ms=%llu] %s\n", (unsigned long long)now_ms(), msg);
+    std::fprintf(f, "[menu-worker pid=%d token=%llu ms=%llu] %s\n", g_req.pid, (unsigned long long)g_req.token,
+                 (unsigned long long)now_ms(), msg);
     std::fclose(f);
 }
 
@@ -98,13 +102,21 @@ void hook_step_log(const char* step) {
     log_line("  hook step: %s", step);
 }
 
-void publish_status(State st, int err = 0) {
+// From the worker and, once RunScript is hooked, from the JS thread.
+void publish_status(State st, int err = 0, bool reload_queued = false) {
+    static std::atomic_flag busy = ATOMIC_FLAG_INIT;
+    while (busy.test_and_set(std::memory_order_acquire)) usleep(1000);
+    if (st == State::Reloaded) g_status.control_center_injected++;
+    if (st == State::Ready && g_status.control_center_injected) st = State::Reloaded; // it was quicker
     g_status.signature = kMagic;
     g_status.token = g_req.token;
     g_status.at_ms = now_ms();
     g_status.state = st;
     if (err) g_status.error_code = err;
+    if (st == State::Ready || g_status.control_center_injected) g_status.run_script_hooked = 1;
+    if (reload_queued) g_status.reload_queued = 1;
     (void)write_pod(kWorkerDir, "status.bin", g_status);
+    busy.clear(std::memory_order_release);
 }
 
 void* resolve_method_addr(const char* label, void* method) {
@@ -201,6 +213,10 @@ void run_script_detour(void* executor, void* bundle) {
     if (is_control_center || seen < 4) {
         log_line("RunScript #%u path=%s cc=%d", seen, path[0] ? path : "<empty>", is_control_center ? 1 : 0);
     }
+    if (is_control_center && g_off.load()) {
+        g_cc_thread.store(0);
+        is_control_center = false;
+    }
 
     if (is_control_center) {
         g_cc_thread.store(0);
@@ -223,7 +239,6 @@ void run_script_detour(void* executor, void* bundle) {
 
     if (is_control_center) {
         if (eval_script(executor, "panel.js", dcord_panel_js, "dcord://panel.js")) {
-            g_status.control_center_injected++;
             publish_status(State::Reloaded);
         }
     }
@@ -329,6 +344,20 @@ extern "C" void* elf_main(void*) {
         return nullptr;
     }
 
+    // Held until the system UI ends: how the core knows the menu is there. The core tries the
+    // lock for a moment every 2 s, so ask more than once.
+    char lock_path[256];
+    int lock = -1;
+    if (join_path(lock_path, sizeof lock_path, kWorkerDir, "worker.lock")) lock = open(lock_path, O_RDWR | O_CREAT, 0644);
+    int busy = lock < 0 ? -1 : 0;
+    for (int i = 0; lock >= 0 && i < 20 && (busy = flock(lock, LOCK_EX | LOCK_NB)) != 0; i++) usleep(50000);
+    if (busy) {
+        log_line("worker.lock not taken, not loading");
+        if (lock >= 0) close(lock);
+        return nullptr;
+    }
+    struct LockGuard { int fd; ~LockGuard() { close(fd); } } guard{lock};
+
     g_pool = overlay::TrampolinePool(g_req.trampoline_pool, g_req.trampoline_pool_size);
     log_line("worker v2 started pid=%d pool=%s", g_req.pid, g_pool.provided() ? "yes" : "no");
 
@@ -369,7 +398,7 @@ extern "C" void* elf_main(void*) {
         publish_status(State::Failed, 5);
         return nullptr;
     }
-    g_status.run_script_hooked = 1;
+    bool reload_queued = false;
 
     if (void* log_addr = resolve_method_addr("ConsoleLog", find_method_in_hierarchy(exec_class, "ConsoleLog", 4))) {
         (void)install_one_hook("ConsoleLog", g_console_log_hook, log_addr, reinterpret_cast<void*>(&console_log_detour));
@@ -384,20 +413,28 @@ extern "C" void* elf_main(void*) {
             if (void* app_class = class_from(pui_img, "Sce.PlayStation.PUI", "Application")) {
                 if (void* upd_addr = resolve_method_addr("Application.Update", find_method_in_hierarchy(app_class, "Update", 0))) {
                     if (install_one_hook("Application.Update", g_update_hook, upd_addr, reinterpret_cast<void*>(&app_update_detour))) {
-                        g_reload_pending.store(true);
-                        g_status.reload_queued = 1;
+                        reload_queued = true;
                     }
                 }
             }
         }
     }
 
-    publish_status(State::Ready);
-    log_line("worker ready (run_script=%d reload_queued=%d)",
-             g_status.run_script_hooked, g_status.reload_queued);
+    publish_status(State::Ready, 0, reload_queued);
+    log_line("worker ready (reload_queued=%d)", reload_queued ? 1 : 0);
+    if (reload_queued) g_reload_pending.store(true);
 
+    // Turned off or on in Settings: the Control Center alone starts again, without or with the menu.
+    char off_path[256];
+    const bool can_switch = reload_queued && join_path(off_path, sizeof off_path, kWorkerDir, "off");
     for (;;) {
-        sleep(60);
+        sleep(2);
+        if (!can_switch) continue;
+        const bool off = access(off_path, F_OK) == 0;
+        if (g_off.exchange(off) != off) {
+            log_line("menu turned %s", off ? "off" : "on");
+            g_reload_pending.store(true);
+        }
     }
     return nullptr;
 }

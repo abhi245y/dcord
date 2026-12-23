@@ -34,6 +34,9 @@ SETTINGS_CONST char *const kSettingGroups[] = {"Voice", "Go Live", "Overlay", "A
 SETTINGS_CONST char *const kOnOff[] = {"Off", "On"};
 SETTINGS_CONST char *const kQualities[] = {"720p \xc2\xb7 30 fps", "720p \xc2\xb7 60 fps", "1080p \xc2\xb7 30 fps",
                                            "1080p \xc2\xb7 60 fps"};
+SETTINGS_CONST char *const kBitrates[] = {"Auto",      "2 Mbit/s",  "3 Mbit/s",  "4 Mbit/s",  "5 Mbit/s",  "6 Mbit/s",  "7 Mbit/s",
+                                          "8 Mbit/s",  "9 Mbit/s",  "10 Mbit/s", "11 Mbit/s", "12 Mbit/s", "13 Mbit/s", "14 Mbit/s",
+                                          "15 Mbit/s", "16 Mbit/s", "17 Mbit/s", "18 Mbit/s", "19 Mbit/s", "20 Mbit/s"};
 SETTINGS_CONST char *const kCardModes[] = {"Off", "When talking", "Always"};
 SETTINGS_CONST char *const kCorners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
 SETTINGS_CONST char *const kPlaces[] = {"Top right", "Top left", "Bottom right", "Bottom left", "Middle right", "Middle left"};
@@ -56,6 +59,7 @@ enum { SETTING_BLUETOOTH = -2, SETTING_INPUT = -3, SETTING_OUTPUT = -4, SETTING_
     SPECIAL(VOICE,   "input",              "Input",              SETTING_INPUT,  OVERLAY) \
     SPECIAL(VOICE,   "output",             "Output",             SETTING_OUTPUT, OVERLAY) \
     SETTING(GO_LIVE, golive_quality,       "Stream quality",     CHOICE,  0, 3,  0,  kQualities, 0,  "",  0,  BOTH) \
+    SETTING(GO_LIVE, golive_bitrate,       "Bitrate",            CHOICE,  0, 19, 0,  kBitrates,  0,  "",  18, PANEL) \
     SETTING(OVERLAY, overlay_open,         "Overlay button",     CHOICE,  0, 1,  0,  kOpenModes, 0,  "",  14, BOTH) \
     SPECIAL(OVERLAY, "record_combo",       "Record combo",       SETTING_COMBO,  OVERLAY) \
     SETTING(OVERLAY, overlay_hold,         "Button hold time",   STEPPER, 0, 12, 3,  NULL,       0,  "s", 5,  BOTH) \
