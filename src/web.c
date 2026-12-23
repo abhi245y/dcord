@@ -1055,6 +1055,29 @@ static void menu_add_page(cJSON *o, const char *query)
     }
 }
 
+// POST /api/menu/text {"texts": [{"text", "size", "bold", "color", "width", "lines"}]}: texts the
+// console's font lacks, as pictures. {"texts": [[{"file", "width"}...] or null]}, in the same order.
+static void api_menu_text(int c, const char *body)
+{
+    const unsigned account = overlay_text_account();
+    cJSON *in = cJSON_Parse(body ? body : ""), *one, *out = cJSON_CreateObject(), *all = cJSON_AddArrayToObject(out, "texts");
+    int n = 0;
+    cJSON_ArrayForEach(one, cJSON_GetObjectItem(in, "texts"))
+    {
+        const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(one, "text"));
+        const int64_t size = json_int(one, "size", 0), color = json_int(one, "color", -1),
+                      width = json_int(one, "width", 0), lines = json_int(one, "lines", 0);
+        cJSON *made = NULL;
+        if (++n <= 32 && text && text[0] && size >= 10 && size <= 40 && color >= 0 && color <= 0xffffff && width >= size &&
+            width <= 1400 && lines >= 1 && lines <= MENU_TEXT_LINES)
+            made = overlay_text_pictures(account, text, (int)size, cJSON_IsTrue(cJSON_GetObjectItem(one, "bold")), (int)color, (int)width, (int)lines);
+        cJSON_AddItemToArray(all, made ? made : cJSON_CreateNull());
+    }
+    cJSON_Delete(in);
+    reply_json(c, cJSON_PrintUnformatted(out));
+    cJSON_Delete(out);
+}
+
 // GET /api/menu/messages?channel=&guild=&before=: thirty messages, the oldest first, as plain
 // text. status: Discord's answer. The overlay's Chat tab does not follow, unlike /api/messages.
 #define MENU_MESSAGES 30
@@ -1692,6 +1715,8 @@ static void handle(int c, int local)
         reply_json(c, menu_json(strcmp(rooms, "1") == 0, strcmp(list, "1") == 0, query));
     } else if (get && strcmp(path, "/api/menu/messages") == 0) {
         api_menu_messages(c, query);
+    } else if (post && strcmp(path, "/api/menu/text") == 0) {
+        api_menu_text(c, body);
     } else if (post && strcmp(path, "/api/menu/join") == 0) {
         api_menu_join(c, body);
     } else if (get && strcmp(path, "/api/voice") == 0) {

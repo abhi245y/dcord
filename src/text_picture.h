@@ -13,7 +13,7 @@
 // A mention's whole text (the reader) is a row of them, one for each line.
 // The feed blanks control characters in people's text, so nothing they write can start with it.
 #define TEXT_PICTURE_MARK '\x1f'
-enum { TEXT_PICTURE_KEY = 17, TEXT_PICTURE_BYTES = 240 }; // 16 digits and a NUL; what fits a line, and more
+enum { TEXT_PICTURE_KEY = 17, TEXT_PICTURE_BYTES = 480 }; // 16 digits and a NUL; what fits a line, and more
 
 // The labels that can be a picture: their box and font size in the overlay's pixels.
 enum text_style { TEXT_CHAT_NAME, TEXT_CHAT, TEXT_CHAT_MINE, TEXT_MENTION_NAME, TEXT_MENTION, TEXT_READER, TEXT_STYLES };
@@ -33,14 +33,21 @@ static inline int text_no_font(uint32_t c)
            (c >= 0xa000 && c <= 0xabff);
 }
 
+static inline uint64_t text_picture_hash(uint64_t hash, const char *text, size_t n)
+{
+    for (size_t i = 0; i < n && text[i]; i++)
+        hash = (hash ^ (unsigned char)text[i]) * 1099511628211ull;
+    return hash;
+}
+
 // The text's name for this style. 0: the console can draw it, no picture is needed.
 static inline int text_picture_key(const char *text, int style, char key[TEXT_PICTURE_KEY])
 {
-    uint64_t hash = 14695981039346656037ull ^ (uint64_t)(style + 1);
+    const uint64_t hash = text_picture_hash(14695981039346656037ull ^ (uint64_t)(style + 1), text,
+                                            style == TEXT_READER ? (size_t)-1 : TEXT_PICTURE_BYTES);
     int needed = 0;
     for (size_t i = 0; text[i] && (i < TEXT_PICTURE_BYTES || style == TEXT_READER); i++) {
         const unsigned char c = (unsigned char)text[i];
-        hash = (hash ^ c) * 1099511628211ull;
         // Every such script is within the three-byte sequences.
         if (c >= 0xc0 && c < 0xe0 && text[i + 1])
             needed |= text_no_font((c & 0x1fu) << 6 | ((unsigned char)text[i + 1] & 0x3fu));
@@ -54,12 +61,14 @@ static inline int text_picture_key(const char *text, int style, char key[TEXT_PI
 #ifdef __cplusplus
 extern "C" {
 #endif
-// Draws one line, cut to the style's box with an ellipsis, as a white RGBA PNG at twice the box's
-// size. fonts: the app's fonts folder; the rest come from the console's. One thread at a time.
-// 0 on success.
-int text_picture_draw(const char *text, int style, const char *fonts, FILE *out);
-// Breaks a whole text into TEXT_READER lines. Returns how many; -1: more than cap, or one too long.
-int text_picture_wrap(const char *text, const char *fonts, char (*lines)[TEXT_PICTURE_BYTES + 1], int cap);
+// Draws one line, cut to the box with an ellipsis, as an RGBA PNG at twice the box's size, in one
+// colour (0xrrggbb). width: when given, the picture ends with the text, and this gets its width in
+// the box's pixels. fonts: the app's fonts folder; the rest come from the console's. 0 on success.
+int text_picture_draw(const char *text, const struct text_box *box, int rgb, const char *fonts, FILE *out, int *width);
+// Breaks a whole text into lines of the box. Returns how many. More than cap: the last one goes on
+// with what follows when cut is set, or -1. -1 also when one is too long.
+int text_picture_wrap(const char *text, const struct text_box *box, const char *fonts, char (*lines)[TEXT_PICTURE_BYTES + 1],
+                      int cap, int cut);
 #ifdef __cplusplus
 }
 #endif

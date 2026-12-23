@@ -2433,6 +2433,10 @@ msgid "Dcord is not running. Open the Dcord app to start it."
 msgstr "Dcord не запущен. Открой приложение Dcord, чтобы запустить."
 
 msgctxt "menu"
+msgid "Deafen"
+msgstr "Выкл. звук"
+
+msgctxt "menu"
 msgid "Direct call"
 msgstr "Личный звонок"
 
@@ -2499,6 +2503,10 @@ msgstr "Сообщения"
 msgctxt "menu"
 msgid "Mic Volume"
 msgstr "Громк. микр."
+
+msgctxt "menu"
+msgid "Mute"
+msgstr "Выкл. микро"
 
 msgctxt "menu"
 msgid "Mute Mic"
@@ -2595,6 +2603,14 @@ msgstr "Это сообщение удалено."
 msgctxt "menu"
 msgid "Too many messages. Wait a moment."
 msgstr "Слишком много сообщений. Подожди немного."
+
+msgctxt "menu"
+msgid "Undeafen"
+msgstr "Вкл. звук"
+
+msgctxt "menu"
+msgid "Unmute"
+msgstr "Вкл. микро"
 
 msgctxt "menu"
 msgid "Unmute Mic"

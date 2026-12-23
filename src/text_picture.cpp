@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <pthread.h>
 #include <string>
 #include <vector>
 #include <zlib.h>
@@ -86,8 +87,8 @@ void chunk(std::string &out, const char *kind, const std::string &data)
     put32(out, static_cast<std::uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(body.data()), static_cast<uInt>(body.size()))));
 }
 
-// White pixels with this coverage. 0 on success.
-int write_png(const std::vector<std::uint8_t> &cover, int w, int h, FILE *out)
+// Pixels of one colour with this coverage. 0 on success.
+int write_png(const std::vector<std::uint8_t> &cover, int w, int h, int rgb, FILE *out)
 {
     std::string raw;
     raw.reserve(static_cast<std::size_t>(w * 4 + 1) * static_cast<std::size_t>(h));
@@ -96,7 +97,8 @@ int write_png(const std::vector<std::uint8_t> &cover, int w, int h, FILE *out)
         raw.push_back(0); // no filter
         for (int x = 0; x < w; ++x)
         {
-            raw.append(3, '\xff');
+            for (int shift = 16; shift >= 0; shift -= 8)
+                raw.push_back(static_cast<char>(rgb >> shift));
             raw.push_back(static_cast<char>(cover[static_cast<std::size_t>(y * w + x)]));
         }
     }
@@ -124,6 +126,14 @@ int write_png(const std::vector<std::uint8_t> &cover, int w, int h, FILE *out)
     return std::fwrite(png.data(), 1, png.size(), out) == png.size() ? 0 : -1;
 }
 
+// The overlay's texts and the menu's come from different threads.
+pthread_mutex_t engine_mu = PTHREAD_MUTEX_INITIALIZER;
+struct Hold
+{
+    Hold() { pthread_mutex_lock(&engine_mu); }
+    ~Hold() { pthread_mutex_unlock(&engine_mu); }
+};
+
 } // namespace
 
 static Engine *engine_for(std::string_view text, const char *fonts)
@@ -136,12 +146,19 @@ static Engine *engine_for(std::string_view text, const char *fonts)
     return engine;
 }
 
-int text_picture_wrap(const char *text, const char *fonts, char (*lines)[TEXT_PICTURE_BYTES + 1], int cap)
+int text_picture_wrap(const char *text, const text_box *box, const char *fonts, char (*lines)[TEXT_PICTURE_BYTES + 1],
+                      int cap, int cut)
 {
-    const text_box &box = kTextBoxes[TEXT_READER];
+    const Hold hold;
     int n = 0;
-    for (const std::string &line : engine_for(text, fonts)->font.wrap(text, box.size * kScale, box.w * kScale))
+    for (const std::string &line : engine_for(text, fonts)->font.wrap(text, box->size * kScale, box->w * kScale))
     {
+        if (n >= cap && cut) // drawing ends it with an ellipsis
+        {
+            const std::string longer = std::string(lines[cap - 1]) + " " + line;
+            std::snprintf(lines[cap - 1], TEXT_PICTURE_BYTES + 1, "%s", longer.c_str());
+            break;
+        }
         if (n >= cap || line.size() > TEXT_PICTURE_BYTES)
             return -1;
         std::snprintf(lines[n++], TEXT_PICTURE_BYTES + 1, "%s", line.c_str());
@@ -149,17 +166,17 @@ int text_picture_wrap(const char *text, const char *fonts, char (*lines)[TEXT_PI
     return n;
 }
 
-int text_picture_draw(const char *text, int style, const char *fonts, FILE *out)
+int text_picture_draw(const char *text, const text_box *shape, int rgb, const char *fonts, FILE *out, int *width)
 {
-    if (style < 0 || style >= TEXT_STYLES)
-        return -1;
+    const Hold hold;
     std::size_t n = strnlen(text, TEXT_PICTURE_BYTES);
     while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xc0) == 0x80)
         --n; // not inside a letter
     Engine *const engine = engine_for({text, n}, fonts);
 
-    const text_box &box = kTextBoxes[style];
-    const int w = box.w * kScale, h = box.h * kScale;
+    const text_box &box = *shape;
+    const int h = box.h * kScale;
+    int w = box.w * kScale;
     const float size = static_cast<float>(box.size * kScale);
     const std::string line = engine->font.fit({text, n}, size, static_cast<float>(w));
     std::vector<GlyphQuad> quads;
@@ -168,6 +185,14 @@ int text_picture_draw(const char *text, int style, const char *fonts, FILE *out)
         quads.clear();
         // Where the console's labels put their first line: its ascent below the box's top.
         engine->font.layout(line, 0.0f, std::round(size * 1.06f), size, hui::gfx::Align::left, quads);
+    }
+    if (width != nullptr)
+    {
+        float end = 0.0f;
+        for (const GlyphQuad &q : quads)
+            end = std::max(end, q.x1);
+        *width = std::clamp((static_cast<int>(std::ceil(end)) + kScale) / kScale, 1, static_cast<int>(box.w));
+        w = *width * kScale;
     }
     std::vector<std::uint8_t> cover(static_cast<std::size_t>(w * h), 0);
     const std::vector<std::uint8_t> &atlas = engine->shaper.atlas();
@@ -191,5 +216,5 @@ int text_picture_draw(const char *text, int style, const char *fonts, FILE *out)
                 c = std::max(c, static_cast<std::uint8_t>(a * 255.0f + 0.5f));
             }
     }
-    return write_png(cover, w, h, out);
+    return write_png(cover, w, h, rgb, out);
 }

@@ -1499,13 +1499,13 @@ static void settings_model(void)
 
 static const char *text_of(cJSON *o, const char *key) { return cJSON_GetStringValue(cJSON_GetObjectItem(o, key)); }
 
-static cJSON *menu_messages(const char *query)
+static cJSON *menu_reply(void (*api)(int, const char *), const char *query)
 {
     int sv[2];
     char *response = malloc(1 << 16);
     size_t n = 0;
     assert(response && socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
-    api_menu_messages(sv[0], query);
+    api(sv[0], query);
     shutdown(sv[0], SHUT_WR);
     for (ssize_t got; (got = read(sv[1], response + n, (1 << 16) - 1 - n)) > 0;) n += (size_t)got;
     response[n] = 0;
@@ -1515,6 +1515,28 @@ static cJSON *menu_messages(const char *query)
     cJSON *o = body ? cJSON_Parse(body + 4) : NULL;
     free(response);
     return o;
+}
+
+static cJSON *menu_messages(const char *query) { return menu_reply(api_menu_messages, query); }
+
+// Text as pictures: what is asked for reaches the drawing, in order, and nothing out of range does.
+static void menu_text(void)
+{
+    cJSON *o = menu_reply(api_menu_text, "{\"texts\":[{\"text\":\"abc\",\"size\":24,\"bold\":true,\"color\":16711935,\"width\":300,\"lines\":2},"
+        "{\"text\":\"\",\"size\":24,\"color\":0,\"width\":300,\"lines\":2},{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":300,\"lines\":21},"
+        "{\"text\":\"a\",\"size\":41,\"color\":0,\"width\":300,\"lines\":1},{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":4294967596,\"lines\":1},"
+        "{\"size\":24},7,{\"text\":\"last\",\"size\":10,\"color\":0,\"width\":10,\"lines\":1}]}");
+    cJSON *all = cJSON_GetObjectItem(o, "texts");
+    assert(cJSON_GetArraySize(all) == 8);
+    for (int i = 1; i < 7; i++)
+        assert(cJSON_IsNull(cJSON_GetArrayItem(all, i)));
+    assert(strcmp(text_of(cJSON_GetArrayItem(cJSON_GetArrayItem(all, 0), 0), "file"), "abc/24/1/ff00ff/2") == 0);
+    assert(json_int(cJSON_GetArrayItem(cJSON_GetArrayItem(all, 0), 0), "width", 0) == 300);
+    assert(strcmp(text_of(cJSON_GetArrayItem(cJSON_GetArrayItem(all, 7), 0), "file"), "last/10/0/000000/1") == 0);
+    cJSON_Delete(o);
+    o = menu_reply(api_menu_text, "no json");
+    assert(cJSON_GetArraySize(cJSON_GetObjectItem(o, "texts")) == 0);
+    cJSON_Delete(o);
 }
 
 // Messages: the lists, their order and unread marks, and one chat's messages as text.
@@ -1605,6 +1627,7 @@ static void menu_chats(const char *key)
 static void menu_api(const char *key)
 {
     settings_model();
+    menu_text();
     menu_chats(key);
     chat_reset();
     app_seen = 0;

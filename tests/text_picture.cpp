@@ -18,7 +18,7 @@ static const char *const kFolder = "app/assets/fonts";
 static std::vector<unsigned char> draw(const char *text, int style)
 {
     FILE *f = std::tmpfile();
-    assert(f && text_picture_draw(text, style, kFolder, f) == 0);
+    assert(f && text_picture_draw(text, &kTextBoxes[style], 0xffffff, kFolder, f, nullptr) == 0);
     std::vector<unsigned char> png(static_cast<std::size_t>(std::ftell(f)));
     std::rewind(f);
     assert(std::fread(png.data(), 1, png.size(), f) == png.size());
@@ -62,7 +62,7 @@ int main(int argc, char **argv)
         {
             const std::string text = line.substr(line.find('\t') + 1);
             FILE *f = std::fopen((std::string(argv[1]) + "/" + std::to_string(n) + ".png").c_str(), "wb");
-            assert(f && text_picture_draw(text.c_str(), TEXT_MENTION, kFolder, f) == 0 && std::fclose(f) == 0);
+            assert(f && text_picture_draw(text.c_str(), &kTextBoxes[TEXT_MENTION], 0xffffff, kFolder, f, nullptr) == 0 && std::fclose(f) == 0);
         }
         return 0;
     }
@@ -91,7 +91,7 @@ int main(int argc, char **argv)
     draw("\xe0\xb4", TEXT_CHAT);
     // A whole message breaks into lines that need no ellipsis, and none is lost.
     static char lines[64][TEXT_PICTURE_BYTES + 1];
-    const int count = text_picture_wrap(longest.c_str(), kFolder, lines, 64);
+    const int count = text_picture_wrap(longest.c_str(), &kTextBoxes[TEXT_READER], kFolder, lines, 64, 0);
     std::size_t bytes = 0;
     for (int i = 0; i < count; ++i)
     {
@@ -100,8 +100,23 @@ int main(int argc, char **argv)
         ink(draw(lines[i], TEXT_READER), TEXT_READER, &first, &last);
         assert(last < 942);
     }
-    assert(count > 5 && bytes + 2 >= longest.size() && text_picture_wrap(longest.c_str(), kFolder, lines, 3) == -1);
+    assert(count > 5 && bytes + 2 >= longest.size() && text_picture_wrap(longest.c_str(), &kTextBoxes[TEXT_READER], kFolder, lines, 3, 0) == -1);
     draw("", TEXT_CHAT);
+    // The menu's: two lines of a long one, the second cut by an ellipsis; the picture ends with the text.
+    const text_box menu = {1045, 43, 24, 0};
+    assert(text_picture_wrap(longest.c_str(), &menu, kFolder, lines, 2, 1) == 2);
+    const char *const samples[] = {"രാത്രി", "ערב", lines[0], lines[1]};
+    for (const char *text : samples)
+    {
+        int width = 0;
+        FILE *f = std::tmpfile();
+        assert(f && text_picture_draw(text, &menu, 0x5ce698, kFolder, f, &width) == 0);
+        unsigned char png[29];
+        std::rewind(f);
+        assert(std::fread(png, 1, sizeof png, f) == sizeof png && (png[18] << 8 | png[19]) == width * 2 && png[23] == 86);
+        std::fclose(f);
+        assert(text == lines[0] || text == lines[1] ? width > 900 && width <= 1045 : width > 20 && width < 90);
+    }
     // Enough different letters to start the glyph atlas over: a line still comes out the same.
     const std::vector<unsigned char> before = draw("മച്ചാനേ ഇന്ന് രാത്രി", TEXT_CHAT);
     for (unsigned c = 0x1200; c < 0x1380; c += 4)

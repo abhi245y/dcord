@@ -907,7 +907,69 @@
     var kids = Array.prototype.slice.call(arguments, 1);
     return h.apply(null, [RN.View, { style: style }].concat(kids));
   }
-  function T(text, size, style) {
+  // Scripts the PS5's font lacks: text_no_font in src/text_picture.h.
+  var NO_FONT = /[\u0530-\u05ff\u066e-\u0dff\u0e80-\u10ff\u1200-\u1cff\u2c00-\u2dff\ua000-\uabff]/;
+  // The core draws those texts, a picture for each line. By what was asked for. It keeps 512
+  // pictures, the overlay's too: the texts not shown for longest are asked for again.
+  var drawings = {}, asks = [], turn = 0;
+  function ask(a) { if (asks.push(a) === 1) setTimeout(askDrawings, 0); }
+  function askDrawings() {
+    var all = asks, ids = Object.keys(drawings).sort(function (a, b) { return drawings[b].seen - drawings[a].seen; }), kept = 0;
+    asks = [];
+    ids.forEach(function (id) {
+      kept += (drawings[id].lines || [0]).length;
+      if (kept > 250 && (drawings[id].lines || drawings[id].failed)) delete drawings[id];
+    });
+    while (all.length) (function (some) {
+      api("POST", "/api/menu/text", { texts: some.map(function (a) { return a.ask; }) }, function (http, d) {
+        some.forEach(function (a, i) {
+          a.lines = http === 200 && d && d.texts && d.texts[i] || null;
+          a.failed = !a.lines && (http === 200 || !!a.again);
+          if (!a.lines && !a.failed) { a.again = true; ask(a); } // no answer: once more
+        });
+        emit();
+      }, false, SLOW);
+    })(all.splice(0, handful(all)));
+  }
+  function handful(all) { // the core takes 16 KB at once
+    for (var n = 0, size = 0; n < all.length && n < 16; n++) {
+      size += all[n].ask.text.length * 3 + 100;
+      if (n && size > 9000) break;
+    }
+    return n;
+  }
+  // n lines at most, each no wider than width.
+  function drawn(text, size, style, n, width) {
+    style = mix({}, style);
+    text = text.slice(0, n * 200).replace(/[\ud800-\udbff]$/, "");
+    var px = font(size), color = style.color || WHITE, bold = style.fontWeight === "bold", tall = Math.floor(px * 9 / 5);
+    var id = [px, color, bold, n, width, text].join("|"), a = drawings[id];
+    if (!a) {
+      a = drawings[id] = { ask: { text: text, size: px, bold: bold, color: parseInt(color.slice(1, 7), 16), width: width, lines: n } };
+      ask(a);
+    }
+    a.seen = ++turn;
+    if (a.failed) return null;
+    delete style.color; delete style.fontWeight;
+    // The pictures are higher than a line is: low letters reach into the next one.
+    var pitch = Math.round(px * 1.35), shown = a.lines;
+    return h(RN.View, { accessibilityLabel: text, style: mix({ height: tall + pitch * ((a.lines || [0]).length - 1), marginBottom: pitch - tall, overflow: "hidden", flexShrink: 1 }, style) },
+      (a.lines || []).map(function (line, i) {
+        return h(RN.Image, { key: i, source: { uri: "/user/data/dcord/overlay/tx/" + line.file + ".png" }, style: { width: line.width, height: tall, marginBottom: pitch - tall },
+          onError: function () { // the core removed it: drawn again, once
+            if (a.lines !== shown || drawings[id] !== a) return;
+            a.lines = null;
+            a.failed = a.again;
+            a.again = true;
+            if (!a.failed) ask(a);
+            emit();
+          } });
+      }));
+  }
+  // room: about how wide the place for a name is; its picture ends there with dots.
+  function T(text, size, style, room) {
+    var picture = NO_FONT.test(text) && drawn(text, size || 30, style, 1, room || 600);
+    if (picture) return picture;
     return h(RN.Text, { style: mix({ color: WHITE, fontSize: font(size || 30) }, style), numberOfLines: 1 }, text);
   }
   function P(name, size, style) {
@@ -1020,7 +1082,7 @@
   function header(title, after, back, height, margin, art) {
     return V(mix(ROW, { height: height || 85, marginHorizontal: margin === undefined ? 29 : margin, borderBottomWidth: 1, borderColor: "#ffffff27" }),
       back ? tap("back", tr("Back"), { width: 48, height: 48, marginLeft: -8, marginRight: 8, alignItems: "center", justifyContent: "center" }, null, P("back", 34)) : null,
-      art ? V({ marginRight: 16 }, art) : P("dcord", 58, { marginRight: 16 }), V({ flex: 1 }, T(title, 31)), after ? V({ marginLeft: 16 }, after) : null);
+      art ? V({ marginRight: 16 }, art) : P("dcord", 58, { marginRight: 16 }), V({ flex: 1 }, T(title, 31, null, inChat() ? after ? 380 : 800 : after ? 300 : 440)), after ? V({ marginLeft: 16 }, after) : null);
   }
 
   function row(id, glyph, text, after, extra, height, last) {
@@ -1036,7 +1098,7 @@
   function identity(height, r) {
     r = r || here();
     return V(mix(ROW, { height: height || 108, paddingHorizontal: 30 }), roomIcon(r, 72),
-      V({ marginLeft: 22, flex: 1 }, T(r.name, 32), T(r.server, 23, { color: DIM })));
+      V({ marginLeft: 22, flex: 1 }, T(r.name, 32, null, 500), T(r.server, 23, { color: DIM }, 500)));
   }
 
   function note(text) {
@@ -1061,7 +1123,7 @@
     if (state.connected) {
       var call = here();
       top = [tap("voice", call.name + ", " + call.server, mix(ROW, { height: 122, paddingHorizontal: 20 }), toMute("down"),
-        roomIcon(call, 82), V({ marginLeft: 27, marginRight: 16, flex: 1 }, T(call.name, 30), T(call.server, 23, { color: DIM })), faces(state.people, 4, 62, state.people.length)),
+        roomIcon(call, 82), V({ marginLeft: 27, marginRight: 16, flex: 1 }, T(call.name, 30, null, 220), T(call.server, 23, { color: DIM }, 220)), faces(state.people, 4, 62, state.people.length)),
         h(RN.View, { key: "actions" }, callTiles()),
         rooms];
     } else top = [rooms];
@@ -1096,7 +1158,7 @@
   function personRow(p, keys, first) {
     return tap(p.id, p.name + ", " + tr("Volume") + " " + p.volume + "%" + (p.muted ? ", " + tr("Muted") : ""), mix(ROW, { height: 70, paddingLeft: 20, paddingRight: 14 }),
       mix(slideKeys(function (d) { adjust(p.id, d); }, first), keys),
-      avatar(p, 56), V(mix(ROW, { width: 132, marginLeft: 16 }), T(p.name, 26, { flexShrink: 1 }), p.micOff ? P("muted", 24, { marginLeft: 8 }) : null),
+      avatar(p, 56), V(mix(ROW, { width: 132, marginLeft: 16 }), T(p.name, 26, { flexShrink: 1 }, p.micOff ? 100 : 132), p.micOff ? P("muted", 24, { marginLeft: 8 }) : null),
       track(p.volume, p.muted), percent(p.volume), P(p.muted ? "speaker-off" : "speaker", 32, { marginLeft: 22 }));
   }
 
@@ -1126,7 +1188,7 @@
   function listRow(id, label, icon, title, sub, after, keys, last) {
     return tap(id, label, mix(ROW, { height: 96, paddingHorizontal: 20 }), keys,
       V({ width: 56, marginRight: 20, alignItems: "center" }, icon),
-      V({ flex: 1 }, T(title, 30), typeof sub === "string" ? T(sub, 23, { color: DIM }) : sub),
+      V({ flex: 1 }, T(title, 30, null, after ? 360 : 530), typeof sub === "string" ? T(sub, 23, { color: DIM }, after ? 360 : 530) : sub),
       after ? V({ marginLeft: 16 }, after) : null,
       last ? null : hr({ position: "absolute", left: 96, right: 16, bottom: 0 }));
   }
@@ -1134,7 +1196,7 @@
     var mine = inRoom(q), who = q.names || tr(mine ? "You" : "Empty");
     if (nav.view === "rooms" && q.guild) who = q.server + "  \u00b7  " + who;
     return listRow("room-" + q.id, q.name + ", " + who, !q.guild ? q.icon ? picture(q.icon, 56) : P("headset", 36) : nav.view === "rooms" ? roomIcon(q, 56) : P(mine ? "rooms-green" : "rooms", 36), q.name,
-      mine ? V(ROW, T(tr("In call"), 23, { color: GREEN, marginRight: 9 }), V({ flex: 1 }, T("\u00b7  " + who, 23, { color: DIM }))) : who,
+      mine ? V(ROW, T(tr("In call"), 23, { color: GREEN, marginRight: 9 }), V({ flex: 1 }, T("\u00b7  " + who, 23, { color: DIM }, 260))) : who,
       isLive(q) ? faces(q.faces, 3, 40, q.count - (mine ? 1 : 0)) : null, keys, last);
   }
   function serverRow(q, keys, last) {
@@ -1323,13 +1385,15 @@
     }));
   }
 
-  function lines(text, n, size) {
+  function lines(text, n, size, width) {
+    var picture = NO_FONT.test(text) && drawn(text, size, null, n, width);
+    if (picture) return picture;
     return h(RN.Text, { style: { color: WHITE, fontSize: font(size) }, numberOfLines: n }, text);
   }
   function messageRow(m, keys) {
     return tap(rowOf(m), m.name + ": " + m.text, { flexDirection: "row", height: FEED_ROW, paddingHorizontal: 14, paddingTop: 4, backgroundColor: m.mention ? "#faa61a22" : "transparent" }, keys,
       V({ marginTop: 5, marginRight: 20 }, avatar({ name: m.name, avatar: m.icon }, 56)),
-      V({ flex: 1 }, V(ROW, T(m.name, 24, { color: m.self ? "#6de6b0" : "#acb2ff", fontWeight: "bold" }), T(clock(m.at), 22, { color: DIM, marginLeft: 14 })), lines(m.text.replace(/\s*\n\s*/g, " "), 2, 24)));
+      V({ flex: 1 }, V(ROW, T(m.name, 24, { color: m.self ? "#6de6b0" : "#acb2ff", fontWeight: "bold" }), T(clock(m.at), 22, { color: DIM, marginLeft: 14 })), lines(m.text.replace(/\s*\n\s*/g, " "), 2, 24, W_CHAT - 132)));
   }
   function chatPage() {
     var c = chat;
@@ -1359,7 +1423,7 @@
   function message() {
     var m = chat && chat.list.filter(function (q) { return q.id === nav.message; })[0];
     return [header(m ? m.name : tr("Message"), m ? T(clock(m.at), 23, { color: DIM }) : null, true, 0, undefined, m && avatar({ name: m.name, avatar: m.icon }, 52)),
-      V({ paddingHorizontal: 37, paddingTop: 20 }, lines(m ? m.text : tr("This message was deleted."), 20, 23))];
+      V({ paddingHorizontal: 37, paddingTop: 20 }, lines(m ? m.text : tr("This message was deleted."), 20, 23, W_CHAT - 74))];
   }
 
   var VIEWS = { home: home, voice: voice, rooms: rooms, server: server, chats: chats, friends: friends, guilds: guilds, channels: channels, chat: chatPage, message: message, settings: settings, live: live, leave: leave, "switch": switchCall };
@@ -1385,7 +1449,7 @@
     // Reopening always starts on the home view, like the mockup.
     React.useEffect(function () {
       ui.open = true;
-      return function () { ui.open = false; era++; join.room = null; goHome(); };
+      return function () { ui.open = false; era++; join.room = null; drawings = {}; asks = []; goHome(); };
     }, []);
     // Runs whenever rows can appear or disappear. The second attempt covers the
     // popup's open animation and only acts if nothing took focus.

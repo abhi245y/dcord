@@ -2423,6 +2423,10 @@ msgid "Dcord is not running. Open the Dcord app to start it."
 msgstr "Dcord no está en marcha. Abre la app Dcord para iniciarlo."
 
 msgctxt "menu"
+msgid "Deafen"
+msgstr "Ensordecer"
+
+msgctxt "menu"
 msgid "Direct call"
 msgstr "Llamada directa"
 
@@ -2489,6 +2493,10 @@ msgstr "Mensajes"
 msgctxt "menu"
 msgid "Mic Volume"
 msgstr "Volumen micro"
+
+msgctxt "menu"
+msgid "Mute"
+msgstr "Silenciar"
 
 msgctxt "menu"
 msgid "Mute Mic"
@@ -2585,6 +2593,14 @@ msgstr "Este mensaje se eliminó."
 msgctxt "menu"
 msgid "Too many messages. Wait a moment."
 msgstr "Demasiados mensajes. Espera un momento."
+
+msgctxt "menu"
+msgid "Undeafen"
+msgstr "Escuchar"
+
+msgctxt "menu"
+msgid "Unmute"
+msgstr "Activar mic"
 
 msgctxt "menu"
 msgid "Unmute Mic"

@@ -1,6 +1,7 @@
 """Walks the menu in a browser. Prints focus and overflow, and fails when one is wrong. Run from control-center/.
 
-  run.py [code...]   in these languages (de, pt_BR...; en: English, the default), all at once"""
+  run.py [code...]   in these languages (de, pt_BR...; en: English, the default), all at once.
+                     scripts: in English, with long names the PS5's font lacks"""
 import json, os, re, subprocess, sys
 if len(sys.argv)>2:
     runs=[(c,subprocess.Popen([sys.executable,__file__,c],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)) for c in sys.argv[1:]]
@@ -9,7 +10,7 @@ if len(sys.argv)>2:
     sys.exit(any(failed for _,_,failed in outs))
 CODE=sys.argv[1] if len(sys.argv)>1 else 'en'
 language,words=1,{} # as GET /api/menu sends them
-if CODE!='en':
+if CODE not in ('en','scripts'):
     table=re.findall(r'^    // (\w+)\n((?:    ".*"\n?)+)',open('../src/menu_words.inc').read().replace('",\n','"\n'),re.M)
     language=2+[c for c,_ in table].index(CODE)
     words=json.loads(''.join(json.loads(x) for x in re.findall(r'^    (".*")$',dict(table)[CODE],re.M)))
@@ -26,15 +27,15 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path=E); pg=b.new_page(viewport=dict(width=1920,height=1080))
     pg.set_default_timeout(4000); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m:errs.append(m.text) if m.type in('error','warning') else None)
     pg.add_init_script('globalThis.settingsList='+open('tests/settings.json').read()+';globalThis.menuWords='+json.dumps(dict(language=language,words=words)))
-    pg.goto('file://'+os.path.abspath('tests/preview/index.html')); pg.wait_for_timeout(500)
+    pg.goto('file://'+os.path.abspath('tests/preview/index.html')+'#'+CODE); pg.wait_for_timeout(500)
     foc=lambda:pg.evaluate("document.activeElement.dataset.id")
     clip=dict(x=40,y=60,width=1250,height=860)
     fits=lambda:pg.evaluate("""(()=>{const P=document.querySelector('#popup').getBoundingClientRect();let bad=[];document.querySelectorAll('#popup *').forEach(e=>{const r=e.getBoundingClientRect();if(r.bottom>P.bottom+1||r.right>P.right+1||r.left<P.left-1||r.top<P.top-1)bad.push((e.dataset.id||e.textContent.slice(0,20)||e.src||e.tagName)+' '+Math.round(r.right-P.right)+','+Math.round(r.bottom-P.bottom))});
-          document.querySelectorAll('.t').forEach(e=>{if(e.scrollWidth>e.clientWidth+1)bad.push('CLIP '+e.textContent)});return bad})()""")
+          document.querySelectorAll('.t').forEach(e=>{const b=e.closest('.f');if(e.scrollWidth>e.clientWidth+1||b&&e.offsetWidth>b.clientWidth)bad.push('CLIP '+e.textContent)});document.querySelectorAll('#popup img[src^=data]').forEach(e=>{const p=e.parentElement;if(e.offsetWidth>p.clientWidth+1||p.offsetWidth>p.parentElement.clientWidth+1||!e.naturalWidth)bad.push('CLIP drawn text '+e.offsetWidth+' in '+p.clientWidth)});return bad})()""")
     def shot(n):
         pg.wait_for_timeout(350); pg.screenshot(path=f'{OUT}/{n}.png',clip=clip)
         o=fits()
-        say(n,'focus',foc(),'overflow',o[:6],ok=all(x.startswith('CLIP') and any(l in x for l in LONG) for x in o))
+        say(n,'focus',foc(),'overflow',o[:12],ok=all(x.startswith('CLIP') and any(l in x for l in LONG) for x in o))
     press=lambda k:(pg.keyboard.press(k),pg.wait_for_timeout(60))
     go=lambda i:(pg.focus(f'[data-id="dcord-{i}"]'),press('Enter'),pg.wait_for_timeout(300))
     def chk(n,*ok):
@@ -54,6 +55,8 @@ with sync_playwright() as p:
     pg.fill('[data-id=dcord-compose]','typed msg'); pg.focus('[data-id=dcord-compose]'); press('Enter'); chk('sent','compose'); pg.input_value('[data-id=dcord-compose]') and errs.append('the draft stayed after sending'); shot('sent')
     press('Escape'); chk('one back','chat-20'); pg.focus('[data-id=dcord-chat-11]'); go('chat-11'); shot('readonly'); press('Escape'); chk('read only back','chat-11')
     press('Escape'); chk('chat back','chat'); press('Escape'); chk('home','voice')
+    pg.evaluate("Object.assign(fake.call,{mute:true,deaf:true,live:'live'})"); pg.wait_for_timeout(1300); shot('home-off'); go('voice'); shot('voice-off'); press('Escape')
+    pg.evaluate("Object.assign(fake.call,{mute:false,deaf:false,live:'off'})"); pg.wait_for_timeout(1300)
     go('live'); shot('live'); go('broadcast'); shot('homelive'); go('rooms'); chk('own call','room-1'); shot('rooms')
     press('s'); chk('square to groups','room-3'); press('s'); chk('square to servers','server-50'); shot('rooms-servers')
     pg.focus('[data-id=dcord-server-52]'); press('ArrowDown'); chk('server list moves','server-54')

@@ -934,16 +934,19 @@ static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
 // The pictures there are. Under avatar_mu. The one that was out of the feed longest makes way.
 static struct {
     char key[TEXT_PICTURE_KEY];
+    int width;
     uint64_t used;
-} kept[256];
+} kept[512];
 static uint64_t kept_clock;
+static unsigned text_account; // counts sign-outs: a text of the account before is not kept
 
+// Its width, or 0: there is none.
 static int picture_kept(const char *key)
 {
     for (int i = 0; i < (int)(sizeof kept / sizeof *kept); i++)
         if (strcmp(kept[i].key, key) == 0) {
             kept[i].used = ++kept_clock;
-            return 1;
+            return kept[i].width;
         }
     return 0;
 }
@@ -1140,16 +1143,23 @@ static int picture_ready(const char *text, int style, const char *key)
     return ready;
 }
 
-static int make_picture(const char *text, int style, const char *key)
+// trim: as wide as the text. account: text_account when the text was taken. Returns the width, or 0.
+static int make_picture(const char *text, const struct text_box *box, int rgb, int trim, const char *key, unsigned account)
 {
     char path[160], tmp[176];
     snprintf(path, sizeof path, OVERLAY_DIR "/tx/%s.png", key);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *out = fopen(tmp, "wb");
-    int ok = out && text_picture_draw(text, style, app_asset("fonts"), out) == 0;
+    int width = box->w;
+    int ok = out && text_picture_draw(text, box, rgb, app_asset("fonts"), out, trim ? &width : NULL) == 0;
     if (out)
         ok = fclose(out) == 0 && ok;
     pthread_mutex_lock(&avatar_mu);
+    if (account != text_account) {
+        remove(tmp);
+        pthread_mutex_unlock(&avatar_mu);
+        return 0;
+    }
     if (ok) {
         int oldest = 0;
         for (int i = 1; i < (int)(sizeof kept / sizeof *kept); i++)
@@ -1164,6 +1174,7 @@ static int make_picture(const char *text, int style, const char *key)
         ok = rename(tmp, path) == 0;
         if (ok) {
             snprintf(kept[oldest].key, sizeof kept[oldest].key, "%s", key);
+            kept[oldest].width = width;
             kept[oldest].used = ++kept_clock;
         }
     }
@@ -1173,7 +1184,49 @@ static int make_picture(const char *text, int style, const char *key)
         LOG("overlay: a text picture could not be made");
     }
     pthread_mutex_unlock(&avatar_mu);
-    return ok;
+    return ok ? width : 0;
+}
+
+unsigned overlay_text_account(void)
+{
+    pthread_mutex_lock(&avatar_mu);
+    const unsigned account = text_account;
+    pthread_mutex_unlock(&avatar_mu);
+    return account;
+}
+
+cJSON *overlay_text_pictures(unsigned account, const char *text, int size, int bold, int rgb, int width, int lines)
+{
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; // two requests for one text
+    static char line[MENU_TEXT_LINES][TEXT_PICTURE_BYTES + 1];
+    const struct text_box box = {(short)width, (short)(size * 9 / 5), (short)size, (short)bold};
+    char look[48], key[TEXT_PICTURE_KEY];
+    snprintf(look, sizeof look, "menu %d %d %d %d ", size, bold, rgb, width);
+    const uint64_t seed = text_picture_hash(14695981039346656037ull, look, sizeof look);
+    cJSON *out = cJSON_CreateArray();
+    pthread_mutex_lock(&mu);
+    const int count = text_picture_wrap(text, &box, app_asset("fonts"), line, lines, 1);
+    int ok = count > 0;
+    for (int i = 0; ok && i < count; i++) {
+        snprintf(key, sizeof key, "%016llx", (unsigned long long)text_picture_hash(seed, line[i], (size_t)-1));
+        pthread_mutex_lock(&avatar_mu);
+        int w = picture_kept(key);
+        const int skip = !w && cooling(key);
+        pthread_mutex_unlock(&avatar_mu);
+        if (!w && !skip)
+            w = make_picture(line[i], &box, rgb, 1, key, account);
+        cJSON *one = cJSON_CreateObject();
+        cJSON_AddStringToObject(one, "file", key);
+        cJSON_AddNumberToObject(one, "width", w);
+        cJSON_AddItemToArray(out, one);
+        ok = w > 0;
+    }
+    pthread_mutex_unlock(&mu);
+    if (!ok) {
+        cJSON_Delete(out);
+        out = NULL;
+    }
+    return out;
 }
 
 static void draw_reader(void)
@@ -1182,19 +1235,20 @@ static void draw_reader(void)
     char page[TEXT_PICTURE_KEY], key[TEXT_PICTURE_KEY];
     pthread_mutex_lock(&avatar_mu);
     const int wanted = reader_page.key[0] && !reader_page.state;
+    const unsigned account = text_account;
     memcpy(text, reader_page.text, sizeof text);
     memcpy(page, reader_page.key, sizeof page);
     pthread_mutex_unlock(&avatar_mu);
     if (!wanted)
         return;
-    const int count = text_picture_wrap(text, app_asset("fonts"), lines, READER_LINES);
+    const int count = text_picture_wrap(text, &kTextBoxes[TEXT_READER], app_asset("fonts"), lines, READER_LINES, 0);
     int ok = count > 0, n = 0;
     for (int i = 0; ok && i < count && !feed_quitting; i++) {
         text_picture_key(lines[i], TEXT_READER, key);
         pthread_mutex_lock(&avatar_mu);
         const int there = picture_kept(key);
         pthread_mutex_unlock(&avatar_mu);
-        ok = there || make_picture(lines[i], TEXT_READER, key);
+        ok = there || make_picture(lines[i], &kTextBoxes[TEXT_READER], 0xffffff, 0, key, account);
         n += snprintf(all + n, sizeof all - (size_t)n, "%c%s", TEXT_PICTURE_MARK, key);
     }
     pthread_mutex_lock(&avatar_mu);
@@ -1212,6 +1266,7 @@ static void draw_texts(void)
         int style = 0;
         pthread_mutex_lock(&avatar_mu);
         const int left = text_count;
+        const unsigned account = text_account;
         if (left) {
             memcpy(text, texts[0].text, sizeof text);
             memcpy(key, texts[0].key, sizeof key);
@@ -1220,9 +1275,10 @@ static void draw_texts(void)
         pthread_mutex_unlock(&avatar_mu);
         if (!left || feed_quitting)
             break;
-        make_picture(text, style, key);
+        make_picture(text, &kTextBoxes[style], 0xffffff, 0, key, account);
         pthread_mutex_lock(&avatar_mu);
-        memmove(texts, texts + 1, (size_t)--text_count * sizeof *texts);
+        if (text_count > 0 && strcmp(texts[0].key, key) == 0) // else the account changed meanwhile
+            memmove(texts, texts + 1, (size_t)--text_count * sizeof *texts);
         pthread_mutex_unlock(&avatar_mu);
     }
     draw_reader();
@@ -1600,6 +1656,12 @@ void overlay_account_reset(void)
     pthread_mutex_lock(&avatar_mu);
     avatar_count = wanted_count = 0;
     extra_count = 0;
+    // The text pictures are parts of the old account's messages.
+    text_account++;
+    text_count = 0;
+    memset(&reader_page, 0, sizeof reader_page);
+    memset(kept, 0, sizeof kept);
+    clear_texts();
     pthread_mutex_unlock(&avatar_mu);
 #endif
 }
@@ -2938,6 +3000,20 @@ void overlay_account_reset(void)
 void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap)
 {
     snprintf(out, cap, "%s/%s_%s", kind, id, hash); // for the tests: what would be fetched
+}
+
+unsigned overlay_text_account(void) { return 0; }
+
+cJSON *overlay_text_pictures(unsigned account, const char *text, int size, int bold, int rgb, int width, int lines)
+{
+    (void)account;
+    cJSON *out = cJSON_CreateArray(), *one = cJSON_CreateObject(); // for the tests: what would be drawn
+    char look[96];
+    snprintf(look, sizeof look, "%s/%d/%d/%06x/%d", text, size, bold, rgb, lines);
+    cJSON_AddStringToObject(one, "file", look);
+    cJSON_AddNumberToObject(one, "width", width);
+    cJSON_AddItemToArray(out, one);
+    return out;
 }
 
 const char *overlay_state(void)

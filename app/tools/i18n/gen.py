@@ -124,6 +124,8 @@ def source_texts():
     for text, many in menu_texts().items():
         if ("overlay", text) not in found and found.get(("", text), "none") != many:
             found["menu", text] = many
+    for text in ("Mute", "Unmute", "Deafen", "Undeafen"): # its narrowest buttons
+        found["menu", text] = None
     for text in model_texts():
         found.setdefault(("overlay", text), None)
     core = " ".join(strip_comments(read(os.path.join("src", f))) for f in sorted(os.listdir(os.path.join(ROOT, "src")))
