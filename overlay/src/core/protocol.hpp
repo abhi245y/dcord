@@ -111,7 +111,7 @@ inline std::uint64_t now_ms(){timespec t{};if(clock_gettime(CLOCK_MONOTONIC,&t))
     return std::uint64_t(t.tv_sec)*1000+std::uint64_t(t.tv_nsec)/1000000;}
 inline bool address(std::uint64_t p){return p>=0x10000&&p<0x800000000000ULL;}
 inline bool valid_pool(std::uint64_t at,std::uint64_t size){
-    return (!at&&!size)||(address(at)&&!(at&63)&&size>=64&&size<=0x100000&&address(at+size-1));}
+    return (!at&&!size)||(address(at)&&!(at&127)&&size>=128&&size<=0x100000&&address(at+size-1));}
 inline bool valid(const Request& r,int pid,std::uint64_t build,std::uint64_t epoch,std::uint64_t now){
     if(r.signature!=magic||r.protocol!=version||r.size!=sizeof r||r.pid!=pid||r.build!=build||r.epoch!=epoch||!r.epoch||!r.token||
        !known(r.mode)||r.deadline_ms<=now||r.deadline_ms-now>(r.mode==Mode::AudioProbe?150000U:120000U))return false;

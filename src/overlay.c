@@ -36,6 +36,8 @@
 #include "png_circle.h"
 #include "voice.h"
 #include "voice_audio.h"
+#include "voice_people.h"
+#include "web.h"
 
 // The overlay engine's data folder (overlay/src/core/protocol.hpp parent_dir).
 #define OVERLAY_DIR "/data/dcord/overlay"
@@ -112,7 +114,7 @@ int overlay_line(char *line, int cap, char state, char me, int glance, const cha
     int at = snprintf(out, (size_t)cap, "3|%c|%c|%d|", state, me, glance ? 1 : 0);
     at = put(out, cap, at, live, 16);
     at += snprintf(out + at, (size_t)(cap - at), "|%d|", viewers);
-    at = put(out, cap, at, call, 40);
+    at = put(out, cap, at, call, 63);
     at = sep(out, cap, at, '|');
     at = put(out, cap, at, timer, 12);
     at = sep(out, cap, at, '|');
@@ -311,6 +313,45 @@ uint64_t overlay_read_command(const char *path, char *text, size_t cap)
     return c.seq;
 }
 
+// "join <guild or 0> <channel>" fits cmd.bin even with two 20-digit ids.
+int overlay_parse_join(const char *command, char guild[21], char channel[21])
+{
+    if (strncmp(command, "join ", 5)) return 0;
+    const char *g = command + 5;
+    size_t n = strspn(g, "0123456789");
+    if (!n || n > 20 || (n > 1 && *g == '0') || g[n] != ' ') return 0;
+    const char *c = g + n + 1;
+    size_t m = strspn(c, "0123456789");
+    if (!m || m > 20 || *c == '0' || c[m]) return 0;
+    memcpy(guild, g, n);
+    guild[*g == '0' ? 0 : n] = 0;
+    memcpy(channel, c, m + 1);
+    return 1;
+}
+
+// "person <id> 200 1" is at most 33 bytes of cmd.bin's 47. No signs, partial numbers or suffix.
+int overlay_parse_person(const char *command, const char *me, char id[21], int *volume, int *muted)
+{
+    if (!me || !*me || strncmp(command, "person ", 7))
+        return 0;
+    const char *p = command + 7;
+    const size_t n = strspn(p, "0123456789");
+    if (!n || n > 20 || p[n] != ' ' || p[0] == '0')
+        return 0;
+    memcpy(id, p, n);
+    id[n] = 0;
+    p += n + 1;
+    const size_t digits = strspn(p, "0123456789");
+    if (!strcmp(id, me) || !digits || digits > 3 || p[digits] != ' ')
+        return 0;
+    *volume = atoi(p);
+    p += digits + 1;
+    if (*volume > 200 || (*p != '0' && *p != '1') || p[1])
+        return 0;
+    *muted = *p - '0';
+    return 1;
+}
+
 // The typed message in the outbox file: its seq (0 when there is none, or it is not valid) and
 // the text, NUL-terminated, into text (cap at least OVERLAY_TEXT_MAX + 1), and the chat's channel id
 // into channel (digits; legacy empty targets are reported as send failures).
@@ -358,6 +399,15 @@ static int tab_put(char *out, int cap, int at, const char *src, int n)
     return put_text(out, cap, at, src, n);
 }
 
+// Feed thread, under chat_mu. Resetting the account drops the result, not its counter.
+void overlay_join_result(overlay_chat *c, const char *channel, const char *error)
+{
+    static uint64_t seq;
+    c->join_seq = ++seq;
+    snprintf(c->join_channel, sizeof c->join_channel, "%s", channel);
+    snprintf(c->room_error, sizeof c->room_error, "%s", error ? error : "");
+}
+
 // The feed with the messages from skip on and the first nmen mentions; -1 when it does not fit in cap.
 static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int nmen, time_t now, int with_reader)
 {
@@ -387,6 +437,46 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = snprintf(one, sizeof one, "A\t%d", c->account_epoch);
         APPEND_LINE();
     }
+    // The call is independent of the chat destination. Reserve it before any history.
+    if (c->call.channel[0]) {
+        const int count = c->call.count < OVERLAY_PEOPLE ? c->call.count : OVERLAY_PEOPLE;
+        n = snprintf(one, sizeof one, "C\t%d\t", count);
+        n = put_text(one, sizeof one, n, c->call.channel, 23);
+        n += snprintf(one + n, sizeof one - (size_t)n, "\t%llu", (unsigned long long)c->call.since_ms);
+        if (c->call.server[0] || c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.server, 63);
+        if (c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.name, 63);
+        APPEND_LINE();
+        for (int i = 0; i < count; i++) {
+            const overlay_member *m = c->call.people + i;
+            const overlay_person *p = &m->person;
+            n = snprintf(one, sizeof one, "U\t");
+            n = put_text(one, sizeof one, n, p->id, 23);
+            n = tab_put(one, sizeof one, n, p->avatar, 63);
+            n = tab_put(one, sizeof one, n, p->name, 63);
+            n += snprintf(one + n, sizeof one - (size_t)n, "\t%c\t%d\t%d\t%d",
+                          p->flag == 'm' || p->flag == 'd' ? p->flag : '-', m->volume, m->muted, m->self);
+            APPEND_LINE();
+        }
+    }
+    if (c->rooms_loaded) {
+        n = snprintf(one, sizeof one, "L\t%d\t%d\t%c\t%d\t%s", c->room_offset, c->room_total,
+                     c->call_state ? c->call_state : '-', c->room_live,
+                     c->room_focus[0] ? c->room_focus : "0");
+        APPEND_LINE();
+        for (int i = 0; i < c->nrooms && i < OVERLAY_ROOMS; i++) {
+            const chat_room *r = c->rooms + i;
+            n = snprintf(one, sizeof one, "R\t%s\t%s\t%d", r->guild, r->chan, r->count);
+            n = tab_put(one, sizeof one, n, r->server, 63);
+            n = tab_put(one, sizeof one, n, r->name, 63);
+            n = tab_put(one, sizeof one, n, r->names, 95);
+            APPEND_LINE();
+        }
+    }
+    if (c->join_seq) {
+        n = snprintf(one, sizeof one, "J\t%llu\t%s", (unsigned long long)c->join_seq, c->join_channel);
+        n = tab_put(one, sizeof one, n, c->room_error, 63);
+        APPEND_LINE();
+    }
     for (int i = skip; i < c->nmsg; i++) {
         const overlay_msg *m = c->msgs + i;
         n = snprintf(one, sizeof one, "M\t");
@@ -398,6 +488,9 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = put_text(one, sizeof one, n, m->text, 120);
         APPEND_LINE();
     }
+    // If the full reader overlaps a Rooms page, keep even the last mention
+    // addressable. Ten compact previews fit in 1860 bytes, without avatar keys.
+    const int compact = with_reader && c->rooms_loaded && c->reader_id[0] && skip == c->nmsg;
     for (int i = 0; i < nmen; i++) {
         const overlay_mention *m = c->men + i;
         char age[12];
@@ -405,11 +498,11 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = snprintf(one, sizeof one, "N\t");
         n = put_text(one, sizeof one, n, m->id, 23);
         n = tab_put(one, sizeof one, n, m->chan, 23);
-        n = tab_put(one, sizeof one, n, m->place, 76);
-        n = tab_put(one, sizeof one, n, m->avatar, 63);
+        n = tab_put(one, sizeof one, n, m->place, compact ? 36 : 76);
+        n = tab_put(one, sizeof one, n, m->avatar, compact ? 0 : 63);
         n = tab_put(one, sizeof one, n, m->name, 32);
         n = tab_put(one, sizeof one, n, age, 7);
-        n = tab_put(one, sizeof one, n, m->text, 120);
+        n = tab_put(one, sizeof one, n, m->text, compact ? 56 : 120);
         APPEND_LINE();
     }
     // R20-17: page metadata plus at most four complete destination records.
@@ -447,10 +540,11 @@ int overlay_chat_feed(char *out, int cap, const overlay_chat *c, time_t now)
         cap = OVERLAY_FEED_MAX;
     const int nmsg = c->nmsg < OVERLAY_MSGS ? c->nmsg : OVERLAY_MSGS;
     const int nmen = c->nmen < OVERLAY_MENTIONS ? c->nmen : OVERLAY_MENTIONS;
-    // Optional reader must never evict messages or mentions. Try it only with
-    // the full normal feed, then fall back to the same history without B.
+    // Normally the reader is optional. During a Rooms transition keep both
+    // snapshots intact, trimming whole history records first.
     int n = chat_build(out, cap, c, 0, nmen, now, 1);
-    if (n < 0) n = chat_build(out, cap, c, 0, nmen, now, 0);
+    if (n < 0 && c->rooms_loaded && c->reader_id[0])
+        n = chat_build(out, cap, c, nmsg, nmen, now, 1);
     for (int skip = 0; n < 0 && skip <= nmsg; skip++) // the oldest messages go first
         n = chat_build(out, cap, c, skip, nmen, now, 0);
     for (int m = nmen - 1; n < 0 && m >= 0; m--) // then the oldest mentions
@@ -856,7 +950,7 @@ static void fetch_avatars(const chat_person *people, int count)
 // The avatars the call shows, for avatar_thread: downloads stay off the feed's loop, which
 // writes the beat every second (a slow download made the overlay think the core was gone).
 static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
-static chat_person avatar_want[MAX_PEOPLE];
+static chat_person avatar_want[OVERLAY_PEOPLE];
 static int avatar_count;
 // The chat's and the mentions' authors, and a DM's person (chat_tick).
 #define EXTRA_PEOPLE (OVERLAY_MSGS + OVERLAY_MENTIONS + 2)
@@ -883,7 +977,7 @@ static int launch_assets_ready(void)
 static void *avatar_thread(void *arg)
 {
     (void)arg;
-    static chat_person people[MAX_PEOPLE], extra[EXTRA_PEOPLE];
+    static chat_person people[OVERLAY_PEOPLE], extra[EXTRA_PEOPLE];
     while (!feed_wait_ms(0)) {
         sync_runtime_assets();
         pthread_mutex_lock(&avatar_mu);
@@ -900,7 +994,13 @@ static void *avatar_thread(void *arg)
     return NULL;
 }
 
-static char cur_call[24]; // the call's channel while in one (the feed thread's)
+static overlay_roster cur_call; // compose to chat_tick, both on the feed thread
+
+static int by_person_id(const void *a, const void *b)
+{
+    const overlay_member *left = a, *right = b;
+    return strcmp(left->person.id, right->person.id);
+}
 
 static int outdated(void);
 
@@ -917,13 +1017,21 @@ static void compose(char *line, int cap, time_t *live_since)
                     : (cJSON_IsTrue(cJSON_GetObjectItem(v, "mute")) ||
                        cJSON_IsTrue(cJSON_GetObjectItem(v, "system_mute"))) ? 'm' : 'o';
     const double since = cJSON_GetNumberValue(cJSON_GetObjectItem(v, "since_ms"));
-    chat_person people[MAX_PEOPLE];
+    chat_person people[OVERLAY_PEOPLE] = {0};
     overlay_person shown[MAX_PEOPLE];
     char call[64] = "";
-    int count = state != '-' && channel ? chat_call_people(channel, call, sizeof call, people, MAX_PEOPLE) : 0;
-    int talking = 0;
-    for (int i = 0; i < count; i++) {
-        overlay_person *p = shown + i;
+    snprintf(cur_call.channel, sizeof cur_call.channel, "%s",
+             state != '-' && channel && strlen(channel) < sizeof cur_call.channel ? channel : "");
+    cur_call.since_ms = since > 0 ? (uint64_t)since : 0;
+    const int others = state != '-' && channel ?
+        chat_call_people(channel, call, sizeof call, cur_call.server, people + 1, OVERLAY_PEOPLE - 1, people) : 0;
+    snprintf(cur_call.name, sizeof cur_call.name, "%s", call);
+    const int first = people[0].id[0] ? 0 : 1;
+    cur_call.count = others + 1 - first;
+    int talking = 0, count = 0;
+    for (int i = first; i <= others; i++) {
+        overlay_member *m = cur_call.people + i - first;
+        overlay_person *p = &m->person;
         snprintf(p->id, sizeof p->id, "%s", people[i].id);
         snprintf(p->name, sizeof p->name, "%s", people[i].name);
         char key[64], path[160];
@@ -931,15 +1039,27 @@ static void compose(char *line, int cap, time_t *live_since)
         snprintf(path, sizeof path, OVERLAY_DIR "/av/%s.png", key);
         struct stat sb;
         snprintf(p->avatar, sizeof p->avatar, "%s", stat(path, &sb) == 0 ? key : "");
-        p->flag = speaking(cJSON_GetObjectItem(v, "speaking"), people[i].id) ? 't'
-                  : people[i].deaf ? 'd' : people[i].muted ? 'm' : '-';
-        talking |= p->flag == 't';
+        m->self = i == 0;
+        p->flag = m->self ? (me == 'o' ? '-' : me) : people[i].deaf ? 'd' : people[i].muted ? 'm' : '-';
+        const voice_person saved = voice_people_get(p->id);
+        m->volume = saved.volume;
+        m->muted = saved.muted;
+        // text.bin still uses only the first eight others in voice-state order.
+        if (!m->self && count < MAX_PEOPLE) {
+            shown[count] = *p;
+            if (speaking(cJSON_GetObjectItem(v, "speaking"), p->id)) {
+                shown[count].flag = 't';
+                talking = 1;
+            }
+            count++;
+        }
     }
-    snprintf(cur_call, sizeof cur_call, "%s", state != '-' && channel && strlen(channel) < sizeof cur_call ? channel : "");
+    // set_voice re-appends even a mic update. Keep self first and sort the rest only in chat.bin.
+    qsort(cur_call.people + (1 - first), (size_t)others, sizeof cur_call.people[0], by_person_id);
     cJSON_Delete(v);
     pthread_mutex_lock(&avatar_mu);
-    memcpy(avatar_want, people, sizeof(chat_person) * (size_t)count);
-    avatar_count = count;
+    memcpy(avatar_want, people + first, sizeof(chat_person) * (size_t)cur_call.count);
+    avatar_count = cur_call.count;
     pthread_mutex_unlock(&avatar_mu);
 
     char timer[16] = "";
@@ -1024,6 +1144,7 @@ static int write_line(const char *line)
 // app showed last. Its latest messages are fetched on a thread when it changes, live ones come from the
 // gateway (on_message); the mentions come from Discord's inbox once per account, then live. chat.bin has both.
 static pthread_mutex_t chat_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t rooms_until; // renew only while Rooms is visible; a lost close cannot leave it running
 static overlay_chat chat_state;              // chat_mu: msgs of chat_chan, and the mentions
 static char chat_chan[24], loaded_focus[24]; // the channel the messages are of, the message they were fetched around
 static char app_chan[24];                    // the channel the app showed last
@@ -1134,6 +1255,7 @@ void overlay_account_reset(void)
     const uint64_t next_gen = ++account_gen;
     const int target_revision = chat_state.target_rev == 2147483647 ? 1 : chat_state.target_rev + 1;
     memset(&chat_state, 0, sizeof chat_state);
+    rooms_until = 0;
     chat_state.target_rev = target_revision;
     chat_state.account_epoch = (int)(next_gen % 2147483646) + 1;
     chat_chan[0] = loaded_focus[0] = 0;
@@ -1439,7 +1561,7 @@ static void read_mention(const char *id)
     if (!len || len >= sizeof chat_state.reader_id || strspn(id, "0123456789") != len) return;
     pthread_mutex_lock(&chat_mu);
     snprintf(chat_state.reader_id, sizeof chat_state.reader_id, "%s", strcmp(id, "0") ? id : "");
-    if (strcmp(id, "0")) chat_state.unseen = 0;
+    if (strcmp(id, "0")) { chat_state.unseen = 0; rooms_until = 0; }
     pthread_mutex_unlock(&chat_mu);
 }
 
@@ -1931,9 +2053,9 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
 #endif
 
 #ifdef __PROSPERO__
-// One pass of the Chat and Mentions feed (the feed thread): picks the chat, starts a fetch when it changed,
-// and writes chat.bin when it did.
-static void chat_tick(void)
+// Feed thread: follow the chat, roster and mentions, and refresh Rooms while
+// requested. Write chat.bin only when its contents change.
+static void chat_tick(char call_state)
 {
     static overlay_chat snap; // bounded full-mention cache stays off the stack
     static char feed[OVERLAY_FEED_MAX], last[OVERLAY_FEED_MAX];
@@ -1941,7 +2063,7 @@ static void chat_tick(void)
     const time_t now = time(NULL);
     fetch_job *job = NULL;
     pthread_mutex_lock(&chat_mu);
-    chat_call_channel_locked(cur_call);
+    chat_call_channel_locked(cur_call.channel);
     const char *target = "", *around = "";
     current_chat_target_locked(&target, &around);
     if (!target[0]) {
@@ -1960,6 +2082,9 @@ static void chat_tick(void)
         fetch_busy = 1;
     }
     memcpy(&snap, &chat_state, sizeof snap);
+    snap.call = cur_call;
+    snap.call_state = call_state;
+    const int want_rooms = mono_ms() < rooms_until;
     const int focused = open_chan[0] && strcmp(open_chan, chat_chan) == 0;
     snprintf(snap.chan, sizeof snap.chan, "%s", chat_chan);
     snprintf(snap.focus, sizeof snap.focus, "%s", focused ? loaded_focus : "");
@@ -2032,6 +2157,11 @@ static void chat_tick(void)
     memcpy(extra_want, extra, sizeof(chat_person) * (size_t)more);
     extra_count = more;
     pthread_mutex_unlock(&avatar_mu);
+    if (want_rooms) {
+        snap.nrooms = chat_room_page(snap.call.channel, snap.room_focus, &snap.room_offset,
+                                     snap.rooms, OVERLAY_ROOMS, &snap.room_total, &snap.room_live);
+        snap.rooms_loaded = snap.nrooms >= 0;
+    }
     overlay_chat_feed(feed, sizeof feed, &snap, now);
     pthread_mutex_lock(&feed_write_mu);
     const int wrote = !feed_quitting && strcmp(feed, last) != 0 && overlay_write_file(OVERLAY_DIR "/chat.bin", feed) == 0;
@@ -2054,10 +2184,30 @@ static void run_command(const char *what)
     free(text);
     const int mute = cJSON_IsTrue(cJSON_GetObjectItem(v, "mute")), deaf = cJSON_IsTrue(cJSON_GetObjectItem(v, "deaf"));
     const int system_mute = cJSON_IsTrue(cJSON_GetObjectItem(v, "system_mute"));
+    char guild[21], channel[21];
+    if (overlay_parse_join(what, guild, channel)) {
+        const char *current = cJSON_GetStringValue(cJSON_GetObjectItem(v, "channel"));
+        const char *state = cJSON_GetStringValue(cJSON_GetObjectItem(v, "state"));
+        const int here = state && strcmp(state, "idle") && strcmp(state, "error") &&
+                         current && !strcmp(current, channel);
+        const char *error = here ? NULL : web_join_room(guild, channel, 0);
+        pthread_mutex_lock(&chat_mu);
+        overlay_join_result(&chat_state, channel, error);
+        snprintf(chat_state.room_focus, sizeof chat_state.room_focus, "%s", channel);
+        rooms_until = mono_ms() + 25000;
+        pthread_mutex_unlock(&chat_mu);
+        cJSON_Delete(v);
+        return;
+    }
     cJSON_Delete(v);
     const char *why = "";
     int r = 0;
-    if (strcmp(what, "mute") == 0)
+    if (strncmp(what, "person ", 7) == 0) {
+        char me[24], id[21];
+        int volume, muted;
+        r = chat_me_id(me, sizeof me) && overlay_parse_person(what, me, id, &volume, &muted)
+                ? voice_people_set(id, volume, muted, NULL) : -1;
+    } else if (strcmp(what, "mute") == 0)
         r = deaf ? voice_set_flags(0, 0) : voice_set_flags(!(mute || system_mute), -1); // unmuting also undeafens
     else if (strcmp(what, "deafen") == 0)
         r = voice_set_flags(-1, !deaf);
@@ -2069,6 +2219,23 @@ static void run_command(const char *what)
     }
     else if (strcmp(what, "seen") == 0)
         mentions_seen(); // the Mentions tab was opened
+    else if (strncmp(what, "rooms ", 6) == 0) {
+        const char *number = what + 6;
+        const size_t digits = strspn(number, "0123456789");
+        const char *focus = number + digits;
+        if (*focus) {
+            if (*focus++ != ' ' || !*focus || *focus == '0' || strlen(focus) > 20 ||
+                strspn(focus, "0123456789") != strlen(focus)) return;
+        }
+        if (digits && digits <= 6) {
+            pthread_mutex_lock(&chat_mu);
+            snprintf(chat_state.room_focus, sizeof chat_state.room_focus, "%s", focus);
+            chat_state.room_offset = atoi(number);
+            chat_state.reader_id[0] = 0;
+            rooms_until = mono_ms() + 10000;
+            pthread_mutex_unlock(&chat_mu);
+        }
+    }
     else if (strncmp(what, "targets ", 8) == 0) { // R20-17
         const char *number = what + 8;
         if (*number && strlen(number) <= 6 && strspn(number, "0123456789") == strlen(number))
@@ -2258,6 +2425,14 @@ static void *feed(void *arg)
         pthread_mutex_unlock(&chat_mu);
         overlay_lifecycle_step(&lc, mono_ms(), gen, prefs_get("overlay") == 1,
                                prefs_get("overlay_load_on_start") == 1, running(), launch_state(NULL), &ops);
+        // Apply edits before taking this tick's snapshot, including when the call has no chat.
+        // Any other seq is a new command: the overlay's come from the console's uptime clock,
+        // which starts over at a reboot (newer ones were smaller and were all ignored).
+        const uint64_t seq = read_command(&c);
+        if (seq && seq != seen) {
+            seen = seq;
+            run_command(c.text);
+        }
         compose(line, sizeof line, &live_since);
         {
             static char state_was;
@@ -2266,16 +2441,9 @@ static void *feed(void *arg)
                 LOG("overlay: call state %c (line %.40s)", line[2], line);
             }
         }
-        chat_tick();
+        chat_tick(line[2]);
         if (strcmp(line, last) != 0 && write_line(line) == 0)
             snprintf(last, sizeof last, "%s", line);
-        // Any other seq is a new command: the overlay's come from the console's uptime clock,
-        // which starts over at a reboot (newer ones were smaller and were all ignored).
-        const uint64_t seq = read_command(&c);
-        if (seq && seq != seen) {
-            seen = seq;
-            run_command(c.text);
-        }
         const uint64_t typed_seq =
             overlay_read_outbox(OVERLAY_DIR "/send.bin", typed, sizeof typed, typed_channel, sizeof typed_channel);
         if (typed_seq && typed_seq != seen_typed) {

@@ -23,6 +23,8 @@
 
 void voice_mute_test_drain(void);
 static int pump_mute = 1;
+static int call_over(const char *id) { (void)id; return 0; }
+static int call_on(const char *id) { return !strcmp(id, "umm-test"); }
 static void test_voice_join(const char *guild, const char *channel)
 {
     voice_join(guild, channel);
@@ -1805,8 +1807,36 @@ static void universal_mute(void)
     input_owner = output_owner = ROUTE_APP;
     input_fd = output_fd = relay_client.fd;
     attached = 1;
-    voice_join(NULL, "umm-test");
     voice_op4 request;
+    // A Rooms join of a DM call that is over by the time it is sent is never sent; any other join is.
+    voice_join_live(NULL, "umm-test");
+    assert(voice_set_flags(0, 0) == 0); // still the same waiting join
+    voice_check_live_join(call_over);
+    assert(voice_take_request(&request) && !request.channel[0] && !voice_wanted());
+    voice_join_live(NULL, "umm-test");
+    cJSON *fresh = cJSON_Parse("{\"session_id\":\"fresh\"}");
+    voice_on_ready(fresh); // a new session queues it again, and it is still checked
+    cJSON_Delete(fresh);
+    voice_check_live_join(call_over);
+    assert(voice_take_request(&request) && !request.channel[0] && !voice_wanted());
+    cJSON *none = cJSON_Parse("{}");
+    voice_on_ready(none); // forget the session: later tests' voice states carry others
+    cJSON_Delete(none);
+    voice_join_live(NULL, "umm-test");
+    voice_check_live_join(call_on);
+    assert(voice_take_request(&request) && !strcmp(request.channel, "umm-test"));
+    voice_check_live_join(call_over); // sent already: Discord answers
+    assert(!voice_take_request(&request) && voice_wanted());
+    voice_leave();
+    voice_take_request(&request);
+    voice_join_live("7", "umm-test"); // a server room needs no call
+    voice_check_live_join(call_over);
+    assert(voice_take_request(&request) && !strcmp(request.channel, "umm-test"));
+    voice_leave();
+    voice_take_request(&request);
+    voice_join(NULL, "umm-test"); // starting a call is allowed
+    voice_check_live_join(call_over);
+    assert(voice_wanted());
     assert(voice_set_flags(0, 0) == 0);
     assert(voice_take_request(&request) && !request.mute && !request.system_mute);
     assert(mic_wanted);

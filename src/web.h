@@ -7,10 +7,19 @@
 //             POST /api/prefs {"key": value, ...} (prefs.h), POST /api/signout, POST /api/reconnect,
 //             GET /api/sticker-packs; /api/send also takes {"sticker": id}
 #pragma once
+#include <pthread.h>
 
 // Serves until the listening socket stops working (the console aborts a process's
 // sockets when the network goes down), then returns for the caller to listen again.
 void web_serve(int listen_fd);
+// Join an existing room only (empty guild for groups). NULL on success, else a refusal.
+const char *web_join_room(const char *guild, const char *channel, int wait);
+// HTTP can wait for Remote Play setup. The overlay must keep polling commands.
+static inline const char *web_room_lock(pthread_mutex_t *lock, int wait)
+{
+    int busy = wait ? pthread_mutex_lock(lock) : pthread_mutex_trylock(lock);
+    return busy ? "Setup is running" : NULL;
+}
 int web_app_on_screen(void); // the app asked something in the last few seconds
 void web_app_close_tick(void); // user watcher: one reminder after the app's heartbeat stops
 int core_sign_out(void);         // main.c: ends the session with Discord; 0 when it did

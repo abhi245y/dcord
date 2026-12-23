@@ -21,6 +21,8 @@ void voice_set_session_dir(const char *data_dir); // sets voice_session path wit
 void voice_on_ready(cJSON *ready);      // READY: rejoin the wanted call or leave our own ghost
 void voice_on_call(cJSON *d);           // CALL_CREATE: leave a ghost DM call from our previous run
 void voice_join(const char *guild_id, const char *channel_id); // guild_id NULL for DM calls
+void voice_join_live(const char *guild_id, const char *channel_id); // never starts a call: see voice_check_live_join
+void voice_check_live_join(int (*live)(const char *channel_id)); // before voice_take_request: drops a waiting voice_join_live whose DM call is over
 void voice_leave(void);
 // End the call now; the controller worker retains and releases console mute ownership.
 // No console IPC or transaction-lock wait: safe before capture/controller teardown.

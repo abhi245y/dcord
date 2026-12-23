@@ -7,6 +7,7 @@
 #include <math.h>
 #include <time.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <zlib.h>
 
 #include <stdlib.h>
@@ -25,6 +26,7 @@
 #include "../src/voice.h"
 #include "../src/voice_audio.h"
 #include "../src/voice_proto.h"
+#include "../src/web.h"
 #include "../src/ws.h"
 #include "../src/zstream.h"
 
@@ -645,6 +647,9 @@ static void test_bin_frame(void)
 // The voice state machine without a socket: a join, the server's confirmation (no server
 // details yet, so no thread starts), a leave. Runs before any thread exists.
 void voice_test_join_timeout(void);
+static int no_call(const char *id) { (void)id; return 0; }
+static int in_call(const char *id) { (void)id; return 1; }
+
 static void test_voice_state(void)
 {
     voice_op4 op;
@@ -744,6 +749,49 @@ static void test_voice_state(void)
     assert(strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "joining") == 0);
     cJSON_Delete(j);
     voice_leave();
+    voice_take_request(&op);
+
+    // A Rooms join was sent, a mute change queued it again, and the call ended before the answer.
+    voice_join_live(NULL, "71");
+    voice_check_live_join(in_call);
+    assert(voice_take_request(&op) && !strcmp(op.channel, "71") && voice_set_flags(1, 0) == 0);
+    assert(!voice_take_request(&op) && voice_request_pending()); // queued after the check: not sent unchecked
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !op.channel[0]);
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "error"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "error")), "The call has ended."));
+    cJSON_Delete(j);
+    // The same for a switch: we stay in the old call, which was still connecting.
+    cJSON *in = cJSON_Parse("{\"user_id\":\"1\",\"session_id\":\"D\",\"channel_id\":\"70\"}");
+    cJSON *server = cJSON_Parse("{\"channel_id\":\"70\",\"token\":\"t\",\"endpoint\":\"127.0.0.1:9\"}");
+    voice_join(NULL, "70");
+    voice_take_request(&op);
+    voice_on_state(in);
+    voice_join_live(NULL, "71"); // in the old call, its server not known yet
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "joining"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "channel")), "70"));
+    cJSON_Delete(j);
+    voice_on_server(server);
+    voice_join_live(NULL, "71");
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "connecting"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "channel")), "70"));
+    cJSON_Delete(j);
+    // Discord repeats the old channel while the switch waits: the switch is still dropped.
+    voice_join_live(NULL, "71");
+    voice_on_state(in);
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
+    cJSON_Delete(in);
+    cJSON_Delete(server);
+    voice_leave();
+    assert(voice_wait_stopped(10000) == 0);
     voice_take_request(&op);
 }
 
@@ -1145,6 +1193,10 @@ static void test_overlay_line(void)
     assert(strcmp(line, "3|c|o|1||0|Raid Night|42:10|720p|0.5.5|1~68:A5:93:5E:57:B2~68:A5:93:5E:57:B2^Air Pods ;"
                         "00:1B:66:00:00:02^Buds|3~3_cd~Mira~t,1~1_ab~Ana~m,2~~Ki m o ~-") == 0);
     overlay_headset none = {0};
+    char room[64] = {0};
+    memset(room, 'w', 63);
+    overlay_line(line, sizeof line, 'c', 'o', 1, "", 0, room, "", "", "", &none, p, 0, "");
+    assert(strstr(line, room));
     const char *settings = "3.10.10.2.5.12.1.2.1.4.1.3.3.10.1.1048575.2.4";
     overlay_line(line, sizeof line, 'c', 'o', 1, "", 0, "Raid", "", "", settings, &none, p, 0, "");
     assert(strstr(line, "|3.10.10.2.5.12.1.2.1.4.1.3.3.10.1.1048575.2.4|0~~|"));
@@ -1447,8 +1499,205 @@ static int lines_of(const char *feed, char kind)
     return n;
 }
 
+static int room_joins;
+// CALL_DELETE from the gateway thread while a join runs: it must wait for the join.
+static atomic_int room_ending, room_ended;
+static void *end_room(void *arg)
+{
+    cJSON *d = cJSON_Parse("{\"channel_id\":\"21\"}");
+    atomic_store(&room_ending, 1);
+    chat_dispatch("CALL_DELETE", d);
+    cJSON_Delete(d);
+    atomic_store(&room_ended, 1);
+    return arg;
+}
+static pthread_t room_ender;
+static void join_while_ending(const char *guild, const char *channel)
+{
+    assert(!guild && !strcmp(channel, "21"));
+    assert(!pthread_create(&room_ender, NULL, end_room, NULL));
+    while (!atomic_load(&room_ending)) usleep(1000);
+    usleep(50000);
+    assert(!atomic_load(&room_ended));
+}
+
+static void joined_room(const char *guild, const char *channel)
+{
+    if (guild) {
+        assert(!strcmp(guild, "10"));
+        assert(!strcmp(channel, "31") || !strcmp(channel, "35") || !strcmp(channel, "38"));
+    } else assert(!strcmp(channel, "21"));
+    room_joins++;
+}
+
+static void test_rooms(void)
+{
+    pthread_mutex_t setup = PTHREAD_MUTEX_INITIALIZER;
+    assert(!web_room_lock(&setup, 1)); // HTTP
+    const char *busy = web_room_lock(&setup, 0); // overlay during setup
+    assert(busy && !strcmp(busy, "Setup is running"));
+    pthread_mutex_unlock(&setup);
+    assert(!web_room_lock(&setup, 0));
+    pthread_mutex_unlock(&setup);
+    pthread_mutex_destroy(&setup);
+
+    // Identical refusals change chat.bin even without a Rooms page.
+    static overlay_chat result;
+    char first[256], again[256];
+    overlay_join_result(&result, "21", busy);
+    uint64_t seq = result.join_seq;
+    assert(seq && overlay_chat_feed(first, sizeof first, &result, 0));
+    overlay_join_result(&result, "21", busy);
+    assert(result.join_seq > seq && overlay_chat_feed(again, sizeof again, &result, 0));
+    assert(strcmp(first, again) && strstr(again, "\t21\tSetup is running\n"));
+    seq = result.join_seq;
+    memset(&result, 0, sizeof result); // account reset
+    overlay_join_result(&result, "21", NULL);
+    assert(result.join_seq > seq && overlay_chat_feed(again, sizeof again, &result, 0));
+    assert(lines_of(again, 'J') == 1 && strstr(again, "\t21\t\n"));
+
+    char guild[21], channel[21];
+    assert(overlay_parse_join("join 0 21", guild, channel) && !*guild && !strcmp(channel, "21"));
+    assert(overlay_parse_join("join 12345678901234567890 12345678901234567890", guild, channel));
+    assert(!strcmp(guild, "12345678901234567890") && !strcmp(channel, guild));
+    const char *bad[] = {"join", "join 0", "join  21", "join 0  21", "join 1 21 ", "join -1 21",
+                         "join 1 +21", "join 0 0", "join 00 21", "join 0 021", "join 0 21x", "join 1x 21",
+                         "join 123456789012345678901 2", "join 1 123456789012345678901", "join 0\t21"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        assert(!overlay_parse_join(bad[i], guild, channel));
+
+    chat_room page[OVERLAY_ROOMS];
+    int total, live, offset = 0;
+    chat_reset();
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) < 0);
+    cJSON *d = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"users\":[{\"id\":\"2\",\"username\":\"Bob\"}],"
+        "\"private_channels\":[{\"id\":\"20\",\"type\":1},{\"id\":\"21\",\"type\":3,\"name\":\"Crew\"},"
+        "{\"id\":\"22\",\"type\":3,\"recipient_ids\":[\"2\"]}],"
+        "\"guilds\":[{\"id\":\"10\",\"name\":\"Night Shift\",\"owner_id\":\"1\",\"channels\":[]}]}");
+    chat_dispatch("READY", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 0 && !total && !live);
+    assert(!chat_join_room("", "21", joined_room));
+    for (int i = 20; i <= 22; i++) {
+        char call[160];
+        snprintf(call, sizeof call, "{\"channel_id\":\"%d\",\"message_id\":\"%d\"}", i, i);
+        d = cJSON_Parse(call);chat_dispatch("CALL_CREATE", d);cJSON_Delete(d);
+        assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == i-20);
+    }
+    assert(!strcmp(page[0].name, "Bob") && !strcmp(page[1].name, "Crew"));
+    assert(!page[1].guild[0] && !strcmp(page[1].server, "Group call") && live == 2);
+    assert(page[0].count == 1 && page[1].count == 1 && !page[1].names[0]);
+    assert(!chat_join_room("", "20", joined_room) && chat_join_room("", "21", joined_room));
+    for (int i = 30; i <= 38; i++) {
+        char json[160];
+        snprintf(json, sizeof json, "{\"guild_id\":\"10\",\"id\":\"%d\",\"type\":2,\"name\":\"Raid %d\"}", i, i);
+        d = cJSON_Parse(json);chat_dispatch("CHANNEL_CREATE", d);cJSON_Delete(d);
+        if (i == 38) continue; // visible but empty
+        for (int j = 0; j < (i == 31 ? 4 : 1); j++) {
+            snprintf(json, sizeof json, "{\"guild_id\":\"10\",\"channel_id\":\"%d\",\"user_id\":\"%d\"}", i, i*10+j);
+            d = cJSON_Parse(json);chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+        }
+        if (i == 31) assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 4);
+    }
+    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS && total == 11 && live == 10);
+    assert(page[0].ours && !page[1].ours && !page[3].ours);
+    assert(!strcmp(page[0].chan, "30") && !strcmp(page[1].chan, "22") && !strcmp(page[2].chan, "21"));
+    assert(!strcmp(page[3].chan, "31") && !strcmp(page[3].server, "Night Shift") && page[3].count == 4);
+    assert(!strcmp(page[3].names, "Someone, Someone, Someone"));
+    offset = 5;
+    assert(chat_room_page("30", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 6 && !strcmp(page[4].chan, "37"));
+    assert(!strcmp(page[5].chan, "38") && !page[5].count && !page[5].names[0] && live == 10);
+    assert(chat_room_page("37", "37", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && !offset && !strcmp(page[0].chan, "37"));
+    assert(chat_join_room("10", "31", joined_room) && !chat_join_room("11", "31", joined_room));
+    assert(chat_join_room("10", "38", joined_room) && !chat_join_room("", "31", joined_room));
+    d = cJSON_Parse("{\"channel_id\":\"21\",\"user_id\":\"2\"}");chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS);
+    assert(!strcmp(page[1].chan, "21") && page[1].count == 1 && !strcmp(page[1].names, "Bob"));
+    assert(chat_join_room("", "21", join_while_ending) && !pthread_join(room_ender, NULL) && room_ended);
+    // Stale voice seats must never turn a join-only request into a new call or a ring.
+    assert(!chat_call_active("21") && !chat_join_room("", "21", joined_room) && room_joins == 3);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS && total == 10 && live == 9);
+    assert(!strcmp(page[0].chan, "22") && !strcmp(page[1].chan, "31"));
+
+    // Empty stages disappear. Hidden channels and missing CONNECT stay out of both sections.
+    chat_reset();
+    d = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"guilds\":["
+        "{\"id\":\"12\",\"name\":\"beta\",\"owner_id\":\"1\",\"channels\":[{\"id\":\"32\",\"type\":2,\"name\":\"B\"}]},"
+        "{\"id\":\"11\",\"name\":\"Alpha\",\"owner_id\":\"1\",\"channels\":[{\"id\":\"33\",\"type\":2,\"name\":\"A\"}]},"
+        "{\"id\":\"10\",\"name\":\"alpha\",\"roles\":[{\"id\":\"10\",\"permissions\":\"1049600\"}],\"channels\":["
+        "{\"id\":\"38\",\"type\":2,\"name\":\"Zoo\"},{\"id\":\"37\",\"type\":2,\"name\":\"Bar\"},"
+        "{\"id\":\"36\",\"type\":2,\"name\":\"bar\"},{\"id\":\"35\",\"type\":13},"
+        "{\"id\":\"34\",\"type\":2,\"permission_overwrites\":[{\"id\":\"10\",\"deny\":\"1048576\"}]},"
+        "{\"id\":\"39\",\"type\":2,\"permission_overwrites\":[{\"id\":\"10\",\"deny\":\"1024\"}]}],"
+        "\"voice_states\":[{\"user_id\":\"2\",\"channel_id\":\"34\"}]}]}");
+    assert(d);chat_dispatch("READY", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 5 && total == 5 && !live);
+    const char *sorted[] = {"36", "37", "38", "33", "32"};
+    for (int i = 0; i < 5; i++) assert(!strcmp(page[i].chan, sorted[i]) && !page[i].count);
+    assert(!chat_join_room("10", "35", joined_room) && !chat_join_room("10", "34", joined_room));
+    assert(!chat_join_room("10", "39", joined_room));
+    d = cJSON_Parse("{\"user_id\":\"3\",\"channel_id\":\"35\"}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 6 && live == 1);
+    assert(!strcmp(page[0].chan, "35") && chat_join_room("10", "35", joined_room));
+    d = cJSON_Parse("{\"user_id\":\"3\",\"channel_id\":null}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(!chat_join_room("10", "35", joined_room));
+    d = cJSON_Parse("{\"guild_id\":\"10\",\"id\":\"38\",\"type\":2,"
+                    "\"permission_overwrites\":[{\"id\":\"10\",\"deny\":\"1048576\"}]}");
+    chat_dispatch("CHANNEL_UPDATE", d);cJSON_Delete(d);
+    assert(!chat_join_room("10", "38", joined_room));
+    assert(chat_room_page("", "38", &offset, page, OVERLAY_ROOMS, &total, &live) == 4 && !live);
+
+    // Two thousand channels, half occupied. Exercise both directions of an off-page
+    // move and the allocation cleanup paths under the host leak checker.
+    chat_reset();
+    d = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"guilds\":[{\"id\":\"10\",\"name\":\"Large\",\"owner_id\":\"1\"}]}");
+    cJSON *g = cJSON_GetArrayItem(cJSON_GetObjectItem(d, "guilds"), 0);
+    cJSON *channels = cJSON_AddArrayToObject(g, "channels"), *states = cJSON_AddArrayToObject(g, "voice_states");
+    for (int i = 2047; i >= 0; i--) {
+        char id[16];
+        snprintf(id, sizeof id, "%d", 10000+i);
+        cJSON *c = cJSON_CreateObject();
+        cJSON_AddStringToObject(c, "id", id);cJSON_AddStringToObject(c, "name", id);
+        cJSON_AddNumberToObject(c, "type", 2);cJSON_AddItemToArray(channels, c);
+        if (i >= 1024) continue;
+        cJSON *v = cJSON_CreateObject();
+        cJSON_AddStringToObject(v, "user_id", id);cJSON_AddStringToObject(v, "channel_id", id);
+        cJSON_AddItemToArray(states, v);
+    }
+    chat_dispatch("READY", d);cJSON_Delete(d);
+    offset = -1;
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) < 0 && !total && !live);
+    offset = 1020;
+    assert(chat_room_page("", "", &offset, page, 0, &total, &live) < 0);
+    assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && total == 2048 && live == 1024);
+    assert(page[3].count == 1 && !page[4].count && !strcmp(page[4].chan, "11024"));
+    assert(chat_room_page("", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && offset == 2040);
+    assert(!strcmp(page[7].chan, "12047") && !page[7].count);
+    d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":\"12047\"}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("12047", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && !offset);
+    assert(live == 1025 && page[0].ours && !strcmp(page[0].names, "You"));
+    d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":null}");
+    chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
+    assert(chat_room_page("", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && offset == 2040);
+    assert(live == 1024 && !strcmp(page[7].chan, "12047") && !page[7].count);
+    chat_reset();
+}
+
 static void test_overlay_feed(void)
 {
+    char id[21];
+    int volume, muted;
+    assert(overlay_parse_person("person 12345678901234567890 200 1", "1", id, &volume, &muted));
+    assert(!strcmp(id, "12345678901234567890") && volume == 200 && muted == 1);
+    assert(overlay_parse_person("person 42 0 0", "1", id, &volume, &muted) && !volume && !muted);
+    const char *bad[] = {"person 1 100 1", "person  100 0", "person 2a 100 0", "person 123456789012345678901 100 1",
+                         "person 2 -1 0", "person 2 201 0", "person 2 +1 0", "person 2 100", "person 2 100 2",
+                         "person 2 100 00", "person 2 100 1x", "person 2 100 1 ", "person 2 100 1\n"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        assert(!overlay_parse_person(bad[i], "1", id, &volume, &muted));
+
     char age[12];
     overlay_age(age, sizeof age, 0);
     assert(strcmp(age, "now") == 0);
@@ -1677,6 +1926,101 @@ static void test_overlay_feed(void)
     c.account_epoch = 7;snprintf(c.target, sizeof c.target, "700");
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
     assert(strstr(feed, "\nA\t7\n") && strstr(feed, "\t\t700\n"));
+    // The full roster fits before history, even with every list and a requested reader.
+    snprintf(c.call.channel, sizeof c.call.channel, "12");
+    c.call.since_ms = 1234567890123ULL;
+    c.call.count = OVERLAY_PEOPLE;
+    for (int i = 0; i < OVERLAY_PEOPLE; i++) {
+        overlay_member *member = c.call.people + i;
+        snprintf(member->person.id, sizeof member->person.id, "%023d", i + 1);
+        memset(member->person.avatar, 'a', 63);
+        memset(member->person.name, 'n', 63);
+        member->person.flag = i ? 'm' : '-';
+        member->volume = 200;
+        member->muted = i != 0;
+        member->self = i == 0;
+    }
+    c.targets_loaded = 1;
+    c.ntargets = c.target_total = OVERLAY_TARGETS;
+    for (int i = 0; i < OVERLAY_TARGETS; i++) {
+        memset(c.targets[i].chan, '1', 23);
+        memset(c.targets[i].title, 't', 71);
+        memset(c.targets[i].sub, 's', 71);
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n > 0 && n < OVERLAY_FEED_MAX && feed[n - 1] == '\n' && lines_of(feed, 'U') == OVERLAY_PEOPLE);
+    assert(lines_of(feed, 'M') == OVERLAY_MSGS && lines_of(feed, 'N') == OVERLAY_MENTIONS && !lines_of(feed, 'B'));
+    assert(!lines_of(feed, 'L'));
+    c.rooms_loaded = 1;
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n && strstr(feed, "\nL\t0\t0\t-\t0\t0\n") && !lines_of(feed, 'R'));
+    strcpy(c.room_focus, "7"); // Same page, other focus: chat_tick must see different bytes.
+    assert(overlay_chat_feed(feed, sizeof feed, &c, 1000) == n && strstr(feed, "\nL\t0\t0\t-\t0\t7\n"));
+    c.nrooms = OVERLAY_ROOMS;c.room_total = 10;c.room_live = 8;
+    c.join_seq = UINT64_MAX;memset(c.room_focus, '2', 20);
+    memset(c.join_channel, '2', 20);memset(c.room_error, 'e', 63);
+    for (int i = 0; i < OVERLAY_ROOMS; i++) {
+        chat_room *r = c.rooms + i;
+        if (i) memset(r->guild, '1', 20);
+        memset(r->chan, '2', 20);
+        memset(r->server, 's', 63);memset(r->name, 'r', 63);memset(r->names, 'n', 95);
+        r->names[1] = '\t';r->names[2] = '\n';r->count = 999;
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n && n < OVERLAY_FEED_MAX && lines_of(feed, 'U') == OVERLAY_PEOPLE && lines_of(feed, 'B') == 1);
+    assert(lines_of(feed, 'N') == OVERLAY_MENTIONS && lines_of(feed, 'T') == OVERLAY_TARGETS);
+    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && strstr(feed, "\nL\t0\t10\t-\t8\t22222222222222222222\nR\t\t"));
+    assert(strstr(feed, "\tn  n"));
+    assert(strstr(feed, "\nJ\t18446744073709551615\t22222222222222222222\te"));
+    memset(c.call.server, 'K', 63);
+    assert(overlay_chat_feed(no_reader, sizeof no_reader, &c, 1000) > 0);
+    assert(strstr(no_reader, "\nC\t16\t12\t1234567890123\tK") && strstr(no_reader, c.call.server));
+    assert(lines_of(no_reader, 'R') == OVERLAY_ROOMS && lines_of(no_reader, 'B') == 1);
+    c.call.server[0] = 'L'; // A rename alone must change the feed.
+    assert(overlay_chat_feed(feed, sizeof feed, &c, 1000) > 0 && strcmp(feed, no_reader));
+    memset(c.call.name, 'N', 63);
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n && n < OVERLAY_FEED_MAX && strstr(feed, "K\tNNN") && lines_of(feed, 'B') == 1);
+    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && lines_of(feed, 'N') == OVERLAY_MENTIONS);
+    // The largest feed: every text full, every id and counter as long as a real one can be.
+    static overlay_chat largest;
+    largest = c;largest.kind = 'd';largest.rev = largest.account_epoch = largest.unseen = INT32_MAX;
+    memset(largest.chan, '1', 23);memset(largest.focus, '1', 23);memset(largest.target, '1', 23);memset(largest.title, 't', 71);
+    memset(largest.sub, 's', 71);memset(largest.icon, 'i', 63);memset(largest.send_error, 'e', 95);memset(largest.call.channel, '1', 23);
+    largest.room_offset = largest.room_total = largest.room_live = largest.target_offset = largest.target_total = largest.target_rev = 999999;
+    for (int i = 0; i < OVERLAY_ROOMS; i++) {
+        memset(largest.rooms[i].guild, '1', 20);
+        largest.rooms[i].count = 999999;
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &largest, 2000000000);
+    printf("largest overlay feed: %d of %d bytes\n", n, OVERLAY_FEED_MAX);
+    assert(n && n < OVERLAY_FEED_MAX && lines_of(feed, 'B') == 1 && lines_of(feed, 'U') == OVERLAY_PEOPLE);
+    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && lines_of(feed, 'N') == OVERLAY_MENTIONS && lines_of(feed, 'T') == OVERLAY_TARGETS);
+    c.call.server[0] = 0;
+    assert(overlay_chat_feed(feed, sizeof feed, &c, 1000) > 0 && strstr(feed, "\t1234567890123\t\tNNN"));
+    c.call.name[0] = 0;
+    c.rooms_loaded = 0;
+    // Short messages leave room for all 20 plus the full reader and max-size roster.
+    for (int i = 0; i < OVERLAY_MSGS; i++) {
+        snprintf(c.msgs[i].id, sizeof c.msgs[i].id, "%d", 100 + i);
+        c.msgs[i].avatar[0] = 0;
+        snprintf(c.msgs[i].name, sizeof c.msgs[i].name, "Mira");
+        snprintf(c.msgs[i].text, sizeof c.msgs[i].text, "Ready?");
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n > 0 && n < OVERLAY_FEED_MAX && lines_of(feed, 'U') == OVERLAY_PEOPLE && lines_of(feed, 'B') == 1);
+    assert(lines_of(feed, 'T') == OVERLAY_TARGETS && lines_of(feed, 'N') == OVERLAY_MENTIONS);
+    assert(lines_of(feed, 'M') == OVERLAY_MSGS && feed[n - 1] == '\n');
+    assert(lines_of(feed, 'J') == 1 && !lines_of(feed, 'L')); // reader still gets the result
+    assert(strstr(feed, "\nC\t16\t12\t1234567890123\nU\t") && strstr(feed, "\t-\t200\t0\t1\n"));
+    assert(strstr(feed, "\tm\t200\t1\t0\n"));
+    c.call.people[0].person.flag = 't'; // speech belongs only in text.bin
+    assert(overlay_chat_feed(no_reader, sizeof no_reader, &c, 1000) == n && !strcmp(feed, no_reader));
+    c.nmsg = c.nmen = c.targets_loaded = 0;
+    c.kind = '-';
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n > 0 && lines_of(feed, 'U') == OVERLAY_PEOPLE && !lines_of(feed, 'M'));
+    assert(overlay_chat_feed(feed, n, &c, 1000) == 0 && !feed[0]); // never split a roster
     memset(&c, 0, sizeof c);
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000); // nothing: just the header
     assert(!strcmp(feed, "H\t-\t\t\t\t\t0\t\t0\n"));
@@ -1712,6 +2056,21 @@ static void test_overlay_feed(void)
     assert(chat_place_of("20", &p) && p.dm && !strcmp(p.name, "Bob") && !strcmp(p.user, "2") && !strcmp(p.avatar, "abc"));
     assert(chat_place_of("21", &p) && p.dm && !strcmp(p.name, "Crew") && !p.user[0]);
     assert(!chat_place_of("99", &p));
+    for (int i = 1; i <= 12; i++) {
+        char state[96];
+        snprintf(state, sizeof state, "{\"channel_id\":\"12\",\"user_id\":\"%d\",\"self_mute\":true}", i);
+        cJSON *v = cJSON_Parse(state);
+        chat_dispatch("VOICE_STATE_UPDATE", v);
+        cJSON_Delete(v);
+    }
+    chat_person people[OVERLAY_PEOPLE], self;
+    char call[64], server[64];
+    assert(chat_call_people("12", call, sizeof call, server, people, OVERLAY_PEOPLE - 1, &self) == 11);
+    assert(!strcmp(call, "Raid Voice") && !strcmp(self.id, "1") && !strcmp(self.name, "me"));
+    assert(!strcmp(people[0].id, "2") && people[0].muted && !strcmp(people[10].id, "12"));
+    assert(chat_call_people("12", call, sizeof call, server, people, 8, &self) == 8);
+    assert(!strcmp(server, "Night Shift"));
+    assert(!chat_call_people("21", call, sizeof call, server, people, 8, &self) && !server[0]);
     chat_msg cm;
     cJSON *j = cJSON_Parse("{\"id\":\"900\",\"channel_id\":\"11\",\"type\":0,\"content\":\"<@1> hi <@2>!\","
                            "\"timestamp\":\"2026-11-06T18:14:03.123000+00:00\",\"mentions\":[{\"id\":\"1\"}],"
@@ -2004,6 +2363,7 @@ int main(void)
     test_voice_state();
     test_calls();
     test_audio();
+    test_rooms();
     test_overlay_feed();
     test_overlay_sink();
     test_account_cleanup_order();

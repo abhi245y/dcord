@@ -24,15 +24,29 @@ int chat_me_id(char *out, size_t cap);
 int chat_premium_type(void); // READY user's premium_type; -1 if missing, malformed or reset
 // 1 when a call exists in this DM (ringing or running), from the calls entries.
 int chat_call_active(const char *channel_id);
+// Rooms (Booskazed, discussion #60). A group has no guild. -1 before READY.
+// The current channel comes first, then group calls by age and server rooms by occupancy.
+typedef struct {
+    char guild[21], chan[21], server[64], name[64], names[96];
+    int count, ours;
+} chat_room;
+// Empty connectable voice channels follow in server/name order. Both counts are global.
+// Offset moves only if the optional focused channel has moved outside the page.
+int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *out, int cap, int *total, int *live);
+// Revalidate immediately before dispatch. Invoke only the supplied silent join, under
+// the chat lock: it must not call back into chat.c.
+int chat_join_room(const char *guild, const char *channel, void (*join)(const char *, const char *));
 // The call in channel_id for the in-game overlay: its name (the room, a group DM's name, or
-// the other person) into name, and the others in it (not us) into out. Returns how many.
+// the other person) into name, guild name or "" into server, us into self and up to max others into out.
+// Returns how many others.
 typedef struct {
     char id[24];
     char name[64];
     char avatar[40]; // the avatar hash, "" for Discord's default picture
     int muted, deaf; // self or server
 } chat_person;
-int chat_call_people(const char *channel_id, char *name, size_t name_cap, chat_person *out, int max);
+int chat_call_people(const char *channel_id, char *name, size_t name_cap, char server[64],
+                     chat_person *out, int max, chat_person *self);
 // Where a message worth an alert goes (not quiet, not muted), and a ring: who and where,
 // what, the sender's avatar URL, urgent for a ring. main.c: app_alert (notify.h).
 void chat_set_alert(void (*sink)(const char *context, const char *text, const char *icon, int urgent));

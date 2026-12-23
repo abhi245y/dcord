@@ -200,6 +200,86 @@ int main(int argc,char** argv){
     feed("11~11_ab~Mira~t");on_gesture(oui::Gesture::Chord,b);snap("call-one");on_gesture(oui::Gesture::Chord,b);
     feed(four);on_gesture(oui::Gesture::Chord,b);snap("call-four");
     feed(four,"12:34",kSet,'m');snap("call-four-muted");
+    {
+        on_text("3|c|o|1||0|Ember Run|18:42|720p · 30 fps||0~~|12~~Zavi~t,13~~Pimra~m,14~~Fennix~-",b);
+        const char* first="U\t11\t\tNilo\t-\t100\t0\t1\nU\t12\t\tZavi\t-\t100\t0\t0\n"
+                          "U\t13\t\tPimra\tm\t80\t1\t0\nU\t14\t\tFennix\t-\t130\t0\t0\n";
+        char people[1024];
+        std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t4\t555\t123\n%s",first);
+        on_chat(people,b);
+        for(int i=0;i<3;i++)on_pad(kUp,0,0,b);
+        snap("call-person-focused");
+        on_pad(kCross,0,0,b);snap("call-person-volume");
+        on_pad(kCircle,0,0,b);
+        on_text("3|c|o|1||0|Ember Run|18:42|720p · 30 fps||0~~|18~~Vexa~t,17~~Orryn~m",b);
+        std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t9\t555\t123\n%s"
+            "U\t15\t\tMira\t-\t100\t0\t0\nU\t16\t\tTheo\t-\t100\t0\t0\n"
+            "U\t17\t\tOrryn\tm\t80\t0\t0\nU\t18\t\tVexa\t-\t150\t0\t0\nU\t19\t\tKipo\t-\t100\t1\t0\n",first);
+        on_chat(people,b);
+        for(int i=0;i<6;i++)on_pad(kDown,0,0,b);
+        on_pad(kCross,0,0,b);person_top=6;render(b);snap("call-person-scrolled");
+        // Rooms e–i, tmp/mockups/overlay-people-rooms.html.
+        auto live_rooms=[&](bool ended){
+            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t4\t555\t123\tCinder Circuit\tEmber Run\n%sL\t0\t%d\tc\n"
+                "R\t10\t555\t4\tCinder Circuit\tEmber Run\tYou, Zavi, Pimra\n%s"
+                "R\t\t22\t2\tGroup call\tMidnight Crew\tVexa, Orryn\n"
+                "R\t12\t23\t7\tLumen Yard\tAfter Hours\tNemi, Lox, Kipo\n"
+                "R\t13\t24\t2\tNight Shift\tRaid Night\tMira, Theo\n"
+                "R\t14\t25\t1\tCo-op Club\tLobby\tKenji\nR\t15\t26\t1\tLab\tVoice\tNova\n",
+                first,ended?6:7,ended?"":"R\t11\t21\t3\tDrift Club\tMoonwell\tSovi, Tallow, Ryn\n");
+            on_chat(people,b);
+        };
+        live_rooms(false);on_pad(kL1,0,0,b);settle();snap("rooms-e-active");
+        on_pad(kCross,0,0,b);snap("rooms-f-switch");
+        auto question=[&](const char* room,const char* from,const char* to,const char* picture){
+            std::snprintf(people,sizeof people,"3|c|o|1||0|%s|18:42|720p|||",room);
+            on_text(people,b);
+            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t0\t555\t123\t%s\t%s\nL\t0\t1\tc\n"
+                "R\t11\t21\t3\t%s\t%s\tSovi, Tallow, Ryn\n",from,room,to,room);
+            on_chat(people,b);on_pad(kCross,0,0,b);snap(picture);
+        };
+        question("General","Kalamadan server","Starcraft's server","rooms-switch-general");
+        question("Weekend tournament planning and practice room","Kalamadan competitive gaming community",
+                 "Starcraft's international strategy club","rooms-switch-long");
+        on_text("3|c|o|1||0|Ember Run|18:42|720p · 30 fps||0~~|18~~Vexa~t,17~~Orryn~m",b);
+        live_rooms(false);on_pad(kCross,0,0,b);
+        on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);snap("rooms-h-joining");
+        rooms.join_until=0;live_rooms(true);snap("rooms-i-ended"); // the join gave up first
+        on_pad(kCross,0,0,b);
+        on_chat("H\t-\t\t\t\t\t12\t\t0\nL\t0\t0\t-\n",b);
+        on_pad(kR1,0,0,b);settle();on_pad(kL1,0,0,b);settle();snap("rooms-g-empty");
+        on_pad(kR1,0,0,b);settle();
+
+        // Rooms a–d, tmp/mockups/rooms-sections.png. Each feed carries eight rows.
+        const char* crew="R\t\t22\t2\tGroup call\tMidnight Crew\tVexa, Orryn\n";
+        const char* quiet="R\t10\t31\t0\tCinder Circuit\tLantern Loft\t\n"
+                          "R\t10\t32\t0\tCinder Circuit\tWarmup\t\n"
+                          "R\t11\t33\t0\tDrift Club\tMoonwell\t\n"
+                          "R\t11\t34\t0\tDrift Club\tSun Deck\t\n";
+        const char* later="R\t41\t81\t0\tMosslight\tNorth Pier\t\n"
+                          "R\t41\t82\t0\tMosslight\tTide Pool\t\n"
+                          "R\t42\t83\t0\tNimbus Arcade\tDoubles\t\n"
+                          "R\t42\t84\t0\tNimbus Arcade\tFree Play\t\n";
+        auto sections=[&](const char* header,const char* rows,int tail){
+            std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\n%s%s",header,rows);
+            for(int i=0;i<tail;i++){
+                const auto n=std::strlen(people);
+                std::snprintf(people+n,sizeof people-n,"R\t50\t9%d\t0\tVale\tVoice %d\t\n",i,i);
+            }
+            on_chat(people,b);
+        };
+        char mixed[512];
+        std::snprintf(mixed,sizeof mixed,"C\t4\t555\t123\n%sL\t0\t128\tc\t2\n"
+                      "R\t10\t555\t4\tCinder Circuit\tEmber Run\tYou, Zavi, Pimra\n%s",first,crew);
+        sections(mixed,quiet,2);on_pad(kL1,0,0,b);settle();snap("rooms-a-mixed");
+        load_rooms(64,3,b,3);sections("C\t0\t555\t123\nL\t64\t128\tc\t2\n",later,4);snap("rooms-b-other");
+        on_pad(kR1,0,0,b);settle();on_text("3|-|o|0||0||||||",b);
+        sections("L\t0\t126\t-\t0\n",quiet,4);on_pad(kL1,0,0,b);settle();snap("rooms-c-no-live");
+        std::snprintf(mixed,sizeof mixed,"L\t0\t127\t-\t1\n%s",crew);
+        sections(mixed,quiet,3);on_pad(kCross,0,0,b);snap("rooms-d-joining");
+        rooms.join_until=0;on_pad(kR1,0,0,b);settle();
+        on_chat("H\t-\t\t\t\t\t0\t\t0\n",b);
+    }
     feed(four);
     on_pad(kOptionsButton,0,0,b);snap("settings-voice");
     {
@@ -288,7 +368,7 @@ int main(int argc,char** argv){
     on_pad(kUp,0,0,b);snap("r20-18-selection-within-page");
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n","");
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t3\t\n",mentions);
-    on_pad(kL1,0,0,b);settle();on_pad(kL1,0,0,b);settle();snap("mentions");
+    on_pad(kR1,0,0,b);settle();snap("mentions");
     on_pad(0x8,0,0,b);snap("mentions-second");
     on_pad(0x8,0,0,b);on_pad(0x8,0,0,b);on_pad(0x8,0,0,b);snap("mentions-scrolled");
     chat_feed("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\n","");snap("mentions-empty");
