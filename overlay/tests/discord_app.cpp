@@ -63,10 +63,12 @@ bool set_open(void*,int mode,std::uint32_t combo){configured_mask=oui::open_butt
 bool set_recording(void*,bool on){recorder_active=on;return true;}
 std::uint32_t held_buttons(void*){return fake_held;}
 std::uint64_t clock_ms(void*){return fake_now;}
+int fake_language=-1;
+int language(void*){return fake_language;}
 float sw(void*){return 1920;}
 float sh(void*){return 1080;}
 const oui::Builder::Vt vt{add_panel,add_label,set_text,set_visible,set_color,sw,sh,set_capture,send,
-                          add_image,set_image,set_tint,set_style,set_rect,set_hold,send_text,text_width,set_valign,set_open,set_recording,held_buttons,clock_ms};
+                          add_image,set_image,set_tint,set_style,set_rect,set_hold,send_text,text_width,set_valign,set_open,set_recording,held_buttons,clock_ms,language};
 
 Widget* w(void* p){return static_cast<Widget*>(p);}
 bool shows(const char* text){

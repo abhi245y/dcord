@@ -73,6 +73,9 @@ public:
     bool set_recording(bool on){return vt&&vt->set_recording_fn&&vt->set_recording_fn(ctx,on);}
     std::uint32_t held_buttons(){return vt&&vt->held_buttons_fn?vt->held_buttons_fn(ctx):0;}
     std::uint64_t now_ms(){return vt&&vt->now_ms_fn?vt->now_ms_fn(ctx):0;}
+    // The console's language as the system reports it (3 Spanish, 20 Latin-American Spanish...);
+    // -1 when unknown.
+    int language(){return vt&&vt->language_fn?vt->language_fn(ctx):-1;}
 
     // Engine wiring. Application code never reads these.
     struct Vt {
@@ -98,6 +101,7 @@ public:
         bool(*set_recording_fn)(void*,bool);
         std::uint32_t(*held_buttons_fn)(void*);
         std::uint64_t(*now_ms_fn)(void*);
+        int(*language_fn)(void*);
     };
     const Vt* vt=nullptr;
     void* ctx=nullptr;

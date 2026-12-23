@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include "discord/model.hpp"
+#include "core/i18n.hpp"
 
 namespace discord
 {
@@ -16,7 +17,7 @@ struct AudioDeviceChoice
 inline std::string audio_device_active(const Snapshot &s, bool input)
 {
     const std::string &effective = (input ? s.voice.microphone : s.voice.speaker).effective;
-    if (effective == "app" || effective == "controller" || effective == "remote_play") return "TV / Controller";
+    if (effective == T("app") || effective == T("controller") || effective == T("remote_play")) return T("TV / Controller");
     if (effective == "bluetooth") return s.bt.name;
     if (effective == "usb_headset")
         for (const auto &d : s.voice.usb_devices)
@@ -31,13 +32,13 @@ inline std::string audio_device_active(const Snapshot &s, bool input)
 
 inline std::vector<AudioDeviceChoice> audio_devices(const Snapshot &s, bool input)
 {
-    std::vector<AudioDeviceChoice> out = {{0, 0, 0, "Automatic"}};
-    out.push_back({1, 0, 0, "TV / Controller"});
+    std::vector<AudioDeviceChoice> out = {{0, 0, 0, T("Automatic")}};
+    out.push_back({1, 0, 0, T("TV / Controller")});
     if (!s.bt.name.empty() && (!input || (s.bt.mic != "failed" && s.bt.mic != "console")))
         out.push_back({3, 0, 0, s.bt.name});
     // parked: restore availability here with core cv_usb_audio_enabled() to show USB controller.
     if (false)
-        out.push_back({2, 0, 0, "USB controller"});
+        out.push_back({2, 0, 0, T("USB controller")});
     for (const auto &d : s.voice.usb_devices)
         if ((input ? d.record : d.play) && s.prefs.usb_headset != 3 &&
             (!d.ps5 || s.prefs.usb_headset == 1 || s.prefs.usb_headset == 2))
@@ -80,8 +81,9 @@ inline std::string audio_device_shown(const Snapshot &s, bool input)
     const auto options = audio_devices(s, input);
     std::string shown = options[audio_device_selected(s, input, options)].name;
     // "Automatic (DAC)" closed shows the device itself; the open list keeps the full label.
-    if (shown.size() > 12 && shown.rfind("Automatic (", 0) == 0 && shown.back() == ')')
-        shown = shown.substr(11, shown.size() - 12);
+    const std::string automatic = std::string(T("Automatic")) + " (";
+    if (shown.size() > automatic.size() + 1 && shown.rfind(automatic, 0) == 0 && shown.back() == ')')
+        shown = shown.substr(automatic.size(), shown.size() - automatic.size() - 1);
     return shown;
 }
 } // namespace discord

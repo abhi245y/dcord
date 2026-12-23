@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/i18n.hpp"
 #include "screens/style.hpp"
 #include "ui/components/overlay.hpp"
 #include "ui/glyphs.hpp"
@@ -65,13 +66,13 @@ std::vector<Row> layout(const Ink &ink, const discord::Health &health)
             right = false;
         }
         Row row{&check,
-                ink.fonts.semibold.font->wrap(discord::health_check_title(check.id), 30.0f,
+                ink.fonts.semibold.font->wrap(T(discord::health_check_title(check.id)), 30.0f,
                                               (wide ? kDetailX : width) - 104.0f),
                 {},
                 {kLeft + (right ? width + 24.0f : 0.0f), y, width, 64.0f}};
         if (wide)
         {
-            row.detail = ink.fonts.regular.font->wrap(check.detail, 26.0f, width - kDetailX - 32.0f);
+            row.detail = ink.fonts.regular.font->wrap(T(check.detail), 26.0f, width - kDetailX - 32.0f);
             row.box.h = std::max(88.0f, 32.0f + 34.0f * static_cast<float>(std::max(row.title.size(), row.detail.size())));
             y += row.box.h + 12.0f;
         }
@@ -155,13 +156,13 @@ SystemCheck::Action SystemCheck::update(const discord::Health &health, const hui
 void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manual, bool setup) const
 {
     list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
-    ui::text(list, ink_.fonts.display, "System check", kLeft, 112.0f, 66.0f, kText);
+    ui::text(list, ink_.fonts.display, T("System check"), kLeft, 112.0f, 66.0f, kText);
     const bool running = discord::checks_running(health);
     const bool blocked = discord::blocks(health);
-    const char *subtitle = blocked                  ? "Fix the items below to continue."
-                           : running                ? "Making sure everything is ready."
-                           : discord::warns(health) ? "Some features may not work."
-                                                    : "Everything is ready.";
+    const char *subtitle = blocked                  ? T("Fix the items below to continue.")
+                           : running                ? T("Making sure everything is ready.")
+                           : discord::warns(health) ? T("Some features may not work.")
+                                                    : T("Everything is ready.");
     ui::text(list, ink_.fonts.regular, subtitle, kLeft, 164.0f, 30.0f, kDim);
 
     const auto rows = layout(ink_, health);
@@ -204,12 +205,12 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
         const float x = kLeft + kWidth - 8.0f;
         list.rounded_rect({x, kTop, 6.0f, track}, 3.0f, kLine);
         list.rounded_rect({x, kTop + scroll / limit * (track - thumb), 6.0f, thumb}, 3.0f, kDim);
-        ui::text(list, ink_.fonts.regular, "Up / Down to scroll", kLeft, 902.0f, 21.0f, kDim);
+        ui::text(list, ink_.fonts.regular, T("Up / Down to scroll"), kLeft, 902.0f, 21.0f, kDim);
     }
 
     const bool proceed = can_continue(health);
     const int focus = proceed ? focus_ : 0;
-    const char *labels[] = {"Check again", "Continue", "Set up Remote Play"};
+    const char *labels[] = {T("Check again"), T("Continue"), T("Set up Remote Play")};
     for (int i = 0; i < (setup ? 3 : 2); ++i)
     {
         const Rect button{kLeft + i * 320.0f, 932.0f, 300.0f, 66.0f};
@@ -221,7 +222,7 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
         if (on)
             focus_outline(list, button, 33.0f, 1.0f);
     }
-    const ui::Hint hints[] = {{ui::Button::cross, "Select"}, {ui::Button::circle, manual ? "Back" : "Quit"}};
+    const ui::Hint hints[] = {{ui::Button::cross, T("Select")}, {ui::Button::circle, manual ? T("Back") : T("Quit")}};
     ui::HintLayout hint_layout;
     hint_layout.size = 34.0f;
     hint_layout.text_size = 23.0f;

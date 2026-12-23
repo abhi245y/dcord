@@ -16,6 +16,7 @@
 
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -186,9 +187,9 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
     const float title_w = s.voice.active() ? 1000.0f : 1600.0f;
     ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, g->name, 60.0f, title_w), tx, kIconCy - 4.0f, 60.0f, kText);
     const std::vector<const discord::Channel *> chans = channels(*g);
-    std::string sub = compact(g->members) + " members";
+    std::string sub = compact(g->members) + T(" members");
     if (g->unread > 0)
-        sub += " · " + std::to_string(g->unread) + " mentions";
+        sub += " · " + std::to_string(g->unread) + T(" mentions");
     ui::text(list, ink_.fonts.regular, sub, tx, kIconCy + 44.0f, 27.0f, kDim);
     voice_dock(list, ink_, s, 46.0f, 64.0f, kRight);
 
@@ -199,10 +200,10 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
                        Color::rgb(0x16181d, 0.0f), Color::rgb(0x16181d, 0.45f));
 
     // Voice rooms.
-    row_label(list, ink_, kRoomsLabel, "Voice rooms", std::to_string(g->rooms.size()));
+    row_label(list, ink_, kRoomsLabel, T("Voice rooms"), std::to_string(g->rooms.size()));
     if (g->rooms.empty())
-        empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, "No voice rooms you can see",
-                   "Rooms you can join show up here.");
+        empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, T("No voice rooms you can see"),
+                   T("Rooms you can join show up here."));
     const std::vector<const discord::Room *> rs = rooms(*g);
     for (int i = 0; i < static_cast<int>(rs.size()); ++i)
     {
@@ -224,7 +225,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
         ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, room.name, 32.0f, r.w - 130.0f), r.x + 106.0f,
                  r.y + 56.0f, 32.0f, kText);
         // Who is in it; who is talking needs the voice connection itself.
-        const std::string in = empty ? std::string("Empty") : std::to_string(room.member_count) + " in room";
+        const std::string in = empty ? std::string(T("Empty")) : std::to_string(room.member_count) + T(" in room");
         ui::text(list, ink_.fonts.regular, in, r.x + 106.0f, r.y + 90.0f, 24.0f, Color::rgb(0xd8dbe2));
         const float ay = r.y + r.h - 50.0f;
         float ax = r.x + 52.0f;
@@ -255,7 +256,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
             const bool here = s.voice.active() && s.voice.channel_id == room.id;
             const Rect join{r.x + r.w - 236.0f, ay - 28.0f, 208.0f, 56.0f};
             list.rounded_rect(join, 28.0f, Color::rgb(0x16181d, 0.85f));
-            ui::text(list, ink_.fonts.semibold, here ? "In call" : "Join", join.cx(), join.cy() + 9.0f, 24.0f,
+            ui::text(list, ink_.fonts.semibold, here ? T("In call") : T("Join"), join.cx(), join.cy() + 9.0f, 24.0f,
                      here ? kOnline : kText, gfx::Align::center);
         }
         if (empty)
@@ -265,7 +266,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
     }
 
     // Text channels.
-    row_label(list, ink_, kChannelsLabel, "Text channels", std::to_string(chans.size()));
+    row_label(list, ink_, kChannelsLabel, T("Text channels"), std::to_string(chans.size()));
     for (int i = 0; i < static_cast<int>(chans.size()); ++i)
     {
         const Rect r = item_rect(kChannels, i);
@@ -308,10 +309,10 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
             focus_outline(list, r, 20.0f, 1.0f);
     }
 
-    ui::Hint hints[3] = {{ui::Button::cross, "Select"}, {ui::Button::circle, "Back"}};
+    ui::Hint hints[3] = {{ui::Button::cross, T("Select")}, {ui::Button::circle, T("Back")}};
     int count = 2;
     if (s.voice.active())
-        hints[count++] = {ui::Button::square, "Voice"};
+        hints[count++] = {ui::Button::square, T("Voice")};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;

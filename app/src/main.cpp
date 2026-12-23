@@ -47,6 +47,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/i18n.hpp"
+
 extern "C" void hui_heap_stats(std::size_t *live_bytes, std::size_t *peak_bytes,
                                std::size_t *blocks, std::size_t *failures);
 
@@ -237,6 +239,14 @@ int main()
         sys::log("[HUI] could not lock app files for startup (errno %d); continuing", errno);
 #endif
     sys::log("[HUI] entry");
+    {
+        // System parameter 1 is the console's language (Settings > Language).
+        int language = 1;
+        const int language_rc = sceSystemServiceParamGetInt(1, &language);
+        i18n::set_system_language(language_rc == 0 ? language : 1);
+        sys::log("[HUI] console language=%d rc=0x%08x spanish=%d", language, static_cast<unsigned>(language_rc),
+                 i18n::language() == i18n::Language::spanish ? 1 : 0);
+    }
     sys::log("[HUI] storage dir=%d", save::ensure_directory(kDataRoot) ? 1 : 0);
     screens::EmojiPicker::set_store(std::string(kDataRoot) + "/emoji-recent.txt");
 

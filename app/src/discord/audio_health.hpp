@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
+#include "core/i18n.hpp"
 #include "discord/model.hpp"
 
 namespace discord
@@ -20,9 +21,9 @@ inline std::string audio_overlay_problem(const Snapshot &s)
 {
     if (!audio_overlay_needed(s)) return {};
     if (s.overlay_state == "off" || s.overlay_state == "stopped")
-        return "Call audio in games needs the overlay. Load it in Settings > Overlay.";
+        return TN("Call audio in games needs the overlay. Load it in Settings > Overlay.");
     if ((s.overlay_state == "running" || s.overlay_state == "outdated") && !s.overlay_relay)
-        return "Call audio in games is unavailable. Reload the overlay in Settings.";
+        return TN("Call audio in games is unavailable. Reload the overlay in Settings.");
     return {};
 }
 
@@ -50,16 +51,16 @@ inline std::string audio_headset_problem(const Snapshot &s)
             for (const auto &device : s.voice.usb_devices) // 0:0: the core picks one that fits
                 present |= (!vid && !pid && (input ? device.record : device.play)) || (device.vid == vid && device.pid == pid);
             if (!present)
-                return "Your USB audio device is not connected. Reconnect it or choose another device.";
+                return TN("Your USB audio device is not connected. Reconnect it or choose another device.");
             continue; // A plugged device can still be held by PS5 outside calls.
         }
         if (choice != 3 || s.bt.state == "connecting" || s.bt.state == "scanning") continue;
         if (!s.bt.name.empty())
         {
-            if (input) return "Your headset's microphone is unavailable. Choose another input.";
+            if (input) return TN("Your headset's microphone is unavailable. Choose another input.");
             continue;
         }
-        return "Your Bluetooth headset is not connected. Connect it or choose another device.";
+        return TN("Your Bluetooth headset is not connected. Connect it or choose another device.");
     }
     return {};
 }
@@ -71,7 +72,7 @@ inline std::vector<HealthCheck> audio_health(const Snapshot &s, bool overlay_set
     {
         const bool failed = s.audio_output_startup == AudioOutputStartup::failed;
         rows.push_back({"sound", failed ? HealthStatus::warn : HealthStatus::ok,
-                        failed ? "Sound in Dcord is unavailable. Restart Dcord." : "", failed ? "restart" : ""});
+                        failed ? TN("Sound in Dcord is unavailable. Restart Dcord.") : "", failed ? "restart" : ""});
     }
     if (audio_overlay_needed(s))
     {
