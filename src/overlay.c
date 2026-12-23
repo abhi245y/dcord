@@ -170,6 +170,17 @@ done:
     return at;
 }
 
+// Your Discord status, a second letter in the "me" field ("3|c|od|..."): o, i(dle), d(nd) or
+// n (invisible). The in-game overlay reads the first letter only; the Control Center menu both.
+void overlay_own_status(char *line, int cap, char status)
+{
+    const int len = (int)strlen(line);
+    if (!status || len < 5 || len + 2 > cap)
+        return;
+    memmove(line + 6, line + 5, (size_t)len - 4);
+    line[5] = status;
+}
+
 // Trailing audio field: out_vid.out_pid.in_vid.in_pid;in:selected:choice.vid.pid~name,...;out:selected:...
 // Names are UTF-8 bytes percent-escaped into ASCII; six options per direction.
 // Choice 0 includes the effective device, up to 39 bytes; other names use up to 28.
@@ -1121,8 +1132,9 @@ static void compose(char *line, int cap, time_t *live_since)
         prefs_get("speaker"), prefs_get("microphone"), prefs_get("usb_out_vid"), prefs_get("usb_out_pid"),
         prefs_get("usb_in_vid"), prefs_get("usb_in_pid"), speaker.effective, microphone.effective);
     cJSON_Delete(hs);
-    overlay_line(line, cap - 1, state, me, glance, live, live[0] ? stream_viewers() : 0, call, timer, quality, settings,
+    overlay_line(line, cap - 2, state, me, glance, live, live[0] ? stream_viewers() : 0, call, timer, quality, settings,
                  &bt, shown, count, outdated() ? "" : audio);
+    overlay_own_status(line, cap, chat_own_status());
     // The beat: a digit after the state ("3|c7|...") that changes every second, so the line is
     // rewritten while the core lives; the overlay goes inert when it stops (crash, kill).
     const size_t len = strlen(line);

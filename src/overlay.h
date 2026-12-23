@@ -43,6 +43,7 @@ int overlay_glance_enabled(int mode, int talking);
 int overlay_line(char *out, int cap, char state, char me, int glance, const char *live, int viewers,
                  const char *call, const char *timer, const char *quality, const char *settings,
                  const overlay_headset *bt, const overlay_person *people, int count, const char *audio);
+void overlay_own_status(char *line, int cap, char status); // adds it to a built line, see overlay.c
 
 // Appended connected-device lists; names use percent-escaped UTF-8 bytes (ASCII wire).
 // Effective directional owners name choice 0; NULL/unknown owners show plain Automatic.

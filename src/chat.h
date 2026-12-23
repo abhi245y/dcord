@@ -20,6 +20,7 @@ void chat_dispatch(const char *type, cJSON *d);
 char *chat_tree_json(void); // with "version": chat_tree_version() when it was made
 long chat_tree_version(void); // -1 before READY
 // The account's id into out. 0 until READY: the "not signed in" check of the voice routes.
+char chat_own_status(void); // your own Discord status: o, i(dle), d(nd), n (invisible); 0: not known
 int chat_me_id(char *out, size_t cap);
 int chat_premium_type(void); // READY user's premium_type; -1 if missing, malformed or reset
 // 1 when a call exists in this DM (ringing or running), from the calls entries.

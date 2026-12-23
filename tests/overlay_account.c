@@ -95,6 +95,7 @@ void chat_set_message_sink(void (*sink)(const char *type, cJSON *d, int mention)
         fake_sink_sets++;
 }
 
+char chat_own_status(void) { return 0; }
 int chat_me_id(char *out, size_t cap)
 {
     if (!fake_me[0])

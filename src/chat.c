@@ -429,8 +429,42 @@ static void guild_changed(cJSON *d, int created)
 
 static void put_notify(cJSON *e);
 
+// The account's own status, from READY's sessions and SESSIONS_REPLACE (lock): o, i, d, n or 0.
+static char own_status;
+
+static char status_letter(const char *s)
+{
+    if (!s)
+        return 0;
+    return !strcmp(s, "online") ? 'o' : !strcmp(s, "idle") ? 'i' : !strcmp(s, "dnd") ? 'd'
+         : !strcmp(s, "invisible") || !strcmp(s, "offline") ? 'n' : 0;
+}
+
+static void set_own_status(cJSON *sessions)
+{
+    static const char rank[] = "niod"; // without Discord's own "all" sum, the strongest one counts
+    char found = 0;
+    cJSON *s;
+    cJSON_ArrayForEach(s, sessions)
+    {
+        const char status = status_letter(str(s, "status")), *id = str(s, "session_id");
+        if (!status)
+            continue; // "unknown": a session that only follows the others, as Dcord's does
+        if (id && strcmp(id, "all") == 0) {
+            found = status;
+            break;
+        }
+        if (!found || strchr(rank, status) > strchr(rank, found))
+            found = status;
+    }
+    if (found)
+        own_status = found;
+}
+
 static void load_ready(cJSON *d)
 {
+    own_status = 0;
+    set_own_status(cJSON_GetObjectItem(d, "sessions"));
     cJSON *t = cJSON_CreateObject(), *g, *c;
     tree = t; // remember_user and friends write here; the lock is held by the caller
     cJSON_AddItemToObject(t, "me", trim_user(cJSON_GetObjectItem(d, "user")));
@@ -910,6 +944,11 @@ void chat_dispatch(const char *type, cJSON *d)
     {
         // Nothing to update before READY.
     }
+    else if (strcmp(type, "SESSIONS_REPLACE") == 0)
+    {
+        set_own_status(d);
+        changed = 0;
+    }
     else if (strcmp(type, "READY_SUPPLEMENTAL") == 0)
         load_supplemental(d);
     else if (strcmp(type, "PRESENCE_UPDATE") == 0 && !cJSON_GetObjectItem(d, "guild_id"))
@@ -987,6 +1026,14 @@ void chat_dispatch(const char *type, cJSON *d)
     if (msg_sink && strncmp(type, "MESSAGE_", 8) == 0 &&
         (strcmp(type + 8, "CREATE") == 0 || strcmp(type + 8, "UPDATE") == 0 || strcmp(type + 8, "DELETE") == 0))
         msg_sink(type, d, mention);
+}
+
+char chat_own_status(void)
+{
+    pthread_mutex_lock(&lock);
+    const char c = tree ? own_status : 0;
+    pthread_mutex_unlock(&lock);
+    return c;
 }
 
 int chat_me_id(char *out, size_t cap)
