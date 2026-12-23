@@ -97,7 +97,6 @@
 
   // ---- Model: the call, its people, the rooms and the chats come from the core ----
   var W = 682, W_VOICE = 701, W_CHAT = 1177;
-  var QUICK = ["On my way!", "Give me 5 minutes", "Can't talk right now"]; // they fill the box, Send sends
 
   function roomById(id) {
     for (var i = 0; i < state.rooms.length; i++) if (state.rooms[i].id === id) return state.rooms[i];
@@ -605,14 +604,6 @@
     if (follow || nav.cursor.indexOf("msg-") !== 0 && nav.cursor !== "older") nav.top = 1e9;
   }
 
-  function fill(c, text) {
-    if (!c || c.box.sending) return;
-    c.box.text = text;
-    c.box.typed++;
-    c.box.rev++; // a new box with this text in it
-    nav.cursor = "send";
-    emit();
-  }
   // Sent once: when no answer comes it may still have arrived, so only they can send it again.
   function sendDraft(c) {
     var box = c && c.box, typed = box && box.typed;
@@ -751,7 +742,6 @@
         if (id.indexOf("server-") === 0) return openServer(id.slice(7));
         if (id.indexOf("guild-") === 0) { nav.guild = id.slice(6); return openList("channels"); }
         if (id.indexOf("msg-") === 0) { nav.message = id.slice(4); return openView("message", "back"); }
-        if (id.indexOf("quick") === 0) return fill(chat, QUICK[Number(id.slice(5))]);
         var item = LISTS[nav.view] && roomItems().filter(function (q) { return q.id === id; })[0];
         if (item && item.chat) return openChat(item.chat);
         if (item && item.friend) return openFriend(item.friend);
@@ -808,7 +798,7 @@
       case "rooms": case "server": case "chats": case "friends": case "guilds": case "channels":
         var items = roomItems(), n = sectionsOf(items).filter(Boolean).length, shown = Math.min(roomRows(n), items.length);
         return { menuWidth: W, menuHeight: items.length ? Math.max(230, 106 + Math.min(n, shown) * 48 + shown * 96) : 300 };
-      case "chat": return { menuWidth: W_CHAT, menuHeight: 113 + FEED_ROWS * FEED_ROW + (chat && chat.canSend ? 175 : 60) };
+      case "chat": return { menuWidth: W_CHAT, menuHeight: 113 + FEED_ROWS * FEED_ROW + (chat && chat.canSend ? 105 : 60) };
       case "message": return { menuWidth: W_CHAT, menuHeight: 790 };
       case "settings": return { menuWidth: W, menuHeight: settingsHeight(settingIds()) };
       case "live": return { menuWidth: W, menuHeight: c ? 475 : 285 };
@@ -1308,10 +1298,8 @@
         rows.length ? feed : T(c.newest === null ? c.error ? "" : "Loading messages\u2026" : "No messages yet.", 26, { color: DIM, marginLeft: 23, marginBottom: 20 })),
       c.canSend ? h(RN.View, { key: "write", style: { paddingHorizontal: 28, paddingTop: 10 } },
         V(ROW, h(Composer, { key: c.id + ":" + c.box.rev, chat: c }),
-          tap("send", "Send", mix(ROW, { height: 74, marginLeft: 14, paddingHorizontal: 24, backgroundColor: BLURPLE }), null, c.box.sending ? T("Sending\u2026", 26) : P("send", 34))),
-        V({ flexDirection: "row", marginTop: 12 }, QUICK.map(function (text, i) {
-          return tap("quick" + i, text, { flex: 1, height: 58, marginLeft: i ? 14 : 0, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#ffffff36", backgroundColor: "#ffffff08" }, null, T(text, 24));
-        }))) : h(RN.View, { key: "write" }, note("You can't send messages in this channel."))];
+          tap("send", "Send", mix(ROW, { height: 74, marginLeft: 14, paddingHorizontal: 24, backgroundColor: BLURPLE }), null, c.box.sending ? T("Sending\u2026", 26) : P("send", 34))))
+        : h(RN.View, { key: "write" }, note("You can't send messages in this channel."))];
   }
   // ponytail: one page of text; a message longer than that is cut off.
   function message() {

@@ -490,7 +490,6 @@ talk.all[20].push(lines(203, 203)[0]); wait(3); assert.equal(nav.cursor, "msg-20
 // Writing: once, to the chat it was typed in, and never lost.
 const box = () => { let found; (function walk(el) { if (Array.isArray(el)) return el.forEach(walk); if (!el || typeof el !== "object") return; if (el.type === "TextInput") found = el.props; walk(el.props.children); })(renderTree(btnEl.props.getMenu(), stateStore)); return found; };
 press("send"); assert.equal(talk.sent.length, 0, "nothing to send");
-press("quick1"); assert.equal(talk.sent.length, 0, "a quick reply only fills the box"); assert.equal(box().defaultValue, "Give me 5 minutes"); assert.equal(nav.cursor, "send");
 box().onChangeText("hello there "); fake.held = []; box().onSubmitEditing(); press("send"); box().onSubmitEditing();
 assert.equal(talk.sent.length, 1, "pressed three times, sent once"); assert.deepEqual({ ...talk.sent[0], nonce: 0 }, { channel: "20", content: "hello there", nonce: 0 }); assert.match(talk.sent[0].nonce, /^\d{10,25}$/); assert.ok(screen().text.includes("Sending\u2026"));
 let held = fake.held; fake.held = null; held.forEach((f) => f()); assert.equal(box().defaultValue, ""); assert.equal(nav.cursor, "compose");
