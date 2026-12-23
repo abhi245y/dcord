@@ -6,6 +6,7 @@ E=os.environ.get('CHROMIUM') # when Playwright's own browser is missing
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=E); pg=b.new_page(viewport=dict(width=1920,height=1080))
     pg.set_default_timeout(4000); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m:errs.append(m.text) if m.type in('error','warning') else None)
+    pg.add_init_script('globalThis.settingsList='+open('tests/settings.json').read())
     pg.goto('file://'+os.path.abspath('tests/preview/index.html')); pg.wait_for_timeout(500)
     foc=lambda:pg.evaluate("document.activeElement.dataset.id")
     clip=dict(x=40,y=60,width=1250,height=860)
@@ -40,8 +41,11 @@ with sync_playwright() as p:
     go('room-2'); shot('switch'); chk('switch','cancel'); press('Escape'); chk('switch back','room-2')
     go('room-2'); go('switch'); pg.wait_for_timeout(200); shot('alone'); chk('joined','mic'); press('Escape'); chk('joined back','voice')
     go('settings'); shot('settings')
-    for x in ('voice','overlay','alerts'): go('set-'+x); shot('set-'+x); press('Escape'); chk('back '+x,'set-'+x)
-    go('set-voice'); go('input'); print('PICKER',pg.evaluate('document.activeElement.innerText')); go('X') if 0 else None; pg.focus('[data-id=opt2]'); press('Enter'); chk('picked','input'); print('VALUE',pg.inner_text('[data-id=dcord-input]')); press('Escape')
+    for x in ('Voice','Overlay','Alerts'):
+        go('set-'+x); shot('set-'+x)
+        for i in pg.evaluate("[...document.querySelectorAll('[data-id]')].map(e=>e.dataset.id).filter(i=>/^dcord-pref-/.test(i))"): pg.focus(f'[data-id={i}]'); pg.wait_for_timeout(80); print('HELP',i,'BAD' if pg.evaluate("[...document.querySelectorAll('#popup *')].some(e=>e.getBoundingClientRect().bottom>document.querySelector('#popup').getBoundingClientRect().bottom+1)") else 'ok')
+        press('Escape'); chk('back '+x,'set-'+x)
+    go('set-Voice'); go('pref-bt_handsfree'); print('PICKER',pg.evaluate('document.activeElement.innerText')); pg.focus('[data-id=opt1]'); press('Enter'); chk('picked','pref-bt_handsfree'); print('VALUE',pg.inner_text('[data-id=dcord-pref-bt_handsfree]')); shot('picked'); press('Escape')
     press('Escape')
     go('chat'); pg.focus('[data-id=dcord-compose]'); pg.keyboard.type('half a mess'); pg.evaluate("Object.assign(fake.call,{state:'idle',channel:'',people:[]})"); pg.wait_for_timeout(1500); chk('typing survives the end of a call','compose')
     pg.focus('[data-id=dcord-reply0]'); press('Escape'); chk('home again','chat'); go('rooms'); go('room-2'); pg.wait_for_timeout(300); press('Escape')

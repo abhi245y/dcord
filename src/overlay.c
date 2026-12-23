@@ -29,6 +29,7 @@
 #include "chat.h"
 #include "headset.h"
 #include "prefs.h"
+#include "settings_model.h"
 #include "stream.h"
 #include "http.h"
 #include "log.h"
@@ -1155,13 +1156,11 @@ static void compose(char *line, int cap, time_t *live_since)
     bc_profile(&w, &h, &fps);
     char quality[24];
     snprintf(quality, sizeof quality, "%dp \xc2\xb7 %d fps", h, fps);
-    // The mini settings' values, in the order discord_app.inc reads them.
-    // No golive_method slot: hardware encoder only; retain all existing slot indexes.
-    static const char *const keys[] = {"golive_quality", "mic_gain",     "call_volume",   "overlay_glance",
-                                       "overlay_pos",    "overlay_hold", "notify_dm",     "notify_server",
-                                       "notify_system",  "quiet_hours",  "bt_handsfree",
-                                       "overlay_pill_corner", "overlay_card_corner", "headset_volume", "overlay_open", "overlay_combo",
-                                       "overlay_card_style", "overlay_card_opacity"};
+    // The quick settings' values by slot, the order discord_app.inc reads them in.
+#define KEY(group, key, title, type, min, max, def, names, scale, unit, slot, where) [slot] = #key,
+#define NO_KEY(...)
+    static const char *const keys[] = {SETTINGS_MODEL(KEY, NO_KEY)};
+    _Static_assert(sizeof keys / sizeof *keys == SETTINGS_SLOTS, "a slot is missing or used twice");
     char settings[96];
     int n = 0;
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
@@ -2326,17 +2325,18 @@ static void run_command(const char *what)
     else if (strncmp(what, "chat ", 5) == 0)
         open_chat(what + 5); // a mention's Open chat
     else if (strncmp(what, "set ", 4) == 0) {
-        // Only mini settings are writable through cmd.bin. Card style and opacity are app-only.
-        static const char *const allowed[] = {"golive_quality", "mic_gain",     "call_volume",   "overlay_glance",
-                                              "overlay_pos",    "overlay_hold", "notify_dm",     "notify_server",
-                                              "notify_system",  "quiet_hours",  "bt_handsfree",
-                                              "overlay_pill_corner", "overlay_card_corner", "headset_volume",
-                                              "speaker", "microphone", "usb_out_vid", "usb_out_pid", "usb_in_vid", "usb_in_pid", "overlay_open", "overlay_combo"};
+        // Only quick settings are writable through cmd.bin, and what Input and Output set.
+        static const char *const allowed[] = {"speaker",     "microphone", "usb_out_vid",
+                                              "usb_out_pid", "usb_in_vid", "usb_in_pid"};
         char key[32];
         int value = 0, known = 0;
-        if (sscanf(what + 4, "%31s %d", key, &value) == 2)
+        if (sscanf(what + 4, "%31s %d", key, &value) == 2) {
             for (size_t i = 0; i < sizeof allowed / sizeof *allowed; i++)
                 known |= strcmp(key, allowed[i]) == 0;
+            for (int i = 0; i < SETTINGS_COUNT; i++)
+                known |= kSettingDefs[i].slot >= 0 && !(kSettingDefs[i].where & SETTING_KEEP) &&
+                         strcmp(key, kSettingDefs[i].key) == 0;
+        }
         r = known ? prefs_set(key, value) : -1;
         if (known && r == 0 && strcmp(key, "golive_quality") == 0)
             why = "from the next Go Live";

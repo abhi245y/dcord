@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "log.h"
+#include "settings_model.h"
 #include "voice_people.h"
 
 typedef struct {
@@ -23,17 +24,13 @@ typedef struct {
 } pref;
 
 static pref prefs[] = {
-    {"golive_quality", 0, 3, 0, 0}, // broadcast.h bc_profile: 720p30, 720p60, 1080p30, 1080p60
     {"golive_method", 0, 1, 0, 0}, // 0 automatic (default), 1 prefer Remote Play
     {"golive_h265", 0, 1, 0, 0}, // experimental SDR HEVC, hardware encoder on FW13
     {"golive_rp_hevc", 0, 1, 1, 1}, // Remote Play HEVC: on by default, its H.264 breaks up at Discord bitrates
     {"golive_bitrate", 0, 19, 0, 0}, // broadcast.c bitrate_for: 0 recommended, n: n + 1 Mbit/s (wireless)
-    {"mic_gain", 0, 10, 5, 5},      // 5 = as captured, 10 = twice
     {"mic_sensitivity", 0, 10, 5, 5}, // 5 = RMS 150, 2 dB more sensitive per step
     {"mic_agc", 0, 1, 1, 1},        // automatic mic level (mic_agc.h)
     {"mute_tv", 0, 1, 1, 1},        // TV silent while a Bluetooth or USB-audio headset has the game sound (game_audio.cpp)
-    {"call_volume", 0, 10, 5, 5},   // the voices heard: 5 = as received, 10 = twice
-    {"headset_volume", 0, 10, 10, 10}, // 0 = mute; 1..10 = (step - 10) * 4 dB, never boost
     {"call_game_audio", 0, 2, 1, 1}, // Bluetooth in calls: off, duck, full
     {"controller_audio", 0, 1, 0, 0}, // opt-in automatic USB mic/speaker capture during calls
     {"speaker", 0, 4, 0, 0},       // Automatic, console/app, USB controller, Bluetooth, USB audio
@@ -45,25 +42,14 @@ static pref prefs[] = {
     {"usb_out_pid", 0, 65535, 0, 0},
     {"usb_in_vid", 0, 65535, 0, 0},
     {"usb_in_pid", 0, 65535, 0, 0},
-    {"notify_dm", 0, 1, 1, 1},      // DMs and mentions (chat.c notify_kind)
-    {"notify_server", 0, 2, 1, 1},  // server messages: 0 off, 1 as set in Discord, 2 every one
-    {"notify_system", 0, 1, 1, 1},  // PS5 alerts while the app is not on screen
-    {"notify_live", 0, 1, 0, 0},    // ... and while Go Live is on (they would be on the stream)
-    {"quiet_hours", 0, 4, 0, 0},    // notify.c: no sounds, no PS5 alerts
+    {"notify_live", 0, 1, 0, 0},    // PS5 alerts while Go Live is on (they would be on the stream)
     {"share_game", 0, 1, 1, 1},     // Discord shows the game in front on this console (gateway.c)
-    {"bt_handsfree", 0, 1, 0, 0},   // Bluetooth headset: hands-free for calls even on AirPods (src/bt)
-    {"overlay_glance", 0, 2, 1, 1}, // in-game overlay's glance card: 0 off, 1 while someone talks, 2 always
-    {"overlay_pill_corner", 0, 3, 1, 1}, // 0 top left, 1 top right, 2 bottom left, 3 bottom right
-    {"overlay_card_corner", 0, 3, 1, 1}, // independent talking-card corner; same order
     {"overlay", 0, 1, 1, 1},        // in-game overlay (overlay/, loaded into the system UI): enabled by default
-    {"overlay_pos", 0, 5, 0, 0},    // legacy position, retained for older overlays
-    {"overlay_open", 0, 1, 0, 0}, // 0 hold Options, 1 custom buttons
-    {"overlay_combo", 0, 1048575, 0, 0}, // ShellUI GamePadButtons mask
-    {"overlay_hold", 0, 12, 3, 3},  // opening gesture: 0.3 s + this many tenths
     {"overlay_load_on_start", 0, 1, 1, 1}, // overlay not loaded when the core starts: reload the home screen.
     // On by default; renamed from overlay_autoload (saved as 0 for everyone) so upgrades get it on too.
-    {"overlay_card_style", 0, 2, 0, 0}, // Full, Compact, Avatar only
-    {"overlay_card_opacity", 0, 4, 0, 0}, // 100%, 75%, 50%, 25%, None
+#define PREF(group, key, title, type, min, max, def, ...) {#key, min, max, def, def},
+#define NO_PREF(...)
+    SETTINGS_MODEL(PREF, NO_PREF) // the quick settings of the overlay and the Control Center menu
 };
 #define COUNT ((int)(sizeof prefs / sizeof *prefs))
 

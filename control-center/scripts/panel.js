@@ -97,7 +97,6 @@
 
   // ---- Model: the call, its people and the rooms come from the core; messages are still samples ----
   var W = 682, W_VOICE = 701, W_CHAT = 1177;
-  var QUALITY = ["720p \u00b7 30 fps", "720p \u00b7 60 fps", "1080p \u00b7 30 fps", "1080p \u00b7 60 fps"];
   var REPLIES = { general: ["Ready!", "5 min", "Next game"], clips: ["On it!", "Nice!", "One sec"] };
   var CHANNELS = ["general", "clips"];
 
@@ -109,41 +108,48 @@
   function inRoom(r) { return state.connected && state.room === r.id; }
   function isLive(r) { return r.count > 0 || inRoom(r); }
 
-  // The in-game overlay's settings, same names and choices (overlay/src/app/discord_app.inc).
-  var CORNERS = ["Top left", "Top right", "Bottom left", "Bottom right"], HOLD = [];
-  for (var t = 3; t <= 15; t++) HOLD.push((t / 10).toFixed(1) + " s");
+  // The settings: the same list as the in-game overlay's (src/settings_model.h), sent by the
+  // core. A setting added there gets its row here by its type, with no code of its own.
+  // "pref-" + key -> { title, help, type: toggle, choice or slider, min, labels }; labels: each value's text.
   var SETTINGS = {
-    gain: { title: "Mic volume", max: 200, help: "How loud others hear you." },
-    volume: { title: "Call volume", max: 200, help: "How loud other people sound in calls, on every output." },
-    headset: { title: "Headset volume", max: 100, help: "Volume of USB and Bluetooth headsets. For the TV or controller, use the PS5\u2019s own volume." },
-    input: { title: "Input", names: ["Automatic", "Controller", "USB headset"], help: "The microphone your call uses." },
-    output: { title: "Output", names: ["Automatic", "TV", "Controller", "USB headset"], help: "Where you hear the call." },
-    callMode: { title: "Bluetooth calls", names: ["High quality", "Low latency"], help: "Low latency has less delay, with phone-quality sound." },
-    open: { title: "Overlay button", names: ["Hold Options", "Custom buttons"], help: "How you open the overlay in a game." },
-    combo: { title: "Record combo", help: "Records your own button combo. Not part of this demo." },
-    hold: { title: "Button hold time", names: HOLD, help: "How long to hold before the overlay opens. Longer avoids opening it by accident." },
-    card: { title: "Speaker card", names: ["Off", "When talking", "Always"], help: "A small card in your game showing who is talking." },
-    cardPos: { title: "Card position", names: CORNERS, help: "Where the speaker card sits on screen." },
-    badgePos: { title: "Badge position", names: CORNERS, help: "Where the live badge sits while you stream." },
-    dm: { title: "DMs and mentions", help: "Alerts for direct messages and mentions." },
-    server: { title: "Server messages", names: ["Off", "Follow server", "All messages"], help: "Messages in servers that do not mention you." },
-    gaming: { title: "Alerts while gaming", help: "PS5 notifications when a game is in front." },
-    quiet: { title: "Quiet hours", names: ["Off", "22:00 \u2013 07:00", "23:00 \u2013 08:00", "00:00 \u2013 08:00", "21:00 \u2013 06:00"], help: "No sounds or PS5 notifications during these hours." },
-    status: { title: "Status", names: ["Online", "Idle", "Do Not Disturb", "Invisible"], help: "How other people see you on Discord." },
-    quality: { title: "Stream quality", names: QUALITY, help: "Above 720p \u00b7 30 fps may need Nitro or a boosted server." }
+    status: { title: "Status", type: "choice", min: 0, labels: ["Online", "Idle", "Do Not Disturb", "Invisible"], help: "How other people see you on Discord." }
   };
-  var PAGES = {
-    "set-voice": { title: "Voice and audio", glyph: "speaker", rows: ["gain", "volume", "headset", "input", "output", "callMode"] },
-    "set-overlay": { title: "Overlay", glyph: "live", rows: ["open", "combo", "hold", "card", "cardPos", "badgePos"] },
-    "set-alerts": { title: "Alerts", glyph: "bell", rows: ["dm", "server", "gaming", "quiet"] }
-  };
+  // A group is a page, or for a single setting a row on the Settings page.
+  var PAGES = {}, SINGLES = [], learned = false;
+  var GLYPHS = { Voice: "speaker", Overlay: "live", Alerts: "bell" }, JOINS = { Headset: "Voice" };
+  function learn(groups) {
+    SETTINGS = { status: SETTINGS.status };
+    PAGES = {};
+    SINGLES = [];
+    groups.forEach(function (group) {
+      var title = JOINS[group.title] || group.title, id = "set-" + title;
+      if (!PAGES[id]) PAGES[id] = { title: title, glyph: GLYPHS[title] || "settings", rows: [] };
+      group.rows.forEach(function (q) {
+        if (q.type !== "toggle" && q.type !== "choice" && q.type !== "slider") return; // from a newer core
+        SETTINGS["pref-" + q.key] = q; // the prefix: a key may be the name of a button here
+        PAGES[id].rows.push("pref-" + q.key);
+      });
+    });
+    for (var id in PAGES) {
+      if (PAGES[id].rows.length > 1) continue;
+      SINGLES = SINGLES.concat(PAGES[id].rows);
+      delete PAGES[id];
+    }
+    // A new core without the page or setting that is open.
+    function there(view) { return view.indexOf("set-") !== 0 || !!PAGES[view]; }
+    nav.stack = nav.stack.filter(function (at) { return there(at[0]); });
+    if (!there(nav.view) || nav.picker && !SETTINGS[nav.picker]) goHome();
+  }
+  function valueOf(id) {
+    var v = id === "status" ? state.status : state.prefs[id];
+    return typeof v === "number" ? v : SETTINGS[id].min;
+  }
+  function valueText(id) { return SETTINGS[id].labels[valueOf(id) - SETTINGS[id].min] || ""; }
 
   var state = {
     connected: false, joining: false, muted: false, deaf: false, live: false,
     loaded: false, ready: false, rooms: [], roomsTotal: 0, roomsLive: 0, error: "",
-    volume: 100, gain: 80, headset: 100, input: 0, output: 0, callMode: 0,
-    open: 0, hold: 3, card: 1, cardPos: 1, badgePos: 1,
-    dm: true, server: 1, gaming: true, quiet: 0, quality: 0, status: 0,
+    prefs: {}, status: 0, bell: true,
     room: "", guild: "", icon: "", name: "", server_name: "", target: null,
     channel: "general", unread: { general: 2, clips: 1 },
     joinedAt: 0,
@@ -201,7 +207,8 @@
       clearTimeout(timer);
       if (status === 403) { // refused before doing anything: the core restarted and has a new key
         key = "";
-        if (!again) return api(method, path, body, done, true);
+        learned = false;
+        if (!again) return api(method, path.replace("settings=0", "settings=1"), body, done, true);
       }
       var text = "", data = null;
       try { text = status ? String(x.responseText) : ""; data = JSON.parse(text); } catch (e) {}
@@ -257,9 +264,8 @@
       return { id: q.channel, guild: q.guild, name: q.name, server: q.server, names: q.names, count: q.count, owned: q.owned, icon: (d.icons || {})[q.guild || q.channel] || "", faces: q.faces || [] };
     });
     if (first && state.rooms.length && nav.view === "rooms" && nav.cursor === "back") nav.cursor = startRoom();
-    for (var id in PREFS) {
-      if (typeof p[PREFS[id][0]] === "number" && !fresh(id)) state[id] = p[PREFS[id][0]] * PREFS[id][1];
-    }
+    for (var id in p) if (!fresh("pref-" + id)) state.prefs["pref-" + id] = p[id];
+    if (Array.isArray(d.settings)) { learned = true; learn(d.settings); }
     if (join.room && c.state === "error") joinFailed(c.error);
     else if (had && c.state === "error") state.error = c.error || "The call ended."; // also a join that failed while connecting
     else if (join.room && state.room === join.room.id) joined();
@@ -272,9 +278,6 @@
     if (nav.view === "switch") goBack(true);
     else if (CALL_PAGES[nav.view]) goHome(true);
   }
-  // Setting -> the core's name for it, and what one of its steps is worth here.
-  var PREFS = { gain: ["mic_gain", 20], volume: ["call_volume", 20], headset: ["headset_volume", 10], quality: ["golive_quality", 1] };
-
   var ROOM_PAGES = { rooms: 1, server: 1, "switch": 1 };
   // One GET at a time. An answer from before or during a change here is dropped, and asked again.
   var asking = false, more = false, posting = 0, era = 0;
@@ -285,7 +288,8 @@
     asking = true;
     more = false;
     var now = era;
-    api("GET", "/api/menu" + (ROOM_PAGES[nav.view] ? "?rooms=1" : ""), null, function (status, d) {
+    // The list of settings comes once from each core, together with their values.
+    api("GET", "/api/menu?settings=" + (learned ? 0 : 1) + (ROOM_PAGES[nav.view] ? "&rooms=1" : ""), null, function (status, d) {
       asking = false;
       if (now !== era) return sync();
       if (join.room && Date.now() > join.until) joinFailed();
@@ -474,32 +478,34 @@
       who.volume = Math.max(0, Math.min(200, who.volume + delta * 5));
       save(id, "/api/voice/person", { user: id, volume: who.volume });
     } else {
-      state[id] = Math.max(0, Math.min(SETTINGS[id].max, state[id] + delta * SETTINGS[id].max / 10));
-      if (PREFS[id]) save(id, "/api/prefs", pref(id));
+      state.prefs[id] = Math.max(SETTINGS[id].min, Math.min(SETTINGS[id].min + SETTINGS[id].labels.length - 1, valueOf(id) + delta));
+      save(id, "/api/prefs", pref(id));
     }
     emit();
   }
   function pref(id) {
     var body = {};
-    body[PREFS[id][0]] = Math.round(state[id] / PREFS[id][1]);
+    body[id.slice(5)] = state.prefs[id];
     return body;
   }
 
   function choose(id, at) {
-    state[id] = at;
-    if (PREFS[id]) act("/api/prefs", pref(id));
-    if (id === "status") {
+    if (id !== "status") {
+      state.prefs[id] = SETTINGS[id].min + at;
+      act("/api/prefs", pref(id));
+    } else {
+      state.status = at;
       statusAt = Date.now();
       act("/api/status", { status: ["online", "idle", "dnd", "invisible"][at] });
     }
     emit();
   }
   function openPicker(id) {
-    if (id === "quality" && state.live) return;
+    if (id === "pref-golive_quality" && state.live) return;
     if (nav.picker) return; // the last list is still closing
     clearTimeout(shutTimer);
     if (hasPicker() && refs[id] && RN.findNodeHandle(refs[id])) { nav.picker = id; nav.pickerOpen = true; nav.pickerRun++; }
-    else choose(id, (state[id] + 1) % SETTINGS[id].names.length);
+    else choose(id, (valueOf(id) - SETTINGS[id].min + 1) % SETTINGS[id].labels.length);
     emit();
   }
   // Asks Sony's list to close. It stays mounted until onClose, because the choice may be
@@ -538,7 +544,7 @@
       case "live":
         if (state.live) { state.live = false; act("/api/voice/broadcast", { on: false }); break; }
         return openView("live", state.connected ? "broadcast" : "rooms");
-      case "settings": return openView("settings", "set-voice");
+      case "settings": return openView("settings", settingIds()[0]);
       case "chat": return openView("chat", "reply0");
       case "leave": return openView("leave", "cancel");
       case "mic":
@@ -561,10 +567,8 @@
         act("/api/voice/broadcast", { on: true });
         return;
       case "alerts": // the channel's bell; turning it back on restores the old choice
-        if (state.server) { state.serverOn = state.server; state.server = 0; }
-        else state.server = state.serverOn || 1;
+        state.bell = !state.bell; // a sample, like the chat
         break;
-      case "combo": break;
       case "again": pull(); return;
       case "general": case "clips":
         state.channel = id;
@@ -574,15 +578,15 @@
         if (id.indexOf("room-") === 0) return pickRoom(id.slice(5));
         if (id.indexOf("server-") === 0) return openServer(id.slice(7));
         if (PAGES[id]) return openView(id, PAGES[id].rows[0]);
-        if (SETTINGS[id] && SETTINGS[id].names) return openPicker(id);
-        if (typeof state[id] === "boolean") { state[id] = !state[id]; break; }
+        if (SETTINGS[id] && SETTINGS[id].type === "choice") return openPicker(id);
+        if (SETTINGS[id] && SETTINGS[id].type === "toggle") return choose(id, valueOf(id) ? 0 : 1);
         if (id.indexOf("reply") === 0) return send(REPLIES[state.channel][Number(id.slice(5))]);
     }
     emit();
   }
 
   // Rows on screen at once: the popup is 810 high at most, and longer lists move under the focus.
-  var PEOPLE_ROWS = 3;
+  var PEOPLE_ROWS = 3, SETTING_ROWS = 7;
   function roomRows(sections) { return sections > 2 ? 5 : 6; } // three headings take the place of a row
   function sectionsOf(items) {
     var names = [];
@@ -616,14 +620,14 @@
   function menuSize() {
     if (ui.broken) return {};
     var c = state.connected;
-    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: 215 + PAGES[nav.view].rows.length * 82 };
+    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: 215 + Math.min(SETTING_ROWS, PAGES[nav.view].rows.length) * 82 };
     switch (nav.view) {
       case "voice": return { menuWidth: W_VOICE, menuHeight: 582 + 70 * Math.max(1, Math.min(PEOPLE_ROWS, state.people.length)) };
       case "rooms": case "server":
         var items = roomItems(), n = sectionsOf(items).length;
         return { menuWidth: W, menuHeight: items.length ? 106 + n * 48 + Math.min(roomRows(n), items.length) * 96 : 300 };
       case "chat": return { menuWidth: W_CHAT, menuHeight: 635 };
-      case "settings": return { menuWidth: W, menuHeight: 625 };
+      case "settings": return { menuWidth: W, menuHeight: 215 + Math.min(SETTING_ROWS, settingIds().length) * 82 };
       case "live": return { menuWidth: W, menuHeight: c ? 475 : 285 };
       case "leave": case "switch": return { menuWidth: W, menuHeight: 463 };
       default: return { menuWidth: W, menuHeight: core.up === false ? 300 : (c ? 620 : 376) + (state.error ? 60 : 0) };
@@ -786,7 +790,7 @@
 
 
   function status() {
-    var text = core.up === false ? "Offline" : !state.connected ? SETTINGS.status.names[state.status] : state.joining ? "Connecting" : state.live ? "Live" : state.deaf ? "Deafened" : state.muted ? "Muted" : "Connected";
+    var text = core.up === false ? "Offline" : !state.connected ? valueText("status") : state.joining ? "Connecting" : state.live ? "Live" : state.deaf ? "Deafened" : state.muted ? "Muted" : "Connected";
     return V(ROW, P("status-" + statusBadge(), 18, { marginRight: 13 }),
       T(text, 25, { color: "#e1e5ed" }));
   }
@@ -873,11 +877,12 @@
       track(p.volume, p.muted), percent(p.volume), P(p.muted ? "speaker-off" : "speaker", 32, { marginLeft: 22 }));
   }
 
-  function levelRow(id, glyph, text, width) {
-    var max = SETTINGS[id].max;
-    return tap(id, text + " " + state[id] + "%", mix(ROW, width ? { height: 82, paddingHorizontal: 20 } : { height: 70, paddingLeft: 16, paddingRight: 14 }),
-      mix(slideKeys(function (d) { adjust(id, d); }, !width && id === "volume" && !state.people.length), { onPress: function () {} }),
-      glyph ? P(glyph, 32, { marginRight: 16 }) : null, T(text, width ? 30 : 26, { width: width || 158 }), track(state[id], false, max), percent(state[id]));
+  function levelRow(id, glyph, text, width, keys) {
+    var set = SETTINGS[id];
+    if (!set) return null; // the list has not arrived yet
+    return tap(id, text + " " + valueText(id), mix(ROW, width ? { height: 82, paddingHorizontal: 20 } : { height: 70, paddingLeft: 16, paddingRight: 14 }),
+      mix(slideKeys(function (d) { adjust(id, d); }, !width && id === "pref-call_volume" && !state.people.length), { onPress: function () {} }, keys),
+      glyph ? P(glyph, 32, { marginRight: 16 }) : null, T(text, width ? 30 : 26, { width: width || 158 }), track(valueOf(id) - set.min, false, set.labels.length - 1), T(valueText(id), 26, { width: 84, textAlign: "right" }));
   }
 
   function voice() {
@@ -890,7 +895,7 @@
       hr({ marginHorizontal: 14, marginTop: 12 }),
       V({ paddingHorizontal: 14, paddingVertical: 6 }, people),
       hr({ marginHorizontal: 14 }),
-      pad(levelRow("volume", "speaker", "Call Volume"), levelRow("gain", "mic", "Mic Volume"),
+      pad(levelRow("pref-call_volume", "speaker", "Call Volume"), levelRow("pref-mic_gain", "mic", "Mic Volume"),
         row("chat", "chat", "Messages", P("next", 34), null, 82, true))
     ];
   }
@@ -951,17 +956,16 @@
     }
   }
 
-  function settingRow(id, last) {
-    var set = SETTINGS[id], value = state[id];
-    if (set.max) return levelRow(id, null, set.title, 236);
-    if (typeof value === "boolean") {
-      return row(id, null, set.title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: value ? "flex-end" : "flex-start", backgroundColor: value ? "#6571d5" : "#ffffff40" },
-        V({ width: 26, height: 26, borderRadius: 13, backgroundColor: "#ffffff" })), { accessibilityLabel: set.title + (value ? " on" : " off") }, 82, last);
+  function settingRow(id, last, keys) {
+    var set = SETTINGS[id];
+    if (!set) return null;
+    if (set.type === "slider") return levelRow(id, null, set.title, 236, keys);
+    var on = valueOf(id) !== 0, text = id === "pref-golive_quality" && state.live ? "Live now" : valueText(id);
+    if (set.type === "toggle") {
+      return row(id, null, set.title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: on ? "flex-end" : "flex-start", backgroundColor: on ? "#6571d5" : "#ffffff40" },
+        V({ width: 26, height: 26, borderRadius: 13, backgroundColor: "#ffffff" })), mix({ accessibilityLabel: set.title + (on ? " on" : " off") }, keys), 82, last);
     }
-    if (!set.names) return row(id, null, set.title, null, null, 82, last);
-    var locked = id === "quality" && state.live;
-    var text = locked ? "Live now" : set.names[value];
-    return row(id, null, set.title, T(text, 23, { color: DIM }), { accessibilityLabel: set.title + ", " + text }, 82, last);
+    return row(id, null, set.title, T(text, 23, { color: DIM }), mix({ accessibilityLabel: set.title + ", " + text }, keys), 82, last);
   }
 
   // Sony's own list, set up the way its DropdownPS does it: over the row's value, with a
@@ -985,14 +989,14 @@
       menuStyle: { menuPosition: "center", verticalAlign: "center", horizontalAlign: "right", collision: "fit", verticalOffset: 0 },
       style: { minWidth: 280, maxWidth: 560 },
       targetComponent: target,
-      initialFocusItem: { sectionIndex: 0, itemIndex: state[id] },
+      initialFocusItem: { sectionIndex: 0, itemIndex: valueOf(id) - SETTINGS[id].min },
       soundEffectsEnabled: true,
-      contextItems: SETTINGS[id].names.map(function (name, i) {
-        return h(RN.MenuListItemPS.Selectable, { key: name, value: i, label: name, checked: i === state[id] });
+      contextItems: SETTINGS[id].labels.map(function (name, i) {
+        return h(RN.MenuListItemPS.Selectable, { key: name, value: i, label: name, checked: i === valueOf(id) - SETTINGS[id].min });
       }),
       onItemSelect: mine(function (e) {
         var at = e && e.nativeEvent ? e.nativeEvent.position : -1;
-        if (typeof at === "number" && at >= 0 && at < SETTINGS[id].names.length) choose(id, at);
+        if (typeof at === "number" && at >= 0 && at < SETTINGS[id].labels.length) choose(id, at);
         shutPicker();
       }),
       onRequestClose: mine(shutPicker),
@@ -1002,24 +1006,26 @@
 
   function help() { return state.error ? note(state.error) : SETTINGS[nav.cursor] ? note(SETTINGS[nav.cursor].help) : null; }
 
+  function settingIds() { return Object.keys(PAGES).concat(SINGLES, "status"); }
   function settings() {
-    var links = Object.keys(PAGES).map(function (id) { return row(id, PAGES[id].glyph, PAGES[id].title, P("next", 34), null, 82); });
-    return [header("Settings", null, true), pad(links, settingRow("status"), settingRow("quality", true)), help()];
+    var ids = settingIds();
+    return [header("Settings", null, true), pad(windowed(ids, SETTING_ROWS, function (id) { return id; }).map(function (w) {
+      var id = w.item, page = PAGES[id], last = w.at === ids.length - 1;
+      return page ? row(id, page.glyph, page.title, P("next", 34), w.keys, 82, last) : settingRow(id, last, w.keys);
+    })), help()];
   }
 
-  function settingsPage(id) {
-    var ids = PAGES[id].rows;
-    return function () {
-      return [header(PAGES[id].title, null, true),
-        pad(ids.map(function (k, i) { return settingRow(k, i === ids.length - 1); })), help()];
-    };
+  function settingsPage() {
+    var page = PAGES[nav.view], rows = page.rows;
+    return [header(page.title, null, true),
+      pad(windowed(rows, SETTING_ROWS, function (id) { return id; }).map(function (w) { return settingRow(w.item, w.at === rows.length - 1, w.keys); })), help()];
   }
 
   function live() {
     if (!state.connected) return [header("Go Live", null, true), note("Join a room to share your game."), pad(primary("rooms", "Browse Rooms"))];
     return [header("Go Live", status(), true), identity(),
-      pad(settingRow("quality", true), primary("broadcast", "Start Streaming")),
-      note(state.quality ? "Higher quality may need Discord Nitro." : "Share your game with everyone in " + here().name + ".")];
+      pad(settingRow("pref-golive_quality", true), primary("broadcast", "Start Streaming")),
+      note(state.prefs["pref-golive_quality"] ? "Higher quality may need Discord Nitro." : "Share your game with everyone in " + here().name + ".")];
   }
 
   function leave() {
@@ -1101,14 +1107,13 @@
         V(mix(ROW, { paddingTop: 14, borderTopWidth: 1, borderColor: "#ffffff25" }), foot)),
       V({ flex: 1, paddingLeft: 30 },
         V(mix(ROW, { height: 67, borderBottomWidth: 1, borderColor: "#ffffff27" }), P("hash", 34, { marginRight: 18 }), T(state.channel, 29), spacer(),
-          tap("alerts", "Message alerts " + (state.server ? "on" : "off"), small, null, P(state.server ? "bell" : "off", 34))),
+          tap("alerts", "Message alerts " + (state.bell ? "on" : "off"), small, null, P(state.bell ? "bell" : "off", 34))),
         V({ flex: 1, justifyContent: "flex-end", overflow: "hidden", paddingBottom: 12 }, feed),
         V({ flexDirection: "row" }, quick),
         h(Composer, {})));
   }
 
   var VIEWS = { home: home, voice: voice, rooms: rooms, server: server, chat: chat, settings: settings, live: live, leave: leave, "switch": switchCall };
-  for (var page in PAGES) VIEWS[page] = settingsPage(page);
 
   // Focus the wanted item, or the first mounted one if it no longer exists
   // (for example "join" after joining). Never leave the D-pad without a target.
@@ -1175,7 +1180,7 @@
         jumpRooms();
         return false;
       }
-    }].concat(VIEWS[view]())), picker());
+    }].concat((VIEWS[view] || settingsPage)())), picker());
   }
 
   // Native list used only if the custom view cannot render on this firmware.
@@ -1236,6 +1241,7 @@
     if (!up) {
       era++; // an answer still on its way is history
       key = "";
+      learned = false; // the next core may have other settings
       join.room = null;
       state.connected = state.joining = state.muted = state.deaf = state.loaded = state.ready = state.live = false;
       state.rooms = [];
@@ -1317,7 +1323,7 @@
       label: "Dcord",
       icon: { uri: ASSETS + ["dock"].concat(dockState()).join("-") + ".png" },
       getIcon: RN && RN.Button ? dockIcon : undefined,
-      additionalAccessibilityLabel: [core.up === false ? "Offline" : state.connected && state.live ? "Streaming" : SETTINGS.status.names[state.status]].concat(dockState()).join(", ").replace("deaf", "deafened"),
+      additionalAccessibilityLabel: [core.up === false ? "Offline" : state.connected && state.live ? "Streaming" : valueText("status")].concat(dockState()).join(", ").replace("deaf", "deafened"),
       visible: true,
       getMenu: getMenu
     }, menuSize()));

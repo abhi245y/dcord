@@ -37,6 +37,8 @@
 #include "controller_voice.h"
 #include "broadcast.h"
 #include "prefs.h"
+#include "settings_help_lookup.h"
+#include "settings_model.h"
 #include "usb_headset.h"
 #include "build_config.h"
 #include "headset.h"
@@ -939,8 +941,41 @@ static const char *broadcast_state(void)
     return strcmp(b, "off") == 0 && strcmp(st, "off") == 0 ? "off" : "starting";
 }
 
+// The quick settings the menu shows (settings_model.h), by group, with the text of every
+// value. The values are "prefs" in GET /api/menu; POST /api/prefs changes them.
+static cJSON *menu_settings_json(void)
+{
+    static const char *const types[] = {"toggle", "choice", "slider", "choice", ""}; // a stepper is a list there
+    cJSON *o = cJSON_CreateArray();
+    for (int g = 0; g < SETTING_GROUPS; g++) {
+        cJSON *group = cJSON_CreateObject(), *rows = cJSON_AddArrayToObject(group, "rows");
+        cJSON_AddStringToObject(group, "title", kSettingGroups[g]);
+        for (int i = 0; i < SETTINGS_COUNT; i++) {
+            const struct setting_def *d = kSettingDefs + i;
+            if ((int)d->group != g || !(d->where & SETTING_PANEL) || d->type == SETTING_SPECIAL)
+                continue;
+            const char *help = setting_help_text(d->key);
+            cJSON *r = cJSON_CreateObject(), *labels = cJSON_AddArrayToObject(r, "labels");
+            cJSON_AddStringToObject(r, "key", d->key);
+            cJSON_AddStringToObject(r, "title", d->title);
+            cJSON_AddStringToObject(r, "help", help ? help : "");
+            cJSON_AddStringToObject(r, "type", types[d->type]);
+            cJSON_AddNumberToObject(r, "min", d->min);
+            for (int v = d->min; v <= d->max; v++) {
+                char text[64];
+                setting_text(d, v, text, sizeof text);
+                cJSON_AddItemToArray(labels, cJSON_CreateString(text));
+            }
+            cJSON_AddItemToArray(rows, r);
+        }
+        cJSON_AddItemToArray(o, group);
+    }
+    return o;
+}
+
 // GET /api/menu: what the Control Center menu draws. The call as in GET /api/voice, with its
-// names and people (you first), how many rooms there are, and with ?rooms=1 the rooms.
+// names and people (you first), how many rooms there are, and with ?rooms=1 the rooms, with
+// settings=1 the list of settings.
 // ponytail: 300 rooms, those with people first; page it when somebody has more.
 #define MENU_ROOMS 300
 #define MENU_PEOPLE 100 // a voice room holds 99
@@ -951,7 +986,7 @@ static void room_picture(const chat_room *r, char *out, size_t cap)
         overlay_picture(r->guild[0] ? "icons" : "channel-icons", r->guild[0] ? r->guild : r->chan, r->icon, out, cap);
 }
 
-static char *menu_json(int with_rooms)
+static char *menu_json(int with_rooms, int with_settings)
 {
     char *s = voice_state_json();
     cJSON *call = cJSON_Parse(s ? s : "");
@@ -1041,6 +1076,8 @@ static char *menu_json(int with_rooms)
     free(rooms);
     free(people);
     cJSON_AddItemToObject(o, "prefs", prefs_json());
+    if (with_settings)
+        cJSON_AddItemToObject(o, "settings", menu_settings_json());
     s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
@@ -1515,9 +1552,10 @@ static void handle(int c, int local)
     } else if (post && strcmp(path, "/api/dm") == 0) {
         api_dm(c, body);
     } else if (get && strcmp(path, "/api/menu") == 0) {
-        char list[4] = "";
-        query_get(query, "rooms", list, sizeof list);
-        reply_json(c, menu_json(strcmp(list, "1") == 0));
+        char rooms[4] = "", list[4] = "";
+        query_get(query, "rooms", rooms, sizeof rooms);
+        query_get(query, "settings", list, sizeof list);
+        reply_json(c, menu_json(strcmp(rooms, "1") == 0, strcmp(list, "1") == 0));
     } else if (post && strcmp(path, "/api/menu/join") == 0) {
         api_menu_join(c, body);
     } else if (get && strcmp(path, "/api/voice") == 0) {

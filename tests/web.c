@@ -1426,11 +1426,59 @@ static cJSON *menu_get(const char *key, const char *query, const char *header)
     return o;
 }
 
+// The list both menus are drawn from. A slot is part of the core's line to the overlay: these
+// stay as they are, new settings follow at the end.
+static void settings_model(void)
+{
+    static const char *const slots[] = {
+        "golive_quality", "mic_gain", "call_volume", "overlay_glance", "overlay_pos", "overlay_hold", "notify_dm",
+        "notify_server", "notify_system", "quiet_hours", "bt_handsfree", "overlay_pill_corner", "overlay_card_corner",
+        "headset_volume", "overlay_open", "overlay_combo", "overlay_card_style", "overlay_card_opacity"};
+    assert(SETTINGS_SLOTS >= sizeof slots / sizeof *slots);
+    size_t line = 0;
+    int panel = 0;
+    for (int i = 0; i < SETTINGS_COUNT; i++) {
+        const struct setting_def *d = kSettingDefs + i;
+        if (d->where & SETTING_BOTH) // a row somewhere: it has help
+            assert(setting_help_text(d->key));
+        if (d->type == SETTING_SPECIAL)
+            continue;
+        assert(d->slot >= 0 && d->slot < SETTINGS_SLOTS);
+        if (d->slot < (int)(sizeof slots / sizeof *slots))
+            assert(strcmp(slots[d->slot], d->key) == 0);
+        assert(prefs_valid(d->key, d->min) && prefs_valid(d->key, d->max) && !prefs_valid(d->key, d->max + 1));
+        assert(d->def >= d->min && d->def <= d->max);
+        line += (size_t)snprintf(NULL, 0, "%d.", d->max);
+        panel += (d->where & SETTING_PANEL) != 0;
+    }
+    assert(line <= 80); // overlay_line's room for them; raise it, settings[] and the overlay's values[] together
+    cJSON *o = menu_settings_json(), *g, *r;
+    cJSON_ArrayForEach(g, o) cJSON_ArrayForEach(r, cJSON_GetObjectItem(g, "rows"))
+    {
+        panel--;
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItem(r, "type"));
+        assert(!strcmp(type, "toggle") || !strcmp(type, "choice") || !strcmp(type, "slider"));
+        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "overlay_hold"))
+            assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 12)), "1.5 s"));
+        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "mic_gain"))
+            assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 5)), "100%"));
+    }
+    assert(panel == 0); // every row meant for the Control Center is sent
+    if (getenv("SETTINGS_JSON")) { // prints the sample for control-center/tests
+        char *s = cJSON_PrintUnformatted(o);
+        puts(s);
+        free(s);
+    }
+    cJSON_Delete(o);
+}
+
 static void menu_api(const char *key)
 {
+    settings_model();
     chat_reset();
     app_seen = 0;
-    cJSON *o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
+    cJSON *o = menu_get(key, "?settings=1&rooms=1", "X-Dcord-Menu: 1\r\n");
+    assert(cJSON_GetArraySize(cJSON_GetObjectItem(o, "settings")) == SETTING_GROUPS);
     assert(!app_seen && cJSON_IsFalse(cJSON_GetObjectItem(o, "ready")));
     cJSON_Delete(o);
     cJSON *ready = cJSON_Parse(

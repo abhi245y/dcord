@@ -64,7 +64,13 @@ const person = (id, name, more) => ({ id, name, self: false, avatar: "", mute: f
 // 101-109 are in one server; 201 is a group call, 301 in a server of your own.
 const room = (n, count) => ({ owned: false, guild: "10", channel: String(100 + n), server: "Big Server", name: "Room " + n, names: count ? "Bob" : "", count, faces: count ? [{ name: "Bob", avatar: "2_b0b" }] : [] });
 const icons = { 10: "10_beef", 20: "", 30: "30_cafe", 201: "201_c4e4" };
-const fake = { posts: [], refuse: null, headers: null, down: false, held: null, slow: false, gets: 0, menu: {
+// The core's own list (SETTINGS_JSON=1 build/host/web-test prints it), and settings this panel
+// has never heard of: one more in a group, a group too long for one screen, and a new kind.
+const settings = JSON.parse(fs.readFileSync(new URL("settings.json", import.meta.url), "utf8"));
+const madeUp = (key, type, labels) => ({ key, title: "New " + key, help: "Help for " + key, type, min: 0, labels });
+settings.find((g) => g.title === "Alerts").rows.push(madeUp("made_up", "toggle", ["Off", "On"]), madeUp("mic", "toggle", ["Off", "On"]), madeUp("later", "colour wheel", []));
+settings.push({ title: "Extras", rows: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => madeUp("extra" + n, "choice", ["A", "B", "C"])) });
+const fake = { posts: [], refuse: null, headers: null, down: false, held: null, slow: false, gets: 0, lists: 0, menu: {
   ready: true, rooms_total: 9, rooms_live: 3, prefs: { mic_gain: 4, call_volume: 5, headset_volume: 10, golive_quality: 0 },
   call: { state: "connected", channel: "101", guild: "10", name: "Room 1", server: "Server 1", icon: "10_beef", mute: false, system_mute: false, deaf: false, since_ms: 1000, live: "off", viewers: 0, speaking: ["2"],
     people: [person("1", "Me", { self: true }), person("2", "Bob"), person("3", "Cy"), person("4", "Dee", { mute: true }), person("5", "\u00c9lo"), person("6", "Fay")] },
@@ -84,7 +90,7 @@ class FakeXhr {
     const file = this.url.replace("http://127.0.0.1:9041", ""), m = fake.menu;
     this.readyState = 4; this.status = 200; this.responseText = "{}";
     if (this.headers["X-Core-Key"] !== KEY) this.status = 403;
-    else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.endsWith("?rooms=1") ? m.rooms : undefined, icons: file.endsWith("?rooms=1") ? icons : undefined });
+    else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists ? settings : undefined });
     else if (fake.refuse) { this.status = 409; this.responseText = fake.refuse; }
     else {
       const b = JSON.parse(body); this.status = 202; fake.posts.push([file, b]);
@@ -260,7 +266,7 @@ const choose = (i) => {
 const pick = (id, i) => {
   press(id);
   const items = screen().picker.contextItems;
-  assert.deepEqual(items.map((x) => x.props.checked), items.map((x, n) => n === state[id]), "current choice is checked");
+  assert.deepEqual(items.map((x) => x.props.checked), items.map((x, n) => n === (id === "status" ? state.status : state.prefs[id])), "current choice is checked");
   choose(i);
   assert.equal(screen().picker, null, "list closes after a choice");
 };
@@ -290,7 +296,7 @@ assert.equal(state.people[0].volume, 0, "volume clamps at 0");
 const sent = fake.posts.length; runTimers(250);
 assert.equal(fake.posts.length, sent + 1, "one save where the slider stops"); assert.deepEqual(lastPost(), ["/api/voice/person", { user: "2", volume: 0 }]);
 press("3"); assert.deepEqual(lastPost(), ["/api/voice/person", { user: "3", muted: true }]); assert.equal(state.people[1].muted, true);
-screen().tap.gain.onRightKeyDown({}); assert.equal(state.gain, 100); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 5 }]);
+screen().tap["pref-mic_gain"].onRightKeyDown({}); assert.ok(screen().text.includes("Mic Volume")); assert.equal(state.prefs["pref-mic_gain"], 5); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 5 }]);
 // Three people fit; the list moves under the focus and back.
 assert.ok(!screen().tap["5"]); screen().tap["4"].onFocus(); assert.equal(screen().tap["4"].onDownKeyDown({}), false);
 assert.equal(nav.cursor, "5"); assert.ok(screen().tap["5"] && !screen().tap["2"]);
@@ -304,7 +310,7 @@ assert.equal(back({}), false); assert.equal(nav.view, "voice");
 assert.equal(back({}), false); assert.equal(nav.view, "home");
 assert.equal(back({}), true, "Circle on home falls through so Sony closes the popup");
 
-press("live"); pick("quality", 1); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { golive_quality: 1 }]); press("broadcast");
+press("live"); pick("pref-golive_quality", 1); assert.deepEqual(lastPost(), ["/api/prefs", { golive_quality: 1 }]); press("broadcast");
 assert.deepEqual(lastPost(), ["/api/voice/broadcast", { on: true }]); assert.equal(state.live, true); assert.equal(nav.view, "home");
 press("live"); assert.equal(state.live, false, "Stop ends the stream at once"); assert.equal(nav.view, "home");
 fake.refuse = "Join a call first."; press("live"); press("broadcast"); assert.equal(state.live, false, "a refusal shows what is really set");
@@ -395,32 +401,41 @@ fake.held = []; sync(); ui.open = false; press("mic"); const asked = fake.held.l
 if (state.muted) press("mic");
 
 // A restarted core has another key; the first refusal asks for it again.
-sandbox.__dcordKey("cd".repeat(32)); sync(); state.name = ""; sync(); assert.equal(state.name, "Room 2");
+sandbox.__dcordKey("cd".repeat(32)); sync(); assert.equal(fake.lists, 2, "a new core: its list comes with its first values"); state.name = ""; sync(); assert.equal(state.name, "Room 2");
 
-// Settings: every overlay setting is there and changes.
-press("settings"); state.live = false; pick("quality", 2); assert.equal(state.quality, 2);
-press("quality"); assert.equal(back({}), false); assert.equal(screen().picker.open, false, "Circle closes the list first"); assert.equal(nav.view, "settings");
-press("status"); assert.equal(nav.picker, "quality", "no second list while one is closing");
+// Settings: every setting the core lists is there, changes and is saved, with no code of its own here.
+assert.equal(fake.lists, 2, "the list is asked for once from each core: a new key is a new core");
+press("settings"); state.live = false; assert.deepEqual(Object.keys(screen().tap), ["back", "set-Voice", "set-Overlay", "set-Alerts", "set-Extras", "pref-golive_quality", "status"]);
+pick("pref-golive_quality", 2); assert.equal(state.prefs["pref-golive_quality"], 2);
+press("pref-golive_quality"); assert.equal(back({}), false); assert.equal(screen().picker.open, false, "Circle closes the list first"); assert.equal(nav.view, "settings");
+press("status"); assert.equal(nav.picker, "pref-golive_quality", "no second list while one is closing");
 back({}); assert.equal(screen().picker, null, "a list Sony never finished closing is dropped"); assert.equal(nav.view, "settings");
-press("quality"); screen().picker.onItemSelect({ nativeEvent: { position: 1 } }); assert.equal(screen().picker.open, false, "a choice alone closes the list"); assert.equal(state.quality, 1);
+press("pref-golive_quality"); screen().picker.onItemSelect({ nativeEvent: { position: 1 } }); assert.equal(screen().picker.open, false, "a choice alone closes the list"); assert.equal(state.prefs["pref-golive_quality"], 1);
 screen().picker.onClose({}); assert.equal(screen().picker, null);
-state.live = true; press("quality"); assert.equal(screen().picker, null, "quality is locked while live"); state.live = false;
-const seen = [];
-for (const page of ["set-voice", "set-overlay", "set-alerts"]) {
+state.live = true; press("pref-golive_quality"); assert.equal(screen().picker, null, "quality is locked while live"); state.live = false;
+const seen = ["pref-golive_quality"];
+for (const page of ["set-Voice", "set-Overlay", "set-Alerts", "set-Extras"]) {
   press(page);
-  for (const id of Object.keys(screen().tap).filter((k) => k !== "back")) {
-    seen.push(id);
-    const before = state[id], tap = screen().tap[id];
-    if (tap.onLeftKeyDown) tap.onLeftKeyDown({});
-    else { tap.onPress(); if (screen().picker) choose((before + 1) % screen().picker.contextItems.length); }
-    if (id !== "combo") assert.notEqual(state[id], before, `${id} did not change`);
+  for (;;) {
+    const id = nav.cursor, tap = screen().tap[id], before = state.prefs[id]; seen.push(id); tap.onFocus();
+    assert.ok(screen().text.includes(settings.flatMap((g) => g.rows).find((q) => "pref-" + q.key === id).help), `${id}: no help`);
+    if (tap.onLeftKeyDown) { tap[before ? "onLeftKeyDown" : "onRightKeyDown"]({}); runTimers(250); }
+    else { tap.onPress(); if (screen().picker) choose(((before || 0) + 1) % screen().picker.contextItems.length); }
+    assert.notEqual(state.prefs[id], before, `${id} did not change`);
+    assert.deepEqual(lastPost(), ["/api/prefs", { [id.slice(5)]: state.prefs[id] }], `${id} was not saved`);
+    const ids = Object.keys(screen().tap), next = ids[ids.indexOf(id) + 1]; // Down
+    if (screen().tap[id].onDownKeyDown) screen().tap[id].onDownKeyDown({}); else if (next) nav.cursor = next; else break;
   }
   back({});
 }
-assert.equal(seen.length, 16);
+assert.deepEqual(seen.slice().sort(), settings.flatMap((g) => g.rows).map((q) => "pref-" + q.key).filter((k) => k !== "pref-later").sort(), "all of them, and nothing of an unknown kind");
 back({}); assert.equal(nav.view, "home");
 
-state.server = 2; press("chat"); press("alerts"); assert.equal(state.server, 0); press("alerts"); assert.equal(state.server, 2, "bell restores the old choice"); back({});
+// A setting may be called what a button is called.
+press("settings"); press("set-Alerts"); const toggles = fake.posts.length; press("pref-mic"); assert.equal(fake.posts.length, toggles + 1); assert.deepEqual(lastPost(), ["/api/prefs", { mic: 0 }]);
+// A restarted core without the open page: back home, not a broken menu.
+press("back"); press("set-Extras"); settings.pop(); sandbox.__dcordKey("ef".repeat(32)); sync(); sync(); assert.equal(nav.view, "home"); assert.equal(ui.broken, false);
+press("settings"); assert.ok(!screen().tap["set-Extras"]); back({});
 press("voice"); press("leave"); press("exit");
 assert.equal(fake.posts.at(-1)[0], "/api/voice/leave"); assert.equal(icon(), "dock.png"); assert.equal(state.connected || state.live, false); assert.equal(nav.view, "home");
 assert.deepEqual(Object.keys(screen().tap), ["rooms", "chat", "settings"]);
@@ -454,7 +469,7 @@ assert.equal(pullAt(114, "3|c3|do|0|18:42|2|Room|"), "streaming"); assert.equal(
 pullAt(116, "3|-4|oo|0||0||"); assert.equal(icon(), "dock.png");
 
 // A late event of an earlier list leaves the next one alone.
-nav.view = "settings"; press("quality"); const old = screen().picker; back({}); back({}); press("status");
+nav.view = "settings"; press("pref-golive_quality"); const old = screen().picker; back({}); back({}); press("status");
 old.onClose({}); old.onItemSelect({ nativeEvent: { position: 0 } }); assert.equal(screen().picker?.open, true);
 screen().picker.onItemSelect({ nativeEvent: { position: null } }); assert.equal(typeof state.status, "number"); screen().picker.onClose({});
 
