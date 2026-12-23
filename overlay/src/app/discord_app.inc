@@ -55,7 +55,8 @@
 //   state  c in a call, j joining, - none, x the core quit (nothing opens)
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
-//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity
+//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity,
+//             18 is Chat audio to headphones
 //             extra slots ignored; missing slots keep defaults
 //   headsets  on~connected addr~addr^name;...
 //   people id~avatar~name~flag,...  (talking first; flag t talking, m muted, d deafened, -)
@@ -147,6 +148,7 @@ constexpr Setting kSettings[]={
     {"Custom buttons","overlay_combo",0,1048575,nullptr,0,""},
     {"Card style","overlay_card_style",0,2,nullptr,0,""},
     {"Background opacity","overlay_card_opacity",0,4,nullptr,0,""},
+    {"Chat audio to headphones","voice_chat_audio",0,1,kOnOff,0,nullptr},
 };
 constexpr int kSettingCount=int(sizeof kSettings/sizeof *kSettings);
 constexpr int kInput=-3,kOutput=-4; // dynamic call devices, sharing the choice widgets
@@ -154,12 +156,12 @@ constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconn
 constexpr int kBluetooth=-2; // Bluetooth on or off (the adapter)
 constexpr int kPillCorner=11,kCardCorner=12;
 constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=-5;
-constexpr int kCardStyle=16,kCardOpacity=17;
+constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=18;
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
 struct Tab { const char* name; float w; int rows[6]; int count; };
 constexpr Tab kTabs[]={
-    {"Voice",70,{1,2,kHeadsetVolume,kInput,kOutput},5},
+    {"Voice",70,{1,2,kHeadsetVolume,kChatAudio,kInput,kOutput},6},
     {"Go Live",88,{0},1},
     {"Overlay",96,{kOpenMode,kSetButtons,5,3,kCardCorner,kPillCorner},6},
     // Keep the short Alerts title so all five tabs and L1/R1 fit the strip.
@@ -220,7 +222,7 @@ struct State {
     bool glance=false;
     char live[16]="", call[64]="", timer[16]="", quality[32]="";
     int viewers=0;
-    int set[kSettingCount]={0,5,5,1,0,3,1,1,1,0,0,1,1,10,0,0,0,0};
+    int set[kSettingCount]={0,5,5,1,0,3,1,1,1,0,0,1,1,10,0,0,0,0,0};
     bool bt_on=false,airpods=false; // airpods: Call mode applies (others are hands-free in calls)
     char connected[18]="";
     char dev_addr[4][18]={}, dev_name[4][40]={};

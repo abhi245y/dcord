@@ -34,6 +34,7 @@ static pref prefs[] = {
     {"mute_tv", 0, 1, 1, 1},        // TV silent while a Bluetooth or USB-audio headset has the game sound (game_audio.cpp)
     {"call_volume", 0, 10, 5, 5},   // the voices heard: 5 = as received, 10 = twice
     {"headset_volume", 0, 10, 10, 10}, // 0 = mute; 1..10 = (step - 10) * 4 dB, never boost
+    {"voice_chat_audio", 0, 1, 0, 0}, // opt-in: TV / Controller voices play as PS5 chat audio
     {"call_game_audio", 0, 2, 1, 1}, // Bluetooth in calls: off, duck, full
     {"controller_audio", 0, 1, 0, 0}, // opt-in automatic USB mic/speaker capture during calls
     {"speaker", 0, 4, 0, 0},       // Automatic, console/app, USB controller, Bluetooth, USB audio
@@ -85,6 +86,18 @@ static pref *find(const char *key)
 }
 
 static atomic_int loaded; // a console user's settings are in (prefs_load ran once)
+static int32_t owner = -1; // that user (lock)
+
+int prefs_get_for(int32_t user, const char *key)
+{
+    pref *p = find(key);
+    if (!p)
+        return 0;
+    pthread_mutex_lock(&lock);
+    int value = user >= 0 && user == owner ? p->value : p->def;
+    pthread_mutex_unlock(&lock);
+    return value;
+}
 
 int prefs_loaded(void)
 {
@@ -188,6 +201,7 @@ void prefs_load(const char *data_dir, int32_t user)
         overlay_preview = 0;
         ++overlay_revision;
         file[0] = 0;
+        owner = -1;
         for (int i = 0; i < COUNT; i++)
             prefs[i].value = prefs[i].def;
         atomic_store(&loaded, 0);
@@ -212,6 +226,7 @@ void prefs_load(const char *data_dir, int32_t user)
     overlay_preview = 0;
     ++overlay_revision;
     snprintf(file, sizeof file, "%s", path);
+    owner = user;
     for (int i = 0; i < COUNT; i++)
         prefs[i].value = values[i];
     atomic_store(&loaded, 1);

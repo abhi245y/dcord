@@ -2237,6 +2237,7 @@ void Client::poll_voice()
             prefs.mic_sensitivity = clamp_num(num(p, "mic_sensitivity", 5.0), 5, 0, 10);
             prefs.call_volume = clamp_num(num(p, "call_volume", 5.0), 5, 0, 10);
             prefs.headset_volume = clamp_num(num(p, "headset_volume", 10.0), 10, 0, 10);
+            prefs.voice_chat_audio = num(p, "voice_chat_audio", 0.0) != 0.0;
             prefs.call_game_audio = clamp_num(num(p, "call_game_audio", 1.0), 1, 0, 2);
             prefs.controller_audio = num(p, "controller_audio", 0.0) != 0.0;
             prefs.mute_tv = num(p, "mute_tv", 1.0) != 0.0;

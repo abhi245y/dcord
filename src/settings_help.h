@@ -31,6 +31,11 @@ static const struct SettingHelp kSettingHelp[] = {
      "How loud other people sound in calls, on every output."},
     {"headset_volume", "Headset volume",
      "Volume of USB and Bluetooth headsets. For TV / Controller, use the PS5's own volume."},
+    {"voice_chat_audio", "Chat audio to headphones",
+     "Hear friends' voices in your controller headset while game audio stays on the TV. In order for "
+     "this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the "
+     "overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices "
+     "move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."},
     {"call_game_audio", "Game sound during calls",
      "Game sound in a USB or Bluetooth headset while you are in a call. Lowered while talking turns "
      "the game down whenever someone speaks. Off plays only the call."},

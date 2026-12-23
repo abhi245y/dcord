@@ -239,6 +239,11 @@ int main(void)
     assert(prefs_set("usb_headset", -1) == -1 && prefs_set("usb_headset", 4) == -1);
     assert(prefs_set("usb_headset_vid", -1) == -1 && prefs_set("usb_headset_vid", 65536) == -1);
     assert(prefs_set("usb_headset_pid", -1) == -1 && prefs_set("usb_headset_pid", 65536) == -1);
+    assert(prefs_get("voice_chat_audio") == 0); // opt-in
+    assert(prefs_set("voice_chat_audio", -1) == -1 && prefs_set("voice_chat_audio", 2) == -1);
+    assert(prefs_set("voice_chat_audio", 1) == 0);
+    assert(prefs_get_for(1, "voice_chat_audio") == 1 && prefs_get_for(2, "voice_chat_audio") == 0 &&
+           prefs_get_for(-1, "voice_chat_audio") == 0);
     assert(prefs_get("headset_volume") == 10);
     assert(prefs_set("headset_volume", 3) == 0);
     assert(prefs_set("headset_volume", 11) == -1);
@@ -248,6 +253,7 @@ int main(void)
     assert(prefs_set("controller_audio", 2) == -1);
     assert(prefs_set("controller_audio", -1) == -1);
     prefs_load(directory, 2);
+    assert(prefs_get("voice_chat_audio") == 0 && prefs_get_for(1, "voice_chat_audio") == 0);
     assert(prefs_get("golive_h265") == 0 && prefs_get("golive_rp_hevc") == 1);
     assert(prefs_get("overlay_open") == 0 && prefs_get("overlay_combo") == 0);
     assert(prefs_get("speaker") == 0 && prefs_get("microphone") == 0);
@@ -266,6 +272,7 @@ int main(void)
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_card_style")) == 2);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "overlay_card_opacity")) == 4);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "headset_volume")) == 3);
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "voice_chat_audio")) == 1);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "controller_audio")) == 0);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "speaker")) == 3);
     assert(cJSON_GetNumberValue(cJSON_GetObjectItem(json, "microphone")) == 4);

@@ -8,6 +8,15 @@ struct RelayWorker {
     unsigned wanted=0;
     std::uint32_t mic_generation=0,identity_generation=0,opened_identity=0;
     std::int32_t mic_user=-1,opened_user=-1;
+    // Output port. out_user is the chat user it was opened for (-1: MAIN). PERSONAL stays
+    // off for failed_user until the chat flag or the identity changes, or a new connection.
+    std::int32_t out_user=-1,failed_user=-1;
+    std::uint32_t out_identity=0,failed_identity=0;
+    // The PERSONAL port while it is wanted. Without a headset it reaches nobody: it stays open
+    // to see one plugged in, and out is MAIN meanwhile.
+    int chat=-1;
+    std::uint64_t chat_check_at=0;
+    char port_state[65]{}; // last logged, as hex
     bool mic_ack_pending=false;
     bool unavailable=false,protocol_refused=false;
     std::uint64_t mic_retry_at=0;
@@ -42,6 +51,46 @@ struct RelayWorker {
     }
     unsigned status()const{return (out>=0?1:0)|(in>=0?2:0)|(unavailable?4:0);}
     bool report(){return send_frame('S',status(),nullptr,0);}
+    void close_port(int port){note("RELAY AudioOut close rc=0x%x",unsigned(fn<Close>(AudioOutClose)(port)));}
+    void close_out(){
+        if(out!=chat)close_port(out);
+        if(chat>=0)close_port(chat);
+        out=chat=-1;
+    }
+    int open_main(){
+        const int port=fn<Open>(AudioOutOpen)(0xff,0,0,256,48000,1);
+        note("RELAY AudioOut open MAIN rc=0x%x",unsigned(port));
+        return port;
+    }
+    std::int32_t chat_user()const{
+        if(!(wanted&4)||mic_user<0||(mic_user==failed_user&&identity_generation==failed_identity))return -1;
+        return mic_user;
+    }
+    void chat_failed(){failed_user=out_user;failed_identity=out_identity;}
+    // Does the PERSONAL port reach anyone? The first 16-bit field says where a port plays. On
+    // 13.00 it is 0x40 ("headphones" in PS4 headers) with a jack headset and 0 without. Other
+    // firmware is unverified, so only a plain 0 counts as nobody; no answer changes nothing.
+    bool chat_heard(){
+        if(!request.functions[AudioOutGetPortState])return out==chat;
+        alignas(256) std::uint8_t state[256]={};
+        const int rc=fn<int(*)(int,void*)>(AudioOutGetPortState)(chat,state);
+        char hex[sizeof port_state];
+        for(unsigned i=0;i<32;i++)std::snprintf(hex+2*i,3,"%02x",state[i]);
+        if(std::strcmp(port_state,hex)){
+            std::memcpy(port_state,hex,sizeof port_state);
+            note("RELAY AudioOut state rc=0x%x %s",unsigned(rc),hex);
+        }
+        return rc<0?out==chat:state[0]||state[1];
+    }
+    // Headset unplugged: voices move to MAIN (the TV). Plugged in: back to PERSONAL.
+    void follow_headset(){
+        if(chat<0||now_ms()<chat_check_at)return;
+        chat_check_at=now_ms()+500;
+        const bool heard=chat_heard();
+        if(heard==(out==chat))return;
+        if(heard){close_port(out);out=chat;}
+        else if(const int port=open_main();port>=0)out=port;
+    }
     void close_mic(){
         if(in<0)return;
         int rc=0;
@@ -56,16 +105,18 @@ struct RelayWorker {
     }
     bool close_audio(){
         if(in>=0){close_mic();if(fd>=0)(void)report();}
-        if(out>=0){note("RELAY AudioOut close rc=0x%x",unsigned(fn<Close>(AudioOutClose)(out)));out=-1;if(fd>=0)(void)report();}
+        if(out>=0){close_out();if(fd>=0)(void)report();}
         audio.clear();return true;
     }
     void reset_link(){
         wanted=0;unavailable=false;tx_len=0;parser={};
         mic_ack_pending=false;mic_generation=0;identity_generation=opened_identity=0;
-        mic_user=opened_user=-1;
+        mic_user=opened_user=failed_user=-1; // A call may have ended while the link was down.
     }
     bool update_audio(){
-        if(!(wanted&1)&&out>=0){note("RELAY AudioOut close rc=0x%x",unsigned(fn<Close>(AudioOutClose)(out)));out=-1;audio.clear();if(!report())return false;}
+        if(!(wanted&1)&&out>=0){close_out();audio.clear();if(!report())return false;}
+        // Wrong port for the chat flag or the user: reopen below, keeping the queued audio.
+        if(out>=0&&(chat_user()!=out_user||(chat>=0&&identity_generation!=out_identity)))close_out();
         if(in>=0&&(!(wanted&2)||mic_user<0||mic_user!=opened_user||identity_generation!=opened_identity)){
             close_mic();if(!report())return false;
         }
@@ -77,13 +128,19 @@ struct RelayWorker {
         }
         if((wanted&1)&&out<0){
             int rc=fn<int(*)()>(AudioOutInit)();note("RELAY AudioOut init rc=0x%x",unsigned(rc));
-            // PERSONAL may reach the DualSense speaker without a jack headset (issue #6).
-            // SDK stubs export sceAudioOutGetPortState, but SDK headers provide no
-            // verified state layout or jack bit. Fail safe: MAIN only, never PERSONAL.
-            out=fn<Open>(AudioOutOpen)(0xff,0,0,256,48000,1);
-            note("RELAY AudioOut open MAIN rc=0x%x",unsigned(out));
+            // PERSONAL is the PS5's chat audio. It is opt-in; MAIN otherwise, whenever PERSONAL
+            // fails, and while it reaches no headset (follow_headset).
+            out_user=chat_user();out_identity=identity_generation;
+            if(out_user>=0){
+                out=fn<Open>(AudioOutOpen)(out_user,3,0,256,48000,1);
+                note("RELAY AudioOut open PERSONAL user=0x%x rc=0x%x",unsigned(out_user),unsigned(out));
+                if(out<0){chat_failed();out_user=-1;}
+                else{chat=out;chat_check_at=0;port_state[0]=0;}
+            }
+            if(out<0)out=open_main();
             if(!report()||out<0)return false;
         }
+        follow_headset();
         // Probe availability even after the core revoked the failed input.
         // No AudioIn is opened without a new exclusive grant.
         if(unavailable&&now_ms()>=mic_retry_at){unavailable=false;if(!report())return false;}
@@ -108,7 +165,8 @@ struct RelayWorker {
             r.mic_user=std::int32_t(unpack(data+4));
             r.identity_generation=unpack(data+8);
             r.mic_ack_pending=!(flags&2);
-            r.wanted=flags&3;note("RELAY C play=%u mic=%u",flags&1,(flags>>1)&1);
+            r.wanted=flags&7;note("RELAY C play=%u mic=%u chat=%u",flags&1,(flags>>1)&1,(flags>>2)&1);
+            if(!(flags&4))r.failed_user=-1; // Turning it off and on tries PERSONAL again.
             if(!(r.wanted&1))r.audio.clear();
         }else if(type=='P'){
             if(n&3)return 0;
@@ -202,7 +260,10 @@ struct RelayWorker {
                     if(!audio.render(playback))++underruns;
                     if(!primed&&audio.primed)++primes;
                     int rc=fn<Output>(AudioOutOutput)(out,playback);++grains;
-                    if(rc<0){note("RELAY AudioOut output rc=0x%x",unsigned(rc));ok=false;}}
+                    if(rc<0){note("RELAY AudioOut output rc=0x%x",unsigned(rc));
+                        // PERSONAL: the next pass opens MAIN on the same connection.
+                        if(out==chat){chat_failed();close_out();ok=report()&&ok;}
+                        else ok=false;}}
                 if(in>=0&&(wanted&2)){int rc=fn<Input>(AudioInInput)(in,mic);
                     if(rc<0){++mic_errors;unavailable=true;mic_retry_at=now_ms()+2000;note("RELAY AudioIn read rc=0x%x",unsigned(rc));
                         close_mic();
@@ -230,7 +291,7 @@ struct RelayWorker {
     static void* entry(void* context){static_cast<RelayWorker*>(context)->run();return nullptr;}
     void start(){
         if(started)return; // A timed-out worker still owns this static context.
-        for(unsigned i=AudioOutInit;i<FunctionCount;i++)if(i!=UserGetForegroundUser&&!request.functions[i]){
+        for(unsigned i=AudioOutInit;i<FunctionCount;i++)if(i!=UserGetForegroundUser&&i!=AudioOutGetPortState&&!request.functions[i]){
             note("RELAY thread skipped missing %s",symbols[i]);return;}
         int rc=fn<int(*)(pthread_t*,const pthread_attr_t*,void*(*)(void*),void*)>(RelayThreadCreate)(&thread,nullptr,entry,this);
         started=rc==0;note("RELAY thread create rc=%d",rc);

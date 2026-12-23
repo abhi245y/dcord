@@ -137,11 +137,20 @@ and microphone buffers. Playback goes to one transport only.
 The core applies Call volume. PS5 system volume controls this output;
 Headphone volume does not apply.
 
-**Playback opens the MAIN port** with
-`sceAudioOutOpen(0xff, 0, 0, 256, 48000, 1)`.
-PERSONAL is not used because it could play other people's voices through the
-controller speaker. TV / Controller does not take USB ownership and works
-with a controller connected by Bluetooth or USB.
+**Playback opens the MAIN port** by default, with
+`sceAudioOutOpen(0xff, 0, 0, 256, 48000, 1)`. The PS5 treats it as game audio.
+The opt-in `voice_chat_audio` setting sets C flag bit 2, and the relay then opens
+the PERSONAL port (chat audio) for the C frame's user with
+`sceAudioOutOpen(user, 3, 0, 256, 48000, 1)`. It is off by default. Without
+a controller headset PERSONAL is silent (13.00, Output to Headphones set to Chat Audio), so
+the relay asks `sceAudioOutGetPortState` twice a second where it plays. While the first
+16-bit field is 0 (0x40 with a headset), voices go to MAIN and PERSONAL stays open to see a
+headset again. Without that function, or when it fails, voices stay where they are. With no valid user, or when the open or an output call fails,
+the relay uses MAIN. After a failure it stays on MAIN until the flag is cleared
+(setting off, deafen, call end), the user changes or the relay reconnects. The core
+sets the flag only while the user on screen is the one whose settings are loaded.
+TV / Controller does not take USB ownership and works with a controller connected
+by Bluetooth or USB.
 
 The core sends directional control changes. Standby closes AudioOut and AudioIn.
 Mute and deafen close the directions they disable. The relay keeps its mic closed

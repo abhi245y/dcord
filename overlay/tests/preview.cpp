@@ -291,8 +291,9 @@ int main(int argc,char** argv){
         st=saved;tab=0;render(b);
     }
     on_pad(kTriangle,0,0,b);snap("settings-help-microphone");on_pad(kCircle,0,0,b);
-    row=3;on_pad(kCross,0,0,b);snap("settings-voice-input");on_pad(kCircle,0,0,b);
-    row=4;on_pad(kCross,0,0,b);snap("settings-voice-output");on_pad(kCircle,0,0,b);
+    row=3;on_pad(kTriangle,0,0,b);snap("settings-help-chat-audio");on_pad(kCircle,0,0,b);
+    row=4;on_pad(kCross,0,0,b);snap("settings-voice-input");on_pad(kCircle,0,0,b);
+    row=5;on_pad(kCross,0,0,b);snap("settings-voice-output");on_pad(kCircle,0,0,b);
     on_pad(kR1,0,0,b);snap("settings-golive");
     on_pad(kTriangle,0,0,b);snap("settings-help-stream");on_pad(kCircle,0,0,b);
     on_pad(kCross,0,0,b);snap("settings-golive-open");
