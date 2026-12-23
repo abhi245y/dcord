@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Themes**: 38 colour themes under **Appearance** in Settings, for the app and the overlay.
+
 ## [0.8.2-alpha.1] - 2026-12-06
 
 ### Added

@@ -69,8 +69,8 @@ void focus_outline(DrawList &list, const Rect &r, float radius, float strength)
     // Outline only: the focused card keeps its own colours. A wider, faint
     // ring outside it gives the soft edge a glow would, without tinting the card.
     const Rect halo{r.x - 5.0f, r.y - 5.0f, r.w + 10.0f, r.h + 10.0f};
-    list.bordered_rect(halo, radius + 5.0f, Color::rgb(0, 0.0f), 6.0f, kCoral.with_alpha(0.22f * strength));
-    list.bordered_rect(r, radius, Color::rgb(0, 0.0f), kFocusWidth, kCoral.with_alpha(strength));
+    list.bordered_rect(halo, radius + 5.0f, Color::rgb(0, 0.0f), 6.0f, kAccent.with_alpha(0.22f * strength));
+    list.bordered_rect(r, radius, Color::rgb(0, 0.0f), kFocusWidth, kAccent.with_alpha(strength));
 }
 
 void art_circle(DrawList &list, const Ink &ink, discord::ArtIndex art, const std::string &letter, float cx,
@@ -91,7 +91,7 @@ void art_circle(DrawList &list, const Ink &ink, discord::ArtIndex art, const std
     // A soft shadow under the letter keeps it readable on bright art.
     ui::text(list, ink.fonts.semibold, letter, cx + 2, cy + size * 0.36f + 3, size, Color::rgb(0, 0.35f),
              gfx::Align::center);
-    ui::text(list, ink.fonts.semibold, letter, cx, cy + size * 0.36f, size, kText, gfx::Align::center);
+    ui::text(list, ink.fonts.semibold, letter, cx, cy + size * 0.36f, size, kOnImage, gfx::Align::center);
 }
 
 void avatar(DrawList &list, const Ink &ink, const discord::User &user, float cx, float cy, float radius,
@@ -110,9 +110,9 @@ void avatar(DrawList &list, const Ink &ink, const discord::User &user, float cx,
     const float by = cy + radius * 0.72f;
     if (user.speaking)
     {
-        list.circle(bx, by, br + 4.0f, kGround);
-        list.circle(bx, by, br, kCoral);
-        speaking_bars(list, bx, by, br * 1.0f, kText);
+        list.circle(bx, by, br + 4.0f, page_at(bx, by));
+        list.circle(bx, by, br, kAccent);
+        speaking_bars(list, bx, by, br * 1.0f, kOnBadge);
         return;
     }
     Color dot = kFaint;
@@ -131,10 +131,10 @@ void avatar(DrawList &list, const Ink &ink, const discord::User &user, float cx,
         break;
     }
     const float r = br * 0.62f;
-    list.circle(bx, by, r + 4.0f, kGround);
+    list.circle(bx, by, r + 4.0f, page_at(bx, by));
     list.circle(bx, by, r, dot);
     if (user.presence == discord::Presence::idle) // a moon bite tells idle apart without colour
-        list.circle(bx - r * 0.45f, by - r * 0.45f, r * 0.62f, kGround);
+        list.circle(bx - r * 0.45f, by - r * 0.45f, r * 0.62f, page_at(bx, by));
 }
 
 void group_avatar(DrawList &list, const Ink &ink, const discord::Snapshot &s, const discord::Conversation &group,
@@ -153,7 +153,7 @@ void group_avatar(DrawList &list, const Ink &ink, const discord::Snapshot &s, co
     face(0, -offset);
     if (ids.size() > 1)
     {
-        list.circle(cx + offset, cy + offset, r + 3.0f, kGround);
+        list.circle(cx + offset, cy + offset, r + 3.0f, page_at(cx + offset, cy + offset));
         face(1, offset);
     }
 }
@@ -221,8 +221,8 @@ float count_badge(DrawList &list, const Ink &ink, int count, float right, float 
     const std::string text = count_text(count);
     const float size = height * 0.62f;
     const float w = count_badge_width(ink, count, height);
-    list.rounded_rect({right - w, cy - height * 0.5f, w, height}, height * 0.5f, kCoral);
-    hui::ui::text(list, ink.fonts.semibold, text, right - w * 0.5f, cy + size * 0.36f, size, kText,
+    list.rounded_rect({right - w, cy - height * 0.5f, w, height}, height * 0.5f, kAccent);
+    hui::ui::text(list, ink.fonts.semibold, text, right - w * 0.5f, cy + size * 0.36f, size, kOnBadge,
                   hui::gfx::Align::center);
     return w;
 }
@@ -305,7 +305,7 @@ void row_label(DrawList &list, const Ink &ink, float baseline, const std::string
     if (count.empty())
         return;
     x += ui::text(list, ink.fonts.semibold, " · ", x, baseline, kLabelSize, kFaint);
-    ui::text(list, ink.fonts.semibold, count, x, baseline, kLabelSize, count_hot ? kCoral : kDim);
+    ui::text(list, ink.fonts.semibold, count, x, baseline, kLabelSize, count_hot ? kAccentInk : kDim);
 }
 
 
@@ -339,12 +339,12 @@ std::string voice_status(const discord::Voice &voice)
     return {};
 }
 
-// The state's dot: coral while live, red when it failed, dim while it is still coming up.
+// The state's dot: accent while live, red when it failed, dim while it is still coming up.
 Color voice_dot(const discord::Voice &voice)
 {
     if (voice.state == discord::VoiceState::error)
         return kDnd;
-    return voice.state == discord::VoiceState::connected ? kCoral : kDim;
+    return voice.state == discord::VoiceState::connected ? kAccent : kDim;
 }
 
 float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, float y, float h)
@@ -412,7 +412,7 @@ void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt,
     if (connected)
         list.circle(cx + 16.0f, cy + 16.0f, 7.0f, kOnline);
     if (bt.state == "connecting") // a spinner around the icon
-        list.arc(cx, cy, h * 0.5f - 6.0f, 3.5f, t * 4.2f, 1.6f, kCoral);
+        list.arc(cx, cy, h * 0.5f - 6.0f, 3.5f, t * 4.2f, 1.6f, kAccent);
     const float fade = std::clamp((open - 0.6f) / 0.4f, 0.0f, 1.0f); // the text once there is room
     if (fade > 0.0f)
     {
@@ -457,7 +457,7 @@ void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, floa
             face.voice_room.clear();
             avatar(list, ink, face, cx, dock.cy(), kFaceR, false);
             if (seats->second[i].speaking)
-                list.ring(cx, dock.cy(), kFaceR + 3.0f, 3.0f, kCoral);
+                list.ring(cx, dock.cy(), kFaceR + 3.0f, 3.0f, kAccent);
             x += kFaceStep;
         }
     if (more_w > 0.0f)
@@ -479,10 +479,12 @@ std::string compact(int n)
     return out;
 }
 
-hui::ui::GlyphStyle hint_glyphs()
+hui::ui::GlyphStyle hint_glyphs(bool on_dark)
 {
     hui::ui::GlyphStyle g = hui::ui::GlyphStyle::dark();
-    g.body = Color::rgb(0x16181d, 0.9f);
+    g.body = kGlyph.with_alpha(0.9f);
+    if (active_theme->light && !on_dark)
+        g.label = kText.with_alpha(0.86f);
     g.tinted_rims = true;
     return g;
 }
@@ -665,7 +667,7 @@ void confirm_card(DrawList &list, const Ink &ink, const std::string &title, cons
                   const char *yes, const char *no)
 {
     namespace ui = hui::ui;
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.78f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, style::kScrim.with_alpha(0.78f));
     const bool notice = no == nullptr;
     const Rect card = notice ? Rect{400.0f, 230.0f, 1120.0f, 620.0f} : Rect{560.0f, 340.0f, 800.0f, 400.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
@@ -686,14 +688,14 @@ void confirm_card(DrawList &list, const Ink &ink, const std::string &title, cons
 void spinner(DrawList &list, float cx, float cy, float r, float t)
 {
     list.ring(cx, cy, r, 7.0f, style::kRaisedHigh);
-    list.arc(cx, cy, r, 7.0f, t * 4.2f, 1.6f, style::kCoral);
+    list.arc(cx, cy, r, 7.0f, t * 4.2f, 1.6f, style::kAccent);
 }
 
 void busy_card(DrawList &list, const Ink &ink, const std::string &title, const std::string &note, const char *back,
                float t)
 {
     namespace ui = hui::ui;
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.78f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, style::kScrim.with_alpha(0.78f));
     const Rect card{560.0f, 380.0f, 800.0f, 320.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, style::kRaised);

@@ -160,7 +160,7 @@ void UpdateDialog::draw(const discord::Snapshot &s, DrawList &list) const
         break;
     }
     const float h = c == Card::notes ? 720.0f : 400.0f;
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, hui::gfx::Color::rgb(0x0d0e12, 0.78f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, style::kScrim.with_alpha(0.78f));
     const Rect card{c == Card::notes ? 460.0f : 560.0f, (1080.0f - h) / 2, c == Card::notes ? 1000.0f : 800.0f, h};
     list.shadow(card, 28.0f, 50.0f, hui::gfx::Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, style::kRaised);
@@ -171,7 +171,7 @@ void UpdateDialog::draw(const discord::Snapshot &s, DrawList &list) const
     {
         const Rect bar{card.x + 56.0f, y + 6.0f, card.w - 112.0f, 12.0f};
         list.rounded_rect(bar, 6.0f, style::kRaisedHigh);
-        list.rounded_rect({bar.x, bar.y, std::max(12.0f, bar.w * progress), bar.h}, 6.0f, style::kCoral);
+        list.rounded_rect({bar.x, bar.y, std::max(12.0f, bar.w * progress), bar.h}, 6.0f, style::kAccent);
         y += 56.0f;
     }
     ui::paragraph(list, ink_.fonts.regular, body, card.x + 58.0f, y, 26.0f, card.w - 116.0f, 36.0f, style::kDim, lines);

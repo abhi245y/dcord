@@ -298,7 +298,7 @@ Keyboard::Result Keyboard::update(const hui::InputFrame &input, float dt, hui::u
 
 void Keyboard::draw(DrawList &list) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.62f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kScrim.with_alpha(0.62f));
     const Rect panel{0, kPanelY, 1920, 1080 - kPanelY};
     list.shadow(panel, 0.0f, 40.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(panel, 0.0f, kGround);
@@ -331,7 +331,7 @@ void Keyboard::draw(DrawList &list) const
         ui::text(list, ink_.fonts.regular, "Type with Cross. Square erases, Triangle adds a space.", field.x + 24.0f,
                  field.y + 52.0f, 25.0f, kFaint);
     if (std::fmod(blink_, 1.0f) < 0.6f)
-        list.rounded_rect({caret_x + 2.0f, ly - 34.0f - 26.0f, 3.0f, 32.0f}, 1.5f, kCoral);
+        list.rounded_rect({caret_x + 2.0f, ly - 34.0f - 26.0f, 3.0f, 32.0f}, 1.5f, kAccent);
 
     for (int row = 0; row < kRowCount; ++row)
         for (int col = 0; col < columns(row); ++col)
@@ -340,10 +340,10 @@ void Keyboard::draw(DrawList &list) const
             const bool hot = row == row_ && col == col_;
             const bool send = row == kKeyRows && col == kBottomCount - 1;
             const bool shift_on = row == kKeyRows && col == 0 && shift_;
-            list.rounded_rect(r, 12.0f, send ? kCoral : shift_on ? kRaisedHigh : kRaised);
+            list.rounded_rect(r, 12.0f, send ? kAccent : shift_on ? kRaisedHigh : kRaised);
             const std::string label = row < kKeyRows ? shifted(kRows[row][col], shift_) : kBottom[col].label;
             ui::text(list, row < kKeyRows ? ink_.fonts.regular : ink_.fonts.semibold, label, r.cx(), r.cy() + 10.0f,
-                     row < kKeyRows ? 30.0f : 25.0f, send ? kOnCoral : kText, gfx::Align::center);
+                     row < kKeyRows ? 30.0f : 25.0f, send ? kOnAccent : kText, gfx::Align::center);
             if (hot)
                 focus_outline(list, r, 12.0f, 1.0f);
         }

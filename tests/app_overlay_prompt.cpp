@@ -48,6 +48,8 @@ void DrawList::clear() {}
 void DrawList::line(float, float, float, float, float, Color) {}
 void DrawList::circle(float, float, float, Color) {}
 void DrawList::rounded_rect(const Rect &, float, Color) {}
+void DrawList::gradient_rect(const Rect &, float, Color, Color) {}
+void DrawList::convex(const MeshVertex *, int) {}
 void DrawList::shadow(const Rect &, float, float, Color) {}
 void DrawList::push_opacity(float) {}
 void DrawList::pop_opacity() {}
@@ -128,7 +130,7 @@ void spinner(DrawList &, float, float, float, float) {}
 void avatar(DrawList &, const Ink &, const discord::User &, float, float, float, bool) {}
 float count_badge(DrawList &, const Ink &, int, float, float, float) { return 0.0f; }
 std::string fit(const hui::ui::FontRef &, const std::string &text, float, float) { return text; }
-hui::ui::GlyphStyle hint_glyphs() { return {}; }
+hui::ui::GlyphStyle hint_glyphs(bool) { return {}; }
 void confirm_card(DrawList &, const Ink &, const std::string &title, const std::string &, const char *, const char *)
 {
     g_confirm_titles.push_back(title);
@@ -187,6 +189,7 @@ bool VoiceRoom::update(const discord::Snapshot &, const hui::InputFrame &, float
 }
 void VoiceRoom::draw(const discord::Snapshot &, DrawList &) const { ++g_voice_drawn; }
 
+int ThemePicker::worn(int saved, bool, float) { return saved; }
 SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink) {}
 void SettingsScreen::open() { ++g_settings_opens; }
 bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &,

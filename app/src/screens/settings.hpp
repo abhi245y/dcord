@@ -14,6 +14,7 @@
 #include "discord/request.hpp"
 #include "screens/draw.hpp"
 #include "screens/pair_pin.hpp"
+#include "screens/theme_picker.hpp"
 #include "ui/components/scroll_area.hpp"
 
 namespace screens
@@ -82,6 +83,8 @@ class SettingsScreen
     // Shell-owned screens leave section and row focus intact.
     bool take_setup() { return std::exchange(setup_, false); }
     bool take_system_check() { return std::exchange(system_check_, false); }
+    // Id of the theme to wear this frame (ThemePicker::worn).
+    int theme(int saved, bool here, float dt) { return themes_.worn(saved, here, dt); }
     bool take_update_dialog() { return std::exchange(update_dialog_, false); }
 
   private:
@@ -138,6 +141,7 @@ class SettingsScreen
     std::uint64_t bt_connect_voice_seq_ = 0;
     bool bt_connect_awaiting_poll_ = false;
     float time_ = 0.0f;
+    ThemePicker themes_;
     bool usb_open_ = false;
     int usb_at_ = 0;
     bool usb_has_focus_ = false;

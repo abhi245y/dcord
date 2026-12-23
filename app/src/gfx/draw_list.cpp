@@ -83,21 +83,40 @@ void DrawList::polygon(const float *xy, int count, Color fill)
     triangulate(xy, count, index_scratch_);
     if (index_scratch_.empty())
         return;
-    const bool clipped = !clips_.empty();
-    const Rect clip = clipped ? clips_.back() : Rect{};
-    if (runs_.empty() || !runs_.back().mesh || !same_clip(runs_.back(), clipped, clip))
-    {
-        Run run;
-        run.first = static_cast<std::uint32_t>(mesh_.size());
-        run.mesh = true;
-        run.clipped = clipped;
-        run.clip = clip;
-        runs_.push_back(run);
-    }
+    begin_mesh();
     for (std::uint32_t index : index_scratch_)
         mesh_.push_back({apply_x(xy[2 * index]), apply_y(xy[2 * index + 1]), fill.r, fill.g, fill.b,
                          fill.a * opacity_});
     runs_.back().count += static_cast<std::uint32_t>(index_scratch_.size());
+}
+
+void DrawList::convex(const MeshVertex *corners, int count)
+{
+    if (count < 3)
+        return;
+    begin_mesh();
+    for (int i = 1; i + 1 < count; ++i)
+        for (int index : {0, i, i + 1})
+        {
+            const MeshVertex &v = corners[index];
+            mesh_.push_back({apply_x(v.x), apply_y(v.y), v.r, v.g, v.b, v.a * opacity_});
+        }
+    runs_.back().count += static_cast<std::uint32_t>(3 * (count - 2));
+}
+
+// The current run takes mesh vertices with the current clip; starts one if it does not.
+void DrawList::begin_mesh()
+{
+    const bool clipped = !clips_.empty();
+    const Rect clip = clipped ? clips_.back() : Rect{};
+    if (!runs_.empty() && runs_.back().mesh && same_clip(runs_.back(), clipped, clip))
+        return;
+    Run run;
+    run.first = static_cast<std::uint32_t>(mesh_.size());
+    run.mesh = true;
+    run.clipped = clipped;
+    run.clip = clip;
+    runs_.push_back(run);
 }
 
 Rect DrawList::apply(const Rect &r) const

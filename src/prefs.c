@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "log.h"
+#include "themes.h"
 #include "voice_people.h"
 
 typedef struct {
@@ -64,6 +65,7 @@ static pref prefs[] = {
     // On by default; renamed from overlay_autoload (saved as 0 for everyone) so upgrades get it on too.
     {"overlay_card_style", 0, 2, 0, 0}, // Full, Compact, Avatar only
     {"overlay_card_opacity", 0, 4, 0, 0}, // 100%, 75%, 50%, 25%, None
+    {"theme", 0, THEME_COUNT - 1, 0, 0}, // themes.h id: the app's and the overlay's colours
 };
 #define COUNT ((int)(sizeof prefs / sizeof *prefs))
 

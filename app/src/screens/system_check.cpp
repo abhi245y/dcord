@@ -154,7 +154,7 @@ SystemCheck::Action SystemCheck::update(const discord::Health &health, const hui
 
 void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manual, bool setup) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
+    paint_page(list);
     ui::text(list, ink_.fonts.display, "System check", kLeft, 112.0f, 66.0f, kText);
     const bool running = discord::checks_running(health);
     const bool blocked = discord::blocks(health);
@@ -168,7 +168,7 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
     const float limit = max_scroll(rows);
     const float scroll = std::clamp(scroll_, 0.0f, limit);
     ui::Canvas canvas{list, ink_.fonts};
-    ui::Theme theme = ui::default_theme();
+    ui::Theme theme = widget_theme();
     theme.success = kOnline;
     theme.warning = kIdle;
     theme.danger = kDnd;
@@ -215,9 +215,9 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
         const Rect button{kLeft + i * 320.0f, 932.0f, 300.0f, 66.0f};
         const bool enabled = i == 0 || proceed;
         const bool on = enabled && focus == i;
-        list.rounded_rect(button, 33.0f, on ? kCoral : kRaisedHigh);
+        list.rounded_rect(button, 33.0f, on ? kAccent : kRaisedHigh);
         ui::text(list, ink_.fonts.semibold, labels[i], button.cx(), button.cy() + 9.0f, 26.0f,
-                 !enabled ? kFaint : on ? kOnCoral : kText, gfx::Align::center);
+                 !enabled ? kFaint : on ? kOnAccent : kText, gfx::Align::center);
         if (on)
             focus_outline(list, button, 33.0f, 1.0f);
     }

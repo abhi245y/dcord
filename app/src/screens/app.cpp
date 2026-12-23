@@ -49,13 +49,13 @@ constexpr const char *kTechniques[] = {
     "Springs for focus and scrolling",
 };
 
-const app::ConceptInfo kInfo{
+app::ConceptInfo kInfo{ // accent follows the theme (wear_theme)
     "Dcord",
     "Dcord",
     "Dcord on the TV",
     "src/screens/app.cpp",
     hui::audio::SoundSet::glass,
-    style::kCoral,
+    style::kAccent,
     kTechniques,
 };
 
@@ -160,6 +160,14 @@ constexpr app::TourStep kTour[] = {
     {0.6f, 0, Direction::none, "settings-privacy"},
     {0.4f, 0, Direction::right},
     {0.6f, 0, Direction::none, "settings-privacy-help"},
+    {0.4f, action_bit(Action::back)},
+
+    {0.4f, 0, Direction::down}, // Appearance
+    {0.6f, 0, Direction::none, "settings-appearance"},
+    {0.4f, 0, Direction::right},
+    {0.4f, action_bit(Action::confirm)},
+    {0.6f, 0, Direction::none, "settings-theme"},
+    {0.4f, action_bit(Action::back)},
     {0.4f, action_bit(Action::back)},
 
     {0.4f, 0, Direction::down}, // About
@@ -326,10 +334,24 @@ class DiscordApp final : public app::Concept
     {
         toasts_.style.reduced_motion = context_.settings.reduced_motion;
         update_screen(input, dt, feedback);
+        wear_theme(dt);
         toasts_.update(dt, feedback);
     }
 
   private:
+    // Until this user's settings are read the last theme stays: no flash of the default.
+    void wear_theme(float dt)
+    {
+        const discord::Snapshot &s = context_.snapshot;
+        if (s.prefs_loaded)
+        {
+            style::set_theme(settings_.theme(s.prefs.theme, route_ == Route::settings, dt));
+            style::remember_theme(s.prefs.theme);
+        }
+        kInfo.accent = style::kAccent;
+        toasts_.style.theme = style::widget_theme();
+    }
+
     void update_screen(const hui::InputFrame &input, float dt, app::Feedback &feedback)
     {
         time_ += dt;
@@ -825,7 +847,7 @@ class DiscordApp final : public app::Concept
     {
         frame.backdrop.mode = hui::gfx::BackdropMode::none;
         // A short fade in on every screen change.
-        frame.scene.rounded_rect({0, 0, 1920, 1080}, 0.0f, style::kGround);
+        style::paint_page(frame.scene);
         if (context_.snapshot.reinstall_needed)
         {
             confirm_card(frame.scene, ink_, kReinstallTitle, kReinstallBody, "OK", nullptr);
@@ -1198,7 +1220,7 @@ class DiscordApp final : public app::Concept
         list.push_opacity(t);
         list.shadow(r, 22.0f, 40.0f, Color::rgb(0, 0.5f));
         list.rounded_rect(r, 22.0f, style::kRaisedHigh);
-        list.rounded_rect({r.x, r.y + 18.0f, 4.0f, r.h - 36.0f}, 2.0f, n.for_me ? style::kCoral : style::kLine);
+        list.rounded_rect({r.x, r.y + 18.0f, 4.0f, r.h - 36.0f}, 2.0f, n.for_me ? style::kAccent : style::kLine);
         avatar(list, ink_, n.author, r.x + 64.0f, r.cy(), 36.0f, false);
         if (b.count > 1)
             count_badge(list, ink_, b.count, r.x + 104.0f, r.cy() + 26.0f, 30.0f);

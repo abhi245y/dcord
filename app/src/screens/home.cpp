@@ -7,7 +7,7 @@
 //   - Friends online: big round avatars, in-voice rings, status badges, a +N chip;
 //   - Live rooms: the dominant row, scene cards with who is talking and Join;
 //   - Recent conversations: four cards with previews and unread counts.
-// One coral outline glides between rows on springs; each row scrolls on its
+// One accent outline glides between rows on springs; each row scrolls on its
 // own spring to keep its focused item in view, and sizes never shrink for a
 // busy account: overflow becomes counts and a peeking card.
 
@@ -421,24 +421,24 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         const bool focused = zone_ == kRooms && index_[kRooms] == i;
         scene(list, ink_, room.art, r, kCardRadius);
         // Darken the left side for the text, and the bottom for the avatars.
-        list.gradient_rect_h({r.x, r.y, r.w * 0.75f, r.h}, kCardRadius, Color::rgb(0x0d0e12, 0.82f),
-                             Color::rgb(0x0d0e12, 0.0f));
-        list.gradient_rect({r.x, r.y + r.h * 0.5f, r.w, r.h * 0.5f}, kCardRadius, Color::rgb(0x0d0e12, 0.0f),
-                           Color::rgb(0x0d0e12, 0.6f));
-        // Room icon: coral bars in a dark disc.
-        list.circle(r.x + 62.0f, r.y + 64.0f, 34.0f, Color::rgb(0x16181d, 0.78f));
-        speaking_bars(list, r.x + 62.0f, r.y + 64.0f, 34.0f, kCoral);
+        list.gradient_rect_h({r.x, r.y, r.w * 0.75f, r.h}, kCardRadius, kImageScrim.with_alpha(0.82f),
+                             kImageScrim.with_alpha(0.0f));
+        list.gradient_rect({r.x, r.y + r.h * 0.5f, r.w, r.h * 0.5f}, kCardRadius, kImageScrim.with_alpha(0.0f),
+                           kImageScrim.with_alpha(0.6f));
+        // Room icon: accent bars in a dark disc.
+        list.circle(r.x + 62.0f, r.y + 64.0f, 34.0f, kImageDisc.with_alpha(0.78f));
+        speaking_bars(list, r.x + 62.0f, r.y + 64.0f, 34.0f, kOnImageAccent);
         const bool group = room.guild_id.empty();
         const bool joined = group && s.voice.state == discord::VoiceState::connected && s.voice.channel_id == room.id;
         const std::string &title = group ? room.name : room.guild_name;
         ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, title, 34.0f, r.w - 140.0f),
-                 r.x + 112.0f, r.y + 62.0f, 34.0f, kText);
+                 r.x + 112.0f, r.y + 62.0f, 34.0f, kOnImage);
         std::string sub = group ? (joined ? "You're in this call" : "Group call") : room.name;
         if (room.member_count > 0)
             sub += " · " + std::to_string(room.member_count) +
                    (group ? (room.member_count == 1 ? " person" : " people") : " talking");
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, sub, 24.0f, r.w - 140.0f), r.x + 112.0f,
-                 r.y + 98.0f, 24.0f, Color::rgb(0xd8dbe2));
+                 r.y + 98.0f, 24.0f, kOnImageDim);
         // Who is in it.
         const float ay = r.y + r.h - 54.0f;
         float ax = r.x + 54.0f;
@@ -449,28 +449,28 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
                 break;
             if (const discord::User *u = discord::find_user(s, id))
             {
-                list.circle(ax, ay, 30.0f, kGround);
+                list.circle(ax, ay, 30.0f, kImageDisc);
                 discord::User face = *u;
                 face.voice_room.clear(); // no ring inside a room card
                 avatar(list, ink_, face, ax, ay, 26.0f, false);
-                list.circle(ax + 18.0f, ay + 18.0f, 8.0f, kGround);
-                list.circle(ax + 18.0f, ay + 18.0f, 5.5f, kOnline);
+                list.circle(ax + 18.0f, ay + 18.0f, 8.0f, kImageDisc);
+                list.circle(ax + 18.0f, ay + 18.0f, 5.5f, kOnImageLive);
                 ax += 52.0f;
                 ++drawn;
             }
         }
         if (room.member_count > drawn)
         {
-            list.circle(ax, ay, 30.0f, Color::rgb(0x16181d, 0.85f));
+            list.circle(ax, ay, 30.0f, kImageDisc.with_alpha(0.85f));
             ui::text(list, ink_.fonts.semibold, "+" + std::to_string(room.member_count - drawn), ax, ay + 8.0f, 22.0f,
-                     kText, gfx::Align::center);
+                     kOnImage, gfx::Align::center);
         }
         if (focused)
         {
             const Rect join{r.x + r.w - 178.0f, ay - 30.0f, 150.0f, 60.0f};
-            list.rounded_rect(join, 30.0f, kCoral);
+            list.rounded_rect(join, 30.0f, kAccent);
             ui::text(list, ink_.fonts.semibold, joined ? "Open" : "Join", join.cx(), join.cy() + 10.0f, 27.0f,
-                     kOnCoral, gfx::Align::center);
+                     kOnAccent, gfx::Align::center);
         }
     }
 }
@@ -498,9 +498,9 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
         }
         else
         {
-            list.circle(icx, icy, 32.0f, c.mention ? Color::rgb(0x5a3a33) : kRaisedHigh);
+            list.circle(icx, icy, 32.0f, c.mention ? kMentionDisc : kRaisedHigh);
             ui::text(list, ink_.fonts.semibold, c.mention ? "@" : "#", icx, icy + 13.0f, 38.0f,
-                     c.mention ? kCoral : kText, gfx::Align::center);
+                     c.mention ? kAccentInk : kText, gfx::Align::center);
         }
         const float tx = r.x + 102.0f;
         const std::string when = ago(s.now_ms, c.time_ms);
@@ -529,13 +529,13 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
             }
         }
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, preview, 23.0f, r.x + r.w - x - 22.0f - badge_w),
-                 x, r.y + 92.0f, 23.0f, live ? kText : Color::rgb(0xc9cdd6));
+                 x, r.y + 92.0f, 23.0f, live ? kText : kTextSoft);
     }
 }
 
 void Home::draw(const discord::Snapshot &s, DrawList &list) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
+    paint_page(list);
     draw_header(s, list);
     if (tab_ == HomeTab::all)
     {

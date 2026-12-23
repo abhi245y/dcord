@@ -33,6 +33,7 @@
 #include "http.h"
 #include "log.h"
 #include "notify.h"
+#include "overlay_paint.h"
 #include "png_circle.h"
 #include "voice.h"
 #include "voice_audio.h"
@@ -960,6 +961,14 @@ static int extra_count;
 // Only avatar_thread performs artwork I/O. Launch waits for a complete sync, up to 30 s.
 static void sync_runtime_assets(void);
 static atomic_int runtime_assets_ready;
+static atomic_int painted_theme = -1; // the theme whose art is there; -1: this start has not looked yet
+// What the overlay is told: a theme only once this core has painted all its art. The overlay
+// looks for a picture once per theme, so a name given too early would keep the default's.
+static int shown_theme(void)
+{
+    const int theme = atomic_load(&painted_theme);
+    return theme < 0 ? 0 : theme;
+}
 static int launch_assets_ready(void)
 {
     static atomic_uint_fast64_t waiting_since;
@@ -1086,11 +1095,12 @@ static void compose(char *line, int cap, time_t *live_since)
                                        "overlay_pos",    "overlay_hold", "notify_dm",     "notify_server",
                                        "notify_system",  "quiet_hours",  "bt_handsfree",
                                        "overlay_pill_corner", "overlay_card_corner", "headset_volume", "overlay_open", "overlay_combo",
-                                       "overlay_card_style", "overlay_card_opacity"};
+                                       "overlay_card_style", "overlay_card_opacity", "theme"};
     char settings[96];
     int n = 0;
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
-        n += snprintf(settings + n, sizeof settings - (size_t)n, "%s%d", i ? "." : "", prefs_get(keys[i]));
+        n += snprintf(settings + n, sizeof settings - (size_t)n, "%s%d", i ? "." : "",
+                      strcmp(keys[i], "theme") ? prefs_get(keys[i]) : shown_theme());
     overlay_headset bt = {0};
     cJSON *hs = hs_state_json();
     bt.on = cJSON_IsTrue(cJSON_GetObjectItem(hs, "on"));
@@ -2295,12 +2305,88 @@ static void stop_service(void)
     (void)stop_service_at(OVERLAY_DIR);
 }
 
+// The art of a theme, in art/t<id>: a folder each, as the overlay reloads a picture only
+// when its path changes. 0 on success.
+static int paint_theme(const char *artwork, int theme)
+{
+    char inks[APP_PATH_CAP + 40], folder[64];
+    snprintf(inks, sizeof inks, "%s/ink", artwork);
+    snprintf(folder, sizeof folder, OVERLAY_DIR "/art/t%d", theme);
+    mkdir(folder, 0755);
+    DIR *dir = opendir(inks);
+    if (!dir) return -1;
+    static unsigned char png[256 * 1024]; // the largest twin, a keyboard, is about 47 KB
+    int painted = 0, ok = 1;
+    for (struct dirent *entry; ok && (errno = 0, entry = readdir(dir));) {
+        if (entry->d_name[0] == '.') continue;
+        char src[APP_PATH_CAP + 512], dst[512], tmp[520];
+        snprintf(src, sizeof src, "%s/%s", inks, entry->d_name);
+        snprintf(dst, sizeof dst, "%s/%s", folder, entry->d_name);
+        snprintf(tmp, sizeof tmp, "%s.new", dst);
+        FILE *in = fopen(src, "rb");
+        const size_t n = in ? fread(png, 1, sizeof png, in) : 0;
+        if (in) fclose(in);
+        FILE *out = n && n < sizeof png ? fopen(tmp, "wb") : NULL;
+        ok = out && fchmod(fileno(out), 0644) == 0 && overlay_paint(png, n, theme, out) == 0;
+        if (out && fclose(out)) ok = 0;
+        if (ok && rename(tmp, dst)) ok = 0;
+        if (!ok) unlink(tmp);
+        painted += ok;
+    }
+    if (ok && errno) ok = 0; // the list was cut short
+    closedir(dir);
+    return ok && painted ? 0 : -1;
+}
+
+// Only the current theme's folder and the one before stay: the overlay may still show that.
+static void drop_painted(int keep, int also)
+{
+    DIR *art = opendir(OVERLAY_DIR "/art");
+    if (!art) return;
+    for (struct dirent *entry; (entry = readdir(art));) {
+        int theme, end = 0;
+        if (sscanf(entry->d_name, "t%d%n", &theme, &end) != 1 || entry->d_name[end] || theme == keep || theme == also)
+            continue;
+        char folder[320];
+        snprintf(folder, sizeof folder, OVERLAY_DIR "/art/%s", entry->d_name);
+        DIR *dir = opendir(folder);
+        if (!dir) continue;
+        for (struct dirent *file; (file = readdir(dir));) {
+            char path[600];
+            snprintf(path, sizeof path, "%s/%s", folder, file->d_name);
+            if (file->d_name[0] != '.') unlink(path);
+        }
+        closedir(dir);
+        rmdir(folder);
+    }
+    closedir(art);
+}
+
+// Paints when the setting changed, and once after a start (an update can change the art).
+static void sync_theme(const char *artwork, int moved)
+{
+    static int done = -1, failed = -1;
+    const int theme = prefs_get("theme");
+    if (theme == done && !moved) return;
+    if (theme && paint_theme(artwork, theme)) {
+        if (failed != theme) LOG("overlay: the art of theme %d could not be painted", theme);
+        failed = theme;
+        done = -1;
+        if (atomic_load(&painted_theme) < 0) atomic_store(&painted_theme, 0);
+        return; // tried again at the next sync
+    }
+    failed = -1;
+    drop_painted(theme, atomic_exchange(&painted_theme, theme));
+    done = theme;
+}
+
 // ShellUI can read /user/data/dcord even when the install mount is not visible.
 // Copy artwork atomically; refresh changed files after app updates without restarting workers.
 static void sync_runtime_assets(void)
 {
     static uint64_t next;
     static char source_folder[APP_PATH_CAP];
+    if (!prefs_loaded()) return; // the theme is not known yet; the feed waits for it too
     uint64_t now = mono_ms();
     if (now < next) return;
     next = now + 2000;
@@ -2344,6 +2430,7 @@ static void sync_runtime_assets(void)
     if (closedir(dir)) complete = 0;
     if (complete && files) {
         snprintf(source_folder, sizeof source_folder, "%s", source);
+        sync_theme(artwork, moved);
         atomic_store(&runtime_assets_ready, 1);
     }
 }

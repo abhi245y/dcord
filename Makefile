@@ -35,7 +35,7 @@ OPUS_INCLUDES := -I$(OPUS)/include -I$(OPUS)/celt -I$(OPUS)/silk -I$(OPUS)/silk/
 
 DS5 := tools/ds5-usb-bridge
 APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
-	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/png_circle.c $(DS5)/pcm_stream.c
+	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/overlay_paint.c src/png_circle.c $(DS5)/pcm_stream.c
 # Go Live (console only): a loopback Remote Play session (vendored chiaki-ng,
 # third_party/README.md) and the DualSense USB runtime from tools/ds5-usb-bridge.
 CHIAKI := third_party/chiaki-ng
@@ -330,6 +330,16 @@ $(HOST_BUILD)/png-decode-test: tests/png_decode.c src/png_circle.c src/png_circl
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(ZLIB) -o $@ $< $(patsubst %.c,$(HOST_BUILD)/%.o,$(ZLIB_SRC)) -lm $(HOST_LDFLAGS)
 
+# The themes: token files, contrast and the generated header, then the overlay's art in them.
+.PHONY: theme-test
+theme-test: $(HOST_BUILD)/overlay-paint-test
+	python3 -B tools/themes.py check
+	./$(HOST_BUILD)/overlay-paint-test
+test: theme-test
+$(HOST_BUILD)/overlay-paint-test: tests/overlay_paint.c src/overlay_paint.c src/overlay_paint.h src/png_circle.c src/png_circle.h src/themes.h $(wildcard app/assets/overlay/ink/*.png) $(patsubst %.c,$(HOST_BUILD)/%.o,$(ZLIB_SRC))
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(ZLIB) -o $@ tests/overlay_paint.c src/overlay_paint.c src/png_circle.c $(patsubst %.c,$(HOST_BUILD)/%.o,$(ZLIB_SRC)) -lm $(HOST_LDFLAGS)
+
 $(HOST_BUILD)/sdp-server-test: tests/sdp_server.cpp $(BLUEV)/src/core/bluetooth/sdp_server.cpp $(BLUEV)/src/core/bluetooth/sdp_server.hpp $(BLUEV)/src/core/bytes.hpp $(BLUEV)/src/core/ports/log.hpp tests/data/sdp-r0-6.bin
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(BLUEV)/src -o $@ $< $(HOST_LDFLAGS)
@@ -456,7 +466,7 @@ $(HOST_BUILD)/controller-holds-test: tests/controller_holds.c src/controller_voi
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Werror -o $@ $< -lpthread $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
+$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/themes.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(CJSON) -o $@ tests/controller_prefs.c src/prefs.c src/voice_people.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS) -Wl,--wrap=fsync,--wrap=open
 
@@ -564,7 +574,7 @@ $(HOST_BUILD)/gif-frames-test: tests/gif_frames.cpp app/src/discord/gif.hpp
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_CXXFLAGS) -std=c++17 -Wall -Wextra -Iapp/src -isystem .deps/src -o $@ $< $(HOST_LDFLAGS)
 
-GOLIVE_SETUP_SUPPORT = app/src/screens/golive_setup.cpp app/src/screens/pair_pin.cpp
+GOLIVE_SETUP_SUPPORT = app/src/screens/theme.cpp app/src/core/save_file.cpp app/src/screens/golive_setup.cpp app/src/screens/pair_pin.cpp
 GOLIVE_SETUP_HEADERS = app/src/screens/golive_setup.hpp app/src/screens/pair_pin.hpp app/src/discord/golive_setup.hpp
 
 $(HOST_BUILD)/golive-setup-test: tests/golive_setup.cpp $(GOLIVE_SETUP_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/model.hpp app/src/discord/request.hpp app/src/core/settings.hpp app/src/core/settings.cpp
@@ -572,7 +582,7 @@ $(HOST_BUILD)/golive-setup-test: tests/golive_setup.cpp $(GOLIVE_SETUP_SUPPORT) 
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $(filter %.cpp,$^)
 
-AUDIO_SETTINGS_TEST_SUPPORT = app/src/screens/pair_pin.cpp app/src/core/save_file.cpp app/src/core/version.cpp \
+AUDIO_SETTINGS_TEST_SUPPORT = app/src/screens/theme.cpp app/src/screens/theme_picker.cpp app/src/screens/pair_pin.cpp app/src/core/save_file.cpp app/src/core/version.cpp \
 	app/src/ui/theme.cpp app/src/ui/components/component.cpp app/src/ui/components/scroll_area.cpp
 
 $(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp
@@ -595,8 +605,10 @@ $(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/scre
 # Recent navigation and chat actions (fonts and lookups faked).
 CHAT_ACTIONS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/discord/emoji.cpp \
 	app/src/screens/keyboard.cpp app/src/screens/emoji_picker.cpp \
-	app/src/screens/home.cpp app/src/screens/home_tabs.cpp app/src/screens/draw.cpp
+	app/src/screens/home.cpp app/src/screens/home_tabs.cpp app/src/screens/draw.cpp app/src/screens/theme.cpp
 
+# The themes reach every screen through style.hpp.
+$(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/app-overlay-prompt-test $(HOST_BUILD)/chat-actions-test: src/themes.h app/src/screens/style.hpp app/src/screens/theme_picker.hpp
 $(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/screens/home.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
@@ -645,7 +657,7 @@ $(HOST_BUILD)/ds5-usb-test: $(DS5)/test_usb.c $(DS5)/pcm_stream.c $(DS5)/ds5_usb
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g -Itests/ds5_usb_stubs -I$(DS5) -o $@ $(DS5)/test_usb.c $(DS5)/pcm_stream.c tests/ds5_usb_runtime.c $(HOST_LDFLAGS) -lm
 # From the same objects as the host build: our sources with -Werror, the libraries quiet.
-SELFTEST_SRC := tests/selftest.c src/resample.c src/overlay.c src/png_circle.c src/ws.c src/tls.c src/zstream.c src/log.c src/status.c src/chat.c src/ratelimit.c src/http.c src/props.c \
+SELFTEST_SRC := tests/selftest.c src/resample.c src/overlay.c src/overlay_paint.c src/png_circle.c src/ws.c src/tls.c src/zstream.c src/log.c src/status.c src/chat.c src/ratelimit.c src/http.c src/props.c \
 	src/core_key.c src/app_path.c src/console_user.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/prefs.c src/notify.c $(DS5)/pcm_stream.c $(OPUS_SRC) \
 	$(HOST_DAVE_SRC) $(CJSON)/cJSON.c $(QRGEN)/qrcodegen.c $(ZLIB_SRC) $(ZLIB)/deflate.c $(ZLIB)/trees.c \
 	$(wildcard $(MBED)/library/*.c) build/ca_bundle.c

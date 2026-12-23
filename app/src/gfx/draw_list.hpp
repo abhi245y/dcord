@@ -171,6 +171,8 @@ class DrawList
     // Filled simple polygon (convex or concave) from interleaved x, y pairs.
     // Edges are not anti-aliased by the shader: keep polygons small or thin.
     void polygon(const float *xy, int count, Color fill);
+    // Filled convex shape with a colour of its own at each corner, blended across.
+    void convex(const MeshVertex *corners, int count);
 
     // ---- text ----
     // font_texture is the GL texture holding font's atlas. tracking adds
@@ -234,6 +236,7 @@ class DrawList
     Transform transform_;
     float opacity_ = 1.0f;
     std::vector<GlyphQuad> glyph_scratch_;
+    void begin_mesh();
     std::vector<MeshVertex> mesh_;
     std::vector<std::uint32_t> index_scratch_;
 };

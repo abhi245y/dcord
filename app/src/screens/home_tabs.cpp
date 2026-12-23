@@ -112,8 +112,8 @@ std::vector<Section> friend_sections(const discord::Snapshot &s)
 
 void pill_button(DrawList &list, const Ink &ink, const Rect &r, const char *text, bool hot, bool voice_icon)
 {
-    list.rounded_rect(r, r.h * 0.5f, hot ? kCoral : kRaisedHigh);
-    const Color ink_color = hot ? kOnCoral : kText;
+    list.rounded_rect(r, r.h * 0.5f, hot ? kAccent : kRaisedHigh);
+    const Color ink_color = hot ? kOnAccent : kText;
     float tx = r.cx();
     if (voice_icon)
     {
@@ -386,7 +386,7 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             list.rounded_rect(r, 16.0f, kRaised);
             list.push_opacity(m.unread ? 1.0f : 0.72f);
             if (m.unread)
-                list.circle(r.x + 32.0f, r.cy(), 8.0f, kCoral);
+                list.circle(r.x + 32.0f, r.cy(), 8.0f, kAccent);
             const discord::User *known = discord::find_user(s, m.author_id);
             if (const discord::User *author = known ? known : (m.author.name.empty() ? nullptr : &m.author))
             {
@@ -403,8 +403,8 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             ui::text(list, ink_.fonts.regular, ago(s.now_ms, m.time_ms), r.x + r.w - 220.0f, r.y + 46.0f, 20.0f, kDim,
                      gfx::Align::right);
             const Rect jump{r.x + r.w - 150.0f, r.cy() - 28.0f, 126.0f, 56.0f};
-            list.rounded_rect(jump, 28.0f, focused ? kCoral : kRaisedHigh);
-            ui::text(list, ink_.fonts.semibold, "Jump", jump.cx(), jump.cy() + 9.0f, 25.0f, focused ? kOnCoral : kText,
+            list.rounded_rect(jump, 28.0f, focused ? kAccent : kRaisedHigh);
+            ui::text(list, ink_.fonts.semibold, "Jump", jump.cx(), jump.cy() + 9.0f, 25.0f, focused ? kOnAccent : kText,
                      gfx::Align::center);
             list.pop_opacity();
         }

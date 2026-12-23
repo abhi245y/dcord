@@ -54,6 +54,7 @@ enum class Act
     sfx_volume,
     motion,
     swap,
+    theme, // the theme picker
 };
 
 enum class Kind
@@ -180,6 +181,7 @@ constexpr Section kSections[] = {
     {"Notifications", "What shows a banner while you are elsewhere."},
     {"Sounds and controls", "How the app sounds and moves."},
     {"Privacy", "What is kept on the console and who can see it."},
+    {"Appearance", "The colours of the app and the overlay."},
     {"About", "This build and where it comes from."},
 };
 constexpr int kSectionCount = sizeof kSections / sizeof *kSections;
@@ -374,6 +376,8 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             {Kind::info, "Data on this console",
              "Your sign-in is encrypted to this console, and nothing on your network can reach the app.", ""},
         };
+    case 8:
+        return {{Kind::value, "Theme", "", theme_by_id(s.prefs.theme)->name, 0, false, false, Act::theme}};
     default: {
         const discord::Update &u = s.update;
         // An older core has no update object: no row.
@@ -427,6 +431,7 @@ const char *row_help_id(const Row &row)
     case Act::sfx_volume: return "sfx_volume";
     case Act::motion: return "reduced_motion";
     case Act::swap: return "swap_confirm";
+    case Act::theme: return "theme";
     default: break;
     }
     if (row.title == "Account") return "account";
@@ -464,7 +469,7 @@ bool focusable(const Row &r)
 
 // ---- drawing pieces ------------------------------------------------------------
 
-constexpr float kSecX = kMargin, kSecY = 140.0f, kSecW = 500.0f, kSecH = 84.0f, kSecGap = 12.0f; // nine fit above 994
+constexpr float kSecX = kMargin, kSecY = 140.0f, kSecW = 500.0f, kSecH = 84.0f, kSecGap = 12.0f; // the list scrolls past nine
 constexpr float kPanelX = 620.0f, kPanelY = 124.0f, kPanelW = 1920.0f - kMargin - kPanelX, kPanelH = 870.0f;
 constexpr float kRowX = kPanelX + 32.0f, kRowW = kPanelW - 64.0f, kRowY = 282.0f, kRowH = 96.0f, kRowGap = 12.0f;
 constexpr float kScrollMargin = 12.0f;
@@ -558,7 +563,7 @@ void section_icon(DrawList &list, int section, float cx, float cy, Color c)
         break;
     case 4: // two layers: the overlay over the game
         list.rounded_rect({cx - 16.0f, cy - 6.0f, 26.0f, 20.0f}, 5.0f, c);
-        list.rounded_rect({cx - 8.0f, cy - 16.0f, 26.0f, 20.0f}, 5.0f, Color::rgb(0x2a2e36));
+        list.rounded_rect({cx - 8.0f, cy - 16.0f, 26.0f, 20.0f}, 5.0f, kRaisedHigh);
         list.rounded_rect({cx - 6.0f, cy - 14.0f, 22.0f, 16.0f}, 4.0f, c);
         break;
     case 5: // a bell
@@ -572,6 +577,12 @@ void section_icon(DrawList &list, int section, float cx, float cy, Color c)
     case 7:
         shield(list, cx, cy, 40.0f, c);
         break;
+    case 8: // a painter's palette
+        list.circle(cx, cy, 18.0f, c);
+        for (const auto &[x, y] : {std::pair{-7.0f, -4.0f}, {0.0f, -10.0f}, {8.0f, -4.0f}})
+            list.circle(cx + x, cy + y, 3.2f, kRaisedHigh);
+        list.circle(cx + 6.0f, cy + 9.0f, 5.5f, kRaisedHigh);
+        break;
     default: // i
         list.circle(cx, cy - 11.0f, 3.5f, c);
         list.rounded_rect({cx - 3.0f, cy - 3.0f, 6.0f, 19.0f}, 3.0f, c);
@@ -584,17 +595,17 @@ void section_icon(DrawList &list, int section, float cx, float cy, Color c)
 void toggle(DrawList &list, float right, float cy, bool on)
 {
     const Rect r{right - 76.0f, cy - 20.0f, 76.0f, 40.0f};
-    list.rounded_rect(r, 20.0f, on ? kCoral : kRaisedHigh);
-    list.circle(on ? r.x + r.w - 20.0f : r.x + 20.0f, cy, 15.0f, Color::rgb(0xffffff));
+    list.rounded_rect(r, 20.0f, on ? kAccent : kTrack);
+    list.circle(on ? r.x + r.w - 20.0f : r.x + 20.0f, cy, 15.0f, on ? kKnobOn : kStrong);
 }
 
 void slider(DrawList &list, const Ink &ink, float right, float cy, float level, int percent, int maximum = 10)
 {
     const float w = 320.0f, x = right - 110.0f - w, t = level / maximum;
-    list.rounded_rect({x, cy - 4.0f, w, 8.0f}, 4.0f, kRaisedHigh);
-    list.rounded_rect({x, cy - 4.0f, std::max(8.0f, w * t), 8.0f}, 4.0f, kCoral);
-    list.circle(x + w * t, cy, 13.0f, Color::rgb(0xffffff));
-    list.circle(x + w * t, cy, 7.0f, kCoral);
+    list.rounded_rect({x, cy - 4.0f, w, 8.0f}, 4.0f, kTrack);
+    list.rounded_rect({x, cy - 4.0f, std::max(8.0f, w * t), 8.0f}, 4.0f, kAccent);
+    list.circle(x + w * t, cy, 13.0f, kStrong);
+    list.circle(x + w * t, cy, 7.0f, kAccent);
     ui::text(list, ink.fonts.regular, std::to_string(std::lround(level * percent)) + "%", right, cy + 9.0f, 25.0f, kText,
              gfx::Align::right);
 }
@@ -628,8 +639,6 @@ SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink), version_(app_version
         scroll->style.edge_fade = 0.0f;
         scroll->style.stick = false; // focus alone drives these lists
         scroll->style.on_panel = true;
-        scroll->style.theme.text_muted = kDim;
-        scroll->style.theme.focus = kCoral;
         scroll->style.theme.omega = 16.0f;
     }
 }
@@ -655,6 +664,7 @@ void SettingsScreen::open()
     usb_at_ = 0;
     usb_has_focus_ = false;
     usb_focus_vid_ = usb_focus_pid_ = 0;
+    themes_.close();
     sections_scroll_.scroll_to(0.0f, 0.0f, true);
     rows_scroll_.scroll_to(0.0f, 0.0f, true);
 }
@@ -967,7 +977,20 @@ bool SettingsScreen::update(const discord::Snapshot &s, const hui::InputFrame &i
         bt_connect_awaiting_poll_ = false;
     }
     const int previous_section = section_;
-    const bool stay = handle_input(s, input, feedback, requests, app, changed);
+    bool stay = true;
+    if (themes_.is_open())
+    {
+        if (themes_.update(input, dt, app.reduced_motion, feedback)) // sent even if it looks unchanged: an earlier choice may still be on its way
+        {
+            discord::Request r;
+            r.kind = discord::Request::Kind::set_pref;
+            r.content = "theme";
+            r.value = themes_.chosen();
+            requests.push_back(r);
+        }
+    }
+    else
+        stay = handle_input(s, input, feedback, requests, app, changed);
 
     const std::vector<Row> rows = rows_for(section_, s, app, version_);
     const auto layout = settings_layout(in_rows_);
@@ -989,6 +1012,11 @@ bool SettingsScreen::update(const discord::Snapshot &s, const hui::InputFrame &i
     sections_scroll_.reveal(section_rect(section_, in_rows_), app.reduced_motion);
     if (in_rows_ && row_ >= 0 && row_ < static_cast<int>(rows.size()))
         rows_scroll_.reveal(row_rect(row_, in_rows_), app.reduced_motion);
+    for (auto *scroll : {&sections_scroll_, &rows_scroll_}) // the theme may have changed
+    {
+        scroll->style.theme.text_muted = kDim;
+        scroll->style.theme.focus = kAccent;
+    }
     // Advance even while a dialog is open so its background can finish scrolling.
     sections_scroll_.update(dt);
     rows_scroll_.update(dt);
@@ -1238,6 +1266,10 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
             confirm_ = Confirm::overlay_reload;
             feedback.play(hui::audio::Cue::modal_open);
             break;
+        case Act::theme:
+            themes_.open(s.prefs.theme);
+            feedback.play(hui::audio::Cue::modal_open);
+            break;
         case Act::usb_devices: {
             usb_open_ = true;
             usb_at_ = 0;
@@ -1312,7 +1344,7 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
 
 void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, DrawList &list) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
+    paint_page(list);
     ui::text(list, ink_.fonts.display, "Settings", kMargin, kTitleBaseline, kTitleSize, kText);
 
     const auto geometry = settings_layout(in_rows_);
@@ -1324,11 +1356,11 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         const bool chosen = i == section_;
         list.rounded_rect(r, kCardRadius, kRaised);
         const float icon_x = r.x + (in_rows_ ? r.w * 0.5f : 56.0f);
-        list.circle(icon_x, r.cy(), 34.0f, chosen ? Color::rgb(0xff7a59, 0.22f) : kRaisedHigh);
-        section_icon(list, i, icon_x, r.cy(), chosen ? kCoral : kText);
+        list.circle(icon_x, r.cy(), 34.0f, chosen ? kAccent.with_alpha(0.22f) : kRaisedHigh);
+        section_icon(list, i, icon_x, r.cy(), chosen ? kAccentInk : kText);
         if (!in_rows_) {
             ui::text(list, ink_.fonts.semibold, kSections[i].name, r.x + 112.0f, r.cy() + 11.0f, 30.0f, kText);
-            chevron(list, r.x + r.w - 34.0f, r.cy(), chosen ? kCoral : kDim);
+            chevron(list, r.x + r.w - 34.0f, r.cy(), chosen ? kAccentInk : kDim);
         }
         if (chosen)
             focus_outline(list, r, kCardRadius, in_rows_ ? 0.35f : 1.0f);
@@ -1337,7 +1369,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
     sections_scroll_.draw(canvas);
 
     const Rect panel{geometry.panel_x, kPanelY, geometry.panel_width, kPanelH};
-    list.bordered_rect(panel, 28.0f, Color::rgb(0x1b1e24), 1.0f, kLine);
+    list.bordered_rect(panel, 28.0f, kPanelGround, 1.0f, kLine);
     ui::text(list, ink_.fonts.display, kSections[section_].name, panel.x + 40.0f, kPanelY + 76.0f, 50.0f, kText);
     ui::text(list, ink_.fonts.regular, kSections[section_].about, panel.x + 42.0f, kPanelY + 122.0f, 26.0f, kDim);
 
@@ -1381,8 +1413,8 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         case Kind::button: {
             const float w = ink_.fonts.semibold.measure(row.value, 26.0f) + 72.0f;
             const Rect b{right - w, cy - 28.0f, w, 56.0f};
-            list.rounded_rect(b, 28.0f, kCoral);
-            ui::text(list, ink_.fonts.semibold, row.value, b.cx(), cy + 9.0f, 26.0f, kOnCoral, gfx::Align::center);
+            list.rounded_rect(b, 28.0f, kAccent);
+            ui::text(list, ink_.fonts.semibold, row.value, b.cx(), cy + 9.0f, 26.0f, kOnAccent, gfx::Align::center);
             break;
         }
         case Kind::info:
@@ -1409,8 +1441,8 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
             const Rect r{drop.rect.x + kDropPadding, drop.rect.y + kDropPadding + (i - drop.first) * kOptionH,
                          drop.rect.w - 2 * kDropPadding, kOptionH};
             if (i == option)
-                list.rounded_rect(r, 10.0f, kCoral);
-            const Color color = i == option ? kOnCoral : kText;
+                list.rounded_rect(r, 10.0f, kAccent);
+            const Color color = i == option ? kOnAccent : kText;
             if (i == row.level)
             {
                 list.line(r.x + 13, r.cy(), r.x + 19, r.cy() + 6, 3.0f, color);
@@ -1443,7 +1475,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         if (help)
             y = help_paragraph(list, ink_.fonts.semibold, help->title, x, y, 32.0f, width, kText) + 18.0f;
         if (!row.desc.empty())
-            y = help_paragraph(list, ink_.fonts.regular, row.desc, x, y, 25.0f, width, kCoral) + 18.0f;
+            y = help_paragraph(list, ink_.fonts.regular, row.desc, x, y, 25.0f, width, kAccentInk) + 18.0f;
         if (row.meter) {
             mic_meter(list, x, y, width,
                       discord::mic_display_level(s.voice.mic_level, row.level), s.voice.muted);
@@ -1471,6 +1503,8 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         draw_bt(s, list, app.reduced_motion ? 0.0f : time_);
     if (usb_open_)
         draw_usb(s, list);
+    if (themes_.is_open())
+        themes_.draw(list, ink_, s.prefs.theme);
     if (confirm_ == Confirm::sign_out)
         confirm_card(list, ink_, "Sign out?",
                      "Discord ends this console's session and the app forgets it. A call or Go Live stops. To "
@@ -1543,7 +1577,7 @@ void SettingsScreen::update_usb(const discord::Snapshot &s, const hui::InputFram
 
 void SettingsScreen::draw_usb(const discord::Snapshot &s, DrawList &list) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.78f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kScrim.with_alpha(0.78f));
     const Rect card{410.0f, 150.0f, 1100.0f, 780.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
@@ -1593,7 +1627,7 @@ void SettingsScreen::draw_usb(const discord::Snapshot &s, DrawList &list) const
 
 void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float animation_time) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.78f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kScrim.with_alpha(0.78f));
     const Rect card{410.0f, 150.0f, 1100.0f, 780.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
@@ -1657,7 +1691,7 @@ void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float a
 
 void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float animation_time) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.78f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kScrim.with_alpha(0.78f));
     const Rect card{410.0f, 150.0f, 1100.0f, 780.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
@@ -1706,8 +1740,8 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             if (u.id == v.rp_use)
             {
                 const Rect tag{r.x + r.w - 220.0f, r.cy() - 22.0f, 196.0f, 44.0f};
-                list.rounded_rect(tag, 22.0f, kCoral);
-                ui::text(list, ink_.fonts.semibold, "Go Live", tag.cx(), tag.cy() + 8.0f, 22.0f, kOnCoral,
+                list.rounded_rect(tag, 22.0f, kAccent);
+                ui::text(list, ink_.fonts.semibold, "Go Live", tag.cx(), tag.cy() + 8.0f, 22.0f, kOnAccent,
                          gfx::Align::center);
             }
             list.pop_opacity();

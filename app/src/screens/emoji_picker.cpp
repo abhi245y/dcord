@@ -394,7 +394,7 @@ void EmojiPicker::draw(DrawList &list) const
 {
     if (sections_.empty())
         return;
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.7f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kScrim.with_alpha(0.7f));
     list.shadow(kPanel, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(kPanel, 28.0f, kRaised);
     ui::text(list, ink_.fonts.display, title_, kPanel.x + 40.0f, kPanel.y + 66.0f, 40.0f, kText);
@@ -416,7 +416,7 @@ void EmojiPicker::draw(DrawList &list) const
     }
 
     // The rail: a picture per category, the current one lit.
-    list.rounded_rect({kPanel.x, kPanel.y + 90.0f, kRailW, kPanel.h - 90.0f - kFootH}, 0.0f, Color::rgb(0x1b1e24));
+    list.rounded_rect({kPanel.x, kPanel.y + 90.0f, kRailW, kPanel.h - 90.0f - kFootH}, 0.0f, kPanelGround);
     const float rail_step = std::min(64.0f, (kPanel.h - 110.0f - kFootH) / static_cast<float>(sections_.size()));
     for (std::size_t i = 0; i < sections_.size(); ++i)
     {

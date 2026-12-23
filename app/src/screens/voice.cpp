@@ -175,7 +175,7 @@ Color connection_dot(const discord::Voice &v)
 template <typename Icon>
 void badge(DrawList &list, float cx, float cy, float r, Icon icon)
 {
-    list.circle(cx, cy, r + 5.0f, kGround);
+    list.circle(cx, cy, r + 5.0f, page_at(cx, cy));
     list.circle(cx, cy, r, kRaisedHigh);
     icon(list, cx, cy, r * 1.25f);
 }
@@ -194,7 +194,7 @@ void draw_face(DrawList &list, const Ink &ink, const Face &f, float cx, float cy
         list.push_opacity(0.5f);
     const bool speaking = f.user.speaking && !f.ringing;
     if (speaking) // the speaking ring: audio will drive it; the hook is the User's flag
-        list.ring(cx, cy, kFaceR + 7.0f, 5.0f, kCoral);
+        list.ring(cx, cy, kFaceR + 7.0f, 5.0f, kAccent);
     discord::User face = f.user;
     face.voice_room.clear(); // the room's own ring says who is talking, not the green "in voice"
     avatar(list, ink, face, cx, cy, kFaceR, false);
@@ -207,14 +207,14 @@ void draw_face(DrawList &list, const Ink &ink, const Face &f, float cx, float cy
     if (audio.muted)
     {
         const float x = cx + 55.0f, y = cy - 55.0f;
-        list.circle(x, y, 22.0f, kGround);
-        speaker(list, x, y, 26.0f, kCoral);
-        list.line(x - 11.0f, y - 11.0f, x + 11.0f, y + 11.0f, 3.0f, kCoral);
+        list.circle(x, y, 22.0f, page_at(x, y));
+        speaker(list, x, y, 26.0f, kAccentInk);
+        list.line(x - 11.0f, y - 11.0f, x + 11.0f, y + 11.0f, 3.0f, kAccentInk);
     }
     else if (audio.volume != 100)
     {
         list.rounded_rect({cx + 12.0f, cy - 76.0f, 104.0f, 40.0f}, 20.0f, kGround);
-        speaker(list, cx + 34.0f, cy - 56.0f, 20.0f, Color::rgb(0xffffff));
+        speaker(list, cx + 34.0f, cy - 56.0f, 20.0f, kStrong);
         ui::text(list, ink.fonts.semibold, std::to_string(audio.volume) + "%", cx + 78.0f, cy - 48.0f,
                  22.0f, kText, gfx::Align::center);
     }
@@ -472,6 +472,7 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
         toasts_.clear(true);
     }
     person_seq_ = std::max(person_seq_, s.person_reply);
+    toasts_.style.theme = widget_theme();
     toasts_.update(dt, feedback);
     // The overlay can start Go Live while the card is open.
     if (!live || v.broadcast == "live" || v.broadcast == "starting" ||
@@ -761,7 +762,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     const bool muted = v.muted || v.system_mute;
     const std::string channel = v.active() ? v.channel_id : channel_;
     const bool dm = v.active() ? v.dm() : call_in(s, channel) != nullptr;
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
+    paint_page(list);
 
     // Title and what the room is doing.
     ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, room_title(s, channel), 60.0f, 1200.0f), kMargin,
@@ -773,7 +774,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                  kMargin, 150.0f, 28.0f, kDim);
     else if (here)
     {
-        list.circle(kMargin + 9.0f, 140.0f, 9.0f, kCoral);
+        list.circle(kMargin + 9.0f, 140.0f, 9.0f, kAccent);
         const std::string line = std::to_string(v.member_count) + (dm ? " in call" : " in voice") +
                                  (v.state == discord::VoiceState::connected ? " · " + elapsed_text(s.now_ms - v.since_ms)
                                                                               : std::string());
@@ -842,7 +843,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         if (face_.active && channel == channel_ && f.user.id == face_.id && selectable(f))
         {
             target = &f;
-            if (face_.panel < 0) list.ring(cx, cy, 94.0f, 4.0f, Color::rgb(0xffffff));
+            if (face_.panel < 0) list.ring(cx, cy, 94.0f, 4.0f, kStrong);
         }
         draw_face(list, ink_, f, cx, cy, selectable(f) ? playback(s, f.user.id) : discord::PersonAudio{});
     }
@@ -891,7 +892,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             monitor(list, x, kCtrlY, 52.0f, kText);
             break;
         case kLeave:
-            hang_up(list, x, kCtrlY, 52.0f, kText);
+            hang_up(list, x, kCtrlY, 52.0f, kOnDanger);
             break;
         }
         const char *label = c == kMute ? (muted ? "Unmute" : "Mute")
@@ -968,7 +969,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             {
                 list.circle(r.x + 26.0f, r.cy(), 10.0f, kDim);
                 list.circle(r.x + 26.0f, r.cy(), 7.0f, kRaised);
-                if (first + i == selected) list.circle(r.x + 26.0f, r.cy(), 5.0f, kCoral);
+                if (first + i == selected) list.circle(r.x + 26.0f, r.cy(), 5.0f, kAccent);
                 ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, devices[first + i].name, 26.0f, r.w - 80.0f),
                          r.x + 52.0f, r.cy() + 9.0f, 26.0f, kText);
             }
@@ -1001,7 +1002,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     if (need_pair_ && v.active() && discord::golive_remote_play_wanted(s) &&
         !discord::golive_remote_play_ready(s))
     {
-        list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.78f));
+        list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kScrim.with_alpha(0.78f));
         const Rect card{510.0f, 300.0f, 900.0f, 440.0f};
         list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
         list.rounded_rect(card, 28.0f, kRaised);
@@ -1031,13 +1032,13 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
 
 void draw_incoming(DrawList &list, const Ink &ink, const discord::Snapshot &s, const discord::Call &call)
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, Color::rgb(0x0d0e12, 0.72f));
+    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kScrim.with_alpha(0.72f));
     const Rect card{560.0f, 268.0f, 800.0f, 520.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
     const auto *group = discord::find_group(s, call.channel_id);
     const float cx = card.cx(), cy = card.y + 136.0f;
-    list.ring(cx, cy, 104.0f, 5.0f, kCoral);
+    list.ring(cx, cy, 104.0f, 5.0f, kAccent);
     std::string title;
     if (group)
     {
@@ -1051,7 +1052,7 @@ void draw_incoming(DrawList &list, const Ink &ink, const discord::Snapshot &s, c
         face.voice_room.clear();
         avatar(list, ink, face, cx, cy, 94.0f, false);
     }
-    ui::text(list, ink.fonts.semibold, "Incoming call", cx, card.y + 292.0f, 26.0f, kCoral, gfx::Align::center);
+    ui::text(list, ink.fonts.semibold, "Incoming call", cx, card.y + 292.0f, 26.0f, kAccentInk, gfx::Align::center);
     ui::text(list, ink.fonts.display, fit(ink.fonts.display, title, 52.0f, card.w - 80.0f), cx, card.y + 364.0f,
              52.0f, kText, gfx::Align::center);
     ui::text(list, ink.fonts.regular, group ? "Group voice call" : "Direct voice call", cx, card.y + 410.0f,

@@ -55,7 +55,7 @@ namespace screens
 void focus_outline(DrawList &, const Rect &, float, float) { ++g_focus_outlines; }
 void spinner(DrawList &, float, float, float, float) {}
 std::string fit(const hui::ui::FontRef &, const std::string &text, float, float) { return text; }
-hui::ui::GlyphStyle hint_glyphs() { return {}; }
+hui::ui::GlyphStyle hint_glyphs(bool) { return {}; }
 
 struct SettingsTestAccess
 {
@@ -591,7 +591,7 @@ int main()
         // About keeps section and row focus when its shell-owned screen returns.
         snapshot.update.state = "none";
         screen.open();
-        for (int i = 0; i < 8; ++i) step(Direction::down);
+        for (int i = 0; i < 9; ++i) step(Direction::down);
         step(Direction::right);
         step(Direction::down); // Updates
         step(Direction::down); // System check, immediately after Updates
@@ -1009,7 +1009,7 @@ int main()
     assert(setting_help_text("mic_gain") == setting_help_entry("mic_gain")->text); // every row id resolves (below)
     assert(!std::strcmp(setting_help_entry("mic_gain")->title, "Microphone volume"));
     const char *sections[] = {"Account", "Voice", "Headsets", "Go Live", "Overlay", "Notifications",
-                              "Sounds and controls", "Privacy", "About"};
+                              "Sounds and controls", "Privacy", "Appearance", "About"};
     for (int i=0;i<screens::kSectionCount;++i) assert(!std::strcmp(screens::kSections[i].name,sections[i]));
     auto every = s; // with the rows that only show sometimes
     every.prefs.usb_headset = 2;
@@ -1019,7 +1019,11 @@ int main()
     every.update.previous = "0.1";
     every.prefs.golive_method = 1;
     assert(screens::rows_for(2, every, app, "test").size() > screens::rows_for(2, s, app, "test").size());
-    assert(screens::rows_for(8, every, app, "test").size() == screens::rows_for(8, s, app, "test").size() + 2);
+    assert(screens::rows_for(9, every, app, "test").size() == screens::rows_for(9, s, app, "test").size() + 2);
+    every.prefs.set("theme", 3);
+    assert(screens::rows_for(8, every, app, "test")[0].value == theme_by_id(3)->name);
+    every.prefs.set("theme", 255); // saved by a newer build
+    assert(screens::rows_for(8, every, app, "test")[0].value == theme_by_id(0)->name);
     for (int i=0;i<screens::kSectionCount;++i)
         for (const auto &row : screens::rows_for(i, every, app, "test"))
             if (row.act != screens::Act::setup && row.act != screens::Act::pair && !setting_help_text(row.help_id)) {

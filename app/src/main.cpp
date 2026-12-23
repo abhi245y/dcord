@@ -28,6 +28,7 @@
 #include "platform/ps5/display_egl.hpp"
 #include "platform/ps5/ime.hpp"
 #include "screens/emoji_picker.hpp"
+#include "screens/style.hpp"
 #include "platform/ps5/voice_audio.hpp"
 #include "platform/ps5/pad.hpp"
 #include "platform/ps5/system.hpp"
@@ -239,6 +240,7 @@ int main()
     sys::log("[HUI] entry");
     sys::log("[HUI] storage dir=%d", save::ensure_directory(kDataRoot) ? 1 : 0);
     screens::EmojiPicker::set_store(std::string(kDataRoot) + "/emoji-recent.txt");
+    screens::style::open_theme_store(std::string(kDataRoot) + "/theme.txt");
 
     // First, before anything that can fail: a half-updated folder must still start the core
     // that finishes the swap (or rolls it back).

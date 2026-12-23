@@ -285,8 +285,19 @@ int main(int argc, char **argv)
     std::vector<unsigned char> pixels(static_cast<std::size_t>(width * height * 4));
     stbi_flip_vertically_on_write(1);
     bool ok = true;
+    // DCORD_THEME=<id> draws every picture in that theme; DCORD_PICTURES=a,b keeps only those.
+    const char *theme = std::getenv("DCORD_THEME");
+    if (theme)
+    {
+        snapshot.prefs.theme = std::atoi(theme);
+        snapshot.prefs_loaded = true; // the app wears it only once the settings are read
+    }
+    const char *wanted = std::getenv("DCORD_PICTURES");
+    const std::string pictures = wanted ? "," + std::string(wanted) + "," : std::string();
     const auto render = [&](const std::string &name)
     {
+        if (!pictures.empty() && pictures.find("," + name + ",") == std::string::npos)
+            return;
         shell.compose(renderer);
             shaper.upload(renderer.batch());
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
@@ -421,7 +432,7 @@ int main(int argc, char **argv)
         render("00-settings-h265-auto-remote-play");
         snapshot = ready;
         step(hui::Direction::none, hui::action_bit(hui::Action::back)); // sections
-        for (int i = 0; i < 5; ++i) step(hui::Direction::down); // About
+        for (int i = 0; i < 6; ++i) step(hui::Direction::down); // About
         step(hui::Direction::right);
         step(hui::Direction::down); // Updates
         step(hui::Direction::down); // System check
