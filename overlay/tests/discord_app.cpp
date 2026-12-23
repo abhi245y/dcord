@@ -1794,7 +1794,8 @@ int main(){
         live(joining+"J\t4294967297\t22\tOther room\n");live(crew+refused);
         assert(rooms.join_until&&shows("Joining…")); // neither the other result nor a pre-acceptance j
         live(crew+"J\t18446744073709551616\t21\tOverflow\n");
-        live("C\t0\t22\t0\nL\t0\t1\tj\n"+group+accepted);live(crew+accepted);
+        const auto whole_wait=rooms.join_until;
+        live("C\t0\t22\t0\nL\t0\t1\tj\n"+group+accepted);assert(rooms.join_until==whole_wait);live(crew+accepted); // a switch: full time
         assert(rooms.join_until&&shows("Joining…")); // another channel's j
         live(joining+accepted);live(crew+accepted);
         assert(!rooms.join_until&&shows("Couldn’t join")&&shows("Retry"));

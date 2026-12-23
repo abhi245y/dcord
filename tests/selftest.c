@@ -648,6 +648,7 @@ static void test_bin_frame(void)
 // details yet, so no thread starts), a leave. Runs before any thread exists.
 void voice_test_join_timeout(void);
 static int no_call(const char *id) { (void)id; return 0; }
+static int in_call(const char *id) { (void)id; return 1; }
 
 static void test_voice_state(void)
 {
@@ -752,7 +753,9 @@ static void test_voice_state(void)
 
     // A Rooms join was sent, a mute change queued it again, and the call ended before the answer.
     voice_join_live(NULL, "71");
+    voice_check_live_join(in_call);
     assert(voice_take_request(&op) && !strcmp(op.channel, "71") && voice_set_flags(1, 0) == 0);
+    assert(!voice_take_request(&op) && voice_request_pending()); // queued after the check: not sent unchecked
     voice_check_live_join(no_call);
     assert(voice_take_request(&op) && !op.channel[0]);
     j = parse_free(voice_state_json());
@@ -765,6 +768,13 @@ static void test_voice_state(void)
     voice_join(NULL, "70");
     voice_take_request(&op);
     voice_on_state(in);
+    voice_join_live(NULL, "71"); // in the old call, its server not known yet
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "joining"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "channel")), "70"));
+    cJSON_Delete(j);
     voice_on_server(server);
     voice_join_live(NULL, "71");
     voice_check_live_join(no_call);

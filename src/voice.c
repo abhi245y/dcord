@@ -142,6 +142,7 @@ static int ping_ms, secure;
 static char refused[160];
 static int64_t joined_ms, since_ms;
 static int op4_due;
+static char checked[IDS]; // the DM call voice_check_live_join just found going on
 static int join_only; // from voice_join_live until Discord confirms it: op4 must not start a call
 static char listed[32]; // the channel Discord last said we are in (our VOICE_STATE_UPDATE); "" none
 static char prev_gw_session[64]; // previous run's gateway session id, for DM ghost calls arriving in CALL_CREATE
@@ -248,7 +249,8 @@ static void stay_locked(void)
 {
     copy(want_guild, sizeof want_guild, guild);
     copy(want_channel, sizeof want_channel, channel);
-    if (state == V_JOINING) set_state_locked(att_owner == cur ? V_CONNECTED : V_CONNECTING);
+    if (!cur) joined_ms = mono_ms(); // still waiting for its server: joining, with a new time limit
+    else if (state == V_JOINING) set_state_locked(att_owner == cur ? V_CONNECTED : V_CONNECTING);
 }
 
 // Lock held: starts the voice thread once the gateway has given us everything it needs.
@@ -746,17 +748,25 @@ int voice_request_pending(void)
     return due;
 }
 
+// Lock held: op 4 may go out only if voice_check_live_join found its DM call going on.
+static int unchecked_locked(void)
+{
+    return op4_due && join_only && op4.channel[0] && !op4.guild[0];
+}
+
 int voice_take_request(voice_op4 *out)
 {
     pthread_mutex_lock(&lock);
-    int due = op4_due;
+    // Queued since the check (a mute change): it stays due and is checked on the next pass.
+    int due = op4_due && !(unchecked_locked() && strcmp(op4.channel, checked));
+    checked[0] = 0;
     if (due) {
         *out = op4;
         out->system_mute = system_mute;
     }
     if (due && state == V_JOINING)
         joined_ms = mono_ms(); // the join timeout counts from when Discord gets it, not from the queue
-    op4_due = 0; // join_only stays: a mute change may queue the same join again before the answer
+    if (due) op4_due = 0; // join_only stays: a mute change may queue the same join again before the answer
     pthread_mutex_unlock(&lock);
     return due;
 }
@@ -856,15 +866,18 @@ void voice_check_live_join(int (*live)(const char *channel_id))
 {
     char id[sizeof op4.channel];
     pthread_mutex_lock(&lock);
-    copy(id, sizeof id, op4_due && join_only && !op4.guild[0] ? op4.channel : NULL);
+    copy(id, sizeof id, unchecked_locked() ? op4.channel : NULL);
     pthread_mutex_unlock(&lock);
-    if (!id[0] || live(id)) // outside our lock: chat.c calls us with its own held
+    if (!id[0])
         return;
+    const int on = live(id); // outside our lock: chat.c calls us with its own held
     pthread_mutex_lock(&lock);
-    if (op4_due && join_only && !op4.guild[0] && !strcmp(op4.channel, id)) {
+    if (on)
+        copy(checked, sizeof checked, id);
+    else if (unchecked_locked() && !strcmp(op4.channel, id)) {
         LOG("voice: the call ended before the join was sent");
         op4_due = join_only = 0;
-        if (cur && channel[0]) { // a switch: stay in the call we are in
+        if (channel[0]) { // a switch: stay in the call we are in
             stay_locked();
             flags_locked(); // the join muted us
         } else {

@@ -268,7 +268,7 @@ struct Rooms {
     std::uint64_t refresh=0,deadline=0;
     char joining[21]="",error[64]="";
     std::uint64_t join_until=0;
-    bool accepted=false,saw_joining=false;
+    bool accepted=false,saw_joining=false,brief=false;
 } rooms;
 bool room_layout=false;
 int msg_sel=-1; // R20-18: selected message index, reconciled by ID
@@ -2779,12 +2779,17 @@ void update_rooms(Chat& next,Builder& b){
     }else if(pending){
         if(next.join_seq>last_join_seq&&!std::strcmp(next.join_room,rooms.joining)){
             if(next.room_error[0])room_failure(next.room_error);
-            else{rooms.accepted=true;rooms.join_until=frame_now+60*3;} // until we see it joining: it may be dropped at once
+            else{
+                // Not joining: it may have been dropped at once, so do not wait the full time.
+                rooms.accepted=true;rooms.brief=next.call_state!='j';
+                if(rooms.brief)rooms.join_until=frame_now+60*3;
+            }
         }
         // The core samples the call after dispatch. This may be the only feed with 'j'.
         if(rooms.join_until&&rooms.accepted&&next.room_total>=0){
             if(next.call_state=='j'){
-                if(same&&!rooms.saw_joining)rooms.join_until=frame_now+60*21;
+                // A switch is 'j' with the old call's id until Discord confirms the new one.
+                if(rooms.brief){rooms.brief=false;rooms.join_until=frame_now+60*21;}
                 rooms.saw_joining=same;
             }
             else if(rooms.saw_joining)room_failure("Couldn’t join");
