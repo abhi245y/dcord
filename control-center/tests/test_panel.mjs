@@ -78,6 +78,20 @@ const fake = { posts: [], refuse: null, headers: null, down: false, held: null, 
     { ...room(1, 2), guild: "", channel: "201", name: "Crew", server: "Group call" },
     { ...room(2, 0), guild: "30", channel: "301", name: "Lounge", server: "Zed Base", owned: true },
     { ...room(2, 0), guild: "20", channel: "401", name: "Quiet", server: "Alpha", owned: false }]) } };
+// Messages: three recent chats, 9 friends, a server with 14 channels in 6 categories; one chat of 70 messages.
+const recent = (id, name, more) => ({ id, name, icon: "", guild: "", server: "", user: "", can_send: true, unread: false, mentions: 0, ...more });
+const lines = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: String(from + i), name: i % 2 ? "Bob" : "Me", icon: "2_b0b", text: "Line " + (from + i), at: 1000, self: i % 2 === 0, mention: false }));
+const talk = { status: 200, chats: {
+  recent: [recent("20", "Bob", { user: "2", unread: true, mentions: 2, icon: "2_b0b" }), recent("11", "news", { guild: "10", server: "Big Server", can_send: false, unread: true, mentions: 1 }), recent("21", "Crew", { server: "Group" })],
+  friends: ["Al", "Bob", "Cy", "Dee", "Eve", "Fay", "Gus", "Hal", "Ida"].map((name, i) => ({ id: String(i + 1), name, icon: "", chat: name === "Bob" ? "20" : "", status: ["online", "idle", "dnd"][i] || "offline", game: i ? "" : "Chess" })),
+  servers: [{ id: "10", name: "Big Server", icon: "10_beef", channels: 14, unread: true, mentions: 1 }] },
+  channels: Array.from({ length: 14 }, (_, i) => recent(String(600 + i), "room-" + i, { guild: "10", server: "Big Server", category: i < 2 ? "" : "Group " + (i >> 1) })),
+  all: { 20: lines(131, 200) }, sent: [], reads: 0, unread: true };
+const page = (q) => {
+  const all = talk.all[q.get("channel")] || [], end = q.get("before") ? all.findIndex((m) => m.id === q.get("before")) : all.length;
+  const part = all.slice(Math.max(0, end - 30), end); talk.reads++;
+  return talk.status === 200 ? { status: 200, messages: part.filter((m) => !m.hidden), more: end > 30, oldest: part[0]?.id || "", last: part.at(-1)?.id || "", newest: talk.newest || all.at(-1)?.id || "", unread: talk.unread } : { status: talk.status, messages: [], newest: "", oldest: "", more: false, unread: false };
+};
 class FakeXhr {
   headers = {}; readyState = 0;
   open(method, url) { this.method = method; this.url = url; }
@@ -89,8 +103,15 @@ class FakeXhr {
     if (this.method === "GET" && !ui.open) fake.gets++;
     const file = this.url.replace("http://127.0.0.1:9041", ""), m = fake.menu;
     this.readyState = 4; this.status = 200; this.responseText = "{}";
+    if (file.startsWith("/api/menu?")) fake.last = file;
     if (this.headers["X-Core-Key"] !== KEY) this.status = 403;
-    else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists ? settings : undefined });
+    else if (file.startsWith("/api/menu/messages")) this.responseText = JSON.stringify(page(new URL(this.url).searchParams));
+    else if (file === "/api/send") { talk.sent.push(JSON.parse(body)); this.responseText = JSON.stringify({ status: talk.status, body: {} }); }
+    else if (file === "/api/dm") this.responseText = JSON.stringify({ status: talk.status, body: { id: "77" } });
+    else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; }
+    else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists ? settings : undefined, waiting: 2,
+      chats: file.includes("chats=1") ? talk.chats : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
+      ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "" } : {}) });
     else if (fake.refuse) { this.status = 409; this.responseText = fake.refuse; }
     else {
       const b = JSON.parse(body); this.status = 202; fake.posts.push([file, b]);
@@ -302,10 +323,8 @@ assert.ok(!screen().tap["5"]); screen().tap["4"].onFocus(); assert.equal(screen(
 assert.equal(nav.cursor, "5"); assert.ok(screen().tap["5"] && !screen().tap["2"]);
 screen().tap["3"].onFocus(); screen().tap["3"].onUpKeyDown({}); assert.equal(nav.cursor, "2"); assert.ok(!screen().tap["2"].onUpKeyDown);
 
-press("chat"); assert.equal(state.unread.general, 0);
-press("reply0"); assert.equal(state.messages.general.at(-1)[2], "Ready!");
-press("clips"); assert.ok(screen().text.includes("Send it here!"));
-assert.equal(back({ keyEventType: "Repeat" }), false); assert.equal(nav.view, "chat", "held Circle must not skip views");
+press("chat"); assert.equal(nav.view, "chats");
+assert.equal(back({ keyEventType: "Repeat" }), false); assert.equal(nav.view, "chats", "held Circle must not skip views");
 assert.equal(back({}), false); assert.equal(nav.view, "voice");
 assert.equal(back({}), false); assert.equal(nav.view, "home");
 assert.equal(back({}), true, "Circle on home falls through so Sony closes the popup");
@@ -332,6 +351,9 @@ Object.assign(state, { muted: false, deaf: false, live: true });
 
 // Rooms: own room opens the call, another one asks first, joining leads back home.
 fake.menu.call.live = "live"; sync();
+{ // The PS5 may report the focus on Back after the list has arrived: the first row gets it back, once.
+  const all = state.rooms; state.rooms = []; press("rooms"); const first = nav.cursor; assert.notEqual(first, "back"); screen().tap.back.onFocus(); sync(); assert.equal(nav.cursor, first);
+  screen().tap[first].onFocus(); screen().tap.back.onFocus(); sync(); assert.equal(nav.cursor, "back", "they went there themselves"); back({}); }
 press("rooms"); assert.equal(nav.view, "rooms");
 assert.deepEqual(Object.keys(screen().tap), ["back", "room-101", "room-102", "room-103", "room-201", "server-30"], "live rooms, group calls, servers with your own first");
 assert.ok(["Live now", "Group calls", "Servers", "Crew", "1 voice channel", "In call"].every((t) => screen().text.includes(t)));
@@ -373,7 +395,7 @@ fake.menu.call.people = [person("1", "Me", { self: true }), person("2", "Bob"), 
 fake.menu.call.people.splice(1, 1); sync(); screen(); assert.equal(nav.cursor, "3");
 // The call ends while you read messages: Circle does not lead back into it.
 press("chat"); const keep = { ...fake.menu.call }; Object.assign(fake.menu.call, { state: "idle", channel: "", people: [] }); sync();
-assert.equal(nav.view, "chat"); back({}); assert.equal(nav.view, "home");
+assert.equal(nav.view, "chats"); back({}); assert.equal(nav.view, "home");
 Object.assign(fake.menu.call, keep, { people: [person("1", "Me", { self: true })] }); sync();
 
 // Pressed just as the call ended elsewhere: the reason is still there on the page you land on.
@@ -439,8 +461,62 @@ press("settings"); assert.ok(!screen().tap["set-Extras"]); back({});
 press("voice"); press("leave"); press("exit");
 assert.equal(fake.posts.at(-1)[0], "/api/voice/leave"); assert.equal(icon(), "dock.png"); assert.equal(state.connected || state.live, false); assert.equal(nav.view, "home");
 assert.deepEqual(Object.keys(screen().tap), ["rooms", "chat", "settings"]);
-press("chat"); press("rooms"); nav.cursor = "server-10"; press("server-10"); press("room-101"); assert.equal(state.connected, true); assert.equal(nav.view, "voice");
+press("rooms"); nav.cursor = "server-10"; press("server-10"); press("room-101"); assert.equal(state.connected, true); assert.equal(nav.view, "voice");
 Object.assign(fake.menu.call, { state: "idle", channel: "", people: [] }); sync(); assert.equal(nav.view, "home", "a call that ended elsewhere leaves its page");
+// Messages: Recent, Friends and Servers.
+while (nav.view !== "home") back({});
+assert.ok(screen().text.includes("2"), "unread chats on home"); press("chat"); sync();
+assert.deepEqual(Object.keys(screen().tap), ["back", "friends", "guilds", "chat-20", "chat-11", "chat-21"]); assert.equal(nav.cursor, "chat-20");
+assert.deepEqual(["Recent", "Friends", "Servers", "1 server", "Bob", "#news", "3 online"].filter((t) => !screen().text.includes(t)), []);
+screen().square({}); assert.equal(nav.cursor, "friends"); press("friends"); assert.equal(nav.cursor, "friend-1");
+assert.ok(["Online", "Playing Chess", "Do Not Disturb"].every((t) => screen().text.includes(t))); screen().square({}); assert.equal(nav.cursor, "friend-4"); assert.ok(screen().text.includes("Offline"));
+back({}); press("guilds"); assert.equal(nav.cursor, "guild-10"); press("guild-10"); sync(); assert.equal(nav.cursor, "chat-600"); assert.ok(screen().text.includes("Text channels"));
+for (let i = 1; i < 14; i++) { const t = screen().tap[nav.cursor]; if (t.onDownKeyDown) t.onDownKeyDown({}); else nav.cursor = "chat-" + (600 + i); assert.equal(nav.cursor, "chat-" + (600 + i)); }
+back({}); assert.equal(nav.cursor, "guild-10"); back({});
+
+// A chat opens at its newest message, marks it read and loads older ones on request.
+press("chat-20"); assert.equal(nav.view, "chat"); assert.equal(nav.cursor, "msg-200"); assert.deepEqual(talk.acked, { channel: "20", message: "200" });
+assert.deepEqual(Object.keys(screen().tap).filter((k) => k.startsWith("msg-")), ["msg-196", "msg-197", "msg-198", "msg-199", "msg-200"]);
+for (let i = 199; i >= 171; i--) { const t = screen().tap[nav.cursor]; if (t.onUpKeyDown) t.onUpKeyDown({}); else nav.cursor = "msg-" + i; assert.equal(nav.cursor, "msg-" + i); }
+screen().tap["msg-171"].onUpKeyDown({}); assert.equal(nav.cursor, "older"); press("older"); assert.equal(nav.cursor, "msg-170"); assert.ok(screen().tap["msg-170"] && screen().tap["msg-166"]);
+// Reading further up: a new message does not move them, and what was loaded stays.
+const wait = (sec) => { now = (now || Date.now()) + sec * 1000; sync(); };
+talk.all[20].push({ ...lines(201, 201)[0], hidden: true }); wait(3); assert.equal(nav.cursor, "msg-170"); const reads = talk.reads; wait(3); wait(3); assert.equal(talk.reads, reads, "a message that is not listed is asked for once");
+talk.all[20].push(lines(202, 202)[0]); wait(3); assert.equal(nav.cursor, "msg-170"); assert.ok(screen().tap["msg-170"]);
+press("msg-170"); assert.equal(nav.view, "message"); assert.ok(screen().text.includes("Line 170")); back({}); assert.equal(nav.cursor, "msg-170");
+press("back"); press("chat-20"); assert.equal(nav.cursor, "msg-202");
+talk.all[20].push(lines(203, 203)[0]); wait(3); assert.equal(nav.cursor, "msg-203", "at the end the view follows");
+
+// Writing: once, to the chat it was typed in, and never lost.
+const box = () => { let found; (function walk(el) { if (Array.isArray(el)) return el.forEach(walk); if (!el || typeof el !== "object") return; if (el.type === "TextInput") found = el.props; walk(el.props.children); })(renderTree(btnEl.props.getMenu(), stateStore)); return found; };
+press("send"); assert.equal(talk.sent.length, 0, "nothing to send");
+press("quick1"); assert.equal(talk.sent.length, 0, "a quick reply only fills the box"); assert.equal(box().defaultValue, "Give me 5 minutes"); assert.equal(nav.cursor, "send");
+box().onChangeText("hello there "); fake.held = []; box().onSubmitEditing(); press("send"); box().onSubmitEditing();
+assert.equal(talk.sent.length, 1, "pressed three times, sent once"); assert.deepEqual({ ...talk.sent[0], nonce: 0 }, { channel: "20", content: "hello there", nonce: 0 }); assert.match(talk.sent[0].nonce, /^\d{10,25}$/); assert.ok(screen().text.includes("Sending\u2026"));
+let held = fake.held; fake.held = null; held.forEach((f) => f()); assert.equal(box().defaultValue, ""); assert.equal(nav.cursor, "compose");
+talk.status = 403; box().onChangeText("kept"); press("send"); assert.ok(screen().text.includes("You can't send messages here.")); assert.equal(box().defaultValue, "kept", "Discord's refusal inside a 200");
+talk.status = 200; fake.down = true; press("send"); assert.ok(screen().text.some((t) => t.startsWith("No answer. It may have been sent"))); assert.equal(talk.sent.length, 2); fake.down = false; assert.equal(box().defaultValue, "kept");
+// Leaving while it is on its way: the failure is still told, and the text waits in its own chat.
+fake.held = []; talk.status = 500; press("send"); back({}); held = fake.held; fake.held = null; held.forEach((f) => f()); assert.ok(screen().text.some((t) => t.startsWith("Bob: Not sent"))); talk.status = 200;
+// The next chat starts empty, and a late answer for the one before does not land in it.
+fake.held = []; press("chat-20"); back({}); press("chat-21"); held = fake.held; fake.held = null; held.reverse().forEach((f) => f());
+assert.equal(box().defaultValue, ""); assert.ok(!Object.keys(screen().tap).some((k) => k.startsWith("msg-"))); assert.ok(screen().text.includes("No messages yet.")); back({});
+press("chat-11"); assert.equal(box(), undefined, "read only"); assert.ok(screen().text.includes("You can't send messages in this channel.")); back({});
+talk.status = 403; press("chat-21"); assert.ok(screen().text.includes("You can't read this chat.")); const tries = talk.reads; wait(60); assert.equal(talk.reads, tries, "not asked again"); talk.status = 200; back({});
+// Opened again while a message is on its way: not sent twice, and the failure is told in the chat.
+press("chat-20"); const sentSoFar = talk.sent.length; fake.held = []; press("send"); held = fake.held; fake.held = null; back({}); press("chat-20"); press("send"); assert.equal(talk.sent.length, sentSoFar + 1);
+held.forEach((f) => f()); assert.equal(box().defaultValue, "", "sent: the box is empty in the chat opened again");
+box().onChangeText("kept"); talk.status = 500; press("send"); wait(3); talk.status = 200; wait(15); assert.ok(screen().text.includes("Not sent. Try again."), "a reload does not hide that it was not sent");
+// Pictures that arrive after the messages, then no more asking.
+{ talk.all[20].push({ ...lines(205, 205)[0], who: "77", hash: "ab", icon: "" }); wait(3); wait(1); assert.ok(fake.last.endsWith("&faces=77_ab"));
+  fake.menu.faces = { 77: "77_new" }; wait(1); delete fake.menu.faces; wait(1); assert.ok(!fake.last.includes("faces")); talk.all[20].pop(); wait(3); }
+// Access lost later on: asked once, then left alone. And read only up to what was loaded.
+talk.unread = true; talk.newest = "999"; wait(3); wait(3); assert.deepEqual(talk.acked, { channel: "20", message: "203" }); talk.newest = "";
+talk.status = 403; talk.all[20].push(lines(204, 204)[0]); wait(15); const lost = talk.reads; wait(15); wait(15); assert.equal(talk.reads, lost); talk.status = 200; talk.all[20].pop(); back({});
+// A friend you never wrote to: Discord makes the chat first.
+press("friends"); talk.status = 500; press("friend-3"); assert.ok(screen().text.includes("Could not open this chat.")); assert.equal(nav.view, "friends");
+talk.status = 200; press("friend-3"); assert.equal(nav.view, "chat"); assert.ok(screen().text.includes("Cy")); back({}); press("friend-2"); assert.equal(nav.cursor, "msg-203"); assert.equal(box().defaultValue, "kept");
+back({}); back({}); back({}); assert.equal(nav.view, "home"); now = null;
 ui.open = false;
 
 // Offline while the core is down: its line must keep changing. answer: what the worker says to a pull.

@@ -1055,6 +1055,13 @@ static void overlay_avatar(const chat_person *p, char *out, size_t cap)
 
 void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap)
 {
+    static const char *const kinds[] = {"avatars", "icons", "channel-icons"};
+    size_t k = 0;
+    while (k < sizeof kinds / sizeof *kinds && strcmp(kinds[k], kind) != 0) k++;
+    out[0] = 0;
+    if (k == sizeof kinds / sizeof *kinds)
+        return;
+    kind = kinds[k]; // the queue keeps it after the caller's own text is gone
     chat_person p = {0};
     char key[64];
     snprintf(p.id, sizeof p.id, "%s", id);

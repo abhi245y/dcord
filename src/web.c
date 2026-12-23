@@ -986,7 +986,130 @@ static void room_picture(const chat_room *r, char *out, size_t cap)
         overlay_picture(r->guild[0] ? "icons" : "channel-icons", r->guild[0] ? r->guild : r->chan, r->icon, out, cap);
 }
 
-static char *menu_json(int with_rooms, int with_settings)
+// Fetches a row's picture and takes the three fields that named it back out.
+static void row_pictures(cJSON *list)
+{
+    cJSON *r;
+    char icon[128];
+    cJSON_ArrayForEach(r, list)
+    {
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItem(r, "kind")),
+                   *art = cJSON_GetStringValue(cJSON_GetObjectItem(r, "art")),
+                   *hash = cJSON_GetStringValue(cJSON_GetObjectItem(r, "icon"));
+        icon[0] = 0;
+        // Everybody has a picture (Discord's own when they set none); servers and groups may not.
+        if (kind && art && *art && hash && (*hash || strcmp(kind, "avatars") == 0))
+            overlay_picture(kind, art, hash, icon, sizeof icon);
+        cJSON_DeleteItemFromObject(r, "kind");
+        cJSON_DeleteItemFromObject(r, "art");
+        cJSON_ReplaceItemInObject(r, "icon", cJSON_CreateString(icon));
+    }
+}
+
+// Pictures of people in the open chat that were not here yet when its messages were loaded.
+// list: "id_hash,id_hash"; answers {id: picture} for those that are here now.
+static cJSON *faces_json(char *list)
+{
+    cJSON *o = cJSON_CreateObject();
+    char icon[128];
+    for (char *next, *id = list; id && *id; id = next) {
+        if ((next = strchr(id, ',')) != NULL) *next++ = 0;
+        char *hash = strchr(id, '_');
+        if (!hash) continue;
+        *hash++ = 0;
+        if (!is_id(id)) continue;
+        overlay_picture("avatars", id, hash, icon, sizeof icon); // checks the hash
+        if (icon[0]) cJSON_AddStringToObject(o, id, icon);
+    }
+    return o;
+}
+
+// What else the open page of the menu needs: chats=1 the chats, friends and servers,
+// guild= a server's text channels, chat= the newest message of the open chat, and
+// faces= pictures of people in it.
+static void menu_add_page(cJSON *o, const char *query)
+{
+    char id[32], newest[32];
+    cJSON_AddNumberToObject(o, "waiting", chat_menu_waiting());
+    if (query_get(query, "chats", id, sizeof id) == 0 && strcmp(id, "1") == 0) {
+        cJSON *chats = chat_menu_chats(), *list;
+        cJSON_ArrayForEach(list, chats) row_pictures(list);
+        if (chats)
+            cJSON_AddItemToObject(o, "chats", chats);
+    }
+    if (query_get(query, "guild", id, sizeof id) == 0 && is_id(id)) {
+        cJSON *list = chat_menu_channels(id);
+        row_pictures(list);
+        cJSON_AddStringToObject(o, "guild", id);
+        cJSON_AddItemToObject(o, "channels", list);
+    }
+    if (query_get(query, "chat", id, sizeof id) == 0 && is_id(id)) {
+        chat_newest(id, newest, sizeof newest);
+        cJSON_AddStringToObject(o, "chat", id);
+        cJSON_AddStringToObject(o, "newest", newest);
+        char who[640]; // the menu asks for eight at a time
+        if (query_get(query, "faces", who, sizeof who) == 0)
+            cJSON_AddItemToObject(o, "faces", faces_json(who));
+    }
+}
+
+// GET /api/menu/messages?channel=&guild=&before=: thirty messages, the oldest first, as plain
+// text. status: Discord's answer. The overlay's Chat tab does not follow, unlike /api/messages.
+#define MENU_MESSAGES 30
+static void api_menu_messages(int c, const char *query)
+{
+    char channel[32], guild[32], before[32], path[128], newest[32], me[32] = "", icon[128];
+    if (query_get(query, "channel", channel, sizeof channel) != 0 || !is_id(channel)) {
+        reply(c, "400 Bad Request", "text/plain", "channel", 7);
+        return;
+    }
+    if (query_get(query, "guild", guild, sizeof guild) == 0 && is_id(guild))
+        gateway_subscribe(guild);
+    const int older = query_get(query, "before", before, sizeof before) == 0 && is_id(before);
+    snprintf(path, sizeof path, "/channels/%s/messages?limit=%d%s%s", channel, MENU_MESSAGES, older ? "&before=" : "",
+             older ? before : "");
+    const int unread = chat_newest(channel, newest, sizeof newest); // before asking: a later one is fetched again
+    chat_me_id(me, sizeof me);
+    http_response res = rest("GET", path, NULL);
+    cJSON *in = res.status == 200 ? cJSON_Parse(res.body) : NULL, *m;
+    free(res.body);
+    chat_msg *msg = malloc(sizeof *msg);
+    cJSON *o = cJSON_CreateObject(), *list = cJSON_AddArrayToObject(o, "messages");
+    const int good = cJSON_IsArray(in) && msg;
+    cJSON_AddNumberToObject(o, "status", good || res.status != 200 ? res.status : 502);
+    cJSON_AddStringToObject(o, "newest", newest);
+    cJSON_AddBoolToObject(o, "unread", unread);
+    const int got = good ? cJSON_GetArraySize(in) : 0;
+    cJSON_AddBoolToObject(o, "more", got == MENU_MESSAGES);
+    m = cJSON_GetArrayItem(in, got - 1);
+    const char *oldest = cJSON_GetStringValue(cJSON_GetObjectItem(m, "id")); // may be one that is not listed
+    cJSON_AddStringToObject(o, "oldest", good && oldest ? oldest : "");
+    const char *last = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(in, 0), "id"));
+    cJSON_AddStringToObject(o, "last", good && last ? last : ""); // read up to here
+    for (int i = 0; i < got; i++) { // the newest first: theirs are the pictures needed first
+        if (!chat_msg_read(cJSON_GetArrayItem(in, i), msg))
+            continue;
+        overlay_picture("avatars", msg->author, msg->avatar, icon, sizeof icon);
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "who", msg->author);
+        cJSON_AddStringToObject(r, "hash", msg->avatar);
+        cJSON_AddStringToObject(r, "id", msg->id);
+        cJSON_AddStringToObject(r, "name", msg->name);
+        cJSON_AddStringToObject(r, "icon", icon);
+        cJSON_AddStringToObject(r, "text", msg->text);
+        cJSON_AddNumberToObject(r, "at", (double)msg->at);
+        cJSON_AddBoolToObject(r, "self", strcmp(msg->author, me) == 0);
+        cJSON_AddBoolToObject(r, "mention", msg->mine);
+        cJSON_InsertItemInArray(list, 0, r);
+    }
+    free(msg);
+    cJSON_Delete(in);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    reply_json(c, s);
+}
+
+static char *menu_json(int with_rooms, int with_settings, const char *query)
 {
     char *s = voice_state_json();
     cJSON *call = cJSON_Parse(s ? s : "");
@@ -1078,6 +1201,7 @@ static char *menu_json(int with_rooms, int with_settings)
     cJSON_AddItemToObject(o, "prefs", prefs_json());
     if (with_settings)
         cJSON_AddItemToObject(o, "settings", menu_settings_json());
+    menu_add_page(o, query);
     s = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     return s;
@@ -1296,8 +1420,11 @@ void web_app_close_tick(void)
 // The line is among the headers: body text cannot impersonate one.
 static const char *header_line(const char *req, const char *body, const char *line)
 {
-    const char *at = strstr(req, line);
-    return at && at < body ? at : NULL;
+    // Names in any case: the console's own web runtime sends them in lower case.
+    size_t n = strlen(line);
+    for (const char *at = req; (at = strstr(at, "\r\n")) && at + 2 < body; at += 2)
+        if (strncasecmp(at, line, n) == 0) return at;
+    return NULL;
 }
 
 // Host, when sent, names this console: loopback, localhost or the address it was reached on.
@@ -1555,7 +1682,9 @@ static void handle(int c, int local)
         char rooms[4] = "", list[4] = "";
         query_get(query, "rooms", rooms, sizeof rooms);
         query_get(query, "settings", list, sizeof list);
-        reply_json(c, menu_json(strcmp(rooms, "1") == 0, strcmp(list, "1") == 0));
+        reply_json(c, menu_json(strcmp(rooms, "1") == 0, strcmp(list, "1") == 0, query));
+    } else if (get && strcmp(path, "/api/menu/messages") == 0) {
+        api_menu_messages(c, query);
     } else if (post && strcmp(path, "/api/menu/join") == 0) {
         api_menu_join(c, body);
     } else if (get && strcmp(path, "/api/voice") == 0) {

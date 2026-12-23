@@ -95,10 +95,9 @@
     }
   }
 
-  // ---- Model: the call, its people and the rooms come from the core; messages are still samples ----
+  // ---- Model: the call, its people, the rooms and the chats come from the core ----
   var W = 682, W_VOICE = 701, W_CHAT = 1177;
-  var REPLIES = { general: ["Ready!", "5 min", "Next game"], clips: ["On it!", "Nice!", "One sec"] };
-  var CHANNELS = ["general", "clips"];
+  var QUICK = ["On my way!", "Give me 5 minutes", "Can't talk right now"]; // they fill the box, Send sends
 
   function roomById(id) {
     for (var i = 0; i < state.rooms.length; i++) if (state.rooms[i].id === id) return state.rooms[i];
@@ -149,9 +148,9 @@
   var state = {
     connected: false, joining: false, muted: false, deaf: false, live: false,
     loaded: false, ready: false, rooms: [], roomsTotal: 0, roomsLive: 0, error: "",
-    prefs: {}, status: 0, bell: true,
+    prefs: {}, status: 0,
     room: "", guild: "", icon: "", name: "", server_name: "", target: null,
-    channel: "general", unread: { general: 2, clips: 1 },
+    waiting: 0, chats: null, chatsAt: 0, channels: [], channelsOf: "", // chats: { recent, friends, servers }
     joinedAt: 0,
     people: [],
     messages: {
@@ -159,7 +158,7 @@
       clips: [["Rin", "2:33 PM", "Did you save that last play?"], ["Kai", "2:35 PM", "Uploading it now."], ["Rin", "2:38 PM", "Send it here!"]]
     }
   };
-  var nav = { view: "home", cursor: "rooms", top: 0, ids: [], order: "", refocus: false, stack: [], picker: null, pickerOpen: false, pickerRun: 0, visit: 0, server: "" };
+  var nav = { view: "home", cursor: "rooms", top: 0, ids: [], order: "", refocus: false, stack: [], picker: null, pickerOpen: false, pickerRun: 0, visit: 0, server: "", guild: "", message: "", empty: -1, opening: -1 };
   var ui = { broken: false, listeners: [] };
 
   function emit() {
@@ -198,7 +197,8 @@
   var CORE = "http://127.0.0.1:9041", key = "";
   g.__dcordKey = function (text) { key = /^[0-9a-f]{64}$/.test(text) ? text : ""; };
   // done(status, data, text); status 0: no answer.
-  function api(method, path, body, done, again) {
+  var said = {}; // the last answer of each path, so a failure that repeats is logged once
+  function api(method, path, body, done, again, wait) {
     if (!key) try { console.log("[dcord] key"); } catch (e) {} // answered before this returns
     var over = false, x = null, timer = 0;
     function end(status) {
@@ -208,10 +208,13 @@
       if (status === 403) { // refused before doing anything: the core restarted and has a new key
         key = "";
         learned = false;
-        if (!again) return api(method, path.replace("settings=0", "settings=1"), body, done, true);
+        if (!again) return api(method, path.replace("settings=0", "settings=1"), body, done, true, wait);
       }
       var text = "", data = null;
       try { text = status ? String(x.responseText) : ""; data = JSON.parse(text); } catch (e) {}
+      var what = method + " " + path.split("?")[0];
+      if ((status < 200 || status > 299) && status !== said[what]) log("api " + what + ": " + status + (status === 403 ? " " + text.slice(0, 40) : ""));
+      said[what] = status;
       try { if (done) done(status, data, text); } catch (e) { log("api " + path + ": " + e); }
     }
     if (!key || !g.XMLHttpRequest) return end(0);
@@ -224,7 +227,7 @@
       x.setRequestHeader("X-Dcord-Menu", "1");
       x.setRequestHeader("X-Core-Key", key);
       if (body) x.setRequestHeader("Content-Type", "application/json");
-      timer = setTimeout(function () { end(0); try { x.abort(); } catch (e) {} }, 10000);
+      timer = setTimeout(function () { end(0); try { x.abort(); } catch (e) {} }, wait || 10000);
       x.send(body ? JSON.stringify(body) : null);
     } catch (e) { log("api " + path + ": " + e); end(0); }
   }
@@ -259,11 +262,21 @@
     });
     state.roomsTotal = d.rooms_total;
     state.roomsLive = d.rooms_live;
-    var first = d.rooms && !state.rooms.length;
     if (d.rooms) state.rooms = d.rooms.map(function (q) {
       return { id: q.channel, guild: q.guild, name: q.name, server: q.server, names: q.names, count: q.count, owned: q.owned, icon: (d.icons || {})[q.guild || q.channel] || "", faces: q.faces || [] };
     });
-    if (first && state.rooms.length && nav.view === "rooms" && nav.cursor === "back") nav.cursor = startRoom();
+    state.waiting = d.waiting || 0;
+    if (d.chats) { state.chats = d.chats; state.chatsAt = Date.now(); }
+    if (d.channels) { state.channels = d.channels; state.channelsOf = d.guild; }
+    if (nav.empty === nav.visit && nav.cursor === "back") { // the list arrived
+      if (nav.view === "rooms") nav.cursor = startRoom();
+      else if (LISTS[nav.view]) nav.cursor = firstItem();
+    }
+    if (chat && d.chat === chat.id && inChat()) {
+      if (d.faces) chat.list.forEach(function (m) { m.icon = m.icon || d.faces[m.who] || ""; });
+      if (chat.newest !== null && d.newest !== chat.newest) chat.stale = true;
+      if (chat.stale && Date.now() >= chat.next) loadChat();
+    }
     for (var id in p) if (!fresh("pref-" + id)) state.prefs["pref-" + id] = p[id];
     if (Array.isArray(d.settings)) { learned = true; learn(d.settings); }
     if (join.room && c.state === "error") joinFailed(c.error);
@@ -278,7 +291,24 @@
     if (nav.view === "switch") goBack(true);
     else if (CALL_PAGES[nav.view]) goHome(true);
   }
-  var ROOM_PAGES = { rooms: 1, server: 1, "switch": 1 };
+  var LISTS = { rooms: 1, server: 1, chats: 1, friends: 1, guilds: 1, channels: 1 };
+  // What the open page needs besides the call.
+  // Eight people of the open chat without a picture, the newest first, other ones each time.
+  function missingFaces() {
+    var seen = {}, out = chat.list.slice().reverse().filter(function (m) { return !m.icon && m.who && !seen[m.who] && (seen[m.who] = 1); });
+    if (!out.length) return "";
+    var from = chat.turn++ * 8 % out.length;
+    return "&faces=" + out.slice(from, from + 8).map(function (m) { return m.who + "_" + (m.hash || ""); }).join();
+  }
+  function pageQuery() {
+    switch (nav.view) {
+      case "rooms": case "server": case "switch": return "&rooms=1";
+      case "chats": case "friends": case "guilds": return state.chats && Date.now() - state.chatsAt < 3000 ? "" : "&chats=1";
+      case "channels": return "&guild=" + nav.guild;
+      case "chat": case "message": return chat ? "&chat=" + chat.id + missingFaces() : "";
+    }
+    return "";
+  }
   // One GET at a time. An answer from before or during a change here is dropped, and asked again.
   var asking = false, more = false, posting = 0, era = 0;
   function sync() {
@@ -289,7 +319,7 @@
     more = false;
     var now = era;
     // The list of settings comes once from each core, together with their values.
-    api("GET", "/api/menu?settings=" + (learned ? 0 : 1) + (ROOM_PAGES[nav.view] ? "&rooms=1" : ""), null, function (status, d) {
+    api("GET", "/api/menu?settings=" + (learned ? 0 : 1) + pageQuery(), null, function (status, d) {
       asking = false;
       if (now !== era) return sync();
       if (join.room && Date.now() > join.until) joinFailed();
@@ -335,10 +365,10 @@
     nav.cursor = focus;
     nav.top = 0;
     nav.visit++;
+    nav.empty = focus === "back" ? nav.visit : -1; // nothing to stand on yet: the first row, once there is one
     state.error = "";
-    if (view === "chat") state.unread[state.channel] = 0;
     emit();
-    if (ROOM_PAGES[view]) sync();
+    if (pageQuery()) sync();
   }
 
   function goHome(keepError) {
@@ -402,6 +432,7 @@
   // What the open page lists: { id, section, server or room }.
   function roomItems() {
     var items = [];
+    if (nav.view !== "rooms" && nav.view !== "server") return chatItems();
     function add(section) { return function (q) { items.push({ id: "room-" + q.id, section: section, room: q }); }; }
     if (nav.view === "server") {
       var s = serverById(nav.server), all = s ? s.rooms : [];
@@ -457,19 +488,164 @@
     return true;
   }
 
-  function clock() {
-    var d = new Date();
-    var hh = d.getHours(), mm = d.getMinutes();
-    return (hh % 12 || 12) + ":" + (mm < 10 ? "0" : "") + mm + (hh < 12 ? " AM" : " PM");
+  // ---- Messages: Friends, Servers and the recent chats; a server opens its text channels; then one chat ----
+  function chatItems() {
+    var items = [], c = state.chats;
+    function add(kind, prefix, section) {
+      return function (q) { var item = { id: prefix + q.id, section: section || q.category || "Text channels" }; item[kind] = q; items.push(item); };
+    }
+    if (nav.view === "channels") {
+      if (state.channelsOf === nav.guild) state.channels.forEach(add("chat", "chat-"));
+    } else if (c && nav.view === "friends") {
+      c.friends.forEach(function (q) { add("friend", "friend-", q.status === "offline" ? "Offline" : "Online")(q); });
+    } else if (c) {
+      if (nav.view === "guilds") c.servers.forEach(function (q) { items.push({ id: "guild-" + q.id, section: "", guild: q }); });
+      else {
+        items.push({ id: "friends", section: "" }, { id: "guilds", section: "" });
+        c.recent.forEach(add("chat", "chat-", "Recent"));
+      }
+    }
+    return items;
+  }
+  function firstItem() {
+    var items = roomItems(), chats = items.filter(function (q) { return q.section === "Recent"; });
+    return (chats[0] || items[0] || { id: "back" }).id;
+  }
+  function openList(view) {
+    openView(view, "back");
+    nav.cursor = firstItem();
+    if (nav.cursor !== "back") nav.empty = -1;
+    emit();
   }
 
-  function send(text) {
-    text = String(text || "").trim();
-    if (!text) return;
-    var feed = state.messages[state.channel];
-    feed.push(["You", clock(), text]);
-    if (feed.length > 20) feed.shift();
+  // The open chat. Its messages come from Discord, so it has requests of its own: a slow one
+  // must not hold up the call's.
+  var chat = null, SLOW = 45000;
+  // What is being written, by chat id: it outlives the page. typed counts the changes to it.
+  var boxes = {};
+  function boxOf(id) { return boxes[id] = boxes[id] || { text: "", typed: 0, rev: 0, sending: false, error: "" }; }
+  function inChat() { return nav.view === "chat" || nav.view === "message"; }
+  function openChat(q) {
+    chat = { id: q.id, name: q.name, server: q.server || "", guild: q.guild || "", icon: q.icon || "", canSend: q.can_send !== false,
+      list: [], more: false, oldest: "", newest: null, stale: true, next: 0, loading: false, closed: false, sent: 0, turn: 0, error: "", read: "", box: boxOf(q.id) };
+    openView("chat", "back");
+    nav.empty = nav.visit;
+    loadChat();
+  }
+  function openFriend(f) {
+    if (f.chat) return openChat({ id: f.chat, name: f.name, icon: f.icon });
+    if (nav.opening === nav.visit) return;
+    var visit = nav.opening = nav.visit; // their first message: Discord makes the chat
+    state.error = "";
+    api("POST", "/api/dm", { user: f.id }, function (status, d) {
+      if (visit !== nav.visit) return;
+      nav.opening = -1;
+      if (status === 200 && d && d.status === 200 && d.body && d.body.id) return openChat({ id: d.body.id, name: f.name, icon: f.icon });
+      state.error = "Could not open this chat.";
+      emit();
+    }, false, SLOW);
     emit();
+  }
+
+  function older(a, b) { return a.length !== b.length ? a.length < b.length : a < b; } // message ids
+  function rowOf(m) { return "msg-" + m.id; }
+  // The newest messages, or with back = true those before the oldest one here.
+  function loadChat(back) {
+    var c = chat;
+    if (!c || c.loading || c.closed) return;
+    var sent = c.sent;
+    c.loading = true;
+    api("GET", "/api/menu/messages?channel=" + c.id + (c.guild ? "&guild=" + c.guild : "") + (back ? "&before=" + c.oldest : ""), null, function (http, d) {
+      var status = http === 200 && d ? d.status : http, now = Date.now(), was = c.list;
+      c.loading = false;
+      if (c !== chat) return;
+      if (status !== 200) {
+        c.closed = status === 403 || status === 404; // no more until it is opened again
+        c.error = c.closed ? "You can't read this chat." : "Could not load messages.";
+        c.next = now + (status === 429 ? 15000 : 10000);
+        return emit();
+      }
+      c.error = "";
+      if (back) {
+        c.list = d.messages.concat(was);
+        c.more = d.more;
+        c.oldest = d.oldest || c.oldest;
+        if (nav.view === "chat" && nav.cursor === "older" && d.messages.length) { // on from where they were
+          nav.cursor = rowOf(d.messages[d.messages.length - 1]);
+          nav.top = Math.max(0, d.messages.length - FEED_ROWS + 1);
+        }
+        return emit();
+      }
+      c.stale = c.sent !== sent; // sent since this was asked for: once more
+      c.newest = d.newest;
+      c.next = now + 2000;
+      merge(c, d, was);
+      if (d.unread && d.last && c.read !== d.last && ui.open && inChat()) { // read up to what is here, no further
+        c.read = d.last;
+        api("POST", "/api/ack", { channel: c.id, message: d.last });
+      }
+      emit();
+    }, false, SLOW);
+    emit();
+  }
+  function merge(c, d, was) {
+    var ids = {}, now = d.messages, last = was.length ? rowOf(was[was.length - 1]) : "";
+    now.forEach(function (m) { ids[m.id] = 1; });
+    // Older ones stay when the two parts touch; otherwise something between them is missing.
+    var keep = was.some(function (m) { return ids[m.id]; }) ? was.filter(function (m) { return older(m.id, now[0].id); }) : [];
+    c.list = keep.concat(now);
+    if (!keep.length) { c.more = d.more; c.oldest = d.oldest; }
+    if (nav.view !== "chat") return;
+    // The view follows the newest message unless they are reading further up.
+    var follow = nav.cursor === last || nav.empty === nav.visit && nav.cursor === "back";
+    if (follow) {
+      nav.empty = -1;
+      nav.cursor = c.list.length ? rowOf(c.list[c.list.length - 1]) : c.canSend ? "compose" : "back";
+    }
+    if (follow || nav.cursor.indexOf("msg-") !== 0 && nav.cursor !== "older") nav.top = 1e9;
+  }
+
+  function fill(c, text) {
+    if (!c || c.box.sending) return;
+    c.box.text = text;
+    c.box.typed++;
+    c.box.rev++; // a new box with this text in it
+    nav.cursor = "send";
+    emit();
+  }
+  // Sent once: when no answer comes it may still have arrived, so only they can send it again.
+  function sendDraft(c) {
+    var box = c && c.box, typed = box && box.typed;
+    if (!c || box.sending || !c.canSend || !box.text.trim()) return;
+    box.sending = true;
+    box.error = "";
+    api("POST", "/api/send", { channel: c.id, content: box.text.trim(), nonce: String(Date.now()) + Math.floor(100 + Math.random() * 900) }, function (http, d) {
+      var status = http === 200 && d ? d.status : 0;
+      box.sending = false;
+      var open = chat && chat.id === c.id; // perhaps opened again since
+      if (status >= 200 && status < 300) {
+        if (box.typed === typed) { box.text = ""; box.rev++; }
+        if (open) { chat.stale = true; chat.sent++; }
+        if (open && nav.view === "chat") {
+          if (nav.cursor === "send" || nav.cursor === "compose") { nav.cursor = "compose"; nav.refocus = true; }
+          loadChat();
+        }
+        return emit();
+      }
+      var why = !status ? "No answer. It may have been sent: check before you send it again." : status === 403 ? "You can't send messages here."
+        : status === 429 ? "Too many messages. Wait a moment." : "Not sent. Try again.";
+      box.error = why; // there until the next try
+      if (ui.open && !(open && inChat())) state.error = c.name + ": " + why;
+      log("send " + http + " " + status);
+      emit();
+    }, false, SLOW);
+    emit();
+  }
+
+  function clock(at) {
+    var d = new Date(at * 1000), now = new Date(), hh = d.getHours(), mm = d.getMinutes();
+    var day = d.toDateString() === now.toDateString() ? "" : ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getDate() + ", ";
+    return at ? day + (hh % 12 || 12) + ":" + (mm < 10 ? "0" : "") + mm + (hh < 12 ? " AM" : " PM") : "";
   }
 
   function adjust(id, delta) {
@@ -545,7 +721,10 @@
         if (state.live) { state.live = false; act("/api/voice/broadcast", { on: false }); break; }
         return openView("live", state.connected ? "broadcast" : "rooms");
       case "settings": return openView("settings", settingIds()[0]);
-      case "chat": return openView("chat", "reply0");
+      case "chat": return openList("chats");
+      case "friends": case "guilds": return openList(id);
+      case "older": return loadChat(true);
+      case "send": return sendDraft(chat);
       case "leave": return openView("leave", "cancel");
       case "mic":
         if (state.deaf) { state.deaf = false; state.muted = false; }
@@ -566,28 +745,26 @@
         goBack();
         act("/api/voice/broadcast", { on: true });
         return;
-      case "alerts": // the channel's bell; turning it back on restores the old choice
-        state.bell = !state.bell; // a sample, like the chat
-        break;
       case "again": pull(); return;
-      case "general": case "clips":
-        state.channel = id;
-        state.unread[id] = 0;
-        break;
       default:
         if (id.indexOf("room-") === 0) return pickRoom(id.slice(5));
         if (id.indexOf("server-") === 0) return openServer(id.slice(7));
+        if (id.indexOf("guild-") === 0) { nav.guild = id.slice(6); return openList("channels"); }
+        if (id.indexOf("msg-") === 0) { nav.message = id.slice(4); return openView("message", "back"); }
+        if (id.indexOf("quick") === 0) return fill(chat, QUICK[Number(id.slice(5))]);
+        var item = LISTS[nav.view] && roomItems().filter(function (q) { return q.id === id; })[0];
+        if (item && item.chat) return openChat(item.chat);
+        if (item && item.friend) return openFriend(item.friend);
         if (PAGES[id]) return openView(id, PAGES[id].rows[0]);
         if (SETTINGS[id] && SETTINGS[id].type === "choice") return openPicker(id);
         if (SETTINGS[id] && SETTINGS[id].type === "toggle") return choose(id, valueOf(id) ? 0 : 1);
-        if (id.indexOf("reply") === 0) return send(REPLIES[state.channel][Number(id.slice(5))]);
     }
     emit();
   }
 
   // Rows on screen at once: the popup is 810 high at most, and longer lists move under the focus.
-  var PEOPLE_ROWS = 3, SETTING_ROWS = 7;
-  function roomRows(sections) { return sections > 2 ? 5 : 6; } // three headings take the place of a row
+  var PEOPLE_ROWS = 3, SETTING_ROWS = 6, FEED_ROWS = 5, FEED_ROW = 104; // a name and two lines
+  function roomRows(sections) { return sections > 4 ? 4 : sections > 2 ? 5 : 6; } // headings take the place of rows
   function sectionsOf(items) {
     var names = [];
     items.forEach(function (q) { if (names.indexOf(q.section) < 0) names.push(q.section); });
@@ -617,17 +794,23 @@
     });
   }
 
+  // Room under the rows for the longest help text on the page, about 40 characters a line on the PS5.
+  function settingsHeight(ids) {
+    var lines = ids.reduce(function (most, id) { return SETTINGS[id] ? Math.max(most, Math.ceil(SETTINGS[id].help.length / 40)) : most; }, 1);
+    return Math.min(810, 149 + Math.min(SETTING_ROWS, ids.length) * 82 + lines * 34);
+  }
   function menuSize() {
     if (ui.broken) return {};
     var c = state.connected;
-    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: 215 + Math.min(SETTING_ROWS, PAGES[nav.view].rows.length) * 82 };
+    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: settingsHeight(PAGES[nav.view].rows) };
     switch (nav.view) {
       case "voice": return { menuWidth: W_VOICE, menuHeight: 582 + 70 * Math.max(1, Math.min(PEOPLE_ROWS, state.people.length)) };
-      case "rooms": case "server":
-        var items = roomItems(), n = sectionsOf(items).length;
-        return { menuWidth: W, menuHeight: items.length ? 106 + n * 48 + Math.min(roomRows(n), items.length) * 96 : 300 };
-      case "chat": return { menuWidth: W_CHAT, menuHeight: 635 };
-      case "settings": return { menuWidth: W, menuHeight: 215 + Math.min(SETTING_ROWS, settingIds().length) * 82 };
+      case "rooms": case "server": case "chats": case "friends": case "guilds": case "channels":
+        var items = roomItems(), n = sectionsOf(items).filter(Boolean).length, shown = Math.min(roomRows(n), items.length);
+        return { menuWidth: W, menuHeight: items.length ? Math.max(230, 106 + Math.min(n, shown) * 48 + shown * 96) : 300 };
+      case "chat": return { menuWidth: W_CHAT, menuHeight: 113 + FEED_ROWS * FEED_ROW + (chat && chat.canSend ? 175 : 60) };
+      case "message": return { menuWidth: W_CHAT, menuHeight: 790 };
+      case "settings": return { menuWidth: W, menuHeight: settingsHeight(settingIds()) };
       case "live": return { menuWidth: W, menuHeight: c ? 475 : 285 };
       case "leave": case "switch": return { menuWidth: W, menuHeight: 463 };
       default: return { menuWidth: W, menuHeight: core.up === false ? 300 : (c ? 620 : 376) + (state.error ? 60 : 0) };
@@ -715,6 +898,7 @@
       accessibilityLabel: label,
       onFocus: function () {
         focused = id;
+        if (id !== "back") nav.empty = -1;
         if (nav.cursor === id) return;
         nav.cursor = id;
         if (nav.view === "settings" || PAGES[nav.view]) emit(); // the help line follows focus
@@ -827,12 +1011,13 @@
 
   function micRow() { return [micOff() ? "muted" : "mic", micOff() ? "Unmute" : "Mute"]; }
 
+  function pill(n, color) {
+    return V({ minWidth: 44, height: 38, borderRadius: 19, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: color || "#5062cd" }, T(n > 99 ? "99+" : String(n), 24));
+  }
+
   function home() {
     if (core.up === false) return [header("Dcord", status()), note("Dcord is not running. Open the Dcord app to start it."), pad(primary("again", "Check Again"))];
-    var count = state.unread.general + state.unread.clips;
-    var badge = count
-      ? V({ minWidth: 44, height: 38, borderRadius: 19, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#5062cd" }, T(String(count), 24))
-      : null;
+    var badge = state.waiting ? pill(state.waiting) : null;
     var top;
     var rooms = row("rooms", "rooms", "Rooms", T(state.loaded ? state.roomsLive + " live" : "", 23, { color: DIM }), state.connected ? toMute("up") : null, 84);
     if (state.connected) {
@@ -922,20 +1107,29 @@
   }
 
   function roomList(title, art) {
-    var out = [], was = null, items = roomItems(), list = windowed(items, roomRows(sectionsOf(items).length), function (q) { return q.id; });
+    var out = [], was = null, items = roomItems(), list = windowed(items, roomRows(sectionsOf(items).filter(Boolean).length), function (q) { return q.id; });
     list.forEach(function (w, i) {
       var q = w.item, last = i === list.length - 1;
-      if (q.section !== was) out.push(h(RN.View, { key: q.section, style: { height: 48, justifyContent: "flex-end", paddingHorizontal: 20, paddingBottom: 6 } },
+      if (q.section && q.section !== was) out.push(h(RN.View, { key: q.section, style: { height: 48, justifyContent: "flex-end", paddingHorizontal: 20, paddingBottom: 6 } },
         T(q.section, 23, { color: q.section === "Live now" ? GREEN : DIM })));
       was = q.section;
-      out.push(q.server ? serverRow(q.server, w.keys, last) : roomRow(q.room, w.keys, last));
+      out.push((q.server ? serverRow : q.room ? roomRow : q.chat ? chatRow : q.friend ? friendRow : q.guild ? guildRow : q.id === "friends" ? friendsRow : guildsRow)(q.server || q.room || q.chat || q.friend || q.guild, w.keys, last));
     });
     // A row that moved to another place keeps its highlight here but loses the real focus.
     var order = list.map(function (w) { return w.item.section + w.item.id; }).join();
     if (order !== nav.order) nav.refocus = true;
     nav.order = order;
-    if (!list.length) out = [note(state.ready ? "No voice channels to join." : "Loading rooms\u2026")];
-    return [header(title, join.room ? T("Joining\u2026", 23, { color: DIM }) : state.error ? T(state.error, 23, { color: "#ff9292" }) : null, true, 0, undefined, art), pad(out)];
+    if (!list.length) out = note(empty());
+    return [header(title, join.room || nav.opening === nav.visit ? T(join.room ? "Joining\u2026" : "Opening\u2026", 23, { color: DIM }) : state.error ? T(state.error, 23, { color: "#ff9292" }) : null, true, 0, undefined, art), pad(out)];
+  }
+  function empty() {
+    switch (nav.view) {
+      case "chats": return state.chats ? "No chats yet." : "Loading messages\u2026";
+      case "friends": return state.chats ? "No friends yet." : "Loading friends\u2026";
+      case "guilds": return state.chats ? "No servers yet." : "Loading servers\u2026";
+      case "channels": return state.channelsOf === nav.guild ? "No text channels." : "Loading channels\u2026";
+    }
+    return state.ready ? "No voice channels to join." : "Loading rooms\u2026";
   }
   function rooms() { return roomList("Rooms"); }
   function server() {
@@ -1040,80 +1234,93 @@
       pad(primary("cancel", "Stay"), primary("switch", "Switch"))];
   }
 
-  function Composer() {
-    var draft = React.useRef("");
-    // Remounting via key clears the native field after each send.
-    var rev = React.useState(0);
-    React.useEffect(function () { draft.current = ""; }, [state.channel]);
-    var box = mix(ROW, { height: 74, marginTop: 20, paddingHorizontal: 20, borderRadius: 10, borderWidth: 1, borderColor: "#ffffff24", backgroundColor: "#ffffff0d" });
+  function mark(q) { return q.mentions ? pill(q.mentions, "#d83c3e") : q.unread ? V({ width: 14, height: 14, borderRadius: 7, backgroundColor: "#818df3" }) : null; }
+  function chatRow(q, keys, last) {
+    var inServer = nav.view === "channels", name = (q.guild ? "#" : "") + q.name, sub = inServer ? null : q.server || "Direct message";
+    return listRow("chat-" + q.id, name + (sub ? ", " + sub : "") + (q.unread || q.mentions ? ", unread" : ""), inServer ? P("hash", 36) : roomIcon(q, 56), inServer ? q.name : name,
+      sub || (q.can_send ? null : "Read only"), mark(q), keys, last);
+  }
+  var SEEN = { online: "Online", idle: "Idle", dnd: "Do Not Disturb", offline: "Offline" };
+  function friendRow(q, keys, last) {
+    var sub = q.game ? "Playing " + q.game : SEEN[q.status] || "Online";
+    return listRow("friend-" + q.id, q.name + ", " + sub, V({ width: 56, height: 56 }, roomIcon(q, 56), P("status-" + (SEEN[q.status] ? q.status : "online"), 18, { position: "absolute", right: 0, bottom: 0 })), q.name, sub, null, keys, last);
+  }
+  function friendsRow(q, keys, last) {
+    var list = state.chats.friends, on = list.filter(function (f) { return f.status !== "offline"; });
+    return listRow("friends", "Friends, " + on.length + " online", P("chat", 36), "Friends", on.length + " online", V(ROW, faces(on.map(function (f) { return { name: f.name, avatar: f.icon }; }), 3, 40, on.length), P("next", 34, { marginLeft: 14 })), keys, last);
+  }
+  function guildsRow(q, keys, last) {
+    var list = state.chats.servers, mentions = 0, unread = false;
+    list.forEach(function (s) { mentions += s.mentions; unread = unread || s.unread; });
+    return listRow("guilds", "Servers, " + list.length, P("hash", 36), "Servers", list.length + (list.length === 1 ? " server" : " servers"), V(ROW, mark({ mentions: mentions, unread: unread }), P("next", 34, { marginLeft: 14 })), keys, last);
+  }
+  function guildRow(q, keys, last) {
+    return listRow("guild-" + q.id, q.name + (q.unread || q.mentions ? ", unread" : ""), roomIcon(q, 56), q.name, q.channels + (q.channels === 1 ? " channel" : " channels"),
+      V(ROW, mark(q), P("next", 34, { marginLeft: 14 })), keys, last);
+  }
+  function chats() { return roomList("Messages"); }
+  function friends() { return roomList("Friends"); }
+  function guilds() { return roomList("Servers"); }
+  function channels() {
+    var s = state.chats && state.chats.servers.filter(function (q) { return q.id === nav.guild; })[0];
+    return roomList(s ? s.name : "Server", s && roomIcon(s, 52));
+  }
+
+  // Bound to one chat: what is typed or sent here never goes to another.
+  function Composer(props) {
+    var c = props.chat;
     if (!RN.TextInput) return null;
-    return V(box, h(RN.TextInput, {
-      key: state.channel + rev[0],
+    return V(mix(ROW, { flex: 1, height: 74, paddingHorizontal: 20, borderRadius: 10, borderWidth: 1, borderColor: "#ffffff24", backgroundColor: "#ffffff0d" }), h(RN.TextInput, {
       name: "dcord-compose",
       testID: "dcord-compose",
       ref: function (node) { refs.compose = node; },
       onFocus: function () { focused = nav.cursor = "compose"; },
       style: { flex: 1, height: 56, fontSize: font(26), color: WHITE },
-      placeholder: "Message #" + state.channel,
+      placeholder: "Message " + (c.guild ? "#" : "") + c.name,
       accessibilityLabel: "Message",
-      defaultValue: "",
+      defaultValue: c.box.text,
       maxLength: 2000,
-      onChangeText: function (text) { draft.current = text; },
-      onSubmitEditing: function () {
-        var text = draft.current;
-        draft.current = "";
-        send(text);
-        rev[1](function (n) { return n + 1; });
-        setTimeout(function () { focusItem("reply0"); }, 0);
-      }
-    }), P("send", 34));
+      onChangeText: function (text) { if (text !== c.box.text) { c.box.text = text; c.box.typed++; } },
+      onSubmitEditing: function () { sendDraft(c); }
+    }));
   }
 
-  function channelRow(id, glyph, text, active, after, color) {
-    return tap(id, text, mix(ROW, { height: 69, paddingHorizontal: 17, backgroundColor: active ? "#ffffff21" : "transparent" }), null,
-      P(glyph, 34, { marginRight: 14 }), T(text, 28, color ? { color: color } : null), spacer(), after);
+  function lines(text, n, size) {
+    return h(RN.Text, { style: { color: WHITE, fontSize: font(size) }, numberOfLines: n }, text);
+  }
+  function messageRow(m, keys) {
+    return tap(rowOf(m), m.name + ": " + m.text, { flexDirection: "row", height: FEED_ROW, paddingHorizontal: 14, paddingTop: 4, backgroundColor: m.mention ? "#faa61a22" : "transparent" }, keys,
+      V({ marginTop: 5, marginRight: 20 }, avatar({ name: m.name, avatar: m.icon }, 56)),
+      V({ flex: 1 }, V(ROW, T(m.name, 24, { color: m.self ? "#6de6b0" : "#acb2ff", fontWeight: "bold" }), T(clock(m.at), 22, { color: DIM, marginLeft: 14 })), lines(m.text.replace(/\s*\n\s*/g, " "), 2, 24)));
+  }
+  function chatPage() {
+    var c = chat;
+    if (!c) return [header("Messages", null, true)];
+    var rows = (c.more && !c.closed ? [null] : []).concat(c.list);
+    var feed = windowed(rows, FEED_ROWS, function (m) { return m ? rowOf(m) : "older"; }).map(function (w) {
+      return w.item ? messageRow(w.item, w.keys)
+        : tap("older", "Show older messages", { height: FEED_ROW, alignItems: "center", justifyContent: "center" }, w.keys, T(c.loading ? "Loading\u2026" : "Show older messages", 26, { color: DIM }));
+    });
+    var wrong = c.box.error || c.error;
+    var says = wrong ? T(wrong, 23, { color: "#ff9292" }) : c.server ? T(c.server, 23, { color: DIM }) : null;
+    return [header((c.guild ? "#" : "") + c.name, says, true, 0, undefined, roomIcon(c, 52)),
+      h(RN.View, { key: "feed", style: { height: FEED_ROWS * FEED_ROW + 9, paddingTop: 9, paddingHorizontal: 14, justifyContent: "flex-end" } },
+        rows.length ? feed : T(c.newest === null ? c.error ? "" : "Loading messages\u2026" : "No messages yet.", 26, { color: DIM, marginLeft: 23, marginBottom: 20 })),
+      c.canSend ? h(RN.View, { key: "write", style: { paddingHorizontal: 28, paddingTop: 10 } },
+        V(ROW, h(Composer, { key: c.id + ":" + c.box.rev, chat: c }),
+          tap("send", "Send", mix(ROW, { height: 74, marginLeft: 14, paddingHorizontal: 24, backgroundColor: BLURPLE }), null, c.box.sending ? T("Sending\u2026", 26) : P("send", 34))),
+        V({ flexDirection: "row", marginTop: 12 }, QUICK.map(function (text, i) {
+          return tap("quick" + i, text, { flex: 1, height: 58, marginLeft: i ? 14 : 0, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#ffffff36", backgroundColor: "#ffffff08" }, null, T(text, 24));
+        }))) : h(RN.View, { key: "write" }, note("You can't send messages in this channel."))];
+  }
+  // ponytail: one page of text; a message longer than that is cut off.
+  function message() {
+    var m = chat && chat.list.filter(function (q) { return q.id === nav.message; })[0];
+    return [header(m ? m.name : "Message", m ? T(clock(m.at), 23, { color: DIM }) : null, true, 0, undefined, m && avatar({ name: m.name, avatar: m.icon }, 52)),
+      V({ paddingHorizontal: 37, paddingTop: 20 }, lines(m ? m.text : "This message was deleted.", 20, 23))];
   }
 
-  var NAME_COLOR = { Nova: "#acb2ff", Rin: "#ffb586", You: "#6de6b0", Kai: "#acb2ff" };
-
-  function chat() {
-    var channels = [], feed = [], quick = [];
-    var i, all = state.messages[state.channel];
-    for (i = 0; i < CHANNELS.length; i++) {
-      channels.push(channelRow(CHANNELS[i], "hash", CHANNELS[i], CHANNELS[i] === state.channel,
-        state.unread[CHANNELS[i]] ? V({ width: 14, height: 14, borderRadius: 7, backgroundColor: "#818df3" }) : null));
-    }
-    // ponytail: shows the newest three; use ListViewPS when real history needs scrolling.
-    for (i = Math.max(0, all.length - 3); i < all.length; i++) {
-      var m = all[i];
-      feed.push(h(RN.View, { key: i, style: { flexDirection: "row", height: 108, paddingTop: 12 } }, P(m[0].toLowerCase(), 82, { marginRight: 24 }),
-        V({ flex: 1 }, V(ROW, T(m[0], 28, { color: NAME_COLOR[m[0]], fontWeight: "bold" }), T(m[1], 22, { color: DIM, marginLeft: 14 })), T(m[2], 28))));
-    }
-    var words = REPLIES[state.channel];
-    for (i = 0; i < words.length; i++) {
-      quick.push(tap("reply" + i, words[i], { flex: 1, height: 61, marginLeft: i ? 14 : 0, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#ffffff36", backgroundColor: "#ffffff08" }, null, T(words[i], 26)));
-    }
-    var small = { width: 48, height: 48, alignItems: "center", justifyContent: "center" };
-    var foot = state.connected
-      ? [tap("voice", "Voice Connected", mix(ROW, { flex: 1, height: 48 }), null, talking() ? h(Wave, {}) : null, T("Voice Connected", 23, { color: "#5ce698", marginLeft: 8 })),
-        tap("mic", micRow()[1], small, null, P(micRow()[0], 30)), tap("leave", "Leave call", small, null, P("leave", 30))]
-      : [tap("rooms", "Rooms", mix(ROW, { flex: 1, height: 48 }), null, P("rooms", 30, { marginHorizontal: 10 }), T("Rooms", 23))];
-    return V({ flex: 1, flexDirection: "row", padding: 28 },
-      V({ width: 380, paddingRight: 26, borderRightWidth: 1, borderColor: "#ffffff27" },
-        header("Dcord", null, true, 67, 0),
-        T("Night Shift", 23, { color: DIM, marginLeft: 12, marginTop: 20, marginBottom: 14 }),
-        channels,
-        spacer(),
-        V(mix(ROW, { paddingTop: 14, borderTopWidth: 1, borderColor: "#ffffff25" }), foot)),
-      V({ flex: 1, paddingLeft: 30 },
-        V(mix(ROW, { height: 67, borderBottomWidth: 1, borderColor: "#ffffff27" }), P("hash", 34, { marginRight: 18 }), T(state.channel, 29), spacer(),
-          tap("alerts", "Message alerts " + (state.bell ? "on" : "off"), small, null, P(state.bell ? "bell" : "off", 34))),
-        V({ flex: 1, justifyContent: "flex-end", overflow: "hidden", paddingBottom: 12 }, feed),
-        V({ flexDirection: "row" }, quick),
-        h(Composer, {})));
-  }
-
-  var VIEWS = { home: home, voice: voice, rooms: rooms, server: server, chat: chat, settings: settings, live: live, leave: leave, "switch": switchCall };
+  var VIEWS = { home: home, voice: voice, rooms: rooms, server: server, chats: chats, friends: friends, guilds: guilds, channels: channels, chat: chatPage, message: message, settings: settings, live: live, leave: leave, "switch": switchCall };
 
   // Focus the wanted item, or the first mounted one if it no longer exists
   // (for example "join" after joining). Never leave the D-pad without a target.
@@ -1175,7 +1382,7 @@
         return !goBack(); // true lets Sony's popup handle Circle and close
       },
       onSquareKeyDown: function (e) {
-        if (nav.view !== "rooms" && nav.view !== "server") return true;
+        if (!LISTS[nav.view]) return true;
         if (isRepeat(e)) return false;
         jumpRooms();
         return false;
@@ -1246,6 +1453,11 @@
       state.connected = state.joining = state.muted = state.deaf = state.loaded = state.ready = state.live = false;
       state.rooms = [];
       state.people = [];
+      state.chats = null;
+      state.channels = [];
+      state.channelsOf = "";
+      state.waiting = 0;
+      chat = null;
       if (nav.view !== "home") goHome();
       state.error = "";
     }

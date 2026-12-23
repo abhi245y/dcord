@@ -88,3 +88,13 @@ int chat_msg_read(cJSON *m, chat_msg *out);
 typedef struct { char chan[24], title[72], sub[72]; int readonly; } chat_target;
 int chat_target_page(const char *context, const char *fallback, int offset,
                      chat_target *out, int cap, int *total);
+
+// Messages in the Control Center menu. Rows are JSON objects for the caller to finish: "kind", "art"
+// and "icon" name the picture (overlay_picture's arguments). NULL before the account has arrived.
+// {recent: chats newest first, unread ones before the rest, and server channels that mention you;
+//  friends: online first; servers: your own first}.
+cJSON *chat_menu_chats(void);
+cJSON *chat_menu_channels(const char *guild_id); // the server's text channels, in Discord's order
+int chat_menu_waiting(void);                     // how many messages wait: mentions and unread direct chats
+// The channel's newest message ("" when it has none), and whether it is unread.
+int chat_newest(const char *channel_id, char *out, size_t cap);
