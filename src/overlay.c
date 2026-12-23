@@ -96,6 +96,27 @@ static int sep(char *out, int cap, int at, char c)
     return at;
 }
 
+// Whether the picture of a text the console has no letters for is ready (picture_ready). NULL: text only.
+static int (*_Atomic text_picture)(const char *text, int style, const char *key);
+
+static void plain_text(const char *src, char *out, size_t cap)
+{
+    plain_letters(src, out, cap);
+    for (char *c = out; *c; c++)
+        if ((unsigned char)*c < 0x20 || *c == 0x7f)
+            *c = ' ';
+}
+
+// The name of a person's text's picture at out[at]; at itself when it stays text.
+static int put_picture(char *out, int cap, int at, const char *src, int style)
+{
+    char plain[TEXT_PICTURE_BYTES + 1], key[TEXT_PICTURE_KEY];
+    plain_text(src, plain, sizeof plain);
+    if (text_picture && at + TEXT_PICTURE_KEY < cap && text_picture_key(plain, style, key) && text_picture(plain, style, key))
+        at += snprintf(out + at, (size_t)(cap - at), "%c%s", TEXT_PICTURE_MARK, key);
+    return at;
+}
+
 int overlay_glance_enabled(int mode, int talking)
 {
     return mode == 2 || (mode == 1 && talking);
@@ -118,10 +139,11 @@ int overlay_line(char *line, int cap, char state, char me, int glance, const cha
     char header[640];
     char *out = header;
     cap = sizeof header;
-    int at = snprintf(out, (size_t)cap, "3|%c|%c|%d|", state, me, glance ? 1 : 0);
+    int n, at = snprintf(out, (size_t)cap, "3|%c|%c|%d|", state, me, glance ? 1 : 0);
     at = put(out, cap, at, live, 16);
     at += snprintf(out + at, (size_t)(cap - at), "|%d|", viewers);
-    at = put(out, cap, at, call, 63);
+    n = put_picture(out, cap, at, call, TEXT_CALL);
+    at = n > at ? n : put(out, cap, at, call, 63);
     at = sep(out, cap, at, '|');
     at = put(out, cap, at, timer, 12);
     at = sep(out, cap, at, '|');
@@ -153,11 +175,14 @@ int overlay_line(char *line, int cap, char state, char me, int glance, const cha
             if ((p->flag == 't') != (pass == 0))
                 continue;
             char one[160];
-            int n = put(one, (int)sizeof one, 0, p->id, 23);
+            n = put(one, (int)sizeof one, 0, p->id, 23);
             n = sep(one, (int)sizeof one, n, '~');
             n = put(one, (int)sizeof one, n, p->avatar, 63);
             n = sep(one, (int)sizeof one, n, '~');
-            n = put(one, (int)sizeof one, n, p->name, 32);
+            const int name = n;
+            n = put_picture(one, (int)sizeof one, n, p->name, TEXT_CARD);
+            if (n == name)
+                n = put(one, (int)sizeof one, n, p->name, 32);
             n = sep(one, (int)sizeof one, n, '~');
             n = sep(one, (int)sizeof one, n, p->flag);
             if (at + !first + n >= cap)
@@ -420,28 +445,48 @@ static int tab_put(char *out, int cap, int at, const char *src, int n)
     return put_text(out, cap, at, src, n);
 }
 
-// Whether the picture of a text the console has no letters for is ready (picture_ready). NULL: text only.
-static int (*_Atomic text_picture)(const char *text, int style, const char *key);
 // The names of the pictures of a whole text's lines (reader_ready). 0: not ready yet; -1: text only.
 enum { READER_LINES = 128 };
 static int (*_Atomic reader_pictures)(const char *text, const char *key, char *out, int cap);
 
-static void plain_text(const char *src, char *out, size_t cap)
-{
-    plain_letters(src, out, cap);
-    for (char *c = out; *c; c++)
-        if ((unsigned char)*c < 0x20 || *c == 0x7f)
-            *c = ' ';
-}
-
 // A person's text for one of the overlay's labels: its picture's name, or put_text.
 static int put_label(char *out, int cap, int at, const char *src, int n, int style)
 {
-    char plain[TEXT_PICTURE_BYTES + 1], key[TEXT_PICTURE_KEY];
-    plain_text(src, plain, sizeof plain);
-    if (text_picture && at + TEXT_PICTURE_KEY < cap && text_picture_key(plain, style, key) && text_picture(plain, style, key))
-        return at + snprintf(out + at, (size_t)(cap - at), "%c%s", TEXT_PICTURE_MARK, key);
-    return put_text(out, cap, at, src, n);
+    const int end = put_picture(out, cap, at, src, style);
+    return end > at ? end : put_text(out, cap, at, src, n);
+}
+
+// A tab, then put_label.
+static int tab_label(char *out, int cap, int at, const char *src, int n, int style)
+{
+    if (at + 1 >= cap)
+        return at;
+    out[at++] = '\t';
+    return put_label(out, cap, at, src, n, style);
+}
+
+// A room's people: as they are, or "You, " when you are one and a picture of the others, with how
+// many more there are. The overlay translates "You", so it is never in a picture.
+static int put_people(char *out, int cap, int at, const chat_room *r)
+{
+    char others[128] = TEXT_PICTURE_LTR;
+    const int start = (int)strlen(others);
+    int n = start, you = 0;
+    // Left-to-right marks: the names keep their order in any script, and the count ends the list.
+    for (const char *p = r->names; *p;) {
+        const char *end = strstr(p, ", ");
+        const int len = end ? (int)(end - p) : (int)strlen(p);
+        if (!you && len == 3 && !strncmp(p, "You", 3))
+            you = 1;
+        else if (n < (int)sizeof others)
+            n += snprintf(others + n, sizeof others - (size_t)n, "%s%.*s", n > start ? TEXT_PICTURE_LTR ", " : "", len, p);
+        p += len + (end ? 2 : 0);
+    }
+    if (r->count > 3 && n < (int)sizeof others)
+        snprintf(others + n, sizeof others - (size_t)n, TEXT_PICTURE_LTR " +%d", r->count - 3);
+    const int from = you ? put_text(out, cap, at, "You, ", 5) : at;
+    const int end = put_picture(out, cap, from, others, TEXT_PEOPLE);
+    return end > from ? end : put_text(out, cap, at, r->names, 95);
 }
 
 // Feed thread, under chat_mu. Resetting the account drops the result, not its counter.
@@ -502,8 +547,8 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = snprintf(one, sizeof one, "C\t%d\t", count);
         n = put_text(one, sizeof one, n, c->call.channel, 23);
         n += snprintf(one + n, sizeof one - (size_t)n, "\t%llu", (unsigned long long)c->call.since_ms);
-        if (c->call.server[0] || c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.server, 63);
-        if (c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.name, 63);
+        if (c->call.server[0] || c->call.name[0]) n = tab_label(one, sizeof one, n, c->call.server, 63, TEXT_SERVER);
+        if (c->call.name[0]) n = tab_label(one, sizeof one, n, c->call.name, 63, TEXT_ROOM);
         APPEND_LINE();
         for (int i = 0; i < count; i++) {
             const overlay_member *m = c->call.people + i;
@@ -511,7 +556,7 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
             n = snprintf(one, sizeof one, "U\t");
             n = put_text(one, sizeof one, n, p->id, 23);
             n = tab_put(one, sizeof one, n, p->avatar, 63);
-            n = tab_put(one, sizeof one, n, p->name, 63);
+            n = tab_label(one, sizeof one, n, p->name, 63, TEXT_PERSON);
             n += snprintf(one + n, sizeof one - (size_t)n, "\t%c\t%d\t%d\t%d",
                           p->flag == 'm' || p->flag == 'd' ? p->flag : '-', m->volume, m->muted, m->self);
             APPEND_LINE();
@@ -525,9 +570,10 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         for (int i = 0; i < c->nrooms && i < OVERLAY_ROOMS; i++) {
             const chat_room *r = c->rooms + i;
             n = snprintf(one, sizeof one, "R\t%s\t%s\t%d", r->guild, r->chan, r->count);
-            n = tab_put(one, sizeof one, n, r->server, 63);
-            n = tab_put(one, sizeof one, n, r->name, 63);
-            n = tab_put(one, sizeof one, n, r->names, 95);
+            n = tab_label(one, sizeof one, n, r->server, 63, TEXT_SERVER);
+            n = tab_label(one, sizeof one, n, r->name, 63, TEXT_ROOM);
+            one[n++] = '\t';
+            n = put_people(one, sizeof one, n, r);
             APPEND_LINE();
         }
     }
@@ -939,6 +985,10 @@ static struct {
 } kept[512];
 static uint64_t kept_clock;
 static unsigned text_account; // counts sign-outs: a text of the account before is not kept
+// Of the feed being built: text_account when it began, and whether the running overlay is an older one,
+// which may not know pictures. Then its texts are sent as they are.
+static unsigned feed_account;
+static int feed_plain;
 
 // Its width, or 0: there is none.
 static int picture_kept(const char *key)
@@ -962,6 +1012,11 @@ static int reader_ready(const char *text, const char *key, char *out, int cap)
 {
     int n = 0;
     pthread_mutex_lock(&avatar_mu);
+    if (feed_plain || feed_account != text_account) {
+        n = feed_plain ? -1 : 0;
+        pthread_mutex_unlock(&avatar_mu);
+        return n;
+    }
     if (strcmp(reader_page.key, key) != 0) {
         snprintf(reader_page.key, sizeof reader_page.key, "%s", key);
         snprintf(reader_page.text, sizeof reader_page.text, "%s", text);
@@ -1129,6 +1184,10 @@ static int text_count;
 static int picture_ready(const char *text, int style, const char *key)
 {
     pthread_mutex_lock(&avatar_mu);
+    if (feed_plain || feed_account != text_account) {
+        pthread_mutex_unlock(&avatar_mu);
+        return 0;
+    }
     const int ready = picture_kept(key);
     int i = 0;
     while (i < text_count && strcmp(texts[i].key, key) != 0)
@@ -1389,6 +1448,11 @@ static int outdated(void);
 
 static void compose(char *line, int cap, time_t *live_since)
 {
+    const int older = outdated();
+    pthread_mutex_lock(&avatar_mu);
+    feed_account = text_account;
+    feed_plain = older;
+    pthread_mutex_unlock(&avatar_mu);
     char *text = voice_state_json();
     cJSON *v = text ? cJSON_Parse(text) : NULL;
     free(text);
@@ -1501,7 +1565,7 @@ static void compose(char *line, int cap, time_t *live_since)
         prefs_get("usb_in_vid"), prefs_get("usb_in_pid"), speaker.effective, microphone.effective);
     cJSON_Delete(hs);
     overlay_line(line, cap - 2, state, me, glance, live, live[0] ? stream_viewers() : 0, call, timer, quality, settings,
-                 &bt, shown, count, outdated() ? "" : audio);
+                 &bt, shown, count, older ? "" : audio);
     overlay_own_status(line, cap, chat_own_status());
     // The beat: a digit after the state ("3|c7|...") that changes every second, so the line is
     // rewritten while the core lives; the overlay goes inert when it stops (crash, kill).

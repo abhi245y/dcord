@@ -62,7 +62,7 @@ int main(int argc, char **argv)
         {
             const std::string text = line.substr(line.find('\t') + 1);
             FILE *f = std::fopen((std::string(argv[1]) + "/" + std::to_string(n) + ".png").c_str(), "wb");
-            assert(f && text_picture_draw(text.c_str(), &kTextBoxes[TEXT_MENTION], 0xffffff, kFolder, f, nullptr) == 0 && std::fclose(f) == 0);
+            assert(f && text_picture_draw(text.c_str(), &kTextBoxes[std::stoi(line)], 0xffffff, kFolder, f, nullptr) == 0 && std::fclose(f) == 0);
         }
         return 0;
     }
@@ -117,6 +117,13 @@ int main(int argc, char **argv)
         std::fclose(f);
         assert(text == lines[0] || text == lines[1] ? width > 900 && width <= 1045 : width > 20 && width < 90);
     }
+    // A left-to-right mark ends the Hebrew name: the count after it stays at the right.
+    assert(draw("Mira, דנה\u200e +3", TEXT_PEOPLE) != draw("Mira, דנה +3", TEXT_PEOPLE));
+    // Cut to the box, a list of people keeps its count: other counts, other last columns.
+    const std::string many = std::string(TEXT_PICTURE_LTR) + "דנה, അഭിരാം കൃഷ്ണൻ, ശ്രീകുമാർ നമ്പൂതിരി, കൂട്ടുകാരൻ" + TEXT_PICTURE_LTR + " +";
+    const std::vector<unsigned char> one = draw((many + "1").c_str(), TEXT_PEOPLE), eight = draw((many + "8").c_str(), TEXT_PEOPLE);
+    ink(one, TEXT_PEOPLE, &first, &last);
+    assert(one != eight && last > 700);
     // Enough different letters to start the glyph atlas over: a line still comes out the same.
     const std::vector<unsigned char> before = draw("മച്ചാനേ ഇന്ന് രാത്രി", TEXT_CHAT);
     for (unsigned c = 0x1200; c < 0x1380; c += 4)

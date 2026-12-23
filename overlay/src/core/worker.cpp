@@ -115,9 +115,9 @@ char last_text[text_limit]{};                // UI thread only
 char last_chat[chat_limit]{};                // UI thread only
 float ui_screen_w=1920,ui_screen_h=1080;     // UI thread only
 struct WidgetSlot{std::uint32_t handle=0,asset=0;bool label=false;char path[200]{};};
-// Bounded pool: Discord UI uses 209 widgets including the button recorder.
-// 240 slots cost about 41 KB plus at most 480 pinned handles.
-constexpr std::uint32_t widget_limit=240;
+// Bounded pool: Discord UI uses 247 widgets including the button recorder.
+// 256 slots cost about 54 KB plus at most 512 pinned handles.
+constexpr std::uint32_t widget_limit=256;
 WidgetSlot widget_slots[widget_limit];       // UI thread only, app-facing ids
 static_assert(std::atomic<Update>::is_always_lock_free&&std::atomic<PadCall>::is_always_lock_free&&
     std::atomic<ShareCall>::is_always_lock_free&&std::atomic<std::uint64_t>::is_always_lock_free);

@@ -300,7 +300,7 @@ char timer_shown[16]="\x01"; // the timer's text now
 // measured on a transparent probe once per format: right-aligned in it, the digits' right
 // edge and the clock never move as the seconds change (proportional digits made them jump).
 void* timer_probe=nullptr; int probe_wait=0; float timer_w=0;
-void* dock=nullptr; void* dock_mid=nullptr; void* dock_end=nullptr; void* title=nullptr; void* clock=nullptr; void* timer=nullptr;
+void* dock=nullptr; void* dock_mid=nullptr; void* dock_end=nullptr; void* title=nullptr; void* title_pic=nullptr; bool title_is_pic=false; void* clock=nullptr; void* timer=nullptr;
 void* row_bg[kRows]={}; void* row_avatar[kRows]={}; void* row_ring[kRows]={}; void* row_name[kRows]={};
 void* row_icon[kRows]={};
 void* tile[kTiles]={}; void* tile_icon[kTiles]={}; void* tile_label[kTiles]={}; void* tile_sub=nullptr;
@@ -309,7 +309,7 @@ void* hint_icon[4]={}; void* hint_text[4]={};
 // The tabs, and Chat/Mentions/Rooms: the four rows are shared.
 void* tabs_bg=nullptr; void* tab_on=nullptr; void* page_word[kPages]={}; void* tab_badge=nullptr; void* tab_count=nullptr;
 void* head_icon=nullptr; void* head_title=nullptr; void* head_sub=nullptr;
-struct MsgRow { void *bg,*avatar,*name,*time,*text,*chip,*loc,*name_pic,*text_pic; bool name_is_pic,text_is_pic; } mrow[kMsgRows]={};
+struct MsgRow { void *bg,*avatar,*name,*time,*text,*chip,*loc,*name_pic,*text_pic,*loc_pic; bool name_is_pic,text_is_pic; } mrow[kMsgRows]={};
 void* men_focus=nullptr; void* in_field=nullptr; void* in_text=nullptr; void* in_kb=nullptr;
 void* chat_position=nullptr; // R20-18
 void* empty_text=nullptr;
@@ -357,7 +357,7 @@ LiveRasterRes live_io_res{};
 std::uint64_t live_want_gen=0;
 bool live_want_pending=false;
 LiveRasterReq live_want_req{};
-void* talk_avatar[kTalkRows]={}; void* talk_ring[kTalkRows]={}; void* talk_name[kTalkRows]={};
+void* talk_avatar[kTalkRows]={}; void* talk_ring[kTalkRows]={}; void* talk_name[kTalkRows]={}; void* talk_shadow_pic[kTalkRows]={}; void* talk_pic[kTalkRows]={};
 void* talk_shadow[kTalkRows]={}; void* talk_bars[kTalkRows]={};
 // The mini settings.
 void* tab_pill[kTabCount]={}; void* tab_word[kTabCount]={}; void* chip_l1=nullptr; void* chip_r1=nullptr;
@@ -1357,12 +1357,21 @@ void wrap_reader(const char* text){
     if(reader_scroll<0)reader_scroll=0;
 }
 // A person's text: a label, or the picture the core drew of a text the console's font lacks, tinted like it.
-bool put_text(Builder& b,void* label,void* picture,const char* text,const Rect& r,const Color& c){
+// before: words of ours that stay a label, the picture follows them. width: the room for both, when the
+// style's box can be too wide for it: the picture is then smaller.
+bool put_text(Builder& b,void* label,void* picture,const char* text,Rect r,const Color& c,const char* before="",float width=0,float size=0){
     const bool named=text[0]==TEXT_PICTURE_MARK;
-    b.set_text(label,named?"":text);
+    b.set_text(label,named?before:text);
     if(!named||!picture)return false;
     char p[160];path(p,sizeof p,kTexts,text+1);
     if(!b.set_image(picture,p))return false; // it would still show an earlier text
+    float taken=0;
+    for(const char* w=before;*w;++w){
+        const auto c1=static_cast<unsigned char>(*w);
+        if((c1&0xc0)!=0x80)taken+=(c1<128?reader_glyph_width(c1)/kReaderSize:0.62f)*size;
+    }
+    const float fit=width>0&&width-taken<r.w?(width-taken)/r.w:1;
+    r={r.x+taken,r.y+r.h*(1-fit)/2,r.w*fit,r.h*fit};
     b.set_rect(picture,r);b.set_tint(picture,c);
     return true;
 }
@@ -1468,7 +1477,7 @@ float render_targets(Builder& b){
     for(int i=0;i<kMsgRows;i++){
         MsgRow& r=mrow[i];const bool on=!picker_wait&&!picker_failed&&i<chat.ntargets;
         show(b,r.bg,on);show(b,r.name,on);show(b,r.text,on);
-        show(b,r.avatar,false);show(b,r.time,false);show(b,r.chip,false);show(b,r.loc,false);show(b,r.name_pic,false);show(b,r.text_pic,false);
+        show(b,r.avatar,false);show(b,r.time,false);show(b,r.chip,false);show(b,r.loc,false);show(b,r.name_pic,false);show(b,r.text_pic,false);show(b,r.loc_pic,false);
         if(!on)continue;
         const float y=kChatY+kChatStep*i;const Target& t=chat.targets[i];
         art(b,r.bg,"msg_row");b.set_rect(r.bg,{kRowX,y,kRowW,kChatH});
@@ -1553,13 +1562,22 @@ float render_rooms(Builder& b){
         const Room& r=chat.rooms[rooms.sel];
         // Name and server from the same record: st.call comes from another file and may be a call behind.
         const char* source=chat.call_name[0]?chat.call_name:tr("your call");
+        // A picture stands alone; then the server you would go to has the line below.
+        const auto words=[](const char* s){return s[0]==TEXT_PICTURE_MARK?"":s;};
         char from[144],to[144];
-        switch_line(from,tr("From "),source,chat.call_server,24);
-        switch_line(to,tr("To "),r.name,r.guild[0]?r.server:"",25);
+        switch_line(from,tr("From "),words(source),words(source)[0]?words(chat.call_server):"",24);
+        switch_line(to,tr("To "),words(r.name),words(r.name)[0]&&r.guild[0]?words(r.server):"",25);
         b.set_text(head_title,tr("Switch calls?"));b.set_rect(head_title,{1371,138,471,54});show(b,head_title,on);
-        b.set_text(reader_line[0],from);b.set_rect(reader_line[0],{1371,205,471,38});
+        const bool from_pic=put_text(b,reader_line[0],reader_pic[0],words(source)[0]?from:source,text_rect(TEXT_ROOM,1371,205),kText,from,471,24);
+        const bool to_pic=put_text(b,reader_line[1],reader_pic[1],words(r.name)[0]?to:r.name,text_rect(TEXT_ROOM,1371,246),kWhite,to,471,25);
+        const bool below=r.guild[0]&&(!words(r.name)[0]||!words(r.server)[0]);
+        b.set_rect(reader_line[2],{1371,284,471,30});b.set_text_style(reader_line[2],19,0,kDim,0);
+        const bool server_pic=put_text(b,reader_line[2],reader_pic[2],below?r.server:"",text_rect(TEXT_SERVER,1371,284),kDim);
+        show(b,reader_pic[0],on&&from_pic);show(b,reader_pic[1],on&&to_pic);
+        show(b,reader_line[2],on&&below);show(b,reader_pic[2],on&&server_pic);
+        b.set_rect(reader_line[0],{1371,205,471,38});
         b.set_text_style(reader_line[0],24,0,kText,0);
-        b.set_text(reader_line[1],to);b.set_rect(reader_line[1],{1371,246,471,42});
+        b.set_rect(reader_line[1],{1371,246,471,42});
         b.set_text_style(reader_line[1],25,3,kWhite,0);
         for(int i=0;i<2;i++){
             const float y=324+i*kItemStep;
@@ -1615,23 +1633,34 @@ float render_rooms(Builder& b){
         const float width=joining&&rooms.join_until?140.f:184.f;
         art(b,w.bg,"men_row");b.set_rect(w.bg,{kRowX,y,kRowW,h});
         b.set_rect(w.loc,{1371,y+14,quiet?(status?458-width:471):360,30});
-        b.set_text_style(w.loc,19,0,{0.80f,0.82f,0.86f,1},0);b.set_text(w.loc,r.server);
+        const Color pale{0.80f,0.82f,0.86f,1};b.set_text_style(w.loc,19,0,pale,0);
+        const bool loc_is_pic=put_text(b,w.loc,w.loc_pic,r.server,text_rect(TEXT_SERVER,1371,y+14),pale,"",quiet&&status?458-width:360);
+        w.text_is_pic=false;
         if(!quiet){
-            char num[16],names[128];std::snprintf(num,sizeof num,"%d",r.count);room_names(r,names,sizeof names);
+            char num[16];std::snprintf(num,sizeof num,"%d",r.count);
             const char* const seats=gone?"":mine&&chat.call_state=='c'?tr("In call"):num;
             b.set_rect(w.time,{1756,y+14,86,30});b.set_text_style(w.time,fit_size(seats,19,86),0,mine?kOnline:kDim,2);
             b.set_text(w.time,seats);
             b.set_rect(w.text,{1371,y+120,471,38});b.set_text_style(w.text,22,0,status?kCoral:kText,0);
-            b.set_text(w.text,status?status:names);
+            const char* const others=std::strchr(r.names,TEXT_PICTURE_MARK);
+            if(others&&!status){
+                char you[72]="";if(others!=r.names)std::snprintf(you,sizeof you,"%s, ",tr("You"));
+                w.text_is_pic=put_text(b,w.text,w.text_pic,others,text_rect(TEXT_PEOPLE,1371,y+120),kText,you,471,22);
+            }else{
+                char names[128];room_names(r,names,sizeof names);
+                b.set_text(w.text,status?status:names);
+            }
         }else if(status){
             b.set_rect(w.time,{1842-width,y+14,width,30});b.set_text_style(w.time,fit_size(status,22,width),0,kCoral,2);
             b.set_text(w.time,status);
         }
         b.set_rect(w.avatar,{1371,y+(quiet?54:62),42,42});art(b,w.avatar,r.guild[0]?"bars":"headphones");
         b.set_tint(w.avatar,mine?kOnline:kDim);
-        b.set_rect(w.name,{1433,y+(quiet?47:54),409,56});b.set_text(w.name,r.name);
+        b.set_rect(w.name,{1433,y+(quiet?47:54),409,56});
+        w.name_is_pic=put_text(b,w.name,w.name_pic,r.name,text_rect(TEXT_ROOM,1433,y+(quiet?47:54)),kWhite);
         show(b,w.bg,on);show(b,w.loc,on);show(b,w.avatar,on);show(b,w.name,on);
-        show(b,w.time,on&&(!quiet||status));show(b,w.text,on&&!quiet);show(b,w.name_pic,false);show(b,w.text_pic,false);
+        show(b,w.time,on&&(!quiet||status));show(b,w.text,on&&!quiet);
+        show(b,w.name_pic,on&&w.name_is_pic);show(b,w.text_pic,on&&w.text_is_pic);show(b,w.loc_pic,on&&loc_is_pic);
         if(selected)b.set_rect(men_focus,{kRowX,y,kRowW,h});
         end+=h;
     }
@@ -1650,7 +1679,7 @@ float render_pages(Builder& b){
     if(room_layout&&(!shown||page!=3)){
         room_layout=false;
         b.set_text_style(head_sub,20,0,kDim,0);
-        for(int i=0;i<2;i++)b.set_text_style(reader_line[i],kReaderSize,0,kText,0);
+        for(int i=0;i<3;i++)b.set_text_style(reader_line[i],kReaderSize,0,kText,0);
         for(MsgRow& r:mrow){
             b.set_text_style(r.time,19,0,kDim,2);b.set_text_style(r.text,24,0,kText,0);
             b.set_tint(r.avatar,kWhite);
@@ -1753,7 +1782,7 @@ float render_pages(Builder& b){
         show(b,r.bg,on);show(b,r.avatar,on);show(b,r.name,on);show(b,r.time,on);
         const bool line=on&&!(rows_men&&men_reader&&men_top+i==men_sel);
         show(b,r.text,line);show(b,r.text_pic,line&&r.text_is_pic);show(b,r.name_pic,on&&r.name_is_pic);
-        show(b,r.chip,on&&rows_chat&&row_mine[i]);show(b,r.loc,on&&rows_men);
+        show(b,r.chip,on&&rows_chat&&row_mine[i]);show(b,r.loc,on&&rows_men);show(b,r.loc_pic,false);
     }
     show(b,men_focus,rows_men||(rows_chat&&msg_sel>=chat.n-kMsgRows-scroll&&msg_sel<chat.n-scroll));
     for(int i=0;i<5;i++){const bool on=rows_men&&men_reader&&!reveal;show(b,reader_line[i],on);show(b,reader_pic[i],on&&reader_is_pic[i]);}
@@ -1769,7 +1798,7 @@ float render_pages(Builder& b){
     if(reveal){ // the new page is laid out (and the panel sized for it); it shows next frame
         void* const heads[]={head_icon,head_title,head_sub,in_field,in_text,in_kb,men_focus,empty_text,chat_position};
         for(void* w:heads)show(b,w,false);
-        for(MsgRow& r:mrow){void* const parts[]={r.bg,r.avatar,r.name,r.time,r.text,r.chip,r.loc,r.name_pic,r.text_pic};for(void* w:parts)show(b,w,false);}}
+        for(MsgRow& r:mrow){void* const parts[]={r.bg,r.avatar,r.name,r.time,r.text,r.chip,r.loc,r.name_pic,r.text_pic,r.loc_pic};for(void* w:parts)show(b,w,false);}}
     return end;
 }
 
@@ -1786,7 +1815,9 @@ void place_timer(Builder& b){
 void place_call_title(Builder& b,bool range){
     const float edge=kRowX+kRowW+7-timer_w-8-34-12; // before the clock
     const float right=edge<1708?edge:1708;
-    b.set_rect(title,{kDockX+37,kTitleY,(range?right-135:edge)-kDockX-37,kTitleH});
+    const float width=(range?right-135:edge)-kDockX-37;
+    b.set_rect(title,{kDockX+37,kTitleY,width,kTitleH});
+    title_is_pic=put_text(b,title,title_pic,st.call,text_rect(TEXT_CALL,kDockX+37,kTitleY),kWhite,"",width);
     if(range)b.set_rect(chat_position,{right-132,kTitleY+8,132,32});
 }
 
@@ -1852,7 +1883,10 @@ int render_people(Builder& b,bool on){
         b.set_rect(row_ring[i],{kRowX+16,y+13,kAvatar,kAvatar});
         b.set_rect(row_name[i],{kRowX+150,y+(detail[0]?21:40),280,52});
         b.set_rect(row_icon[i],{kRowX+kRowW-66,y+48,36,36});
-        set_avatar(b,row_avatar[i],who);b.set_text(row_name[i],who.name);
+        set_avatar(b,row_avatar[i],who);
+        // An older roster's names come from the card's line.
+        const bool named=put_text(b,row_name[i],mrow[i].name_pic,who.name,text_rect(m?TEXT_PERSON:TEXT_CARD,kRowX+150,y+(detail[0]?21:40)),kWhite);
+        show(b,mrow[i].name_pic,named&&!reveal);
         art(b,row_icon[i],who.flag=='m'?"mic_off":who.flag=='d'?"headphones_off":"bars");
         b.set_tint(row_icon[i],speaking?kCoral:kDim);show(b,row_ring[i],speaking);
         if(detail[0]){
@@ -2018,12 +2052,11 @@ void render(Builder& b){
     const int style=st.set[kCardStyle],opacity=st.set[kCardOpacity];
     const CardLayout& layout=kCards[style];
     const bool names=layout.name_w>0,shadow=names&&opacity>=3;
-    int talking=0;bool talks[kTalkRows]={};
+    int talking=0;bool talks[kTalkRows]={};const char* said[kTalkRows]={};
     for(int i=0;i<st.count&&talking<kTalkRows;i++)
         if(always||st.people[i].flag=='t'){
             set_avatar(b,talk_avatar[talking],st.people[i]);
-            if(names)b.set_text(talk_name[talking],st.people[i].name);
-            if(shadow)b.set_text(talk_shadow[talking],st.people[i].name);
+            said[talking]=st.people[i].name;
             talks[talking]=st.people[i].flag=='t';
             ++talking;}
     const bool card_on=!open&&in_call&&st.glance&&st.set[3]!=0&&talking>0;
@@ -2049,6 +2082,9 @@ void render(Builder& b){
         if(shadow)b.set_rect(talk_shadow[i],{cx+layout.name_x+1,c-16,layout.name_w,36});
         if(style==0)b.set_rect(talk_bars[i],{cx+256,c-15,30,30});
         const bool on=card_on&&i<talking;
+        const bool name_pic=names&&i<talking&&put_text(b,talk_name[i],talk_pic[i],said[i],text_rect(TEXT_CARD,cx+layout.name_x,c-18),kWhite);
+        const bool shadow_pic=shadow&&i<talking&&put_text(b,talk_shadow[i],talk_shadow_pic[i],said[i],text_rect(TEXT_CARD,cx+layout.name_x+1,c-16),{0,0,0,0.95f});
+        show(b,talk_pic[i],on&&name_pic);show(b,talk_shadow_pic[i],on&&shadow_pic);
         show(b,talk_avatar[i],on);show(b,talk_ring[i],on&&talks[i]);
         show(b,talk_shadow[i],on&&shadow);show(b,talk_name[i],on&&names);
         show(b,talk_bars[i],on&&talks[i]&&style==0);}
@@ -2061,7 +2097,8 @@ void render(Builder& b){
         b.set_text_style(title,settings?40:32,1,kWhite);
         b.set_text_valign(title,settings?0:1);} // bottom-aligned with the timer on the call page only
     if(call_page&&!in_call)b.set_rect(title,{kDockX+37,kTitleY,kDockW-74-170,kTitleH}); // a call narrows it
-    b.set_text(title,settings?tr("Settings"):in_call?st.call:tr("Not in a call"));
+    title_is_pic=false; // place_call_title
+    if(settings||!in_call||st.call[0]!=TEXT_PICTURE_MARK)b.set_text(title,settings?tr("Settings"):in_call?st.call:tr("Not in a call"));
     if(std::strcmp(st.timer,timer_shown)){
         const bool format=std::strlen(st.timer)!=std::strlen(timer_shown);
         std::snprintf(timer_shown,sizeof timer_shown,"%s",st.timer);b.set_text(timer,st.timer);
@@ -2091,7 +2128,7 @@ void render(Builder& b){
     const bool tiles_on=call_page&&in_call;
     for(int i=0;i<kTiles;i++){show(b,tile[i],tiles_on);show(b,tile_icon[i],tiles_on);show(b,tile_label[i],tiles_on);}
     show(b,tile_sub,tiles_on);show(b,tile_focus,tiles_on&&person_sel<0);
-    show(b,dock,open);show(b,dock_mid,open);show(b,dock_end,open);show(b,title,open&&(settings||page==0));show(b,clock,call_page&&in_call&&st.timer[0]);show(b,timer,call_page&&in_call);
+    show(b,dock,open);show(b,dock_mid,open);show(b,dock_end,open);show(b,title,open&&(settings||page==0));show(b,title_pic,title_is_pic);show(b,clock,call_page&&in_call&&st.timer[0]);show(b,timer,call_page&&in_call);
     show(b,rule,open);
 
     // Hints: Cross, Circle and Options (Chat and Mentions: the action, L1/R1, Close); their words follow the page.
@@ -2152,7 +2189,7 @@ void reset(){
     nitro_note[0]=nitro_note[1]=nullptr;
     kb=false;kb_text[0]=0;kb_len=kb_chars=kb_caret=0;kb_shift=kb_page=0;kb_row=1;kb_col=0;kb_x=0.5f;kb_sx=kb_sy=0;
     kb_field=kb_input=kb_pages=kb_hl=kb_destination=kb_measure=kb_bar=nullptr;kb_blink=kb_hold=0;kb_shown[0]=0;kb_style=-1;
-    dock=dock_mid=dock_end=title=clock=timer=timer_probe=tile_sub=tile_focus=rule=nullptr;std::snprintf(timer_shown,sizeof timer_shown,"\x01");probe_wait=0;timer_w=0;
+    title_is_pic=false;dock=dock_mid=dock_end=title=title_pic=clock=timer=timer_probe=tile_sub=tile_focus=rule=nullptr;std::snprintf(timer_shown,sizeof timer_shown,"\x01");probe_wait=0;timer_w=0;
     pill::preset(2);
     card=live_background=live_icon=live_time=live_eye=live_count=live_mic=nullptr;
     card_style=-1;card_rows=0;
@@ -2167,7 +2204,7 @@ void reset(){
     for(int i=0;i<kRows;i++)row_bg[i]=row_avatar[i]=row_ring[i]=row_name[i]=row_icon[i]=nullptr;
     for(int i=0;i<kTiles;i++)tile[i]=tile_icon[i]=tile_label[i]=nullptr;
     for(int i=0;i<4;i++)hint_icon[i]=hint_text[i]=nullptr;
-    for(int i=0;i<kTalkRows;i++)talk_avatar[i]=talk_ring[i]=talk_shadow[i]=talk_name[i]=talk_bars[i]=nullptr;
+    for(int i=0;i<kTalkRows;i++)talk_avatar[i]=talk_ring[i]=talk_shadow[i]=talk_name[i]=talk_shadow_pic[i]=talk_pic[i]=talk_bars[i]=nullptr;
 }
 
 bool build(Builder& b){
@@ -2177,6 +2214,7 @@ bool build(Builder& b){
     dock_mid=image(b,{kDockX,kDockY+40,kDockW,kDockH-80},"dock_mid");
     dock_end=image(b,{kDockX,kDockY+kDockH-40,kDockW,40},"dock_bottom");
     title=label(b,{kDockX+37,kTitleY,kDockW-74-170,kTitleH},32,1,kWhite); // the call page's: under the tabs, with the timer at its right
+    title_pic=b.add_image({kDockX+37,kTitleY,1,1},"");
     clock=image(b,{kRowX+kRowW-130-34,kTitleY,26,26},"clock");
     if(clock)b.set_tint(clock,kDim);
     timer=label(b,{kRowX+kRowW-130,kTitleY+12,130,kTitleH},25,3,kDim,2); // right-aligned; placed by place_timer
@@ -2255,8 +2293,10 @@ bool build(Builder& b){
     for(int i=0;i<kTalkRows;i++){
         talk_avatar[i]=b.add_image(at,"");
         talk_ring[i]=image(b,at,"ring_small");
+        talk_shadow_pic[i]=b.add_image(at,"");
         talk_shadow[i]=label(b,at,21,3,{0,0,0,0.95f});
         talk_name[i]=label(b,at,21,3,kWhite);
+        talk_pic[i]=b.add_image(at,"");
         talk_bars[i]=image(b,at,"bars");
         if(talk_bars[i])b.set_tint(talk_bars[i],kCoral);
     }
@@ -2278,7 +2318,7 @@ bool build(Builder& b){
         r.text=label(b,at,24,0,kText);
         r.chip=image(b,at,"chip_you");
         r.loc=label(b,at,19,0,kDim);
-        r.name_pic=b.add_image(at,"");r.text_pic=b.add_image(at,"");}
+        r.name_pic=b.add_image(at,"");r.text_pic=b.add_image(at,"");r.loc_pic=b.add_image(at,"");}
     men_focus=image(b,at,"men_focus");
     for(void*& line:reader_line)line=label(b,at,kReaderSize,0,kText);for(void*& pic:reader_pic)pic=b.add_image(at,"");reader_hint=label(b,at,18,0,kDim);
     in_field=image(b,at,"chat_field");

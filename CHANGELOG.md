@@ -13,10 +13,11 @@ All notable changes to this project are documented here. The format follows
   It follows the PS5's language by default, or uses English if that language is not one of
   these. Chat messages are not translated, and PS5 notifications from Dcord stay in English
   for now.
-- **More scripts in chat**: messages in scripts the PS5 font lacks, such as Malayalam, Hindi,
-  Tamil, Urdu, Hebrew, Georgian and Amharic, now show as text instead of empty boxes in the
-  overlay's chat and mentions and in the Control Center menu. In the app, right-to-left
-  messages start at the right side.
+- **More scripts in chat and names**: messages in scripts the PS5 font lacks, such as Malayalam,
+  Hindi, Tamil, Urdu, Hebrew, Georgian and Amharic, now show as text instead of empty boxes in
+  the overlay's chat and mentions and in the Control Center menu. Names in these scripts now do
+  too in the overlay's call title, Call and Rooms tabs, call switch question and speaker card.
+  In the app, right-to-left messages start at the right side.
 - **Control Center menu**: A new Dcord icon in the PS5 Control Center opens a menu for your
   call, rooms, messages, streaming and settings without leaving your game. It is on by default.
 - **Menu logs**: The menu writes `menu-loader.log` and `menu-worker.log`, which are next to the

@@ -664,7 +664,44 @@ int main(void)
     overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
     assert(strstr(error_feed, "\nB\t901\tരാത്രി 9 മണിക്ക്\n"));
     reader_pictures = NULL;
+    // Names in the call and the rooms, and on the state line for the card and the call's title.
+    static overlay_chat names = {.rooms_loaded = 1, .nrooms = 3, .room_total = 3, .room_live = 3, .call = {.channel = "77", .count = 1}};
+    snprintf(names.call.server, sizeof names.call.server, "Server");
+    snprintf(names.call.name, sizeof names.call.name, "രാത്രി");
+    snprintf(names.call.people[0].person.id, sizeof names.call.people[0].person.id, "5");
+    snprintf(names.call.people[0].person.name, sizeof names.call.people[0].person.name, "അഭി");
+    const char *const in_room[] = {"Mira, You, You, അഭി", "അഭി", "Mira, You, Theo"};
+    for (int i = 0; i < 3; i++) {
+        chat_room *r = names.rooms + i;
+        snprintf(r->guild, sizeof r->guild, "1");
+        snprintf(r->chan, sizeof r->chan, "%d", 10 + i);
+        snprintf(r->server, sizeof r->server, "%s", i ? "Server" : "സെർവർ");
+        snprintf(r->name, sizeof r->name, "%s", i ? "Room" : "മുറി");
+        snprintf(r->names, sizeof r->names, "%s", in_room[i]);
+        r->count = i ? 3 : 5;
+    }
+    assert(overlay_chat_feed(error_feed, sizeof error_feed, &names, 0) > 0);
+    char keys[6][TEXT_PICTURE_KEY], want[200];
+    assert(text_picture_key("രാത്രി", TEXT_ROOM, keys[0]) && text_picture_key("അഭി", TEXT_PERSON, keys[1]) &&
+           text_picture_key("സെർവർ", TEXT_SERVER, keys[2]) && text_picture_key("മുറി", TEXT_ROOM, keys[3]) &&
+           text_picture_key(TEXT_PICTURE_LTR "Mira" TEXT_PICTURE_LTR ", You" TEXT_PICTURE_LTR ", അഭി" TEXT_PICTURE_LTR " +2", TEXT_PEOPLE, keys[4]) && text_picture_key(TEXT_PICTURE_LTR "അഭി", TEXT_PEOPLE, keys[5]));
+    snprintf(want, sizeof want, "\tServer\t\x1f%s\nU\t5\t\t\x1f%s\t", keys[0], keys[1]);
+    assert(strstr(error_feed, want));
+    snprintf(want, sizeof want, "\nR\t1\t10\t5\t\x1f%s\t\x1f%s\tYou, \x1f%s\n", keys[2], keys[3], keys[4]);
+    assert(strstr(error_feed, want));
+    snprintf(want, sizeof want, "\nR\t1\t11\t3\tServer\tRoom\t\x1f%s\n", keys[5]);
+    assert(strstr(error_feed, want) && strstr(error_feed, "\tRoom\tMira, You, Theo\n"));
+    const overlay_headset no_headset = {0};
+    overlay_person two[2] = {{.id = "5", .name = "അഭി", .flag = 't'}, {.id = "6", .name = "Mi|ra", .flag = '-'}};
+    overlay_line(error_feed, sizeof error_feed, 'c', 'o', 1, "", 0, "മുറി", "1:00", "", "", &no_headset, two, 2, "");
+    assert(text_picture_key("മുറി", TEXT_CALL, keys[0]) && text_picture_key("അഭി", TEXT_CARD, keys[1]));
+    snprintf(want, sizeof want, "|0|\x1f%s|1:00|", keys[0]);
+    assert(strstr(error_feed, want));
+    snprintf(want, sizeof want, "|5~~\x1f%s~t,6~~Mi ra~-", keys[1]);
+    assert(strstr(error_feed, want));
     text_picture = NULL;
+    overlay_line(error_feed, sizeof error_feed, 'c', 'o', 1, "", 0, "മുറി", "1:00", "", "", &no_headset, two, 2, "");
+    assert(strstr(error_feed, "|മുറി|") && strstr(error_feed, "~അഭി~t"));
     fake_http_status = 0;
     post_thread(outgoing_new("800", "transport failure"));
     assert(strstr(chat_state.send_error, "request failed"));

@@ -36,11 +36,11 @@ struct Widget {
     oui::Color tint{1,1,1,1}, ink{1,1,1,1};
     float size=20;int weight=0,align=0,valign=0;
 };
-Widget widgets[240];
+Widget widgets[256];
 int used=0;
 
 void* add(char kind,const oui::Rect* r,const char* s){
-    if(used>=240)return nullptr;
+    if(used>=256)return nullptr;
     Widget& w=widgets[used++];
     w.kind=kind;w.r=*r;
     std::snprintf(kind=='i'?w.path:w.text,kind=='i'?200:700,"%s",s?s:"");
@@ -229,6 +229,32 @@ int main(int argc,char** argv){
                 first,ended?6:7,ended?"":"R\t11\t21\t3\tDrift Club\tMoonwell\tSovi, Tallow, Ryn\n");
             on_chat(people,b);
         };
+        // Names the console's font lacks: 0.png ... 9.png in the output folder, from
+        // text-picture-test <folder> overlay/tests/preview_names.txt (missing ones stay empty).
+        {
+            const auto name_scene=[&](const char* settings){
+                std::snprintf(line,sizeof line,"3|c|o|1||0|\x1f""0|1:18:42|720p · 30 fps|%s|0~~|12~~\x1f""1~t,13~~\x1f""2~t,14~~\x1f""9~t",settings);
+                on_text(line,b);
+                std::snprintf(people,sizeof people,"H\t-\t\t\t\t\t12\t\t0\nC\t6\t555\t123\tCinder Circuit\t\x1f""5\n%s"
+                    "U\t12\t\t\x1f""3\t-\t100\t0\t0\nU\t13\t\t\x1f""4\tm\t80\t1\t0\nU\t14\t\tFennix\t-\t130\t0\t0\nU\t15\t\t\x1f""3\t-\t100\t0\t0\nU\t16\t\t\x1f""4\t-\t100\t0\t0\n"
+                    "L\t0\t4\tc\t3\nR\t10\t555\t6\t\x1f""6\t\x1f""5\tYou, \x1f""7\nR\t11\t21\t3\tDrift Club\t\x1f""8\t\x1f""7\n"
+                    "R\t12\t23\t2\t\x1f""6\tAfter Hours\tNemi, Lox\nR\t12\t24\t0\t\x1f""6\t\x1f""8\t\n","U\t11\t\tNilo\t-\t100\t0\t1\n");
+                on_chat(people,b);render(b);
+            };
+            on_gesture(oui::Gesture::Chord,b);
+            for(int style=0;style<2;style++)for(int opacity=0;opacity<=4;opacity+=4){
+                char settings[80],name[40];
+                std::snprintf(settings,sizeof settings,"0.5.5.2.0.3.1.1.1.0.0.1.1.10.0.0.%d.%d",style,opacity);
+                std::snprintf(name,sizeof name,"names-card-%d-%d",style,opacity);
+                name_scene(settings);snap(name);
+            }
+            on_gesture(oui::Gesture::Chord,b);name_scene(kSet);snap("names-call");
+            on_pad(kL1,0,0,b);settle();snap("names-rooms");
+            on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);snap("names-switch");
+            on_pad(kCircle,0,0,b);on_pad(kDown,0,0,b);on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);snap("names-switch-quiet");
+            on_pad(kCircle,0,0,b);on_pad(kR1,0,0,b);settle();
+            on_text("3|c|o|1||0|Ember Run|18:42|720p · 30 fps||0~~|12~~Zavi~t,13~~Pimra~m,14~~Fennix~-",b);
+        }
         live_rooms(false);on_pad(kL1,0,0,b);settle();snap("rooms-e-active");
         on_pad(kCross,0,0,b);snap("rooms-f-switch");
         auto question=[&](const char* room,const char* from,const char* to,const char* picture){

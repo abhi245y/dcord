@@ -13,15 +13,20 @@
 // A mention's whole text (the reader) is a row of them, one for each line.
 // The feed blanks control characters in people's text, so nothing they write can start with it.
 #define TEXT_PICTURE_MARK '\x1f'
+// U+200E. Before a short " +3" at the end of a text, it also keeps that when the text is cut.
+#define TEXT_PICTURE_LTR "\xe2\x80\x8e"
 enum { TEXT_PICTURE_KEY = 17, TEXT_PICTURE_BYTES = 480 }; // 16 digits and a NUL; what fits a line, and more
 
 // The labels that can be a picture: their box and font size in the overlay's pixels.
-enum text_style { TEXT_CHAT_NAME, TEXT_CHAT, TEXT_CHAT_MINE, TEXT_MENTION_NAME, TEXT_MENTION, TEXT_READER, TEXT_STYLES };
+enum text_style { TEXT_CHAT_NAME, TEXT_CHAT, TEXT_CHAT_MINE, TEXT_MENTION_NAME, TEXT_MENTION, TEXT_READER,
+                  TEXT_PERSON, TEXT_ROOM, TEXT_SERVER, TEXT_PEOPLE, TEXT_CARD, TEXT_CALL, TEXT_STYLES };
 struct text_box {
     short w, h, size, bold;
 };
 static const struct text_box kTextBoxes[TEXT_STYLES] = {
     {240, 40, 25, 1}, {387, 44, 24, 0}, {315, 44, 24, 0}, {250, 56, 25, 1}, {471, 38, 24, 0}, {471, 40, 22, 0}, // the reader's lines are 30 apart: low letters reach into the next
+    // The Call tab's people, a room, its server and who is in it, the speaker card, the call's title.
+    {280, 52, 27, 1}, {409, 56, 25, 1}, {360, 30, 19, 0}, {400, 38, 22, 0}, {160, 36, 21, 1}, {355, 50, 32, 1},
 };
 
 // Scripts the console's font lacks, seen on one console (2026-12-24, by drawing a line of each).

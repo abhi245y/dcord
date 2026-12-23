@@ -22,11 +22,11 @@ struct Widget {
     int valign=0,weight=0,align=0;float size=0;
     oui::Color tint{},ink{};
 };
-Widget widgets[240];
+Widget widgets[256];
 int used=0,fail_widget_at=-1;
 
 void* add(bool label,bool image,const oui::Rect* r,const char* text){
-    assert(used<240); // the engine's limit
+    assert(used<256); // the engine's limit
     if(used==fail_widget_at){++used;return nullptr;}
     Widget& w=widgets[used++];
     w=Widget{};w.label=label;w.image=image;w.r=*r;
@@ -183,7 +183,7 @@ int main(){
         FILE* f=std::fopen(path,"wb");assert(f);std::fputs("sentinel",f);assert(std::fclose(f)==0);};
     reset();
     assert(build(b));
-    assert(used==236&&used<=240);
+    assert(used==247&&used<=256);
     for(int i=0;i<used;i++)assert(!widgets[i].visible); // nothing before the core says anything
 
     // In a call, only talkers appear: no call title, self row, header or hints.
@@ -1675,7 +1675,7 @@ int main(){
 
     // Call roster is independent of the chat destination and the line's talker order.
     {
-        reset();used=0;assert(build(b)&&used==236);
+        reset();used=0;assert(build(b)&&used==247);
         on_text(kCall,b);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto roster=[&](const char* ids,int gain=130,int muted=0,int since=123){
@@ -1765,12 +1765,12 @@ int main(){
         on_text("3|-|o|0||0||||1~~||",b);
         assert(shows("Not in a call")&&w(title)->r.w==kDockW-74-170&&!w(chat_position)->visible);
         on_text(kCall,b);roster("01234");press(kUp);press(kCross);
-        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==236);
+        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==247);
     }
 
     // Rooms: only complete pages are actionable. No input falls through to tiles.
     {
-        reset();used=0;assert(build(b)&&used==236);
+        reset();used=0;assert(build(b)&&used==247);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto settle=[&]{for(int i=0;i<kSlide;i++)on_tick(frame_now+1,b);};
         const char* idle="3|-|o|0||0||||||";
@@ -1802,7 +1802,7 @@ int main(){
         st.audio_vid[0]=4660;on_tick(frame_now+30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
         st.audio_pid[0]=22136;on_tick(frame_now+30,b);assert(!audio_pick.active);deferred("set microphone 4");
 
-        reset();used=0;assert(build(b)&&used==236);
+        reset();used=0;assert(build(b)&&used==247);
         on_text(idle,b);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
         assert(page==3&&shows("Finding rooms…")&&!std::strcmp(sent,"rooms 0"));
         live("L\t0\t1\t-\nR\t1\t+5\t2\tServer\tRoom\tBob\n");
@@ -1963,7 +1963,7 @@ int main(){
             on_gesture(oui::Gesture::Chord,b);press(kL1);settle();if(!cached)live(five);
             assert(rooms.sel==1&&!rooms.top&&shows("In call")&&shows("1–4 / 5"));
         }
-        reset();used=0;assert(build(b)&&used==236);
+        reset();used=0;assert(build(b)&&used==247);
         on_text(kCall,b);live(mixed);on_gesture(oui::Gesture::Chord,b);press(kL1);
         assert(!w(live_heading)->visible&&!w(other_heading)->visible&&!w(men_focus)->visible);settle();
         auto room_bottom=[&](int end){
@@ -2076,7 +2076,7 @@ int main(){
         assert(shows("Room ended"));press(kDown);assert(!w(hint_icon[3])->visible&&shows("Live rooms · 4"));
         live("L\t0\t3\t-\t3\n"+raid+moon+last);
         assert(shows("Room ended")&&shows("Crew"));press(kCircle);
-        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==236);
+        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==247);
 
         // Only the focus changes. The first page made for this room decides, without a timeout.
         section_page(0,140,13);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
@@ -2184,6 +2184,45 @@ int main(){
         }
         assert(!too_long);
         say(".1");
+    }
+
+    // Names the console has no letters for: the call's title, its people, the rooms, the card.
+    {
+        const auto pic=[&](void* picture,const char* key){return w(picture)->visible&&ends(w(picture)->path,key);};
+        const auto line=[&](const char* call,const char* name){
+            char text[300];std::snprintf(text,sizeof text,"3|c|o|1||0|%s|1:18:42|720p|0.5.5.2.0.3.1.1.1.0.0.1.1.10.0.0.0.4|0~~|12~~%s~t",call,name);on_text(text,b);};
+        reset();used=0;assert(build(b));
+        line("\x1f""aa0","\x1f""aa1");
+        assert(!open&&pic(talk_pic[0],"tx/aa1.png")&&pic(talk_shadow_pic[0],"tx/aa1.png")&&!w(talk_name[0])->text[0]&&!w(talk_shadow[0])->text[0]);
+        assert(!w(talk_pic[1])->visible&&!w(title_pic)->visible&&w(talk_shadow_pic[0])->tint.r==0);
+        assert(w(talk_pic[0])->r.x==w(talk_name[0])->r.x&&w(talk_pic[0])->r.y==w(talk_name[0])->r.y&&w(talk_pic[0])->r.w==160);
+        on_gesture(oui::Gesture::Chord,b);
+        on_chat("H\t-\t\t\t\t\t0\t\t0\nC\t2\t555\t123\t\x1f""aa9\t\x1f""aa2\nU\t11\t\tNilo\t-\t100\t0\t1\nU\t12\t\t\x1f""aa3\t-\t100\t0\t0\n"
+                "L\t0\t3\tc\t2\nR\t10\t555\t5\t\x1f""aa4\t\x1f""aa2\tYou, \x1f""aa5\nR\t11\t21\t2\tClub\t\x1f""aa6\t\x1f""aa7\nR\t11\t22\t0\tClub\tDen\t\n",b);
+        render(b);
+        assert(open&&!w(talk_pic[0])->visible&&!w(talk_shadow_pic[0])->visible);
+        assert(pic(title_pic,"tx/aa0.png")&&!w(title)->text[0]&&w(title_pic)->r.x==w(title)->r.x);
+        assert(w(title_pic)->r.x+w(title_pic)->r.w<=w(oui::app::clock)->r.x&&w(title_pic)->r.h<=50);
+        assert(!w(mrow[0].name_pic)->visible&&!std::strcmp(w(row_name[0])->text,"Nilo"));
+        assert(pic(mrow[1].name_pic,"tx/aa3.png")&&!w(row_name[1])->text[0]&&w(mrow[1].name_pic)->r.y==w(row_name[1])->r.y);
+        page=3;render(b);
+        assert(!w(title_pic)->visible&&pic(mrow[0].loc_pic,"tx/aa4.png")&&pic(mrow[0].name_pic,"tx/aa2.png")&&pic(mrow[0].text_pic,"tx/aa5.png"));
+        assert(!std::strcmp(w(mrow[0].text)->text,"You, ")&&w(mrow[0].text_pic)->r.x>1371+40&&w(mrow[0].text_pic)->r.x+w(mrow[0].text_pic)->r.w<=1371+471);
+        assert(!w(mrow[1].loc_pic)->visible&&pic(mrow[1].name_pic,"tx/aa6.png")&&pic(mrow[1].text_pic,"tx/aa7.png")&&w(mrow[1].text_pic)->r.x==1371);
+        assert(!w(mrow[2].loc_pic)->visible&&!w(mrow[2].name_pic)->visible&&!w(mrow[2].text_pic)->visible);
+        rooms.sel=1;rooms.choice=1;render(b);
+        assert(pic(reader_pic[0],"tx/aa2.png")&&pic(reader_pic[1],"tx/aa6.png")&&!std::strcmp(w(reader_line[1])->text,"To "));
+        assert(w(reader_line[2])->visible&&!std::strcmp(w(reader_line[2])->text,"Club")&&!w(reader_pic[2])->visible);
+        assert(w(reader_pic[1])->r.x>1371&&w(reader_pic[1])->r.x+w(reader_pic[1])->r.w<=1371+471);
+        for(const MsgRow& r:mrow)assert(!w(r.name_pic)->visible&&!w(r.loc_pic)->visible);
+        rooms.choice=-1;page=1;render(b);
+        for(const MsgRow& r:mrow)assert(!w(r.name_pic)->visible&&!w(r.loc_pic)->visible&&!w(r.text_pic)->visible);
+        assert(!w(reader_pic[0])->visible&&!w(title_pic)->visible);
+        page=0;line("Raid","Mira");
+        assert(!w(title_pic)->visible&&!std::strcmp(w(title)->text,"Raid"));
+        on_gesture(oui::Gesture::Chord,b);
+        assert(!w(talk_pic[0])->visible&&!std::strcmp(w(talk_name[0])->text,"Mira"));
+        for(int i=0;i<used;i++)assert(!std::strchr(widgets[i].text,'\x1f')); // never the mark itself
     }
 
     // Bounded removal of this test's own flat temporary cache .

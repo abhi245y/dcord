@@ -31,7 +31,7 @@ The setting starts on **Automatic**. This follows your PS5's own language, and u
 
 - PS5 pop-up notifications from Dcord stay in English for now.
 - Emoji inside a message that Dcord draws itself have only one colour.
-- In the overlay, names in these scripts can still show as empty boxes in the Call and Rooms tabs. This can also happen in PS5 pop-ups.
+- In the overlay, these scripts can still show as empty boxes in chat titles at the top of the Chat tab, in the list for choosing a chat, in the server and channel line above a mention, and in the text box's hint. This can also happen in PS5 pop-ups.
 - Most translations were made by machine and have not been checked by native speakers yet.
 - The Spanish translation was started by Eric Trasancos Palmeiro.
 

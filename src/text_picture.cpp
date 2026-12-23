@@ -178,7 +178,12 @@ int text_picture_draw(const char *text, const text_box *shape, int rgb, const ch
     const int h = box.h * kScale;
     int w = box.w * kScale;
     const float size = static_cast<float>(box.size * kScale);
-    const std::string line = engine->font.fit({text, n}, size, static_cast<float>(w));
+    const std::string_view all{text, n};
+    std::size_t tail = all.rfind(TEXT_PICTURE_LTR " +");
+    if (tail == std::string_view::npos || n - tail > 12 || all.find_first_not_of("0123456789", tail + 5) != std::string_view::npos)
+        tail = n;
+    const std::string_view end = all.substr(tail);
+    const std::string line = engine->font.fit(all.substr(0, tail), size, static_cast<float>(w) - engine->font.measure(end, size)) + std::string(end);
     std::vector<GlyphQuad> quads;
     for (int pass = 0; pass < 2; ++pass) // the first can start the glyph atlas over; then every letter is in it
     {

@@ -404,7 +404,7 @@ float Font::walk_left_to_right(std::string_view text, float x, float y, float si
             for (std::size_t probe = index; probe < text.size();)
             {
                 const std::uint32_t next = next_codepoint(text, &probe);
-                if (left_to_right(next))
+                if (next == 0x200e || left_to_right(next))
                     break;
                 if (right_to_left(next) || digit(next))
                     index = probe;
