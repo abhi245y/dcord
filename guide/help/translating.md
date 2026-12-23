@@ -1,6 +1,6 @@
 # Translating Dcord
 
-Dcord's menus and in-game overlay are available in English, Spanish, French, German, Italian, Brazilian Portuguese, Polish, Russian and Turkish. Chat messages are not translated, and PS5 notifications sent by Dcord stay in English for now.
+Dcord's menus, in-game overlay and Control Center menu are available in English, Spanish, French, German, Italian, Brazilian Portuguese, Polish, Russian and Turkish. Chat messages are not translated, and PS5 notifications sent by Dcord stay in English for now.
 
 Spanish came from Eric Trasancos Palmeiro. The other languages, and the Spanish texts added since, are machine translations that native speakers have not checked yet. Corrections are welcome.
 
@@ -19,12 +19,12 @@ Translations are ordinary gettext `.po` files in `app/tools/i18n/po`, one per la
 
 Keep these rules in mind:
 
-- Texts marked `msgctxt "overlay"` sit in narrow boxes and must stay short.
+- Texts marked `msgctxt "overlay"` or `msgctxt "menu"` (the Control Center menu) sit in narrow boxes and must stay short.
 - Placeholders such as `{0}` must stay in the text.
 
 ## Add a language
 
-Only languages written in Latin or Cyrillic letters work for now, because of the fonts.
+For now, the texts of the interface (the menus) only work in languages written in Latin or Cyrillic letters, because of the fonts. This does not apply to chat messages.
 
 1. Add a line at the end of `LANGUAGES` in `app/tools/i18n/gen.py`.
 2. Create the new `.po` file:

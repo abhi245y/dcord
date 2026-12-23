@@ -83,7 +83,7 @@ See [Notifications](../guides/notifications.md).
 
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
-| **Language** | Automatic, English, Spanish, French, German, Italian, Brazilian Portuguese, Polish, Russian, Turkish | Automatic | Sets the language of menus and the overlay. Automatic follows the PS5's language, or uses English if it is not listed. Changes at once. |
+| **Language** | Automatic, English, Spanish, French, German, Italian, Brazilian Portuguese, Polish, Russian, Turkish | Automatic | Sets the language of the app, the overlay and the Control Center menu. Automatic follows the PS5's language, or uses English if that language is not listed. Changes at once. |
 | **Navigation sounds** | 0–10 | 7 | Sounds for moving around, selecting and going back. |
 | **Notification sounds** | 0–10 | 8 | Sounds for calls, banners and other alerts. |
 | **Reduce motion** | On, Off | Off | Fewer and shorter animations. |

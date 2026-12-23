@@ -76,7 +76,8 @@ The icon disappears after a few seconds. Turn the switch on again to bring it ba
 - Input, Output and Record combo are not in the menu. Use the overlay or the app for
   Input and Output. Record combos in the overlay only.
 - You cannot use reactions in the menu.
-- Some names show empty boxes because the PS5 font does not have fancy letters.
+- Names and messages in scripts such as Malayalam, Hindi or Hebrew are drawn by Dcord and
+  can be read. Some decorative letters and symbols in names can still show as empty boxes.
 - So far, the menu has only been tested on firmware 13.00.
 - This version of the menu has not been tested together with nexHEN yet, which is another
   homebrew tool that adds its own icon to the Control Center.
