@@ -22,6 +22,7 @@ The setting starts on **Automatic**. This follows your PS5's own language, and u
 - Chat messages are not translated. You see them as they were written.
 - You can read messages and names in many scripts, even ones the PS5's own font does not have. Examples are Malayalam, Hindi, Tamil, Bengali, Urdu, Hebrew, Georgian, Armenian, Amharic and Khmer.
 - In the overlay and the Control Center menu, Dcord draws these scripts itself.
+- In the app, right-to-left messages start at the right side.
 - You write messages with the PS5 keyboard. It offers the languages turned on in your PS5's own settings.
 
 ![A chat in the Control Center menu with messages in Malayalam, Hindi and Hebrew](../screenshots/language/chat.webp)
