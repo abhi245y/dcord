@@ -1403,6 +1403,108 @@ static void quit_drain_and_signout(const char *key)
     chat_reset();
 }
 
+// The Control Center menu: rooms, call and prefs in one answer, and no sign of an open app.
+static cJSON *menu_get(const char *key, const char *query, const char *header)
+{
+    int sv[2];
+    static char response[16384];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    int n = snprintf(response, sizeof response,
+                     "GET /api/menu%s HTTP/1.0\r\nHost: localhost\r\nX-Discord-Native: 1\r\nX-Core-Key: %s\r\n%s\r\n",
+                     query, key, header);
+    assert(write(sv[1], response, (size_t)n) == n);
+    handle(sv[0], 1);
+    close(sv[0]);
+    size_t used = 0;
+    for (ssize_t got; (got = read(sv[1], response + used, sizeof response - used - 1)) > 0;)
+        used += (size_t)got;
+    response[used] = 0;
+    close(sv[1]);
+    char *body = strstr(response, "\r\n\r\n");
+    cJSON *o = strstr(response, "200 OK") && body ? cJSON_Parse(body + 4) : NULL;
+    assert(o);
+    return o;
+}
+
+static void menu_api(const char *key)
+{
+    chat_reset();
+    app_seen = 0;
+    cJSON *o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
+    assert(!app_seen && cJSON_IsFalse(cJSON_GetObjectItem(o, "ready")));
+    cJSON_Delete(o);
+    cJSON *ready = cJSON_Parse(
+        "{\"user\":{\"id\":\"1\",\"username\":\"me\"},\"users\":[{\"id\":\"2\",\"username\":\"bob\",\"avatar\":\"b0b\"}],"
+        "\"guilds\":[{\"id\":\"10\",\"properties\":{\"name\":\"Night \xc3\xa9\",\"owner_id\":\"1\",\"icon\":\"a_beef\"},"
+        "\"roles\":[{\"id\":\"10\",\"permissions\":\"1051648\"}],"
+        "\"channels\":[{\"id\":\"11\",\"name\":\"text\",\"type\":0},{\"id\":\"12\",\"name\":\"Empty\",\"type\":2},"
+        "{\"id\":\"13\",\"name\":\"Raid\",\"type\":2}]}],"
+        "\"merged_members\":[[{\"user_id\":\"1\",\"roles\":[]}]],\"private_channels\":["
+        "{\"id\":\"20\",\"type\":1,\"recipient_ids\":[\"2\"]},{\"id\":\"21\",\"type\":3,\"name\":\"Crew\",\"icon\":\"c4e4\",\"recipient_ids\":[\"2\"]}]}");
+    chat_dispatch("READY", ready);
+    cJSON_Delete(ready);
+    chat_person friend;
+    assert(chat_dm_friend("20", &friend) && !strcmp(friend.avatar, "b0b") && !chat_dm_friend("21", &friend));
+    cJSON *ring = cJSON_Parse("{\"channel_id\":\"21\",\"message_id\":\"5\",\"ringing\":[]}");
+    chat_dispatch("CALL_CREATE", ring);
+    o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(o, "icons"), "21")), "channel-icons/21_c4e4"));
+    cJSON_Delete(o);
+    chat_dispatch("CALL_DELETE", ring);
+    cJSON_Delete(ring);
+    cJSON *seat = cJSON_Parse("{\"guild_id\":\"10\",\"channel_id\":\"13\",\"user_id\":\"2\"}");
+    chat_dispatch("VOICE_STATE_UPDATE", seat);
+    cJSON_Delete(seat);
+    o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
+    assert(!app_seen && cJSON_IsTrue(cJSON_GetObjectItem(o, "ready")));
+    assert(json_int(o, "rooms_total", -1) == 2 && json_int(o, "rooms_live", -1) == 1);
+    cJSON *rooms = cJSON_GetObjectItem(o, "rooms"), *r = cJSON_GetArrayItem(rooms, 0);
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(r, "owned"))); // your own server
+    cJSON *icons = cJSON_GetObjectItem(o, "icons"); // two rooms, one server
+    assert(cJSON_GetArraySize(icons) == 1 && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(icons, "10")), "icons/10_a_beef"));
+    cJSON *face = cJSON_GetArrayItem(cJSON_GetObjectItem(r, "faces"), 0);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(face, "name")), "bob"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(face, "avatar")), "avatars/2_b0b"));
+    assert(cJSON_GetArraySize(rooms) == 2 && json_int(r, "count", -1) == 1); // live ones first
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "channel")), "13"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "server")), "Night \xc3\xa9"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "names")), "bob"));
+    cJSON *call = cJSON_GetObjectItem(o, "call");
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(call, "state")), "idle"));
+    assert(cJSON_GetArraySize(cJSON_GetObjectItem(call, "people")) == 0);
+    assert(json_int(cJSON_GetObjectItem(o, "prefs"), "call_volume", -1) >= 0);
+    cJSON_Delete(o);
+    // Join a listed room: the next answer has the call, you first, with the volumes set here.
+    const char *bad[] = {"{\"channel\":\"13\"}", "{\"guild\":\"10\",\"channel\":\"11\"}", "{\"guild\":\"10\"}"};
+    const char *want[] = {"400 Bad Request", "409 Conflict", "400 Bad Request"};
+    for (int i = 0; i < 4; i++) {
+        int sv[2];
+        char response[512];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        api_menu_join(sv[0], i < 3 ? bad[i] : "{\"guild\":\"10\",\"channel\":\"13\"}");
+        ssize_t got = read(sv[1], response, sizeof response - 1);
+        assert(got > 0);
+        response[got] = 0;
+        assert(strstr(response, i < 3 ? want[i] : "202 Accepted"));
+        close(sv[0]);
+        close(sv[1]);
+    }
+    o = menu_get(key, "", "X-Dcord-Menu: 1\r\n");
+    call = cJSON_GetObjectItem(o, "call");
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(call, "channel")), "13"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(call, "name")), "Raid"));
+    cJSON *people = cJSON_GetObjectItem(call, "people"), *bob = cJSON_GetArrayItem(people, 1);
+    assert(cJSON_GetArraySize(people) == 2 && cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetArrayItem(people, 0), "self")));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(bob, "name")), "bob") && json_int(bob, "volume", -1) == 100);
+    cJSON_Delete(o);
+    voice_leave();
+    o = menu_get(key, "", ""); // without the header it counts as the app, as before
+    assert(app_seen && !cJSON_GetObjectItem(o, "rooms") && json_int(o, "rooms_total", -1) == 2);
+    cJSON_Delete(o);
+    app_seen = 0;
+    chat_reset();
+}
+
 int main(void)
 {
     // Replies may land on a socketpair end the test already closed (R20-11); the core ignores SIGPIPE too.
@@ -1499,6 +1601,7 @@ int main(void)
     assert(core_key_ok(disk, CORE_KEY_LEN) && !core_key_ok(disk, CORE_KEY_LEN - 1));
 
     health_api(disk);
+    menu_api(disk);
     rp_setup_api(disk, 0);
     rp_setup_api(disk, 1);
     qr_restart_auth(disk);

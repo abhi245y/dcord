@@ -231,7 +231,8 @@ void run_script_detour(void* executor, void* bundle) {
 
 // Answers the menu's "[dcord] pull" inside the same console.log call, so on the JS thread:
 // hands it the core's current state line, or "" when there is none.
-void answer_pull() {
+// Hands a small file to the menu: __dcordFeed gets the state line, __dcordKey the core's API key.
+void answer_pull(const char* path, const char* callback) {
     if (g_link_busy.exchange(true)) return; // re-entered, or a reload is swapping the executor
     LinkRelease release;
     // An old Control Center instance may still log while a reload starts a new one: never
@@ -245,14 +246,14 @@ void answer_pull() {
     if (!executor) return;
     unsigned char line[2048];
     ssize_t n = 0;
-    int fd = open("/user/data/dcord/overlay/text.bin", O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
     if (fd >= 0) {
         n = read(fd, line, sizeof line);
         close(fd);
     }
     // EvalScript cuts scripts with multi-byte characters short, so send bytes as \xNN.
     static char js[sizeof line * 4 + 64];
-    std::size_t at = std::size_t(std::snprintf(js, sizeof js, "__dcordFeed(\""));
+    std::size_t at = std::size_t(std::snprintf(js, sizeof js, "%s(\"", callback));
     for (ssize_t i = 0; i < n; i++) at += std::size_t(std::snprintf(js + at, sizeof js - at, "\\x%02x", line[i]));
     std::snprintf(js + at, sizeof js - at, "\")");
     eval_script(executor, "feed", js, "dcord://feed.js", true);
@@ -262,7 +263,8 @@ void console_log_detour(void* message, int level, void* error, void* userarg) {
     if (message) {
         char buf[512]{};
         if (read_mono_string(message, buf, sizeof buf)) {
-            if (std::strcmp(buf, "[dcord] pull") == 0) return answer_pull();
+            if (std::strcmp(buf, "[dcord] pull") == 0) return answer_pull("/user/data/dcord/overlay/text.bin", "__dcordFeed");
+            if (std::strcmp(buf, "[dcord] key") == 0) return answer_pull("/user/data/dcord/overlay/control.key", "__dcordKey");
             if (std::strncmp(buf, "[dcord]", 7) == 0) {
                 log_line("JS: %s", buf);
             }

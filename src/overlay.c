@@ -912,12 +912,23 @@ static int to_memory(void *user, const void *data, size_t len)
     return 1;
 }
 
-// One missing avatar per call (a download is a fraction of a second): fetched, cut round and
-// kept under its key. A failed one waits a minute.
-static void fetch_avatars(const chat_person *people, int count)
+// Pictures that could not be fetched wait a minute. Under avatar_mu.
+static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
+enum { FAILED = 512 }; // more than a minute of failed downloads
+static char failed[FAILED][64];
+static time_t failed_at[FAILED];
+static int cooling(const char *key)
 {
-    static char failed[16][64];
-    static time_t failed_at[16];
+    for (int f = 0; f < FAILED; f++)
+        if (strcmp(failed[f], key) == 0 && time(NULL) - failed_at[f] < 60)
+            return 1;
+    return 0;
+}
+
+// One missing avatar per call (a download is a fraction of a second): fetched, cut round and
+// kept under its key. Returns 0 when there was nothing to fetch.
+static int fetch_avatars(const chat_person *people, int count, const char *kind)
+{
     for (int i = 0; i < count; i++) {
         char key[64], path[160], url[200];
         if (!avatar_key(&people[i], key, sizeof key))
@@ -926,13 +937,13 @@ static void fetch_avatars(const chat_person *people, int count)
         struct stat st;
         if (stat(path, &st) == 0)
             continue;
-        int skip = 0;
-        for (int f = 0; f < 16; f++)
-            skip |= strcmp(failed[f], key) == 0 && time(NULL) - failed_at[f] < 60;
+        pthread_mutex_lock(&avatar_mu);
+        const int skip = cooling(key);
+        pthread_mutex_unlock(&avatar_mu);
         if (skip)
             continue;
         if (people[i].avatar[0])
-            snprintf(url, sizeof url, "https://cdn.discordapp.com/avatars/%s/%s.png?size=%d", people[i].id,
+            snprintf(url, sizeof url, "https://cdn.discordapp.com/%s/%s/%s.png?size=%d", kind, people[i].id,
                      people[i].avatar, AVATAR_PX);
         else
             snprintf(url, sizeof url, "https://cdn.discordapp.com/embed/avatars/%s.png", strrchr(key, 'e') + 1);
@@ -949,24 +960,33 @@ static void fetch_avatars(const chat_person *people, int count)
         if (!ok) {
             remove(tmp);
             static int next;
+            pthread_mutex_lock(&avatar_mu);
             snprintf(failed[next], sizeof failed[next], "%s", key);
             failed_at[next] = time(NULL);
-            next = (next + 1) % 16;
-            LOG("overlay: avatar %s not fetched", key);
+            next = (next + 1) % FAILED;
+            pthread_mutex_unlock(&avatar_mu);
+            LOG("overlay: picture %s/%s not fetched", kind, key);
         }
-        return; // one per call
+        return 1; // one per call
     }
+    return 0;
 }
 
 // The avatars the call shows, for avatar_thread: downloads stay off the feed's loop, which
 // writes the beat every second (a slow download made the overlay think the core was gone).
-static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
 static chat_person avatar_want[OVERLAY_PEOPLE];
 static int avatar_count;
 // The chat's and the mentions' authors, and a DM's person (chat_tick).
 #define EXTRA_PEOPLE (OVERLAY_MSGS + OVERLAY_MENTIONS + 2)
 static chat_person extra_want[EXTRA_PEOPLE];
 static int extra_count;
+// Pictures the Control Center menu asked for (overlay_picture), first come first served.
+// What does not fit is asked for again a second later.
+static struct {
+    chat_person who; // avatar: the picture's hash
+    const char *kind;
+} wanted[64];
+static int wanted_count;
 
 // Only avatar_thread performs artwork I/O. Launch waits for a complete sync, up to 30 s.
 static void sync_runtime_assets(void);
@@ -989,6 +1009,8 @@ static void *avatar_thread(void *arg)
 {
     (void)arg;
     static chat_person people[OVERLAY_PEOPLE], extra[EXTRA_PEOPLE];
+    mkdir(OVERLAY_DIR, 0755); // the menu can ask before the feed has made them
+    mkdir(OVERLAY_DIR "/av", 0755);
     while (!feed_wait_ms(0)) {
         sync_runtime_assets();
         pthread_mutex_lock(&avatar_mu);
@@ -996,13 +1018,59 @@ static void *avatar_thread(void *arg)
         memcpy(people, avatar_want, sizeof people);
         memcpy(extra, extra_want, sizeof extra);
         pthread_mutex_unlock(&avatar_mu);
-        fetch_avatars(people, count);
-        fetch_avatars(extra, more);
+        fetch_avatars(people, count, "avatars");
+        fetch_avatars(extra, more, "avatars");
+        for (int fetched = 0; !fetched;) {
+            chat_person one;
+            pthread_mutex_lock(&avatar_mu);
+            const int left = wanted_count;
+            const char *kind = left ? wanted[0].kind : NULL;
+            if (left) {
+                one = wanted[0].who;
+                memmove(wanted, wanted + 1, (size_t)--wanted_count * sizeof *wanted);
+            }
+            pthread_mutex_unlock(&avatar_mu);
+            if (!left)
+                break;
+            fetched = fetch_avatars(&one, 1, kind);
+        }
         if (feed_wait_ms(200))
             break;
     }
     feed_mark_exited(&avatar_exited);
     return NULL;
+}
+
+static void overlay_avatar(const chat_person *p, char *out, size_t cap)
+{
+    char path[160];
+    struct stat sb;
+    if (avatar_key(p, out, cap)) {
+        snprintf(path, sizeof path, OVERLAY_DIR "/av/%s.png", out);
+        if (stat(path, &sb) != 0)
+            out[0] = 0;
+    }
+}
+
+void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap)
+{
+    chat_person p = {0};
+    char key[64];
+    snprintf(p.id, sizeof p.id, "%s", id);
+    snprintf(p.avatar, sizeof p.avatar, "%s", hash);
+    overlay_avatar(&p, out, cap);
+    if (out[0] || !avatar_key(&p, key, sizeof key))
+        return;
+    pthread_mutex_lock(&avatar_mu);
+    int i = 0;
+    while (i < wanted_count && strcmp(wanted[i].who.id, p.id) != 0)
+        i++;
+    if (i == wanted_count && i < (int)(sizeof wanted / sizeof *wanted) && !cooling(key)) {
+        wanted[i].who = p;
+        wanted[i].kind = kind;
+        wanted_count++;
+    }
+    pthread_mutex_unlock(&avatar_mu);
 }
 
 static overlay_roster cur_call; // compose to chat_tick, both on the feed thread
@@ -1045,11 +1113,7 @@ static void compose(char *line, int cap, time_t *live_since)
         overlay_person *p = &m->person;
         snprintf(p->id, sizeof p->id, "%s", people[i].id);
         snprintf(p->name, sizeof p->name, "%s", people[i].name);
-        char key[64], path[160];
-        avatar_key(&people[i], key, sizeof key);
-        snprintf(path, sizeof path, OVERLAY_DIR "/av/%s.png", key);
-        struct stat sb;
-        snprintf(p->avatar, sizeof p->avatar, "%s", stat(path, &sb) == 0 ? key : "");
+        overlay_avatar(&people[i], p->avatar, sizeof p->avatar);
         m->self = i == 0;
         p->flag = m->self ? (me == 'o' ? '-' : me) : people[i].deaf ? 'd' : people[i].muted ? 'm' : '-';
         const voice_person saved = voice_people_get(p->id);
@@ -1286,7 +1350,7 @@ void overlay_account_reset(void)
     outgoing_drop_stale(next_gen);
 #ifdef __PROSPERO__
     pthread_mutex_lock(&avatar_mu);
-    avatar_count = 0;
+    avatar_count = wanted_count = 0;
     extra_count = 0;
     pthread_mutex_unlock(&avatar_mu);
 #endif
@@ -2501,6 +2565,11 @@ void overlay_account_reset(void)
     chat_set_token("");
 }
 #endif
+
+void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap)
+{
+    snprintf(out, cap, "%s/%s_%s", kind, id, hash); // for the tests: what would be fetched
+}
 
 const char *overlay_state(void)
 {

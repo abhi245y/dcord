@@ -56,9 +56,52 @@ function FakeFunctionControl(props) { return { type: "FunctionControl", props };
 
 let now = null;
 class FakeDate extends Date { static now() { return now ?? Date.now(); } }
+// Timers run only when the test says so; the fake core answers at once.
+const timers = [];
+const runTimers = (ms) => { for (const t of timers) if (t.f && t.ms === ms) { const f = t.f; t.f = null; f(); } };
+const KEY = "ab".repeat(32);
+const person = (id, name, more) => ({ id, name, self: false, avatar: "", mute: false, deaf: false, volume: 100, silenced: false, ...more });
+// 101-109 are in one server; 201 is a group call, 301 in a server of your own.
+const room = (n, count) => ({ owned: false, guild: "10", channel: String(100 + n), server: "Big Server", name: "Room " + n, names: count ? "Bob" : "", count, faces: count ? [{ name: "Bob", avatar: "2_b0b" }] : [] });
+const icons = { 10: "10_beef", 20: "", 30: "30_cafe", 201: "201_c4e4" };
+const fake = { posts: [], refuse: null, headers: null, down: false, held: null, slow: false, gets: 0, menu: {
+  ready: true, rooms_total: 9, rooms_live: 3, prefs: { mic_gain: 4, call_volume: 5, headset_volume: 10, golive_quality: 0 },
+  call: { state: "connected", channel: "101", guild: "10", name: "Room 1", server: "Server 1", icon: "10_beef", mute: false, system_mute: false, deaf: false, since_ms: 1000, live: "off", viewers: 0, speaking: ["2"],
+    people: [person("1", "Me", { self: true }), person("2", "Bob"), person("3", "Cy"), person("4", "Dee", { mute: true }), person("5", "\u00c9lo"), person("6", "Fay")] },
+  rooms: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => room(n, n <= 3 ? 6 - n : 0)).concat([
+    { ...room(1, 2), guild: "", channel: "201", name: "Crew", server: "Group call" },
+    { ...room(2, 0), guild: "30", channel: "301", name: "Lounge", server: "Zed Base", owned: true },
+    { ...room(2, 0), guild: "20", channel: "401", name: "Quiet", server: "Alpha", owned: false }]) } };
+class FakeXhr {
+  headers = {}; readyState = 0;
+  open(method, url) { this.method = method; this.url = url; }
+  setRequestHeader(k, v) { this.headers[k] = v; }
+  abort() {}
+  send(body) {
+    if (fake.down) return this.onerror();
+    fake.headers = this.headers;
+    if (this.method === "GET" && !ui.open) fake.gets++;
+    const file = this.url.replace("http://127.0.0.1:9041", ""), m = fake.menu;
+    this.readyState = 4; this.status = 200; this.responseText = "{}";
+    if (this.headers["X-Core-Key"] !== KEY) this.status = 403;
+    else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.endsWith("?rooms=1") ? m.rooms : undefined, icons: file.endsWith("?rooms=1") ? icons : undefined });
+    else if (fake.refuse) { this.status = 409; this.responseText = fake.refuse; }
+    else {
+      const b = JSON.parse(body); this.status = 202; fake.posts.push([file, b]);
+      if (file === "/api/voice/set") Object.assign(m.call, b);
+      if (file === "/api/voice/leave") Object.assign(m.call, { state: "idle", channel: "", people: [], live: "off", mute: false, deaf: false });
+      if (file === "/api/voice/broadcast") m.call.live = b.on ? "live" : "off";
+      if (file === "/api/prefs") Object.assign(m.prefs, b);
+      if (file === "/api/voice/person") Object.assign(m.call.people.find((p) => p.id === b.user), "muted" in b ? { silenced: b.muted } : { volume: b.volume });
+      if (file === "/api/menu/join" && !fake.slow) { const r = m.rooms.find((x) => x.channel === b.channel); Object.assign(m.call, { state: "connecting", channel: r.channel, name: r.name, server: r.server, live: "off", people: [person("1", "Me", { self: true })] }); }
+    }
+    const fire = () => this.onreadystatechange();
+    fake.held ? fake.held.push(fire) : fire();
+  }
+}
 const sandbox = {
   console: { log: () => {} },
-  Date: FakeDate, Math, Object, Array, String, Number, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+  Date: FakeDate, Math, Object, Array, String, Number, setTimeout: (f, ms) => timers.push({ f, ms }), clearTimeout(id) { if (id) timers[id - 1].f = null; }, XMLHttpRequest: FakeXhr, JSON, setInterval: () => 0, clearInterval() {},
   HermesInternal: {},
   base_dll: {
     c: {
@@ -188,17 +231,17 @@ assert.ok(btnEl.props.icon.uri.endsWith("/dock.png"));
 const icon = () => path.basename(barEl.props.unfilteredFunctionControls[1].Component().props.icon.uri);
 const assets = new Set(fs.readdirSync(path.join(here, "../assets")));
 function screen() {
-  const found = { text: [], tap: {}, back: null, picker: null };
+  const found = { pictures: [], text: [], tap: {}, back: null, square: null, picker: null };
   (function walk(el) {
     if (Array.isArray(el)) return el.forEach(walk);
     if (typeof el === "string") return void found.text.push(el);
     if (!el || typeof el !== "object") return;
     if (el.type === "Text") assert.ok([24, 30].includes(el.props.style.fontSize), `unsupported fontSize ${el.props.style.fontSize}`);
-    if (el.type === "Image") assert.ok(assets.has(path.basename(el.props.source.uri)), `missing asset ${el.props.source.uri}`);
+    if (el.type === "Image") assert.ok(el.props.source.uri.startsWith("/user/data/dcord/overlay/av/") ? found.pictures.push(path.basename(el.props.source.uri)) : assets.has(path.basename(el.props.source.uri)), `missing asset ${el.props.source.uri}`);
     if (el.type === "PopupMenuPS") return void (found.picker = el.props);
     if (el.props.ref) el.props.ref({ focus() {} });
     if (el.props.focusable) found.tap[el.props.testID.replace("dcord-", "")] = el.props;
-    if (el.props.onBackKeyDown) found.back = el.props.onBackKeyDown;
+    if (el.props.onBackKeyDown) { found.back = el.props.onBackKeyDown; found.square = el.props.onSquareKeyDown; }
     walk(el.props.children);
   })(renderTree(btnEl.props.getMenu(), stateStore));
   assert.equal(ui.broken, false);
@@ -223,17 +266,35 @@ const pick = (id, i) => {
 };
 const back = (e) => screen().back(e);
 
-assert.ok(screen().text.includes("Connected") && screen().text.includes("3"));
-press("mic"); assert.ok(screen().text.includes("Unmute"));
-press("ears"); press("mic"); assert.equal(state.deaf || state.muted, false, "unmuting while deafened clears both");
+// The core's key comes through the console log; everything else over its API.
+let answer;
+sandbox.console.log = (m) => {
+  if (m === "[dcord] key") sandbox.__dcordKey(KEY);
+  if (m === "[dcord] pull" && answer !== undefined) sandbox.__dcordFeed(answer);
+};
+const { sync } = sandbox.__dcordPanel, lastPost = () => fake.posts.at(-1);
+assert.equal(screen().text.includes("Connected"), false); assert.deepEqual(Object.keys(screen().tap), ["rooms", "chat", "settings"]);
+ui.open = true; sync();
+assert.equal(fake.headers["X-Discord-Native"], "1"); assert.equal(fake.headers["X-Dcord-Menu"], "1", "the menu is not the app");
+assert.ok(["Connected", "Room 1", "Server 1", "+1", "3 live"].every((t) => screen().text.includes(t)));
+press("mic"); assert.deepEqual(lastPost(), ["/api/voice/set", { mute: true, deaf: false }]); assert.ok(screen().text.includes("Unmute"));
+press("ears"); assert.equal(state.deaf, true);
+press("mic"); assert.deepEqual(lastPost(), ["/api/voice/set", { mute: false, deaf: false }]); assert.equal(state.deaf || state.muted, false, "unmuting while deafened clears both");
 
 press("voice");
-assert.equal(screen().tap.nova.onRightKeyDown({}), false, "slider must consume left/right");
+assert.equal(screen().tap["2"].onRightKeyDown({}), false, "slider must consume left/right");
 assert.equal(state.people[0].volume, 105);
-for (let i = 0; i < 50; i++) screen().tap.nova.onLeftKeyDown({});
+sync(); assert.equal(state.people[0].volume, 105, "an answer already on its way does not undo the slider");
+for (let i = 0; i < 50; i++) screen().tap["2"].onLeftKeyDown({});
 assert.equal(state.people[0].volume, 0, "volume clamps at 0");
-press("rin"); assert.equal(state.people[1].muted, true); assert.equal(state.people[1].volume, 100);
-screen().tap.gain.onRightKeyDown({}); assert.equal(state.gain, 100);
+const sent = fake.posts.length; runTimers(250);
+assert.equal(fake.posts.length, sent + 1, "one save where the slider stops"); assert.deepEqual(lastPost(), ["/api/voice/person", { user: "2", volume: 0 }]);
+press("3"); assert.deepEqual(lastPost(), ["/api/voice/person", { user: "3", muted: true }]); assert.equal(state.people[1].muted, true);
+screen().tap.gain.onRightKeyDown({}); assert.equal(state.gain, 100); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 5 }]);
+// Three people fit; the list moves under the focus and back.
+assert.ok(!screen().tap["5"]); screen().tap["4"].onFocus(); assert.equal(screen().tap["4"].onDownKeyDown({}), false);
+assert.equal(nav.cursor, "5"); assert.ok(screen().tap["5"] && !screen().tap["2"]);
+screen().tap["3"].onFocus(); screen().tap["3"].onUpKeyDown({}); assert.equal(nav.cursor, "2"); assert.ok(!screen().tap["2"].onUpKeyDown);
 
 press("chat"); assert.equal(state.unread.general, 0);
 press("reply0"); assert.equal(state.messages.general.at(-1)[2], "Ready!");
@@ -243,10 +304,11 @@ assert.equal(back({}), false); assert.equal(nav.view, "voice");
 assert.equal(back({}), false); assert.equal(nav.view, "home");
 assert.equal(back({}), true, "Circle on home falls through so Sony closes the popup");
 
-press("live"); pick("quality", 1); assert.equal(state.quality, 1); press("broadcast");
-assert.equal(state.live, true); assert.equal(nav.view, "home");
-press("live"); assert.equal(state.live, false, "Stop Stream stops at once"); assert.equal(nav.view, "home");
-press("live"); press("broadcast");
+press("live"); pick("quality", 1); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { golive_quality: 1 }]); press("broadcast");
+assert.deepEqual(lastPost(), ["/api/voice/broadcast", { on: true }]); assert.equal(state.live, true); assert.equal(nav.view, "home");
+press("live"); assert.equal(state.live, false, "Stop ends the stream at once"); assert.equal(nav.view, "home");
+fake.refuse = "Join a call first."; press("live"); press("broadcast"); assert.equal(state.live, false, "a refusal shows what is really set");
+assert.ok(screen().text.includes("Join a call first.")); fake.refuse = null;
 
 // Dock icon follows the call.
 for (const [muted, deaf, isLive, want] of [[0, 0, 0, "dock"], [1, 0, 0, "dock-muted"], [1, 1, 0, "dock-deaf"], [0, 0, 1, "dock"], [1, 0, 1, "dock-muted"], [0, 1, 1, "dock-deaf"]]) {
@@ -263,13 +325,77 @@ for (const [muted, deaf, isLive, want] of [[0, 0, 0, "dock"], [1, 0, 0, "dock-mu
 Object.assign(state, { muted: false, deaf: false, live: true });
 
 // Rooms: own room opens the call, another one asks first, joining leads back home.
-press("rooms"); assert.ok(screen().text.includes("Live rooms \u00b7 3")); assert.ok(screen().text.includes("In call"));
-press("room-squad"); assert.equal(nav.view, "voice"); back({});
-press("room-ember"); assert.equal(nav.view, "switch"); assert.equal(state.room, "squad");
-press("cancel"); assert.equal(nav.view, "rooms");
-press("room-lantern"); press("switch");
-assert.equal(state.room, "lantern"); assert.equal(state.live, false); assert.ok(screen().text.includes("Nobody else is here yet"));
-back({}); assert.equal(nav.view, "home"); press("rooms"); assert.ok(screen().text.includes("Live rooms \u00b7 4")); back({});
+fake.menu.call.live = "live"; sync();
+press("rooms"); assert.equal(nav.view, "rooms");
+assert.deepEqual(Object.keys(screen().tap), ["back", "room-101", "room-102", "room-103", "room-201", "server-30"], "live rooms, group calls, servers with your own first");
+assert.ok(["Live now", "Group calls", "Servers", "Crew", "1 voice channel", "In call"].every((t) => screen().text.includes(t)));
+assert.ok(["In call", "Big Server  \u00b7  Bob", "+3"].every((t) => screen().text.includes(t)), "a live room here names its server");
+assert.equal(nav.cursor, "room-101", "starts at your call");
+assert.deepEqual(screen().pictures, ["10_beef.png", "2_b0b.png", "10_beef.png", "2_b0b.png", "10_beef.png", "2_b0b.png", "201_c4e4.png", "2_b0b.png", "30_cafe.png"], "pictures of servers, groups and the people inside");
+for (const want of ["room-201", "server-30", "room-101"]) { screen().square({}); assert.equal(nav.cursor, want, "Square: the next section, then the top again"); }
+screen().square({}); screen().square({}); assert.equal(nav.cursor, "server-30");
+assert.ok(screen().tap["server-10"] && screen().tap["server-20"] && !screen().tap["room-101"], "Square scrolls its section into view"); assert.ok(screen().text.includes("A"), "no icon: its initial"); assert.ok(screen().text.includes("9 voice channels"));
+press("server-10"); assert.equal(nav.view, "server"); assert.equal(nav.cursor, "room-101"); assert.ok(["Big Server", "Live now", "Voice channels", "Bob"].every((t) => screen().text.includes(t)));
+assert.ok(screen().tap["room-106"] && !screen().tap["room-107"] && !screen().tap["room-301"], "six rows fit, of this server only");
+assert.equal(screen().pictures[0], "10_beef.png", "the server's icon heads its page");
+screen().tap["room-106"].onFocus(); for (const n of [107, 108, 109]) { screen().tap["room-" + (n - 1)].onDownKeyDown({}); assert.equal(nav.cursor, "room-" + n); }
+assert.ok(!screen().tap["room-109"].onDownKeyDown && !screen().tap["room-103"], "end of the list");
+back({}); assert.equal(nav.view, "rooms"); assert.equal(nav.cursor, "server-10"); press("server-10");
+nav.cursor = "room-101"; press("room-101"); assert.equal(nav.view, "voice"); back({});
+press("room-102"); assert.equal(nav.view, "switch"); assert.equal(state.room, "101"); assert.ok(screen().text.includes("Room 2"));
+press("cancel"); assert.equal(nav.view, "server");
+fake.refuse = "Room ended"; press("room-103"); press("switch"); assert.equal(nav.view, "server"); assert.ok(screen().text.includes("Room ended")); fake.refuse = null;
+press("room-104"); press("switch"); assert.deepEqual(lastPost(), ["/api/menu/join", { guild: "10", channel: "104" }]);
+assert.equal(nav.view, "voice"); assert.equal(state.room, "104"); assert.equal(state.live, false); assert.ok(screen().text.includes("Nobody else is here yet") && screen().text.includes("Connecting"));
+fake.menu.call.state = "connected"; back({}); assert.equal(nav.view, "home");
+
+// Answers come late and out of order on a real console.
+const release = () => { const list = fake.held; fake.held = []; list.forEach((f) => f()); };
+const settleAll = () => { while (fake.held.length) release(); fake.held = null; };
+fake.held = []; sync(); press("mic"); release(); assert.equal(state.muted, true, "an answer from before the press is dropped"); settleAll(); assert.equal(state.muted, true);
+press("mic");
+press("rooms"); nav.cursor = "server-10"; press("server-10"); press("room-101"); fake.held = []; sync(); press("switch"); fake.slow = false;
+back({}); back({}); back({}); press("mic"); press("ears"); settleAll(); assert.equal(state.room, "101"); assert.equal(nav.view, "home", "a late join moves nobody who went elsewhere");
+press("rooms"); nav.cursor = "server-10"; press("server-10"); assert.ok(!screen().text.includes("Joining\u2026"), "no join left hanging");
+fake.slow = true; press("room-102"); press("switch"); assert.ok(nav.view === "switch" && state.room === "101", "still in the old call: not joined yet");
+fake.menu.call.channel = "102"; fake.menu.call.name = "Room 2"; sync(); assert.equal(nav.view, "voice"); assert.equal(state.name, "Room 2"); back({});
+press("rooms"); nav.cursor = "server-10"; press("server-10"); press("room-103"); press("switch"); now = Date.now() + 21000; sync(); now = null; assert.equal(nav.view, "server"); assert.ok(screen().text.includes("Could not join.")); fake.slow = false; back({}); back({}); assert.equal(nav.view, "home");
+fake.down = true; press("ears"); assert.ok(screen().text.includes("Dcord did not answer. Try again.")); fake.down = false; sync(); assert.equal(state.deaf, fake.menu.call.deaf);
+if (state.deaf || state.muted) press("mic");
+// Somebody leaves while their row has the focus: the next row gets it.
+fake.menu.call.people = [person("1", "Me", { self: true }), person("2", "Bob"), person("3", "Cy")]; sync(); press("voice"); screen().tap["2"].onFocus();
+fake.menu.call.people.splice(1, 1); sync(); screen(); assert.equal(nav.cursor, "3");
+// The call ends while you read messages: Circle does not lead back into it.
+press("chat"); const keep = { ...fake.menu.call }; Object.assign(fake.menu.call, { state: "idle", channel: "", people: [] }); sync();
+assert.equal(nav.view, "chat"); back({}); assert.equal(nav.view, "home");
+Object.assign(fake.menu.call, keep, { people: [person("1", "Me", { self: true })] }); sync();
+
+// Pressed just as the call ended elsewhere: the reason is still there on the page you land on.
+press("voice"); fake.refuse = "Not in a call."; const call = { ...fake.menu.call }; Object.assign(fake.menu.call, { state: "idle", channel: "", people: [] }); press("mic");
+assert.equal(nav.view, "home"); assert.ok(screen().text.includes("Not in a call.")); fake.refuse = null; Object.assign(fake.menu.call, call); sync();
+// A call that breaks after it started connecting says why, once, on the page it leads back to.
+press("voice"); Object.assign(fake.menu.call, { state: "error", error: "Voice server unreachable." }); sync();
+assert.equal(nav.view, "home"); assert.ok(screen().text.includes("Voice server unreachable."));
+press("chat"); back({}); sync(); assert.ok(!screen().text.includes("Voice server unreachable."), "gone after moving on");
+Object.assign(fake.menu.call, call, { error: "" }); sync();
+// The same while switching: back from the question, with the reason.
+fake.slow = true; press("rooms"); press("room-103"); press("switch"); Object.assign(fake.menu.call, { state: "error", error: "Room is full." }); sync(); fake.slow = false;
+assert.equal(nav.view, "rooms"); assert.ok(screen().text.includes("Room is full.")); back({}); Object.assign(fake.menu.call, call, { error: "" }); sync();
+// And when the call breaks while the question is still open.
+press("rooms"); press("room-103"); assert.equal(nav.view, "switch"); Object.assign(fake.menu.call, { state: "error", error: "Connection lost." }); sync();
+assert.equal(nav.view, "rooms"); assert.ok(screen().text.includes("Connection lost.")); back({}); Object.assign(fake.menu.call, call, { error: "" }); sync();
+// A refusal that arrives after you moved on is not shown on the new page.
+fake.held = []; fake.refuse = "Not in a call."; press("mic"); press("rooms"); settleAll(); fake.refuse = null; assert.equal(nav.view, "rooms");
+assert.equal(state.error, ""); back({}); sync();
+// A call with one friend is in no list: Rooms starts at its first row.
+Object.assign(fake.menu.call, { channel: "900", guild: "", name: "Bob" }); sync(); press("rooms"); assert.equal(nav.cursor, "room-101"); assert.ok(screen().tap[nav.cursor]);
+nav.cursor = "server-10"; press("server-10"); assert.equal(nav.cursor, "room-101"); back({}); back({}); Object.assign(fake.menu.call, call); sync();
+// A closed menu asks for nothing, not even when a late answer arrives.
+fake.held = []; sync(); ui.open = false; press("mic"); const asked = fake.held.length; settleAll(); assert.equal(asked, 2); assert.equal(fake.gets, 0, "no request after closing"); ui.open = true; sync();
+if (state.muted) press("mic");
+
+// A restarted core has another key; the first refusal asks for it again.
+sandbox.__dcordKey("cd".repeat(32)); sync(); state.name = ""; sync(); assert.equal(state.name, "Room 2");
 
 // Settings: every overlay setting is there and changes.
 press("settings"); state.live = false; pick("quality", 2); assert.equal(state.quality, 2);
@@ -296,20 +422,19 @@ back({}); assert.equal(nav.view, "home");
 
 state.server = 2; press("chat"); press("alerts"); assert.equal(state.server, 0); press("alerts"); assert.equal(state.server, 2, "bell restores the old choice"); back({});
 press("voice"); press("leave"); press("exit");
-assert.equal(icon(), "dock.png"); assert.equal(state.connected || state.live, false); assert.equal(nav.view, "home");
+assert.equal(fake.posts.at(-1)[0], "/api/voice/leave"); assert.equal(icon(), "dock.png"); assert.equal(state.connected || state.live, false); assert.equal(nav.view, "home");
 assert.deepEqual(Object.keys(screen().tap), ["rooms", "chat", "settings"]);
-press("chat"); press("rooms"); press("room-squad"); assert.equal(state.connected, true); assert.equal(nav.view, "voice");
-back({}); assert.equal(nav.view, "home");
+press("chat"); press("rooms"); nav.cursor = "server-10"; press("server-10"); press("room-101"); assert.equal(state.connected, true); assert.equal(nav.view, "voice");
+Object.assign(fake.menu.call, { state: "idle", channel: "", people: [] }); sync(); assert.equal(nav.view, "home", "a call that ended elsewhere leaves its page");
+ui.open = false;
 
 // Offline while the core is down: its line must keep changing. answer: what the worker says to a pull.
-let answer;
-sandbox.console.log = (m) => { if (m === "[dcord] pull" && answer !== undefined) sandbox.__dcordFeed(answer); };
 const pullAt = (sec, line) => { now = 1e6 + sec * 1000; answer = line; sandbox.__dcordPanel.pull(); return shown(); };
 const shown = () => JSON.stringify(barEl.props.unfilteredFunctionControls[1].Component().props.getIcon({})).match(/status-(\w+)/)[1];
 state.live = false;
 assert.equal(pullAt(0), "online"); assert.equal(pullAt(2), "online", "no link: demo status");
 assert.equal(pullAt(4, "3|-1|o|"), "online", "one line proves nothing");
-assert.equal(pullAt(6, "3|-1|o|"), "offline", "a dead core's line does not change"); assert.ok(screen().text.includes("Offline"));
+assert.equal(pullAt(6, "3|-1|o|"), "offline", "a dead core's line does not change"); assert.ok(screen().text.includes("Offline")); assert.ok(screen().tap.again);
 assert.equal(pullAt(8, "3|-2|od|"), "dnd", "your own Discord status");
 assert.equal(pullAt(10, "3|-3|oi|"), "idle"); assert.equal(pullAt(12, "3|-4|on|"), "offline", "invisible"); assert.equal(pullAt(14, "3|-5|oo|"), "online");
 assert.equal(pullAt(16, "3|-6|o|"), "online", "a core without the status letter");
@@ -322,6 +447,11 @@ for (const t of [64, 66, 68, 70]) assert.equal(pullAt(t), "online"); assert.equa
 assert.equal(pullAt(75, "3|-1|o|"), "online"); assert.equal(pullAt(100), "online", "resumed, no answer yet");
 assert.equal(pullAt(102, "3|-2|o|"), "online", "first answer after a gap proves nothing"); assert.equal(pullAt(104, "3|-3|o|"), "online");
 assert.equal(pullAt(106, "3|x|o|0||"), "offline"); assert.equal(pullAt(108, "3|c7"), "offline", "a cut line is no beat");
+
+// With the menu closed the state line alone drives the icon.
+pullAt(110, "3|c1|mo|0|||Room|"); pullAt(112, "3|c2|mo|0|||Room|"); assert.equal(icon(), "dock-muted.png");
+assert.equal(pullAt(114, "3|c3|do|0|18:42|2|Room|"), "streaming"); assert.equal(icon(), "dock-deaf.png");
+pullAt(116, "3|-4|oo|0||0||"); assert.equal(icon(), "dock.png");
 
 // A late event of an earlier list leaves the next one alone.
 nav.view = "settings"; press("quality"); const old = screen().picker; back({}); back({}); press("status");

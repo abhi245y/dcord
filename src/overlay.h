@@ -35,6 +35,10 @@ typedef struct {
     char connected[18];
     char addr[4][18], name[4][40];
 } overlay_headset;
+// The file stem of a picture in OVERLAY_DIR/av, "" when there is none (yet): a missing one is
+// fetched in the background. kind is Discord's folder for it: "avatars" (id: the user),
+// "icons" (the server) or "channel-icons" (the group). hash "": a user's default picture.
+void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap);
 // Whether the card mode allows a glance; independent of Go Live. Exposed for the selftest.
 int overlay_glance_enabled(int mode, int talking);
 

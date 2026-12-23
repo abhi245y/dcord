@@ -503,6 +503,28 @@ static void game_presence(void)
         assert(send_pending(&g) == 0 && presence_sends == 9);
         assert(presence_is(game_name, game_cover) == start);
 
+        // A status picked on the console goes out at once, with the game, and again after a READY.
+        assert(gateway_set_status("away") == -1 && gateway_set_status(NULL) == -1);
+        assert(gateway_set_status("dnd") == 0);
+        assert(send_pending(&g) == 0 && presence_sends == 9); // Discord's limit: 4 s after the last
+        presence_advance(4000);
+        assert(send_pending(&g) == 0 && presence_sends == 10);
+        assert(presence_is(game_name, game_cover) == start);
+        assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(sent_presence, "status")), "dnd"));
+        assert(send_pending(&g) == 0 && presence_sends == 10);
+        const char *playing = game_name;
+        game_name = ""; // with no game, only the status can ask for the send
+        gateway quiet = {.token = "quiet", .seq = -1};
+        for (int sends = 11; sends <= 12; sends++) {
+            presence_ready(&quiet, linked);
+            assert(send_pending(&quiet) == 0 && presence_sends == sends);
+            presence_is("", "");
+            assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(sent_presence, "status")), "dnd"));
+        }
+        game_name = playing;
+        picked_status = "unknown";
+        presence_sends = 9;
+
         // Another account playing the same game gets its own elapsed time.
         gateway other = {.token = "other", .seq = -1};
         presence_advance(15000);

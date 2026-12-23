@@ -374,6 +374,7 @@ static cJSON *guild_tree(cJSON *g, const char *me, cJSON *my_roles)
     copy(og, props ? props : g, "icon");
     copy(og, props ? props : g, "banner");
     copy(og, props ? props : g, "splash");
+    copy(og, props ? props : g, "owner_id");
     copy(og, g, "member_count");
     copy(og, props ? props : g, "default_message_notifications"); // 0 all messages, 1 mentions
     put_emojis(og, cJSON_GetObjectItem(g, "emojis") ? g : props, "emojis");
@@ -459,6 +460,7 @@ static void set_own_status(cJSON *sessions)
     }
     if (found)
         own_status = found;
+    LOG("chat: %d sessions, own status %c", cJSON_GetArraySize(sessions), own_status ? own_status : '-');
 }
 
 static void load_ready(cJSON *d)
@@ -499,6 +501,7 @@ static void load_ready(cJSON *d)
         copy(oc, c, "last_message_id");
         copy(oc, c, "recipient_ids");
         copy(oc, c, "name"); // group DMs only
+        copy(oc, c, "icon");
         cJSON_AddItemToArray(dms, oc);
     }
 
@@ -989,6 +992,7 @@ void chat_dispatch(const char *type, cJSON *d)
         copy(oc, d, "type");
         copy(oc, d, "last_message_id");
         copy(oc, d, "name"); // group DMs only
+        copy(oc, d, "icon");
         cJSON *ids = cJSON_AddArrayToObject(oc, "recipient_ids");
         cJSON_ArrayForEach(r, cJSON_GetObjectItem(d, "recipients"))
         {
@@ -1225,6 +1229,9 @@ int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *
         row->ours = r->ours;
         const char *name = str(r->channel, "name");
         if (r->guild) strcpy(row->guild, str(r->guild, "id"));
+        const char *icon = str(r->guild ? r->guild : r->channel, "icon");
+        snprintf(row->icon, sizeof row->icon, "%s", icon && strlen(icon) < sizeof row->icon ? icon : "");
+        row->owned = r->guild && str(r->guild, "owner_id") && !strcmp(str(r->guild, "owner_id"), me);
         strcpy(row->chan, r->id);
         room_name(row->server, sizeof row->server, r->guild ? room_title(r->guild, "Server") : "Group call", 63);
         if (name && *name) room_name(row->name, sizeof row->name, name, 63);
@@ -1245,6 +1252,58 @@ int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *
     free(list);
     pthread_mutex_unlock(&lock);
     return copied;
+}
+
+static void person_of(const char *id, chat_person *p) // under lock
+{
+    memset(p, 0, sizeof *p);
+    snprintf(p->id, sizeof p->id, "%s", id);
+    snprintf(p->name, sizeof p->name, "%s", display_name(id));
+    const char *avatar = str(cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "users"), id), "avatar");
+    snprintf(p->avatar, sizeof p->avatar, "%s", avatar ? avatar : "");
+}
+
+static int seated(const char *channel_id, const char *me, chat_person *out, int max) // under lock
+{
+    int n = 0;
+    cJSON *s;
+    cJSON_ArrayForEach(s, cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "voice"), channel_id))
+    {
+        const char *id = str(s, "user_id");
+        if (!id || (me && strcmp(id, me) == 0) || n >= max)
+            continue;
+        person_of(id, out + n);
+        out[n].muted = cJSON_IsTrue(cJSON_GetObjectItem(s, "self_mute")) || cJSON_IsTrue(cJSON_GetObjectItem(s, "mute"));
+        out[n].deaf = cJSON_IsTrue(cJSON_GetObjectItem(s, "self_deaf")) || cJSON_IsTrue(cJSON_GetObjectItem(s, "deaf"));
+        n++;
+    }
+    return n;
+}
+
+int chat_room_people(const char *channel_id, chat_person *out, int max)
+{
+    pthread_mutex_lock(&lock);
+    const int n = tree ? seated(channel_id, str(cJSON_GetObjectItem(tree, "me"), "id"), out, max) : 0;
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+
+int chat_dm_friend(const char *channel_id, chat_person *out)
+{
+    int found = 0;
+    cJSON *c;
+    pthread_mutex_lock(&lock);
+    cJSON_ArrayForEach(c, cJSON_GetObjectItem(tree, "dms"))
+    {
+        const char *id = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(c, "recipient_ids"), 0));
+        if (id && json_int(c, "type", 0) == 1 && str(c, "id") && strcmp(str(c, "id"), channel_id) == 0) {
+            person_of(id, out);
+            found = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return found;
 }
 
 int chat_call_people(const char *channel_id, char *name, size_t name_cap, char server[64],
@@ -1279,20 +1338,7 @@ int chat_call_people(const char *channel_id, char *name, size_t name_cap, char s
         cJSON *r = cJSON_GetArrayItem(cJSON_GetObjectItem(c, "recipient_ids"), 0);
         room_name(name, name_cap, str(c, "name") ? str(c, "name") : display_name(cJSON_GetStringValue(r)), name_cap - 1);
     }
-    cJSON *s;
-    cJSON_ArrayForEach(s, cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "voice"), channel_id))
-    {
-        const char *id = str(s, "user_id");
-        if (!id || (me && strcmp(id, me) == 0) || n >= max)
-            continue;
-        snprintf(out[n].id, sizeof out[n].id, "%s", id);
-        snprintf(out[n].name, sizeof out[n].name, "%s", display_name(id));
-        cJSON *u = cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "users"), id);
-        snprintf(out[n].avatar, sizeof out[n].avatar, "%s", str(u, "avatar") ? str(u, "avatar") : "");
-        out[n].muted = cJSON_IsTrue(cJSON_GetObjectItem(s, "self_mute")) || cJSON_IsTrue(cJSON_GetObjectItem(s, "mute"));
-        out[n].deaf = cJSON_IsTrue(cJSON_GetObjectItem(s, "self_deaf")) || cJSON_IsTrue(cJSON_GetObjectItem(s, "deaf"));
-        n++;
-    }
+    n = seated(channel_id, me, out, max);
     pthread_mutex_unlock(&lock);
     return n;
 }

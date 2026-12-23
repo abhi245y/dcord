@@ -28,8 +28,8 @@ int chat_call_active(const char *channel_id);
 // Rooms (Booskazed, discussion #60). A group has no guild. -1 before READY.
 // The current channel comes first, then group calls by age and server rooms by occupancy.
 typedef struct {
-    char guild[21], chan[21], server[64], name[64], names[96];
-    int count, ours;
+    char guild[21], chan[21], server[64], name[64], names[96], icon[40]; // icon: the server's or group's picture hash
+    int count, ours, owned; // owned: in a server of yours
 } chat_room;
 // Empty connectable voice channels follow in server/name order. Both counts are global.
 // Offset moves only if the optional focused channel has moved outside the page.
@@ -46,6 +46,10 @@ typedef struct {
     char avatar[40]; // the avatar hash, "" for Discord's default picture
     int muted, deaf; // self or server
 } chat_person;
+// Up to max people in a voice room or call, without you. Returns how many.
+int chat_room_people(const char *channel_id, chat_person *out, int max);
+// The friend a direct message is with. 0 when the channel is not one.
+int chat_dm_friend(const char *channel_id, chat_person *out);
 int chat_call_people(const char *channel_id, char *name, size_t name_cap, char server[64],
                      chat_person *out, int max, chat_person *self);
 // Where a message worth an alert goes (not quiet, not muted), and a ring: who and where,
