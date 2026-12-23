@@ -160,9 +160,9 @@ bool Shaper::joins(std::uint32_t previous, std::uint32_t next)
     }
 }
 
-const Shaper::Shaped &Shaper::shaped(int face, std::string_view text)
+const Shaper::Shaped &Shaper::shaped(int face, std::string_view text, bool right_to_left)
 {
-    std::string key(1, static_cast<char>(face));
+    std::string key{static_cast<char>(face), right_to_left ? 'r' : 'l'};
     key.append(text);
     if (const auto it = shaped_.find(key); it != shaped_.end())
         return it->second;
@@ -173,7 +173,8 @@ const Shaper::Shaped &Shaper::shaped(int face, std::string_view text)
     hb_buffer_set_flags(buffer, HB_BUFFER_FLAG_DO_NOT_INSERT_DOTTED_CIRCLE);
     hb_buffer_add_utf8(buffer, text.data(), static_cast<int>(text.size()), 0,
                        static_cast<int>(text.size()));
-    hb_buffer_guess_segment_properties(buffer);
+    hb_buffer_set_direction(buffer, right_to_left ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+    hb_buffer_guess_segment_properties(buffer); // the script
     hb_shape(faces_[static_cast<std::size_t>(face)]->font, buffer, nullptr, 0);
     unsigned count = 0;
     const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buffer, &count);
@@ -267,9 +268,9 @@ const Shaper::Slot *Shaper::slot(int face, std::uint32_t glyph)
 }
 
 float Shaper::shape(int face, std::string_view text, float x, float y, float size,
-                    std::vector<GlyphQuad> *quads)
+                    std::vector<GlyphQuad> *quads, bool right_to_left)
 {
-    const Shaped &run = shaped(face, text);
+    const Shaped &run = shaped(face, text, right_to_left);
     const Face &f = *faces_[static_cast<std::size_t>(face)];
     const float units = size * f.scale / f.upem;  // font units to output pixels
     const float pixels = size * f.scale / kPixels; // atlas pixels to output pixels

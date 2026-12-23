@@ -304,7 +304,7 @@ i18n-test: $(HOST_BUILD)/i18n-test
 	./$(HOST_BUILD)/i18n-test
 .PHONY: i18n-test
 
-$(HOST_BUILD)/i18n-test: tests/i18n.cpp $(I18N_TEST_SRC) app/src/core/i18n.hpp app/src/core/i18n_tables.hpp src/languages.h
+$(HOST_BUILD)/i18n-test: tests/i18n.cpp $(I18N_TEST_SRC) app/src/core/i18n.hpp app/src/core/i18n_tables.hpp src/languages.h src/plain_letters.h
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_SAN_FLAGS) -std=c++20 -Wall -Wextra -Werror -g -Iapp/src -o $@ $< $(I18N_TEST_SRC) $(HOST_LDFLAGS)
 

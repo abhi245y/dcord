@@ -2285,6 +2285,9 @@ msgstr "salió del grupo."
 msgid "muted"
 msgstr "silenciado"
 
+msgid "now"
+msgstr "ahora"
+
 msgid "on screen"
 msgstr "en pantalla"
 

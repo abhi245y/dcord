@@ -6,10 +6,36 @@
 #include <string>
 
 #include "../src/languages.h"
+#include "../src/plain_letters.h"
 #include "core/i18n.hpp"
+
+static void styled_letters()
+{
+    const auto plain = [](const char *in) {
+        char out[128];
+        plain_letters(in, out, sizeof out);
+        return std::string(out);
+    };
+    assert(plain("𝗟𝗦 • 𝗠𝗘𝗘𝗧𝗦") == "LS • MEETS" && plain("𝒆𝓶𝔪𝕒 𝟗𝟶") == "emma 90");
+    assert(plain("ꜱᴍᴀʟʟ 🆇 ℋℯ") == "SMALL X He");
+    assert(plain("1️⃣ 𓆩ᶜʰᵃᵗ𓆪") == "1\xef\xb8\x8f chat");
+    // Real scripts, emoji, plain and broken text stay as they are.
+    for (const char *same : {"Größe Привет Żółć 日本語 العربية", "🅰🅱🎮👨‍👩‍👧", "", "a\xf0\x9d", "\x9d\xe1z", "\xf8\x9d\x90\x80", "\xe0\x89\xa2"})
+        assert(plain(same) == same);
+    // Cut between letters, and in place.
+    char small[4] = "";
+    plain_letters("𝗟𝗦𝗠𝗘", small, sizeof small);
+    assert(!std::strcmp(small, "LSM"));
+    plain_letters("abé", small, sizeof small);
+    assert(!std::strcmp(small, "ab"));
+    char same[] = "x 𝗟𝗦 é";
+    plain_letters(same, same, sizeof same);
+    assert(!std::strcmp(same, "x LS é"));
+}
 
 int main()
 {
+    styled_letters();
     using namespace hui::i18n;
     // Every number the console may report gives a language we have; unknown ones give English.
     for (int sce = -5; sce < 60; ++sce)

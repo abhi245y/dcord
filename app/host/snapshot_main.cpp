@@ -40,6 +40,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -69,6 +70,36 @@ bool open_context()
         eglCreateContext(display, EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, context_attributes);
     return context != EGL_NO_CONTEXT &&
            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context);
+}
+
+// Two Hebrew words with a time between them: the second word is leftmost, the time reads as typed.
+bool words_run_from_the_right(const hui::gfx::Font &font)
+{
+    const auto quads = [&](const char *text) {
+        std::vector<hui::gfx::GlyphQuad> out;
+        font.layout(text, 0.0f, 0.0f, 30.0f, hui::gfx::Align::left, out);
+        return out;
+    };
+    const auto line = quads("אב 12:30 גד"), last = quads("ד"), first = quads("א"), time = quads("12:30");
+    if (line.size() != 9 || last.size() != 1 || first.size() != 1 || time.size() != 5)
+        return false;
+    for (std::size_t i = 0; i < time.size(); ++i)
+        if (line[2 + i].u0 != time[i].u0 || line[2 + i].v0 != time[i].v0)
+            return false;
+    // A time at the end is leftmost, a number at the start rightmost, and emoji keep their number.
+    const auto after = quads("אב 12:30"), before = quads("אב"), arabic = quads("١٢سلام"), alone = quads("سلام");
+    if (after.size() != 7 || after.front().u0 != time.front().u0 || after.back().u0 != before.back().u0 ||
+        arabic.size() != alone.size() + 2 || arabic.back().u0 != alone.back().u0)
+        return false;
+    const auto price = quads("سلام ١٢٫٣٤"), number = quads("١٢٫٣٤");
+    for (std::size_t i = 0; i < number.size(); ++i)
+        if (number.size() != 5 || price.size() < 5 || price[i].u0 != number[i].u0)
+            return false;
+    const std::vector<float> marks = font.positions("אב \u2003 גד \u2003\u2003 x \u2003", 0x2003, 30.0f);
+    if (marks.size() != 4 || marks[1] < marks[0] || marks[2] <= marks[1] || marks[3] <= marks[2])
+        return false;
+    return line.front().u0 == last.front().u0 && line.front().v0 == last.front().v0 &&
+           line.back().u0 == first.front().u0 && line.back().v0 == first.front().v0;
 }
 
 bool load_font(hui::gfx::Renderer &renderer, const std::string &path, hui::gfx::Font *font,
@@ -211,6 +242,67 @@ int main(int argc, char **argv)
         }
         discord::apply_sample(snapshot, r);
     };
+
+    const int per_frame = std::exchange(shaper.per_frame, 4096); // all of the check's letters at once
+    const bool in_order = words_run_from_the_right(regular);
+    shaper.per_frame = per_frame;
+    if (!in_order)
+    {
+        std::fprintf(stderr, "right-to-left text is laid out in the wrong order\n");
+        return 1;
+    }
+    // HUI_TEXT=<file.txt>: draw its lines ("label<tab>text") with the app's fonts and stop.
+    // HUI_TEXT_FONTS=<folder>: a copy of the console's own fonts, for the scripts that use them.
+    if (const char *text_path = std::getenv("HUI_TEXT"))
+    {
+        for (const char *name : {"SSTThai-Roman.otf", "SSTJpPro-Regular.otf", "DFHEI5-SONY.ttf", "YoonGothicProSIE760.otf"})
+        {
+            std::string data;
+            const char *folder = std::getenv("HUI_TEXT_FONTS");
+            if (folder != nullptr && hui::save::read_file(std::string(folder) + "/" + name, &data, 16u << 20))
+                shaper.add_face(std::move(data));
+        }
+        std::string lines;
+        if (!hui::save::read_file(text_path, &lines, 1u << 20))
+            return 1;
+        GLuint target = 0, storage = 0;
+        glGenFramebuffers(1, &target);
+        glGenRenderbuffers(1, &storage);
+        glBindRenderbuffer(GL_RENDERBUFFER, storage);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, width, height);
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, storage);
+        shaper.per_frame = 4096;
+        for (int pass = 0; pass < 2; ++pass) // the first rasterises, the second draws
+        {
+            hui::gfx::DrawList list;
+            float y = 60.0f, x = 40.0f;
+            for (std::size_t at = 0; at < lines.size();)
+            {
+                const std::size_t end = std::min(lines.find('\n', at), lines.size());
+                const std::string line = lines.substr(at, end - at);
+                const std::size_t tab = line.find('\t');
+                hui::ui::text(list, fonts.regular, line.substr(0, tab), x, y, 18, hui::gfx::Color::rgb(0x9aa0b0));
+                if (tab != std::string::npos)
+                    hui::ui::text(list, fonts.regular, line.substr(tab + 1), x + 190.0f, y, 26, hui::gfx::Color::rgb(0xffffff));
+                at = end + 1;
+                if ((y += 44.0f) > 1050.0f)
+                    y = 60.0f, x += 950.0f;
+            }
+            renderer.begin();
+            hui::gfx::BackdropSpec plain;
+            renderer.backdrop(plain);
+            shaper.upload(renderer.batch());
+            renderer.draw(list);
+            renderer.present(target, width, height, 1920.0f, 1080.0f);
+        }
+        std::vector<unsigned char> picture(static_cast<std::size_t>(width * height * 4));
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, picture.data());
+        for (std::size_t i = 3; i < picture.size(); i += 4)
+            picture[i] = 255;
+        stbi_flip_vertically_on_write(1);
+        return stbi_write_png((output + "/text.png").c_str(), width, height, 4, picture.data(), width * 4) != 0 ? 0 : 1;
+    }
 
     // HUI_ICON=<file.png>: draw the 512x512 launcher icon with the kit and stop.
     if (const char *icon_path = std::getenv("HUI_ICON"))

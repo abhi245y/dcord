@@ -26,6 +26,7 @@
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
 #include "core/i18n.hpp"
+#include "../../../src/languages.h"
 
 namespace screens
 {
@@ -200,17 +201,24 @@ const char *const kReactions[] = {"\xE2\x9D\xA4\xEF\xB8\x8F", "\xF0\x9F\x91\x8D"
                                   "\xF0\x9F\x98\xAE"};
 constexpr int kReactionCount = 5; // the quick row: those four, then More (the picker)
 
-std::string clock_time(std::int64_t ms, int utc_offset_minutes)
+// "5:12 PM" (24 hours outside English); older than a day also says how old.
+std::string clock_time(std::int64_t ms, int utc_offset_minutes, std::int64_t now_ms)
 {
+    const std::string age = now_ms - ms >= 24 * 60 * 60000ll ? ago(now_ms, ms) + " · " : std::string();
     const std::int64_t day = 24 * 60;
     const std::int64_t minutes = ((ms / 60000 + utc_offset_minutes) % day + day) % day;
     int h = static_cast<int>(minutes / 60);
     const int m = static_cast<int>(minutes % 60);
+    char out[16];
+    if (hui::i18n::language() != LANGUAGE_ENGLISH)
+    {
+        std::snprintf(out, sizeof out, "%02d:%02d", h, m);
+        return age + out;
+    }
     const char *suffix = h >= 12 ? "PM" : "AM";
     h = h % 12 == 0 ? 12 : h % 12;
-    char out[16];
     std::snprintf(out, sizeof out, "%d:%02d %s", h, m, suffix);
-    return out;
+    return age + out;
 }
 
 const discord::User *author_of(const discord::Snapshot &s, const discord::Message &m)
@@ -367,6 +375,9 @@ void Chat::follow_list(const discord::Snapshot &s, float dt)
             list_scroll_.target = std::max(0.0f, row_y - 34.0f);
         if (row_y + 54.0f - list_scroll_.target > list_view(call))
             list_scroll_.target = row_y + 54.0f - list_view(call);
+        // A shorter list than the last server's must not stay scrolled past its end.
+        list_scroll_.target =
+            std::min(list_scroll_.target, std::max(0.0f, list_tops(all).back() + 54.0f - list_view(call)));
     }
     list_scroll_.update(dt, 16.0f);
 }
@@ -1268,7 +1279,7 @@ void Chat::draw_message(const discord::Snapshot &s, DrawList &list, const Row &r
             avatar(list, ink_, face, acx, y + 34.0f, 36.0f, false);
         }
         const std::string name = mine ? std::string(T("You")) : author_name(s, m);
-        const std::string when = clock_time(m.time_ms, s.utc_offset_minutes);
+        const std::string when = clock_time(m.time_ms, s.utc_offset_minutes, s.now_ms);
         if (dm() && mine)
         {
             const float tw = ink_.fonts.regular.measure(when, 22.0f);
@@ -1496,7 +1507,8 @@ void Chat::draw_actions(const discord::Snapshot &s, DrawList &list, const Rect &
     const float w = 500.0f;
     const float h = 72.0f * kActionCount + 132.0f + (on_rows > 0 ? 48.0f + 92.0f * on_rows : 0.0f);
     const float y = std::clamp(anchor.cy() - h * 0.5f, 140.0f, kComposerY - h - 10.0f);
-    const Rect panel{kRight - w, y, w, h};
+    // Beside the message, not over it: your own sit at the right in a DM.
+    const Rect panel{dm() && fm.author_id == s.me.id ? left() : kRight - w, y, w, h};
     list.push_opacity(show);
     list.shadow(panel, 24.0f, 40.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(panel, 24.0f, kRaised);

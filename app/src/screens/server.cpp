@@ -250,6 +250,8 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
             ui::text(list, ink_.fonts.semibold, "+" + std::to_string(room.member_count - drawn), ax, ay + 8.0f, 22.0f,
                      kText, gfx::Align::center);
         }
+        if (empty)
+            list.pop_opacity();
         if (focused)
         {
             // Cross joins the focused room; the room's own screen follows it.
@@ -258,11 +260,8 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
             list.rounded_rect(join, 28.0f, Color::rgb(0x16181d, 0.85f));
             ui::text(list, ink_.fonts.semibold, here ? T("In call") : T("Join"), join.cx(), join.cy() + 9.0f, 24.0f,
                      here ? kOnline : kText, gfx::Align::center);
-        }
-        if (empty)
-            list.pop_opacity();
-        if (focused)
             focus_outline(list, r, kCardRadius + 4.0f, 1.0f);
+        }
     }
 
     // Text channels.

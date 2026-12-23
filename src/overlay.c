@@ -33,6 +33,8 @@
 #include "http.h"
 #include "log.h"
 #include "notify.h"
+#include "plain_letters.h"
+#include "languages.h"
 #include "png_circle.h"
 #include "voice.h"
 #include "voice_audio.h"
@@ -63,6 +65,9 @@ typedef struct {
 // and control characters become spaces.
 static int put(char *out, int cap, int at, const char *src, int n)
 {
+    char plain[256]; // the console has no font for styled letters
+    plain_letters(src, plain, sizeof plain);
+    src = plain;
     int len = (int)strlen(src);
     if (len > n)
         len = n;
@@ -375,6 +380,9 @@ uint64_t overlay_read_outbox(const char *path, char *text, size_t cap, char *cha
 // newline separate the feed's fields and records) become spaces.
 static int put_text(char *out, int cap, int at, const char *src, int n)
 {
+    char plain[8192]; // the longest mention (R20-16)
+    plain_letters(src, plain, sizeof plain);
+    src = plain;
     int len = (int)strlen(src);
     if (len > n)
         len = n;
@@ -406,6 +414,20 @@ void overlay_join_result(overlay_chat *c, const char *channel, const char *error
     c->join_seq = ++seq;
     snprintf(c->join_channel, sizeof c->join_channel, "%s", channel);
     snprintf(c->room_error, sizeof c->room_error, "%s", error ? error : "");
+}
+
+// A bare clock time reads as today's: a message older than a day shows its age instead.
+static void msg_time(char *out, size_t cap, const overlay_msg *m, time_t now, int clock24)
+{
+    struct tm tm;
+    if (!m->at || !localtime_r(&m->at, &tm))
+        snprintf(out, cap, "%s", m->time);
+    else if (now - m->at >= 86400)
+        overlay_age(out, cap, (long)(now - m->at));
+    else if (clock24)
+        strftime(out, cap, "%H:%M", &tm);
+    else
+        overlay_clock(out, cap, &tm);
 }
 
 // The feed with the messages from skip on and the first nmen mentions; -1 when it does not fit in cap.
@@ -483,7 +505,9 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = put_text(one, sizeof one, n, m->id, 23);
         n = tab_put(one, sizeof one, n, m->avatar, 63);
         n = tab_put(one, sizeof one, n, m->name, 32);
-        n = tab_put(one, sizeof one, n, m->time, 11);
+        char when[sizeof m->time];
+        msg_time(when, sizeof when, m, now, c->clock24);
+        n = tab_put(one, sizeof one, n, when, 11);
         n += snprintf(one + n, sizeof one - (size_t)n, "\t%d\t", m->mine ? 1 : 0);
         n = put_text(one, sizeof one, n, m->text, 120);
         APPEND_LINE();
@@ -1290,11 +1314,8 @@ static void to_msg(const chat_msg *m, overlay_msg *out)
     snprintf(out->author, sizeof out->author, "%s", m->author);
     snprintf(out->ahash, sizeof out->ahash, "%s", m->avatar);
     snprintf(out->name, sizeof out->name, "%s", m->name);
-    snprintf(out->text, sizeof out->text, "%.*s", (int)sizeof out->text - 1, m->text);
-    struct tm tm;
-    time_t at = m->at;
-    localtime_r(&at, &tm);
-    overlay_clock(out->time, sizeof out->time, &tm);
+    plain_letters(m->text, out->text, sizeof out->text);
+    out->at = m->at;
     out->mine = m->mine;
 }
 
@@ -2118,6 +2139,7 @@ static void chat_tick(char call_state)
     chat_place p;
     int more = 0;
     snap.kind = '-';
+    snap.clock24 = console_language() != LANGUAGE_ENGLISH;
     if (snap.chan[0]) {
         const int known = chat_place_of(snap.chan, &p);
         snap.kind = known && p.dm ? 'd' : 'c';

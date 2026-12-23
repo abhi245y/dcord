@@ -2285,6 +2285,9 @@ msgstr "gruptan ayrıldı."
 msgid "muted"
 msgstr "susturuldu"
 
+msgid "now"
+msgstr "şimdi"
+
 msgid "on screen"
 msgstr "ekranda"
 

@@ -2075,6 +2075,8 @@ void Client::poll_chat()
         }
         next = snapshot_;
         chat_version_ = clamp_num<long long>(num(tree, "version", -1.0), -1);
+        if (language != chat_language_)
+            last_mentions_ms_ = 0; // their "@you in #…" is translated as built, too
         chat_language_ = language;
     }
     apply_tree(next, tree);
@@ -2272,6 +2274,7 @@ void Client::poll_voice()
             prefs.overlay_hold = clamp_num(num(p, "overlay_hold", 3.0), 3, 0, 12);
             prefs.overlay_card_style = clamp_num(num(p, "overlay_card_style", 0.0), 0, 0, 2);
             prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
+            prefs.has_language = p.contains("language"); // a core from before the setting still runs a call
             prefs.language = clamp_num(num(p, "language", 0.0), 0, 0, int(LANGUAGE_COUNT)) % LANGUAGE_COUNT; // unknown: 0
             hui::i18n::set_choice(prefs.language);
         }

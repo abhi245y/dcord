@@ -145,9 +145,15 @@ def po_path(code):
 
 def load_po(code, texts=None):
     """{(context, msgid): [forms]}; with texts, without those whose English plural changed since."""
-    out, fields, key = {}, {}, None
+    out, fields, key, seen = {}, {}, None, set()
 
     def done():
+        entry = fields.get("msgctxt", ""), fields.get("msgid")
+        if entry[1] and entry in seen:
+            sys.exit("%s: two entries for %r" % (po_path(code), entry[1]))
+        seen.add(entry)
+        if "msgstr" in fields and any(k.startswith("msgstr[") for k in fields):
+            sys.exit("%s: msgstr with and without a number for %r" % (po_path(code), entry[1]))
         now = (texts or {}).get((fields.get("msgctxt", ""), fields.get("msgid")))
         if fields.get("msgid") and (now is None or fields.get("msgid_plural") == now):
             count = max([int(k[7:-1] or 0) if "[" in k else 0 for k in fields if k.startswith("msgstr")] or [0]) + 1
@@ -161,6 +167,8 @@ def load_po(code, texts=None):
         line = line.strip()
         if not line:
             done()
+        elif line.startswith("#,") and "fuzzy" in line:
+            sys.exit("%s: an entry is marked fuzzy: check its translation, then remove the mark" % po_path(code))
         elif line.startswith("#"):
             continue
         else:

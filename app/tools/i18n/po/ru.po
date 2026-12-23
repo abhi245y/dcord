@@ -2285,6 +2285,9 @@ msgstr "покидает группу."
 msgid "muted"
 msgstr "заглушено"
 
+msgid "now"
+msgstr "сейчас"
+
 msgid "on screen"
 msgstr "на экране"
 
@@ -2513,7 +2516,7 @@ msgstr "Круг"
 
 msgctxt "overlay"
 msgid "Close"
-msgstr "Выйти"
+msgstr "Скрыть"
 
 msgctxt "overlay"
 msgid "Couldn’t join"

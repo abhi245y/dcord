@@ -923,8 +923,8 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             hints[hint_count++] = {ui::Button::dpad, target ? T("Move") : T("People")};
         hints[hint_count++] = {ui::Button::cross, target ? T("Volume") : T("Select")};
         hints[hint_count++] = {ui::Button::circle, target ? T("Controls") : T("Back")};
-        hints[hint_count++] = {ui::Button::square, T("Mute")};
-        hints[hint_count++] = {ui::Button::triangle, T("Deafen")};
+        hints[hint_count++] = {ui::Button::square, muted ? T("Unmute") : T("Mute")};
+        hints[hint_count++] = {ui::Button::triangle, v.deafened ? T("Undeafen") : T("Deafen")};
     }
     ui::HintLayout layout;
     layout.size = 34.0f;

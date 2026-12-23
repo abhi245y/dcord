@@ -231,9 +231,9 @@ float count_badge(DrawList &list, const Ink &ink, int count, float right, float 
 std::string ago(std::int64_t now_ms, std::int64_t then_ms)
 {
     const std::int64_t minutes = std::max<std::int64_t>(0, (now_ms - then_ms) / 60000);
-    char out[24];
+    char out[48];
     if (minutes < 1)
-        return "now";
+        return T("now");
     if (minutes < 60)
         std::snprintf(out, sizeof out, T("%lldm ago"), static_cast<long long>(minutes));
     else if (minutes < 24 * 60)
@@ -616,28 +616,19 @@ float draw_marked(DrawList &list, const Ink &ink, const hui::ui::FontRef &font, 
                   float baseline, float size, Color color, const std::vector<discord::Emoji> &emojis,
                   std::size_t &next)
 {
-    // Text runs between the marks; each emoji is its picture in the slot the mark takes.
+    // The marks are blank; each emoji is its picture in the slot its mark takes.
     namespace ui = hui::ui;
     const float slot = font.measure(discord::kEmojiMark, size);
     const float pic = slot * 0.96f; // in its slot, so emoji side by side do not touch
-    float cx = x;
-    std::size_t from = 0;
-    while (true)
+    const float width = ui::text(list, font, line, x, baseline, size, color);
+    for (const float at : font.font->positions(line, 0x2003, size)) // discord::kEmojiMark
     {
-        const std::size_t at = line.find(discord::kEmojiMark, from);
-        const std::string run = line.substr(from, at == std::string::npos ? std::string::npos : at - from);
-        if (!run.empty())
-            cx += ui::text(list, font, run, cx, baseline, size, color);
-        if (at == std::string::npos)
-            break;
-        const Rect box{cx + (slot - pic) * 0.5f, baseline - size * 0.82f - (pic - size) * 0.5f, pic, pic};
+        const Rect box{x + at + (slot - pic) * 0.5f, baseline - size * 0.82f - (pic - size) * 0.5f, pic, pic};
         if (next < emojis.size())
             emoji_picture(list, ink, emojis[next].name, emojis[next].id, box);
         ++next;
-        cx += slot;
-        from = at + 3;
     }
-    return cx - x;
+    return width;
 }
 
 void sticker_picture(DrawList &list, const Ink &ink, const discord::Sticker &sticker, const Rect &r)

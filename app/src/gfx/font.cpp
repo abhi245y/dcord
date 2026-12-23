@@ -4,6 +4,8 @@
 
 #include "gfx/font.hpp"
 
+#include "../../../src/plain_letters.h"
+
 #include "gfx/shaper.hpp"
 
 #include <algorithm>
@@ -59,6 +61,36 @@ std::uint32_t next_codepoint(std::string_view text, std::size_t *index)
     *index = i + static_cast<std::size_t>(length);
     return value;
 }
+
+namespace
+{
+
+bool digit(std::uint32_t c)
+{
+    return (c >= '0' && c <= '9') || (c >= 0x660 && c <= 0x669) || (c >= 0x6f0 && c <= 0x6f9);
+}
+
+// The decimal and thousands signs of Arabic numbers.
+bool arabic_number_sign(std::uint32_t c)
+{
+    return c == 0x66b || c == 0x66c;
+}
+
+// Hebrew, Arabic, Syriac and Thaana letters with their marks and punctuation.
+bool right_to_left(std::uint32_t c)
+{
+    return ((c >= 0x590 && c <= 0x8ff) || (c >= 0xfb1d && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfefc)) && !digit(c) && !arabic_number_sign(c);
+}
+
+// A letter that ends a right-to-left passage: neither spaces, digits, signs nor emoji.
+bool left_to_right(std::uint32_t c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c < 0x20 ||
+           (c >= 0xc0 && c < 0x1f000 && !(c >= 0x2000 && c < 0x2c00) && !(c >= 0xfe00 && c <= 0xfe0f) && !digit(c) &&
+            !arabic_number_sign(c) && !right_to_left(c));
+}
+
+} // namespace
 
 void next_cluster(std::string_view text, std::size_t *index)
 {
@@ -163,7 +195,8 @@ std::string Font::fit(std::string_view text, float size, float max_width, float 
 
 bool Font::has_glyph(std::uint32_t codepoint) const
 {
-    return has_baked(codepoint) || (shaper_ != nullptr && shaper_->face_for(codepoint) >= 0);
+    return has_baked(codepoint) || (shaper_ != nullptr && shaper_->face_for(codepoint) >= 0) ||
+           (plain_letter(codepoint) != codepoint && (plain_letter(codepoint) == 0 || has_baked(plain_letter(codepoint))));
 }
 
 bool Font::has_baked(std::uint32_t codepoint) const
@@ -187,12 +220,67 @@ Font::Resolved Font::resolve(std::uint32_t *codepoint) const
         if (const ff::Glyph *glyph = fallback.face->find(*codepoint))
             return {fallback.face, glyph, fallback.texture};
     }
+    if (const std::uint32_t plain = plain_letter(*codepoint); plain != *codepoint)
+    {
+        *codepoint = plain;
+        return resolve(codepoint);
+    }
     *codepoint = '?';
     return {this, find('?'), 0};
 }
 
+// Words of a right-to-left passage run from its right end; numbers and emoji inside keep their order.
+// ponytail: the passages of a mixed line stay left to right; the full Unicode algorithm if that reads badly.
+float Font::walk_right_to_left(std::string_view text, std::size_t start, std::size_t *end, int face, float x, float y,
+                               float size, float tracking, std::vector<GlyphQuad> *quads, std::uint32_t mark,
+                               std::vector<Mark> *marks) const
+{
+    // To the last right-to-left letter or digit before a left-to-right letter.
+    for (std::size_t probe = *end; probe < text.size();)
+    {
+        const std::uint32_t next = next_codepoint(text, &probe);
+        if (left_to_right(next))
+            break;
+        if (right_to_left(next) || digit(next))
+            *end = probe;
+    }
+    struct Piece
+    {
+        std::size_t from, to;
+        bool shaped;
+    };
+    std::vector<Piece> pieces;
+    std::uint32_t previous = 0;
+    for (std::size_t at = start; at < *end;)
+    {
+        const std::size_t from = at;
+        const std::uint32_t c = next_codepoint(text, &at);
+        std::size_t probe = at;
+        const std::uint32_t next = at < *end ? next_codepoint(text, &probe) : 0;
+        const bool in_number = digit(previous) && digit(next) && (c == '.' || c == ',' || c == ':' || c == '/' || c == '-' ||
+                                arabic_number_sign(c));
+        // The joiners stay with what they join, a word or an emoji.
+        const bool joiner = c == 0x200c || c == 0x200d;
+        const bool shaped = joiner ? pieces.empty() || pieces.back().shaped
+                                   : c != mark && !digit(c) && !in_number && shaper_->covers(face, c);
+        if (pieces.empty() || pieces.back().shaped != shaped)
+            pieces.push_back({from, at, shaped});
+        else
+            pieces.back().to = at;
+        previous = c;
+    }
+    float pen = x;
+    for (auto piece = pieces.rbegin(); piece != pieces.rend(); ++piece)
+    {
+        const std::string_view part = text.substr(piece->from, piece->to - piece->from);
+        pen += piece->shaped ? shaper_->shape(face, part, pen, y, size, quads, true)
+                             : walk(part, pen, y, size, tracking, quads, mark, marks);
+    }
+    return pen - x;
+}
+
 float Font::walk(std::string_view text, float x, float y, float size, float tracking,
-                 std::vector<GlyphQuad> *quads) const
+                 std::vector<GlyphQuad> *quads, std::uint32_t mark, std::vector<Mark> *marks) const
 {
     float pen = x;
     std::uint32_t previous = 0;
@@ -202,15 +290,28 @@ float Font::walk(std::string_view text, float x, float y, float size, float trac
     {
         const std::size_t start = index;
         std::uint32_t codepoint = next_codepoint(text, &index);
+        if (plain_letter(codepoint) == 0)
+            continue;
+        if (marks != nullptr && codepoint == mark)
+            marks->push_back({text.data() + start, pen});
         // A run the baked faces lack goes to the shaper whole: its letters
         // join and reorder, so they are laid out together.
         const int shaped = shaper_ != nullptr && !has_baked(codepoint) ? shaper_->face_for(codepoint) : -1;
+        if (shaped >= 0 && right_to_left(codepoint))
+        {
+            if (glyphs++ > 0)
+                pen += tracking;
+            pen += walk_right_to_left(text, start, &index, shaped, pen, y, size, tracking, quads, mark, marks);
+            previous = 0;
+            previous_face = nullptr;
+            continue;
+        }
         if (shaped >= 0)
         {
             for (std::size_t probe = index; probe < text.size();)
             {
                 const std::uint32_t next = next_codepoint(text, &probe);
-                if (has_baked(next) || !shaper_->covers(shaped, next))
+                if (next == mark || has_baked(next) || plain_letter(next) == 0 || right_to_left(next) || !shaper_->covers(shaped, next))
                     break;
                 index = probe;
             }
@@ -254,6 +355,17 @@ float Font::walk(std::string_view text, float x, float y, float size, float trac
         previous_face = resolved.face;
     }
     return pen - x;
+}
+
+std::vector<float> Font::positions(std::string_view text, std::uint32_t mark, float size) const
+{
+    std::vector<Mark> marks;
+    walk(text, 0.0f, 0.0f, size, 0.0f, nullptr, mark, &marks);
+    std::sort(marks.begin(), marks.end()); // as typed: a right-to-left passage gives its last first
+    std::vector<float> out;
+    for (const Mark &m : marks)
+        out.push_back(m.second);
+    return out;
 }
 
 float Font::measure(std::string_view text, float size, float tracking) const

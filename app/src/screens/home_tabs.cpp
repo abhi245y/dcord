@@ -352,20 +352,22 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             const float icy = r.y + kBannerH + 8.0f;
             list.circle(icx, icy, 60.0f, kRaised);
             art_circle(list, ink_, g.art + 2, g.name.substr(0, 1), icx, icy, 54.0f, g.icon_url);
-            ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, g.name, 31.0f, r.w - 250.0f), r.x + 148.0f,
+            const float badge = g.unread > 0 ? count_badge_width(ink_, g.unread, 44.0f) + 30.0f : 0.0f;
+            ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, g.name, 31.0f, r.w - 174.0f - badge), r.x + 148.0f,
                      r.y + kBannerH + 52.0f, 31.0f, kText);
             int live = 0;
             for (const discord::Room &room : s.live_rooms)
                 live += !room.guild_id.empty() && room.guild_id == g.id ? 1 : 0;
             // Member presence is not tracked per server yet; the member count stands in.
-            const std::string line = Tn("{0} live room", "{0} live rooms", live) + " · " +
+            const std::string line = (live > 0 ? Tn("{0} live room", "{0} live rooms", live) + " · " : std::string()) +
                                      (g.online > 0 ? Tn("{0} online", "{0} online", g.online)
                                                    : Tn("{0} member", "{0} members", g.members, compact(g.members)));
-            const float badge = g.unread > 0 ? count_badge_width(ink_, g.unread, 44.0f) + 30.0f : 0.0f;
-            list.circle(r.x + 156.0f, r.y + kBannerH + 88.0f, 6.0f, kOnline);
-            const float line_size = fit_size(ink_.fonts.regular, line, 23.0f, r.w - 196.0f - badge);
-            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, line_size, r.w - 196.0f - badge),
-                     r.x + 172.0f, r.y + kBannerH + 96.0f, line_size, kDim);
+            const float line_x = live > 0 ? 172.0f : 148.0f; // the dot marks a live room
+            if (live > 0)
+                list.circle(r.x + 156.0f, r.y + kBannerH + 88.0f, 6.0f, kOnline);
+            const float line_size = fit_size(ink_.fonts.regular, line, 23.0f, r.w - line_x - 24.0f - badge);
+            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, line_size, r.w - line_x - 24.0f - badge),
+                     r.x + line_x, r.y + kBannerH + 96.0f, line_size, kDim);
             if (g.unread > 0)
                 count_badge(list, ink_, g.unread, r.x + r.w - 26.0f, r.y + kBannerH + 66.0f, 44.0f);
         }

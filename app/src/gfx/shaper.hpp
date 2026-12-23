@@ -43,7 +43,7 @@ class Shaper
     // the advance. Appends glyph quads when quads is given; a glyph not yet
     // rasterised (a few per frame) is left out until a later frame.
     float shape(int face, std::string_view text, float x, float y, float size,
-                std::vector<GlyphQuad> *quads);
+                std::vector<GlyphQuad> *quads, bool right_to_left = false);
 
     // New glyphs rasterised per frame (~0.1 ms each on a PC); the rest wait
     // for later frames, so a screen of new text fills in instead of stalling.
@@ -71,7 +71,7 @@ class Shaper
         float offset_x = 0.0f, offset_y = 0.0f; // atlas pixels from the pen
     };
 
-    const Shaped &shaped(int face, std::string_view text);
+    const Shaped &shaped(int face, std::string_view text, bool right_to_left);
     const Slot *slot(int face, std::uint32_t glyph);
 
     std::vector<std::unique_ptr<Face>> faces_;

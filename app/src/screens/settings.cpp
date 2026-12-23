@@ -360,8 +360,8 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                        kQuiet, s.prefs.quiet_hours),
         };
     case 6:
-        return {
-            choice_row(T("Language"), "", "language", kLanguages, s.prefs.language),
+    {
+        std::vector<Row> items{
             {Kind::slider, T("Navigation sounds"), T("Moving around, selecting and going back."), "", app.ui_volume, false, false,
              Act::ui_volume},
             {Kind::slider, T("Notification sounds"), T("Calls, banners and other cues."), "", app.sfx_volume, false, false,
@@ -371,6 +371,10 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             {Kind::toggle, T("Swap Cross and Circle"), T("Circle selects, Cross goes back."), "", 0, app.swap_confirm, false,
              Act::swap},
         };
+        if (s.prefs.has_language)
+            items.insert(items.begin(), choice_row(T("Language"), "", "language", kLanguages, s.prefs.language));
+        return items;
+    }
     case 7:
         return {
             toggle_row(T("Share game activity"), T("Your PS5 game on Discord. Covers: prosperopatches.com"),

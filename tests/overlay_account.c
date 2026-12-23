@@ -83,6 +83,7 @@ static void (*fake_msg_sink)(const char *type, cJSON *d, int mention) = NULL;
 static int fake_sink_sets = 0;
 static void (*fake_http_hook)(void) = NULL;
 
+int console_language(void) { return 1; } // English
 void log_printf(const char *fmt, ...)
 {
     (void)fmt;

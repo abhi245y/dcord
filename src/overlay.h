@@ -88,6 +88,7 @@ typedef struct {
 } overlay_roster;
 typedef struct {
     char id[24], author[24], ahash[40], avatar[64], name[48], time[12], text[160];
+    time_t at; // when set, the feed writes the time from it: "5:12 PM", 24 hours, or "3d"
     int mine; // mentions the account
 } overlay_msg;
 typedef struct {
@@ -107,6 +108,7 @@ typedef struct {
     int account_epoch; // account reset marker for transient worker state
     int rev; // Open chat commands so far: the feed changes with each, so the overlay hears of a repeat
     overlay_msg msgs[OVERLAY_MSGS];
+    int clock24; // every language but English
     int nmsg; // oldest first
     overlay_mention men[OVERLAY_MENTIONS];
     int nmen; // newest first

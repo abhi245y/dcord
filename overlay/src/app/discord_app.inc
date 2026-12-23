@@ -715,13 +715,21 @@ bool parse_chat(const char* feed,Chat& next){
 
 namespace {
 float fit_size(const char* text,float size,float width);
+// The core's own word for a private chat, among server names that stay as they are.
+const char* place_text(const char* place){return std::strcmp(place,"Direct message")?place:tr("Direct message");}
 
 // The panel is three slices (rounded top, a middle that stretches, rounded bottom), so it
 // ends under whatever it holds: content_end is that, the rule and the hints follow it.
 float hint_w[4]={};
+const char* hint_word[4]={"","","",""};
 void hint_box(Builder& b,int i,const Rect& r){hint_w[i]=r.w;b.set_rect(hint_text[i],r);}
 void set_hint(Builder& b,int i,const char* word){
-    word=tr(word);b.set_text(hint_text[i],word);b.set_text_style(hint_text[i],fit_size(word,21,hint_w[i]),3,kText,0);}
+    hint_word[i]=tr(word);b.set_text(hint_text[i],hint_word[i]);}
+// One size for the row: the longest word's, so no hint looks louder than the next.
+void size_hints(Builder& b,const bool (&on)[4]){
+    float size=21;
+    for(int i=0;i<4;i++)if(on[i]){const float fit=fit_size(hint_word[i],21,hint_w[i]);if(fit<size)size=fit;}
+    for(void* w:hint_text)b.set_text_style(w,size,3,kText,0);}
 void place(Builder& b,float tiles_top,float content_end){
     const float ry=content_end+32,hy=ry+28,bottom=hy+70;
     b.set_rect(dock,{kDockX,kDockY,kDockW,40});
@@ -1395,9 +1403,11 @@ void render_tabs(Builder& b,bool on){
         b.set_rect(page_word[i],{kPageX[i],kStripY+14,kPageX[i+1]-kPageX[i]-(i==2&&badge?38:0),36});
     if(strip_page!=page||strip_language!=language||strip_badge!=badge){
         strip_page=page;strip_language=language;strip_badge=badge;
+        float size=24; // the longest name's, for all four
         for(int i=0;i<kPages;i++){
-            const char* const name=tr(kPageNames[i]);b.set_text(page_word[i],name);
-            b.set_text_style(page_word[i],fit_size(name,24,kPageX[i+1]-kPageX[i]-(i==2&&badge?38:12)),3,i==page?kWhite:kDim,1);}}
+            const float fit=fit_size(tr(kPageNames[i]),24,kPageX[i+1]-kPageX[i]-(i==2&&badge?38:12));if(fit<size)size=fit;}
+        for(int i=0;i<kPages;i++){
+            b.set_text(page_word[i],tr(kPageNames[i]));b.set_text_style(page_word[i],size,3,i==page?kWhite:kDim,1);}}
     if(badge){
         const Rect r{1700,kStripY+17,30,30};
         char n[16];
@@ -1455,7 +1465,7 @@ float render_targets(Builder& b){
         const float y=kChatY+kChatStep*i;const Target& t=chat.targets[i];
         art(b,r.bg,"msg_row");b.set_rect(r.bg,{kRowX,y,kRowW,kChatH});
         b.set_rect(r.name,{kRowX+24,y+18,kRowW-48,40});b.set_text(r.name,t.title);
-        b.set_rect(r.text,{kRowX+24,y+66,kRowW-48,40});b.set_text(r.text,t.sub);
+        b.set_rect(r.text,{kRowX+24,y+66,kRowW-48,40});b.set_text(r.text,place_text(t.sub));
         if(i==target_sel)b.set_rect(men_focus,{kRowX,y,kRowW,kChatH});
     }
     show(b,men_focus,!picker_wait&&!picker_failed&&chat.ntargets>0);
@@ -1479,20 +1489,34 @@ const char* room_action(){
     return rooms.error[0]&&!std::strcmp(rooms.joining,chat.rooms[rooms.sel].chan)?TN("Retry"):TN("Join");
 }
 
+// The core lists the user as "You" among the names.
+void own_name(const char* names,char* out,std::size_t cap){
+    std::size_t n=0;out[0]=0;
+    while(*names){
+        const char* end=std::strstr(names,", ");
+        const int len=int(end?end-names:std::ptrdiff_t(std::strlen(names)));
+        const bool me=len==3&&!std::strncmp(names,"You",3);
+        const int wrote=std::snprintf(out+n,cap-n,"%.*s%s",me?64:len,me?tr("You"):names,end?", ":"");
+        if(wrote<0||std::size_t(wrote)>=cap-n)return;
+        n+=std::size_t(wrote);names+=len+(end?2:0);
+    }
+}
+
 // Leave the overflow count visible even when PUI would trim the names.
 void room_names(const Room& r,char* out,std::size_t cap){
+    char names[sizeof r.names+32];own_name(r.names,names,sizeof names);
     char suffix[20]="";
     if(r.count>3)std::snprintf(suffix,sizeof suffix," +%d",r.count-3);
     float width=help_width(suffix,22);
     int n=0,fit=0;
-    for(;r.names[n];n++){
-        const auto c=static_cast<unsigned char>(r.names[n]);
+    for(;names[n];n++){
+        const auto c=static_cast<unsigned char>(names[n]);
         if((c&0xc0)==0x80)continue;
         if(width<=kReaderWidth-22)fit=n;
         width+=reader_glyph_width(c);
         if(width>kReaderWidth)break;
     }
-    std::snprintf(out,cap,"%.*s%s%s",r.names[n]?fit:n,r.names,r.names[n]?"…":"",suffix);
+    std::snprintf(out,cap,"%.*s%s%s",names[n]?fit:n,names,names[n]?"…":"",suffix);
 }
 
 // Split the available width, giving either short name's spare space to the other.
@@ -1644,7 +1668,7 @@ float render_pages(Builder& b){
             b.set_text(head_title,tr("No chat"));b.set_text(head_sub,tr("Open one in Dcord"));
             art(b,head_icon,"hash_icon");
         }else{
-            b.set_text(head_title,chat.title);b.set_text(head_sub,chat.sub);
+            b.set_text(head_title,chat.title);b.set_text(head_sub,chat.kind=='d'?place_text(chat.sub):chat.sub);
             if(chat.kind=='d'&&chat.icon[0])set_key_avatar(b,head_icon,chat.icon);
             else art(b,head_icon,"hash_icon");
         }
@@ -1706,7 +1730,7 @@ float render_pages(Builder& b){
             y+=height+10;
             art(b,r.bg,"men_row");
             set_key_avatar(b,r.avatar,m.avatar);
-            b.set_text(r.loc,m.place);b.set_text(r.time,m.age);b.set_text(r.name,m.name);b.set_text(r.text,m.text);
+            b.set_text(r.loc,place_text(m.place));b.set_text(r.time,m.age);b.set_text(r.name,m.name);b.set_text(r.text,m.text);
         }
         end=y-10;
     }
@@ -2074,6 +2098,7 @@ void render(Builder& b){
     for(int i=0;i<4;i++){
         const bool on=open&&hints[i];
         show(b,hint_icon[i],on);show(b,hint_text[i],on);}
+    size_hints(b,hints);
     render_kb(b);
 }
 
