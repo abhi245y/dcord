@@ -31,7 +31,7 @@ with sync_playwright() as p:
     for n in range(138,109,-1): pg.focus(f'[data-id=dcord-msg-{n}]') if pg.query_selector(f'[data-id=dcord-msg-{n}]') else press('ArrowUp')
     chk('oldest loaded','msg-110'); press('ArrowUp'); chk('older row','older'); shot('older'); press('Enter'); chk('older loaded','msg-109'); shot('older2')
     go('msg-108'); chk('one message','back'); shot('message'); press('Escape'); chk('message back','msg-108')
-    pg.fill('[data-id=dcord-compose]','typed msg'); pg.focus('[data-id=dcord-compose]'); press('Enter'); chk('sent','compose'); shot('sent')
+    pg.fill('[data-id=dcord-compose]','typed msg'); pg.focus('[data-id=dcord-compose]'); press('Enter'); chk('sent','compose'); pg.input_value('[data-id=dcord-compose]') and errs.append('the draft stayed after sending'); shot('sent')
     press('Escape'); chk('one back','chat-20'); pg.focus('[data-id=dcord-chat-11]'); go('chat-11'); shot('readonly'); press('Escape'); chk('read only back','chat-11')
     press('Escape'); chk('chat back','chat'); press('Escape'); chk('home','voice')
     go('live'); shot('live'); go('broadcast'); shot('homelive'); go('rooms'); chk('own call','room-1'); shot('rooms')

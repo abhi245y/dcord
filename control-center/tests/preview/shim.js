@@ -50,7 +50,7 @@ globalThis.XMLHttpRequest=class{open(m,u){this.m=m;this.u=u}setRequestHeader(){}
  let extra=q.get('chats')?{chats:talk.chats}:q.get('guild')?{guild:q.get('guild'),channels:talk.channels}:q.get('chat')?{chat:q.get('chat'),newest:all[all.length-1].id}:{};
  if(p==='/api/menu/messages')extra={status:200,messages:all.slice(Math.max(0,end-30),end),more:end>30,oldest:all[Math.max(0,end-30)].id,last:all[Math.max(0,end-1)].id,newest:all[all.length-1].id,unread:false};
  if(p==='/api/send')all.push({id:String(+all[all.length-1].id+1),name:'Me',icon:'',text:b.content,at:Date.now()/1000,self:true,mention:false});
- this.readyState=4;this.status=this.m==='POST'?202:200;this.responseText=JSON.stringify(this.m==='POST'?{status:200,body:{id:'20'}}:{...f,settings:this.u.includes('settings=1')?globalThis.settingsList:undefined,...extra});this.onreadystatechange()},20)}};
+ this.readyState=4;this.status=this.m==='POST'&&p!=='/api/send'?202:200;this.responseText=JSON.stringify(this.m==='POST'?{status:200,body:{id:'20'}}:{...f,settings:this.u.includes('settings=1')?globalThis.settingsList:undefined,...extra});this.onreadystatechange()},20)}};
 globalThis.StockButton=function(p){return h('div',{id:'popup',style:{position:'absolute',left:67,bottom:178,width:p.menuWidth||652,height:p.menuHeight,maxHeight:810}},h(React.Fragment,{},globalThis.__open===false?null:p.getMenu({})))};
 globalThis.start=()=>{ // sniff ControlButton exactly as Control Center would
  base_dll.c.j.exports.jsx(StockButton,{label:'x',icon:'y',getMenu(){}});
