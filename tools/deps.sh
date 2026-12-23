@@ -42,10 +42,10 @@ unpack_zip() { # archive sha256 dir
     printf '%s\n' "$sha" > "$stamp"
 }
 
-sdk_sha=8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da
+sdk_sha=2993a69e52fea04a32bf1753318fc60b3f918ab635bdf946870e7d1849557bb2
 sdk_dir="$deps/ps5-payload-sdk"
 if [[ ! -x $sdk_dir/bin/prospero-clang || ! -f $sdk_dir/.sha256 || $(<"$sdk_dir/.sha256") != "$sdk_sha" ]]; then
-    fetch https://github.com/ps5-payload-dev/sdk/releases/download/v0.42/ps5-payload-sdk.zip \
+    fetch https://github.com/ps5-payload-dev/sdk/releases/download/v0.50/ps5-payload-sdk.zip \
         "$sdk_sha" "$deps/ps5-payload-sdk.zip"
     rm -rf "$sdk_dir"
     unzip -q -o "$deps/ps5-payload-sdk.zip" -d "$deps"

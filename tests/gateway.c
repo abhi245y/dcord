@@ -200,6 +200,38 @@ static void catalog_icons(void)
     free(large);
 }
 
+static void game_detection(void)
+{
+    char title[16];
+    unsigned char raw[64] = {0x34, 0x12};
+    const char *games[] = {"PPSA12345", "CUSA00001", "PPXA23456", "CUSB99999"};
+    for (size_t i = 0; i < sizeof games / sizeof *games; i++) {
+        size_t off = 20 + i;
+        memset(raw + 4, 0, sizeof raw - 4);
+        memcpy(raw + off, games[i], 10);
+        assert(playing_app_info_title(raw, off + 10, 0x1234, title) == 0 && !strcmp(title, games[i]));
+        assert(playing_app_info_title(raw, off + 9, 0x1234, title) == -1 && !title[0]);
+        assert(playing_app_info_title(raw, sizeof raw, 0x1235, title) == -1 && !title[0]);
+    }
+    const char *invalid[] = {"NPXS12345", "PPSA1234", "CUSA123456", "PPXA12X45", "XXXX12345"};
+    for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        memset(raw + 4, 0, sizeof raw - 4);
+        memcpy(raw + 20, invalid[i], strlen(invalid[i]));
+        assert(playing_app_info_title(raw, sizeof raw, 0x1234, title) == -1 && !title[0]);
+    }
+    memcpy(raw + 20, "PPSA99072", 10);
+    assert(playing_app_info_title(raw, sizeof raw, 0x1234, title) == 1 && !title[0]);
+    assert(playing_app_info_title(raw, 3, 0x1234, title) == -1 && !title[0]);
+
+    int status[4] = {0x1234, 0x1235, 0, 0};
+    assert(playing_focus_status(0x1234, status) == 1);
+    assert(playing_focus_status(0x1235, status) == 0);
+    assert(playing_focus_status(-1, status) == -1);
+    status[0] = -1;
+    assert(playing_focus_status(0x1234, status) == -1);
+    assert(playing_game_focused() == -1); // no SystemService on the host
+}
+
 static void title_names(void)
 {
     char dir[] = "/tmp/gateway-test-XXXXXX", name[128];
@@ -573,6 +605,7 @@ int main(void)
     }
 
     game_presence();
+    game_detection();
     title_names();
     catalog_icons();
     char out[512];

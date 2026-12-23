@@ -18,10 +18,10 @@ CFLAGS := -std=gnu11 -Wall -Wextra -Werror $(HARDEN) -I../src -Isrc
 .PHONY: all test clean
 all: build/dcord-capture.elf
 
-build/dcord-capture.elf: src/helper.c src/h264_timing.c src/h264_timing.h ../src/capture_proto.h ../src/capture_layout_def.h
+build/dcord-capture.elf: src/helper.c src/h264_timing.c src/h264_timing.h ../src/capture_proto.h ../src/capture_layout_def.h ../src/platform/kernel_1423_shim.c
 	@mkdir -p build
-	$(CC_PS5) $(CFLAGS) -O2 -DSL_PS5 -MM -MP -MT $@ src/helper.c src/h264_timing.c > $@.d.tmp && mv $@.d.tmp $@.d
-	$(CC_PS5) $(CFLAGS) -O2 -DSL_PS5 -o $@ src/helper.c src/h264_timing.c
+	$(CC_PS5) $(CFLAGS) -O2 -DSL_PS5 -MM -MP -MT $@ src/helper.c src/h264_timing.c ../src/platform/kernel_1423_shim.c > $@.d.tmp && mv $@.d.tmp $@.d
+	$(CC_PS5) $(CFLAGS) -O2 -DSL_PS5 -Wl,--wrap=__kernel_init -Wl,--wrap=__crt_syscall -o $@ src/helper.c src/h264_timing.c ../src/platform/kernel_1423_shim.c
 
 $(HOST_BUILD)/helper-test: tests/helper_test.c src/helper.c src/h264_timing.c src/h264_timing.h ../src/capture_proto.h ../src/capture_layout_def.h
 	@mkdir -p $(@D)

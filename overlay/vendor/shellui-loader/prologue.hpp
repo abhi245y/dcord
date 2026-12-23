@@ -4,6 +4,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 namespace home_bridge {
 constexpr std::size_t kAbsoluteJumpSize=14, kAtomicPatchSize=16;
 std::size_t decode_relocatable_instruction(
@@ -162,5 +163,38 @@ std::size_t native_patch_length(
     return length <= kAtomicPatchSize ? length : 0;
 }
 
+/* Local addition: recognise a whole detour another overlay left at a function
+ * entry. code holds kAtomicPatchSize bytes copied from address at. Returns the
+ * detour's length (5, 12 or 14) and its absolute destination, or 0. */
+inline std::size_t decode_detour(
+    const std::uint8_t* code,
+    std::uintptr_t at,
+    std::uintptr_t* destination) noexcept {
+
+    if (!code || !destination)
+        return 0;
+    std::uint64_t absolute = 0;
+    std::size_t length = 0;
+    if (code[0] == 0x48 && code[1] == 0xb8 &&
+        code[10] == 0xff && code[11] == 0xe0) {
+        std::memcpy(&absolute, code + 2, sizeof absolute);
+        length = 12;
+    } else if (code[0] == 0xff && code[1] == 0x25 &&
+        !code[2] && !code[3] && !code[4] && !code[5]) {
+        std::memcpy(&absolute, code + 6, sizeof absolute);
+        length = 14;
+    } else if (code[0] == 0xe9) {
+        std::int32_t relative = 0;
+        std::memcpy(&relative, code + 1, sizeof relative);
+        absolute = static_cast<std::uint64_t>(
+            static_cast<std::int64_t>(at) + 5 + relative);
+        length = 5;
+    }
+    // Only a user-space address can be a destination.
+    if (!length || absolute < 0x10000 || absolute >= 0x800000000000ULL)
+        return 0;
+    *destination = static_cast<std::uintptr_t>(absolute);
+    return length;
+}
 
 }

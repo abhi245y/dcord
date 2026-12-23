@@ -684,5 +684,20 @@ int main() {
         assert(g.mmap_calls == 1 && g.munmap_calls == 1 && g.cleanup_step_calls == 1);
     }
 
+    // 19. Attach retry: only for EBUSY, growing waits, bounded, and stopped by the abort.
+    {
+        reset_fake();
+        unsigned waited = 0, tries = 0;
+        while (const unsigned delay = pt_attach_retry_ms(EBUSY, waited)) {
+            assert(delay >= 50 && delay <= 500 && ++tries < 50);
+            waited += delay;
+        }
+        assert(waited >= PT_ATTACH_BUSY_MS && waited < PT_ATTACH_BUSY_MS + 500);
+        assert(!pt_attach_retry_ms(ESRCH, 0) && !pt_attach_retry_ms(EPERM, 0));
+        overlay_cancel();
+        assert(!pt_attach_retry_ms(EBUSY, 0));
+        reset_fake();
+    }
+
     std::puts("PASS: remote_call RFLAGS masking, LWP pinning, FP+GPR restore, pt_syscall helper restore propagation, bootstrap wait and cleanup budget");
 }

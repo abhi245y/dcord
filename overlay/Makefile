@@ -12,7 +12,7 @@ SDK := $(abspath $(PS5_PAYLOAD_SDK))
 CXX_PS5 := $(SDK)/bin/prospero-clang++
 CC_PS5 := $(SDK)/bin/prospero-clang
 export LLVM_CONFIG
-HASH_SOURCES := src/core/hook_diagnostics.hpp src/core/worker.cpp src/core/relay_worker.inc src/core/relay_audio.hpp ../src/voice_relay.h src/core/protocol.hpp src/core/hook.hpp src/core/parent.cpp src/core/legacy_locks.hpp ../src/data_path_errors.h src/core/log_rotation.hpp \
+HASH_SOURCES := src/core/hook_diagnostics.hpp src/core/worker.cpp src/core/relay_worker.inc src/core/relay_audio.hpp ../src/voice_relay.h src/core/protocol.hpp src/core/hook.hpp src/core/parent.cpp src/core/legacy_locks.hpp src/core/shellui_lock.hpp ../src/data_path_errors.h src/core/log_rotation.hpp \
              src/app/overlay_ui.hpp src/app/overlay_buttons.hpp ../src/settings_help.h ../src/settings_help_lookup.h src/app/overlay_app.cpp src/app/discord_app.inc src/app/live_pill.hpp $(sort $(wildcard vendor/shellui-loader/*.c vendor/shellui-loader/*.cpp vendor/shellui-loader/*.h vendor/shellui-loader/*.hpp vendor/shellui-loader/*.inc))
 LAB_SOURCES := $(filter-out src/app/discord_app.inc,$(HASH_SOURCES)) src/app/pill_lab.inc src/app/pill_lab_model.hpp
 LAB_BUILD_ID := $(shell cat $(LAB_SOURCES) | sha256sum | cut -c1-16)
@@ -26,7 +26,8 @@ WORKER_FLAGS := $(filter-out -fstack-protector-strong,$(FLAGS))
 LAB_WORKER_FLAGS := $(filter-out -fstack-protector-strong,$(LAB_FLAGS))
 VENDOR := vendor/shellui-loader
 DEPFLAGS = -MMD -MP -MF $@.d -MT $@
-OBJECTS := build/pt.o build/loader.o build/injector.o build/remote-call.o build/blob.o
+OBJECTS := build/pt.o build/loader.o build/injector.o build/remote-call.o build/blob.o build/kernel-1423-shim.o
+LOADER_LDFLAGS := -Wl,--wrap=__kernel_init -Wl,--wrap=__crt_syscall
 .PHONY: all test inspect clean preview pill-lab lab-preview audioprobe
 all: build/dcord-overlay-resolve.elf build/dcord-overlay-observe.elf build/dcord-overlay-widget.elf build/dcord-overlay-input.elf build/dcord-overlay-restart.elf build/dcord-overlay-service.elf build/dcord-overlay.build inspect
 # The build id is baked into both halves (worker and loader): any change to it rebuilds both,
@@ -50,6 +51,9 @@ build/injector.o: $(VENDOR)/stable_shellui_injector.cpp $(VENDOR)/payload_resour
 build/remote-call.o: $(VENDOR)/remote_call.cpp
 	@mkdir -p build
 	$(CXX_PS5) $(DEPFLAGS) $(FLAGS) -c $< -o $@
+build/kernel-1423-shim.o: ../src/platform/kernel_1423_shim.c
+	@mkdir -p build
+	$(CC_PS5) $(DEPFLAGS) -std=gnu11 -O2 -fPIC -Wall -Wextra -Werror $(HARDEN) -c $< -o $@
 build/parent-resolve.o: src/core/parent.cpp src/core/protocol.hpp $(HASH_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX_PS5) $(DEPFLAGS) $(FLAGS) -DOVERLAY_MODE=0 -c $< -o $@
@@ -63,23 +67,23 @@ build/parent-input.o: src/core/parent.cpp src/core/protocol.hpp $(HASH_SOURCES) 
 	@mkdir -p build
 	$(CXX_PS5) $(DEPFLAGS) $(FLAGS) -DOVERLAY_MODE=3 -c $< -o $@
 build/dcord-overlay-resolve.elf: build/parent-resolve.o $(OBJECTS)
-	$(CXX_PS5) $(FLAGS) $^ -o $@
+	$(CXX_PS5) $(FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 build/dcord-overlay-observe.elf: build/parent-observe.o $(OBJECTS)
-	$(CXX_PS5) $(FLAGS) $^ -o $@
+	$(CXX_PS5) $(FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 build/dcord-overlay-widget.elf: build/parent-widget.o $(OBJECTS)
-	$(CXX_PS5) $(FLAGS) $^ -o $@
+	$(CXX_PS5) $(FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 build/dcord-overlay-input.elf: build/parent-input.o $(OBJECTS)
-	$(CXX_PS5) $(FLAGS) $^ -o $@
+	$(CXX_PS5) $(FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 build/parent-restart.o: src/core/parent.cpp src/core/protocol.hpp $(HASH_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX_PS5) $(DEPFLAGS) $(FLAGS) -DOVERLAY_MODE=4 -c $< -o $@
 build/dcord-overlay-restart.elf: build/parent-restart.o $(OBJECTS)
-	$(CXX_PS5) $(FLAGS) $^ -o $@
+	$(CXX_PS5) $(FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 build/parent-service.o: src/core/parent.cpp src/core/protocol.hpp $(HASH_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX_PS5) $(DEPFLAGS) $(FLAGS) -DOVERLAY_MODE=5 -c $< -o $@
 build/dcord-overlay-service.elf: build/parent-service.o $(OBJECTS)
-	$(CXX_PS5) $(FLAGS) $^ -o $@
+	$(CXX_PS5) $(FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 # The core compares build/dcord-overlay.build with the running overlay's baked build id.
 build/dcord-overlay.build: build/dcord-overlay-service.elf $(HASH_SOURCES) Makefile
 	@mkdir -p $(@D)
@@ -90,7 +94,7 @@ build/parent-audioprobe.o: src/core/parent.cpp src/core/protocol.hpp $(HASH_SOUR
 	@mkdir -p build
 	$(CXX_PS5) $(DEPFLAGS) $(FLAGS) -DOVERLAY_MODE=6 -c $< -o $@
 build/dcord-overlay-audioprobe.elf: build/parent-audioprobe.o $(OBJECTS)
-	$(CXX_PS5) $(FLAGS) $^ -o $@
+	$(CXX_PS5) $(FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 # Standalone lab: explicit opt-in, never linked into the app package or normal blobs.
 pill-lab: build/pill-lab.elf
 	python3 tools/check_elf.py build/pill-lab-worker.elf
@@ -105,10 +109,10 @@ build/parent-lab.o: $(LAB_SOURCES) Makefile
 	@mkdir -p build
 	$(CXX_PS5) $(DEPFLAGS) $(LAB_FLAGS) -DOVERLAY_MODE=5 -c src/core/parent.cpp -o $@
 build/pill-lab.elf: build/parent-lab.o $(filter-out build/blob.o,$(OBJECTS)) build/pill-lab-blob.o
-	$(CXX_PS5) $(LAB_FLAGS) $^ -o $@
+	$(CXX_PS5) $(LAB_FLAGS) $(LOADER_LDFLAGS) $^ -o $@
 inspect: build/dcord-overlay-worker.elf
 	python3 tools/check_elf.py $<
-$(HOST_BUILD)/safety-test: tests/safety.cpp src/core/protocol.hpp src/core/hook.hpp
+$(HOST_BUILD)/safety-test: tests/safety.cpp src/core/protocol.hpp src/core/hook.hpp src/core/shellui_lock.hpp $(VENDOR)/prologue.hpp $(VENDOR)/loader_control.h
 	@mkdir -p $(@D)
 	$(CXX) $(DEPFLAGS) $(HOST_CXXFLAGS) $(HOST_LDFLAGS) -std=c++20 -g -O1 -Wall -Wextra -Werror -Wno-misleading-indentation $(HOST_LEGACY_ASAN) $(HOST_FUNCTION_SAN) -fno-omit-frame-pointer tests/safety.cpp -o $@
 $(HOST_BUILD)/worker-test: src/core/hook_diagnostics.hpp src/core/relay_worker.inc src/core/relay_audio.hpp ../src/voice_relay.h tests/worker.cpp src/core/worker.cpp src/core/protocol.hpp src/core/hook.hpp src/core/log_rotation.hpp src/app/demo_app.inc

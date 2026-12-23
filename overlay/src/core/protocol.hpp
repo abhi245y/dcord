@@ -10,7 +10,7 @@
 #include <unistd.h>
 namespace overlay {
 constexpr std::uint64_t magic=0x31434f504c564f44ULL;
-constexpr unsigned version=15;
+constexpr unsigned version=16;
 #ifdef OVERLAY_PARENT_DIR
 inline const char* const parent_dir=OVERLAY_PARENT_DIR;
 #else
@@ -85,6 +85,9 @@ struct Request {
     std::int32_t shell_app=0;
     Mode mode=Mode::Resolve;
     std::uint64_t deadline_ms=0,functions[FunctionCount]{};
+    // RWX page in SceShellUI for hook trampolines, filled in while injecting. Both 0 when the
+    // loader has none: the worker then maps its own.
+    std::uint64_t trampoline_pool=0,trampoline_pool_size=0;
 };
 struct Status {
     std::uint64_t signature=magic,token=0,at_ms=0,updates=0;
@@ -107,9 +110,12 @@ struct Attempt {std::uint64_t signature=magic,epoch=0,token=0;std::int32_t pid=0
 inline std::uint64_t now_ms(){timespec t{};if(clock_gettime(CLOCK_MONOTONIC,&t))return 0;
     return std::uint64_t(t.tv_sec)*1000+std::uint64_t(t.tv_nsec)/1000000;}
 inline bool address(std::uint64_t p){return p>=0x10000&&p<0x800000000000ULL;}
+inline bool valid_pool(std::uint64_t at,std::uint64_t size){
+    return (!at&&!size)||(address(at)&&!(at&63)&&size>=64&&size<=0x100000&&address(at+size-1));}
 inline bool valid(const Request& r,int pid,std::uint64_t build,std::uint64_t epoch,std::uint64_t now){
     if(r.signature!=magic||r.protocol!=version||r.size!=sizeof r||r.pid!=pid||r.build!=build||r.epoch!=epoch||!r.epoch||!r.token||
        !known(r.mode)||r.deadline_ms<=now||r.deadline_ms-now>(r.mode==Mode::AudioProbe?150000U:120000U))return false;
+    if(!valid_pool(r.trampoline_pool,r.trampoline_pool_size))return false;
     // Lab-only worker never calls the Mono/hook entries; leave them zero.
     for(unsigned i=0;i<FunctionCount;i++)if(!address(r.functions[i])&&!((optional(i)||r.mode==Mode::AudioProbe)&&!r.functions[i]))return false;
     return true;
