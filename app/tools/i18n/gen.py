@@ -116,6 +116,8 @@ def source_texts():
         scan(path, ("tr", "TN"), "overlay")
     for text in help_texts():
         found.setdefault(("", text), None)
+    for text in model_texts():
+        found.setdefault(("overlay", text), None)
     core = " ".join(strip_comments(read(os.path.join("src", f))) for f in sorted(os.listdir(os.path.join(ROOT, "src")))
                     if f.endswith(".c")) + strip_comments(read("src/bt/headset.cpp"))
     core = core.replace("CONSOLE_DUMMY_NAME", re.search(r'CONSOLE_DUMMY_NAME ("[^"]*")', read("src/console_user.h")).group(1))
@@ -126,6 +128,15 @@ def source_texts():
                 sys.exit("core_messages.txt: no longer in src/: %r" % text)
             found.setdefault(("", text), None)
     return found
+
+
+def model_texts():
+    """Titles, groups and choices of src/settings_model.h, less those that are only numbers and units."""
+    source = strip_comments(read("src/settings_model.h"))
+    texts = re.findall(r'SETTING\(\w+,\s*\w+,\s*"([^"]+)"', source) + re.findall(r'SPECIAL\(\w+,\s*"\w+",\s*"([^"]+)"', source)
+    for names in re.findall(r"\*const \w+\[\] = \{(.*?)\};", source, re.S):
+        texts += joined(names)
+    return [text for text in texts if not re.search(r"\d", text)]
 
 
 def help_texts():

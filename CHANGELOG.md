@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   French, German, Italian, Brazilian Portuguese, Polish, Russian and Turkish. It follows
   the PS5's language by default, or uses English if that language is not one of these.
   Chat messages are not translated, and PS5 notifications from Dcord stay in English for now.
+- **Control Center menu**: A new Dcord icon in the PS5 Control Center opens a menu for your
+  call, rooms, messages, streaming and settings without leaving your game. It is on by default.
+- **Menu logs**: The menu writes `menu-loader.log` and `menu-worker.log`, which are next to the
+  overlay's logs.
 
 Thanks to [tepaseointenso](https://github.com/tepaseointenso) (Eric Trasancos Palmeiro) for
 the Spanish translation and for building the way texts are looked up (#108).

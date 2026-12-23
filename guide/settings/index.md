@@ -47,7 +47,7 @@ How to pair: [Headsets](../guides/headsets.md).
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
 | **Stream quality** | 720p · 30 fps, 720p · 60 fps, 1080p · 30 fps, 1080p · 60 fps | 720p · 30 fps | Resolution and frame rate of your stream. Above 720p · 30 fps may need Nitro or a boosted server. Applies from your next stream. |
-| **Bitrate** | Recommended, 2–10 Mbit/s (720p), 2–20 Mbit/s (1080p) | Recommended | How much data your stream uses. Recommended matches the quality (4 Mbit/s at 720p · 30, 6 at 720p · 60 and 1080p · 30, 8 at 1080p · 60). Lower it if viewers stutter. |
+| **Bitrate** | Auto, 2–10 Mbit/s (720p), 2–20 Mbit/s (1080p) | Auto | How much data your stream uses. Auto uses 4 Mbit/s without Nitro. With Nitro, it uses 6 Mbit/s at 720p · 30 fps, 8 at 720p · 60 fps and 9 at 1080p. Lower it if viewers stutter. |
 
 See [Go Live](../guides/go-live.md).
 
@@ -63,6 +63,7 @@ See [Go Live](../guides/go-live.md).
 | **Live badge position** | Top left, Top right, Bottom left, Bottom right | Top right | Where the live badge sits while you stream. |
 | **Load when Dcord starts** | On, Off | Off | If the overlay isn't loaded when Dcord starts, the home screen reloads once to load it. |
 | **Reload overlay** | Button | | Reloads the home screen to load the overlay again. Use it if the overlay stops responding. A running game keeps running. |
+| **Control Center menu** | On, Off | On | Adds a Dcord icon to the PS5 Control Center. It opens a menu for your call, rooms, messages, streaming and settings without leaving your game. |
 
 See [The overlay](../guides/overlay.md).
 
@@ -121,3 +122,10 @@ open. Its tabs (switch with <kbd>L1</kbd> / <kbd>R1</kbd>):
 
 These are the same settings as in the app, with shorter names. A change in one shows in the
 other. <kbd>Triangle</kbd> shows the help for the highlighted row.
+
+## Settings in the Control Center menu
+
+The Control Center menu has settings for Voice, Go Live, Overlay and Alerts. These are the same
+settings as in the app, so a change in one shows in the other. Status is available separately in
+the menu. It sets how others see you: Online, Idle, Do Not Disturb or Invisible. Learn more in
+[The Control Center menu](../guides/control-center.md).

@@ -46,7 +46,7 @@ def ask(command, language, items, known):
         answer = json.loads(found.group(0))
         assert len(answer) == len(items)
     except (AttributeError, ValueError, AssertionError):
-        print("%s: no usable answer for %d texts: %s" % (language[0], len(items), (run.stdout + run.stderr)[-200:].strip()))
+        print("%s: no usable answer for %d texts: %s" % (language[0], len(items), (run.stdout[-300:] or run.stderr[-200:]).strip()))
         return {}
     return {key: forms for (key, _), forms in zip(items, answer)}
 
@@ -81,6 +81,10 @@ def main():
         taken = 0
         for key, forms in new.items():
             was = table.get(key, [])
+            if isinstance(forms, dict):  # some models answer {"text": ...}
+                forms = forms.get("text")
+            if isinstance(forms, str):
+                forms = [forms]
             if isinstance(forms, list):  # a form a person wrote stays
                 forms = [was[k] if k < len(was) and was[k] else form for k, form in enumerate(forms)]
             if isinstance(forms, list) and all(isinstance(f, str) and f for f in forms) and \

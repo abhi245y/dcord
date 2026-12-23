@@ -107,6 +107,9 @@ msgstr "Ekle"
 msgid "Add to message"
 msgstr "Mesaja ekle"
 
+msgid "Adds a Dcord icon to Control Center for your call, rooms, messages, streaming and settings. It appears about 15 seconds after Dcord starts. It works even when Overlay is off."
+msgstr "Aramaların, odaların, mesajların, yayının ve ayarların için Kontrol Merkezi'ne bir Dcord simgesi ekler. Dcord başladıktan yaklaşık 15 saniye sonra görünür. Katman kapalıyken bile çalışır."
+
 msgid "Adjust"
 msgstr "Ayarla"
 
@@ -400,6 +403,9 @@ msgstr "Konsol hesabı"
 
 msgid "Continue"
 msgstr "Devam"
+
+msgid "Control Center menu"
+msgstr "Kontrol Merkezi menüsü"
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Oyun kumandası sesi hâlâ serbest bırakılıyor. Yayın Aç'ı tekrar dene."
@@ -2433,12 +2439,8 @@ msgid "Badge position"
 msgstr "Rozet konumu"
 
 msgctxt "overlay"
-msgid "Bluetooth"
-msgstr "Bluetooth"
-
-msgctxt "overlay"
-msgid "Bluetooth headset"
-msgstr "Bluetooth kulaklık"
+msgid "Bitrate"
+msgstr "Bit hızı"
 
 msgctxt "overlay"
 msgid "Bluetooth off"

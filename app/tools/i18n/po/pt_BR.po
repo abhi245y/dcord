@@ -107,6 +107,9 @@ msgstr "Adicionar"
 msgid "Add to message"
 msgstr "Adicionar à mensagem"
 
+msgid "Adds a Dcord icon to Control Center for your call, rooms, messages, streaming and settings. It appears about 15 seconds after Dcord starts. It works even when Overlay is off."
+msgstr "Adiciona um ícone do Dcord à Central de controle para sua chamada, salas, mensagens, transmissão e configurações. Ele aparece cerca de 15 segundos depois que o Dcord inicia. Funciona mesmo com a Sobreposição desativada."
+
 msgid "Adjust"
 msgstr "Ajustar"
 
@@ -400,6 +403,9 @@ msgstr "Conta do console"
 
 msgid "Continue"
 msgstr "Continuar"
+
+msgid "Control Center menu"
+msgstr "Menu da Central de controle"
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "O áudio do controle ainda está sendo liberado. Tente a Transmissão ao vivo de novo."
@@ -2433,12 +2439,8 @@ msgid "Badge position"
 msgstr "Posição do selo"
 
 msgctxt "overlay"
-msgid "Bluetooth"
-msgstr "Bluetooth"
-
-msgctxt "overlay"
-msgid "Bluetooth headset"
-msgstr "Headset Bluetooth"
+msgid "Bitrate"
+msgstr "Bitrate"
 
 msgctxt "overlay"
 msgid "Bluetooth off"

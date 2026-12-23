@@ -96,6 +96,7 @@ void chat_set_message_sink(void (*sink)(const char *type, cJSON *d, int mention)
         fake_sink_sets++;
 }
 
+char chat_own_status(void) { return 0; }
 int chat_me_id(char *out, size_t cap)
 {
     if (!fake_me[0])
@@ -320,6 +321,71 @@ static void lc_fake_notify(const char *title, const char *body)
 {
     assert(title && body && strstr(body, "5 seconds"));
     lc_notify_calls++;
+}
+static int mn_launches, mn_count, mn_gave_up, mn_launch_ok;
+static int mn_launch(void) { mn_launches++; return mn_launch_ok; }
+static int mn_unproven(void) { return mn_count; }
+static int mn_clear_fails;
+static int mn_clear(void) { if (mn_clear_fails) return 0; mn_count = 0; return 1; }
+static void mn_give_up(void) { mn_gave_up++; }
+static const menu_lifecycle_ops mn_ops = {mn_launch, mn_unproven, mn_clear, mn_give_up};
+static void menu_loads_itself(void)
+{
+    menu_lifecycle m = {0};
+    mn_launch_ok = 1;
+    // Waits for the overlay, then for the system UI to settle; loads once.
+    menu_lifecycle_step(&m, 1000, 1, 0, 1, &mn_ops);
+    menu_lifecycle_step(&m, 60000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 74000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 0);
+    menu_lifecycle_step(&m, 75000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 77000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 1);
+    mn_count = 1; // its loader counted
+    menu_lifecycle_step(&m, 79000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 108000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 1);
+    menu_lifecycle_step(&m, 109000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 0 && mn_launches == 1); // it stayed
+    // The home screen started again: back after it settled, no reload asked for.
+    menu_lifecycle_step(&m, 200000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 215000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 2);
+    // Refused every time (this home screen had one): further and further apart.
+    for (uint64_t t = 217000; t < 215000 + 60000 * 7; t += 2000)
+        menu_lifecycle_step(&m, t, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 4);
+    // An upload that failed did not load anything: again in 10 s.
+    m = (menu_lifecycle){0};
+    mn_launches = mn_launch_ok = 0;
+    for (uint64_t t = 1000; t <= 26000; t += 1000)
+        menu_lifecycle_step(&m, t, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 2);
+    // A core that started again waits for the overlay: that proves nothing about the menu. And a
+    // count that could not be cleared is cleared later.
+    m = (menu_lifecycle){0};
+    mn_count = 1;
+    menu_lifecycle_step(&m, 1000, 1, 1, 1, &mn_ops);
+    menu_lifecycle_step(&m, 3000, 1, 1, 1, &mn_ops);
+    assert(mn_count == 1);
+    mn_clear_fails = 1;
+    menu_lifecycle_step(&m, 31000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 1 && !m.proven);
+    mn_clear_fails = 0;
+    menu_lifecycle_step(&m, 33000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 0 && m.proven);
+    // Two loads that never stayed, also across a restart of the console: no third one.
+    m = (menu_lifecycle){0};
+    mn_launches = 0;
+    mn_count = 2;
+    menu_lifecycle_step(&m, 1000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 16000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 0 && mn_gave_up == 1);
+    // Off, then on again: a new try.
+    menu_lifecycle_step(&m, 18000, 0, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 20000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 35000, 1, 0, 0, &mn_ops);
+    assert(mn_count == 0 && mn_launches == 1 && mn_gave_up == 1);
 }
 static const overlay_lifecycle_ops lc_ops = {
     .launch = lc_fake_launch,
@@ -909,6 +975,8 @@ int main(void)
         *strrchr(text_path, '/') = 0;
         assert(!rmdir(text_path));
     }
+
+    menu_loads_itself();
 
     // 12. R14-11: toggle-off keeps stop_service(); toggle-on after a stop in the same ShellUI
     //     session calls the 5 s reload path once; first enable, startup, and account switch do not.

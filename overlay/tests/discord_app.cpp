@@ -2098,7 +2098,7 @@ int main(){
     // this build does not have: both English.
     {
         using namespace oui::app;
-        const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
+        const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
         const auto say=[&](const char* tail){char line[256];std::snprintf(line,sizeof line,wire,tail);on_text(line,b);};
         for(const char* tail:{"",".0",".1",".99",".-3",".x",".2junk"}){say(tail);assert(language==LANGUAGE_ENGLISH);}
         assert(!std::strcmp(tr("no such text"),"no such text"));

@@ -39,6 +39,8 @@ jobs:
         run: make -j2 all
       - name: Build overlay ELFs and check worker layout
         run: make -C overlay -j2 all PS5_PAYLOAD_SDK="$GITHUB_WORKSPACE/.deps/ps5-payload-sdk"
+      - name: Build Control Center menu
+        run: make -C control-center -j2 all PS5_PAYLOAD_SDK="$GITHUB_WORKSPACE/.deps/ps5-payload-sdk"
       - name: Build controller audio service
         run: make -C tools/vpad-probe service
       - name: Analyze console-only first-party code (warnings are advisory)
@@ -62,4 +64,5 @@ jobs:
             capture/build/dcord-capture.elf
             overlay/build/*.elf
             overlay/build/dcord-overlay.build
+            control-center/dist/dcord-control-center.elf
             tools/vpad-probe/controller-audio.elf

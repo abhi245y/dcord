@@ -269,6 +269,9 @@ void web_ga_tv_app_ready(void)
 
 http_response http_request(const char *, const char *, const char *, const char *);
 static int declining, decline_requests;
+static const char *menu_body; // what Discord answers to the menu
+static int menu_status;
+static char menu_path[160];
 static pthread_mutex_t drain_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t drain_cv = PTHREAD_COND_INITIALIZER;
 static int drain_arm, drain_entered, drain_release;
@@ -284,6 +287,11 @@ http_response web_http_request(const char *method, const char *path, const char 
         return (http_response){.status = 204};
     }
     pthread_mutex_unlock(&drain_mu);
+    if (menu_body) {
+        assert(!strcmp(method, "GET"));
+        snprintf(menu_path, sizeof menu_path, "%s", path);
+        return (http_response){.status = menu_status, .body = strdup(menu_body)};
+    }
     if (!declining) return http_request(method, path, json, token);
     assert(!strcmp(method, "POST"));
     assert(!strcmp(path, "/channels/1165665327712063540/call/stop-ringing"));
@@ -1403,6 +1411,273 @@ static void quit_drain_and_signout(const char *key)
     chat_reset();
 }
 
+// The Control Center menu: rooms, call and prefs in one answer, and no sign of an open app.
+static cJSON *menu_get(const char *key, const char *query, const char *header)
+{
+    int sv[2];
+    static char response[16384];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    int n = snprintf(response, sizeof response,
+                     "GET /api/menu%s HTTP/1.0\r\nhost: localhost\r\nx-discord-native: 1\r\nx-core-key: %s\r\n%s\r\n", // as the console sends it
+                     query, key, header);
+    assert(write(sv[1], response, (size_t)n) == n);
+    handle(sv[0], 1);
+    close(sv[0]);
+    size_t used = 0;
+    for (ssize_t got; (got = read(sv[1], response + used, sizeof response - used - 1)) > 0;)
+        used += (size_t)got;
+    response[used] = 0;
+    close(sv[1]);
+    char *body = strstr(response, "\r\n\r\n");
+    cJSON *o = strstr(response, "200 OK") && body ? cJSON_Parse(body + 4) : NULL;
+    assert(o);
+    return o;
+}
+
+// The list both menus are drawn from. A slot is part of the core's line to the overlay: these
+// stay as they are, new settings follow at the end.
+static void settings_model(void)
+{
+    static const char *const slots[] = {
+        "golive_quality", "mic_gain", "call_volume", "overlay_glance", "overlay_pos", "overlay_hold", "notify_dm",
+        "notify_server", "notify_system", "quiet_hours", "bt_handsfree", "overlay_pill_corner", "overlay_card_corner",
+        "headset_volume", "overlay_open", "overlay_combo", "overlay_card_style", "overlay_card_opacity",
+        "golive_bitrate"};
+    assert(SETTINGS_SLOTS >= sizeof slots / sizeof *slots);
+    size_t line = 0;
+    int panel = 0;
+    for (int i = 0; i < SETTINGS_COUNT; i++) {
+        const struct setting_def *d = kSettingDefs + i;
+        if (d->where & SETTING_BOTH) // a row somewhere: it has help
+            assert(setting_help_text(d->key));
+        if (d->type == SETTING_SPECIAL)
+            continue;
+        assert(d->slot >= 0 && d->slot < SETTINGS_SLOTS);
+        if (d->slot < (int)(sizeof slots / sizeof *slots))
+            assert(strcmp(slots[d->slot], d->key) == 0);
+        assert(prefs_valid(d->key, d->min) && prefs_valid(d->key, d->max) && !prefs_valid(d->key, d->max + 1));
+        assert(d->def >= d->min && d->def <= d->max);
+        line += (size_t)snprintf(NULL, 0, "%d.", d->max);
+        panel += (d->where & SETTING_PANEL) != 0;
+    }
+    assert(line <= 80); // overlay_line's room for them; raise it, settings[] and the overlay's values[] together
+    cJSON *o = menu_settings_json(), *g, *r;
+    cJSON_ArrayForEach(g, o) cJSON_ArrayForEach(r, cJSON_GetObjectItem(g, "rows"))
+    {
+        panel--;
+        const char *type = cJSON_GetStringValue(cJSON_GetObjectItem(r, "type"));
+        assert(!strcmp(type, "toggle") || !strcmp(type, "choice") || !strcmp(type, "slider"));
+        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "overlay_hold"))
+            assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 12)), "1.5 s"));
+        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "mic_gain"))
+            assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 5)), "100%"));
+    }
+    assert(panel == 0); // every row meant for the Control Center is sent
+    {   // The menu's own tests run on this list. After a change: SETTINGS_JSON=1 prints the new one.
+        FILE *f = fopen("control-center/tests/settings.json", "rb");
+        static char text[32768];
+        assert(f);
+        text[fread(text, 1, sizeof text - 1, f)] = 0;
+        fclose(f);
+        cJSON *sample = cJSON_Parse(text);
+        assert(sample && (getenv("SETTINGS_JSON") || cJSON_Compare(sample, o, 1)));
+        cJSON_Delete(sample);
+    }
+    if (getenv("SETTINGS_JSON")) { // prints the sample for control-center/tests
+        char *s = cJSON_PrintUnformatted(o);
+        puts(s);
+        free(s);
+    }
+    cJSON_Delete(o);
+}
+
+static const char *text_of(cJSON *o, const char *key) { return cJSON_GetStringValue(cJSON_GetObjectItem(o, key)); }
+
+static cJSON *menu_messages(const char *query)
+{
+    int sv[2];
+    char *response = malloc(1 << 16);
+    size_t n = 0;
+    assert(response && socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    api_menu_messages(sv[0], query);
+    shutdown(sv[0], SHUT_WR);
+    for (ssize_t got; (got = read(sv[1], response + n, (1 << 16) - 1 - n)) > 0;) n += (size_t)got;
+    response[n] = 0;
+    close(sv[0]);
+    close(sv[1]);
+    char *body = strstr(response, "\r\n\r\n");
+    cJSON *o = body ? cJSON_Parse(body + 4) : NULL;
+    free(response);
+    return o;
+}
+
+// Messages: the lists, their order and unread marks, and one chat's messages as text.
+static void menu_chats(const char *key)
+{
+    const char *menu = "x-dcord-menu: 1\r\n";
+    chat_reset();
+    cJSON *o = menu_get(key, "?chats=1", menu);
+    assert(!cJSON_GetObjectItem(o, "chats") && json_int(o, "waiting", -1) == 0); // the account has not arrived
+    cJSON_Delete(o);
+    cJSON *ready = cJSON_Parse(
+        "{\"user\":{\"id\":\"1\",\"username\":\"me\"},\"users\":[{\"id\":\"2\",\"username\":\"bob\",\"avatar\":\"b0b\"},"
+        "{\"id\":\"3\",\"username\":\"Al\"},{\"id\":\"4\",\"username\":\"zoe\"}],"
+        "\"relationships\":[{\"id\":\"3\",\"type\":1},{\"id\":\"4\",\"type\":1},{\"id\":\"2\",\"type\":1},{\"id\":\"9\",\"type\":2}],"
+        "\"guilds\":[{\"id\":\"10\",\"properties\":{\"name\":\"Alpha\",\"owner_id\":\"2\"},\"roles\":[{\"id\":\"10\",\"permissions\":\"3072\"}],"
+        "\"channels\":[{\"id\":\"11\",\"name\":\"later\",\"type\":0,\"position\":1,\"parent_id\":\"15\",\"last_message_id\":\"900\"},"
+        "{\"id\":\"12\",\"name\":\"top\",\"type\":0,\"position\":7},{\"id\":\"13\",\"name\":\"Voice\",\"type\":2},"
+        "{\"id\":\"14\",\"name\":\"news\",\"type\":5,\"position\":0,\"parent_id\":\"15\",\"last_message_id\":\"800\","
+        "\"permission_overwrites\":[{\"id\":\"10\",\"type\":0,\"allow\":\"0\",\"deny\":\"2048\"}]},"
+        "{\"id\":\"15\",\"name\":\"Chat\",\"type\":4,\"position\":0}]},"
+        "{\"id\":\"30\",\"properties\":{\"name\":\"Mine\",\"owner_id\":\"1\"},\"roles\":[{\"id\":\"30\",\"permissions\":\"3072\"}],"
+        "\"channels\":[{\"id\":\"31\",\"name\":\"dev\",\"type\":0,\"last_message_id\":\"700\"}]}],"
+        "\"merged_members\":[[{\"user_id\":\"1\",\"roles\":[]}],[{\"user_id\":\"1\",\"roles\":[]}]],\"private_channels\":["
+        "{\"id\":\"20\",\"type\":1,\"recipient_ids\":[\"2\"],\"last_message_id\":\"500\"},"
+        "{\"id\":\"21\",\"type\":3,\"recipient_ids\":[\"2\",\"3\"],\"last_message_id\":\"1000\"},"
+        "{\"id\":\"22\",\"type\":1,\"recipient_ids\":[\"3\"]}],"
+        "\"read_state\":{\"entries\":[{\"id\":\"20\",\"last_message_id\":\"400\",\"mention_count\":2},"
+        "{\"id\":\"21\",\"last_message_id\":\"1000\"},{\"id\":\"11\",\"last_message_id\":\"900\"},"
+        "{\"id\":\"14\",\"last_message_id\":\"99\",\"mention_count\":1},{\"id\":\"31\",\"last_message_id\":\"600\"}]},"
+        "\"user_guild_settings\":{\"entries\":[{\"guild_id\":\"30\",\"muted\":true}]}}");
+    assert(ready);
+    chat_dispatch("READY", ready);
+    cJSON_Delete(ready);
+    cJSON *p = cJSON_Parse("{\"user\":{\"id\":\"4\"},\"status\":\"idle\",\"activities\":[]}");
+    chat_dispatch("PRESENCE_UPDATE", p);
+    cJSON_Delete(p);
+    o = menu_get(key, "?chats=1&guild=10&chat=11", menu);
+    assert(json_int(o, "waiting", -1) == 3); // two from bob, and the mention in #news
+    cJSON *chats = cJSON_GetObjectItem(o, "chats"), *list = cJSON_GetObjectItem(chats, "recent"), *r = cJSON_GetArrayItem(list, 0);
+    assert(cJSON_GetArraySize(list) == 3); // the unread ones first, then newest first; never the empty one
+    assert(!strcmp(text_of(r, "name"), "news") && !strcmp(text_of(r, "server"), "Alpha") && cJSON_IsFalse(cJSON_GetObjectItem(r, "can_send")));
+    r = cJSON_GetArrayItem(list, 1);
+    assert(!strcmp(text_of(r, "name"), "bob") && !strcmp(text_of(r, "icon"), "avatars/2_b0b") && json_int(r, "mentions", -1) == 2);
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(r, "unread")) && cJSON_IsTrue(cJSON_GetObjectItem(r, "can_send")) && !cJSON_GetObjectItem(r, "kind"));
+    r = cJSON_GetArrayItem(list, 2);
+    assert(!strcmp(text_of(r, "name"), "bob, Al") && !strcmp(text_of(r, "server"), "Group") && !*text_of(r, "icon"));
+    list = cJSON_GetObjectItem(chats, "friends"); // online first, then by name
+    assert(cJSON_GetArraySize(list) == 3 && !strcmp(text_of(cJSON_GetArrayItem(list, 0), "name"), "zoe"));
+    assert(!strcmp(text_of(cJSON_GetArrayItem(list, 0), "status"), "idle") && !*text_of(cJSON_GetArrayItem(list, 0), "chat"));
+    assert(!strcmp(text_of(cJSON_GetArrayItem(list, 1), "name"), "Al") && !strcmp(text_of(cJSON_GetArrayItem(list, 1), "chat"), "22"));
+    list = cJSON_GetObjectItem(chats, "servers");
+    r = cJSON_GetArrayItem(list, 0);
+    assert(!strcmp(text_of(r, "name"), "Mine") && cJSON_IsFalse(cJSON_GetObjectItem(r, "unread"))); // muted
+    r = cJSON_GetArrayItem(list, 1);
+    assert(json_int(r, "channels", -1) == 3 && json_int(r, "mentions", -1) == 1 && cJSON_IsTrue(cJSON_GetObjectItem(r, "unread")));
+    list = cJSON_GetObjectItem(o, "channels"); // without a category first
+    assert(cJSON_GetArraySize(list) == 3 && !strcmp(text_of(cJSON_GetArrayItem(list, 0), "name"), "top"));
+    assert(!strcmp(text_of(cJSON_GetArrayItem(list, 1), "name"), "news") && !strcmp(text_of(cJSON_GetArrayItem(list, 1), "category"), "Chat"));
+    assert(!strcmp(text_of(o, "chat"), "11") && !strcmp(text_of(o, "newest"), "900"));
+    cJSON_Delete(o);
+
+    menu_status = 200;
+    menu_body = "[{\"id\":\"503\",\"channel_id\":\"20\",\"type\":6,\"author\":{\"id\":\"2\"}},"
+                "{\"id\":\"502\",\"channel_id\":\"20\",\"type\":0,\"content\":\"hi <@2> <@77> <@!78> <#79>\",\"mentions\":[{\"id\":\"77\",\"username\":\"new\"}],\"timestamp\":\"2026-11-06T18:14:03\",\"author\":{\"id\":\"1\",\"username\":\"me\"}},"
+                "{\"id\":\"501\",\"channel_id\":\"20\",\"type\":0,\"content\":\"\",\"attachments\":[{}],\"author\":{\"id\":\"2\",\"username\":\"bob\",\"avatar\":\"b0b\"}}]";
+    o = menu_messages("channel=20&before=777");
+    assert(!strcmp(menu_path, "/channels/20/messages?limit=30&before=777"));
+    list = cJSON_GetObjectItem(o, "messages");
+    assert(json_int(o, "status", -1) == 200 && cJSON_GetArraySize(list) == 2 && cJSON_IsFalse(cJSON_GetObjectItem(o, "more")));
+    assert(!strcmp(text_of(o, "newest"), "500") && !strcmp(text_of(o, "oldest"), "501") && !strcmp(text_of(o, "last"), "503") && cJSON_IsTrue(cJSON_GetObjectItem(o, "unread")));
+    r = cJSON_GetArrayItem(list, 0); // the oldest first
+    assert(!strcmp(text_of(r, "text"), "Attachment") && !strcmp(text_of(r, "icon"), "avatars/2_b0b") && cJSON_IsFalse(cJSON_GetObjectItem(r, "self")));
+    r = cJSON_GetArrayItem(list, 1);
+    assert(!strcmp(text_of(r, "text"), "hi @bob @new @unknown-user #unknown") && cJSON_IsTrue(cJSON_GetObjectItem(r, "self")) && json_int(r, "at", 0) > 1700000000);
+    cJSON_Delete(o);
+    o = menu_get(key, "?chat=20&faces=2_b0b,x_1,77,5_", menu); // their pictures, once here
+    assert(!strcmp(text_of(cJSON_GetObjectItem(o, "faces"), "2"), "avatars/2_b0b") && cJSON_GetArraySize(cJSON_GetObjectItem(o, "faces")) == 2);
+    cJSON_Delete(o);
+    menu_status = 403; // Discord's refusal, not the core's
+    menu_body = "{\"message\":\"Missing Access\"}";
+    o = menu_messages("channel=20");
+    assert(json_int(o, "status", -1) == 403 && cJSON_GetArraySize(cJSON_GetObjectItem(o, "messages")) == 0);
+    cJSON_Delete(o);
+    menu_body = NULL;
+    chat_reset();
+}
+
+static void menu_api(const char *key)
+{
+    settings_model();
+    menu_chats(key);
+    chat_reset();
+    app_seen = 0;
+    cJSON *o = menu_get(key, "?settings=1&rooms=1", "X-Dcord-Menu: 1\r\n");
+    assert(cJSON_GetArraySize(cJSON_GetObjectItem(o, "settings")) == SETTING_GROUPS);
+    assert(!app_seen && cJSON_IsFalse(cJSON_GetObjectItem(o, "ready")));
+    cJSON_Delete(o);
+    cJSON *ready = cJSON_Parse(
+        "{\"user\":{\"id\":\"1\",\"username\":\"me\"},\"users\":[{\"id\":\"2\",\"username\":\"bob\",\"avatar\":\"b0b\"}],"
+        "\"guilds\":[{\"id\":\"10\",\"properties\":{\"name\":\"Night \xc3\xa9\",\"owner_id\":\"1\",\"icon\":\"a_beef\"},"
+        "\"roles\":[{\"id\":\"10\",\"permissions\":\"1051648\"}],"
+        "\"channels\":[{\"id\":\"11\",\"name\":\"text\",\"type\":0},{\"id\":\"12\",\"name\":\"Empty\",\"type\":2},"
+        "{\"id\":\"13\",\"name\":\"Raid\",\"type\":2}]}],"
+        "\"merged_members\":[[{\"user_id\":\"1\",\"roles\":[]}]],\"private_channels\":["
+        "{\"id\":\"20\",\"type\":1,\"recipient_ids\":[\"2\"]},{\"id\":\"21\",\"type\":3,\"name\":\"Crew\",\"icon\":\"c4e4\",\"recipient_ids\":[\"2\"]}]}");
+    chat_dispatch("READY", ready);
+    cJSON_Delete(ready);
+    chat_person friend;
+    assert(chat_dm_friend("20", &friend) && !strcmp(friend.avatar, "b0b") && !chat_dm_friend("21", &friend));
+    cJSON *ring = cJSON_Parse("{\"channel_id\":\"21\",\"message_id\":\"5\",\"ringing\":[]}");
+    chat_dispatch("CALL_CREATE", ring);
+    o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(o, "icons"), "21")), "channel-icons/21_c4e4"));
+    cJSON_Delete(o);
+    chat_dispatch("CALL_DELETE", ring);
+    cJSON_Delete(ring);
+    cJSON *seat = cJSON_Parse("{\"guild_id\":\"10\",\"channel_id\":\"13\",\"user_id\":\"2\"}");
+    chat_dispatch("VOICE_STATE_UPDATE", seat);
+    cJSON_Delete(seat);
+    o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
+    assert(!app_seen && cJSON_IsTrue(cJSON_GetObjectItem(o, "ready")));
+    assert(json_int(o, "rooms_total", -1) == 2 && json_int(o, "rooms_live", -1) == 1);
+    cJSON *rooms = cJSON_GetObjectItem(o, "rooms"), *r = cJSON_GetArrayItem(rooms, 0);
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(r, "owned"))); // your own server
+    cJSON *icons = cJSON_GetObjectItem(o, "icons"); // two rooms, one server
+    assert(cJSON_GetArraySize(icons) == 1 && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(icons, "10")), "icons/10_a_beef"));
+    cJSON *face = cJSON_GetArrayItem(cJSON_GetObjectItem(r, "faces"), 0);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(face, "name")), "bob"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(face, "avatar")), "avatars/2_b0b"));
+    assert(cJSON_GetArraySize(rooms) == 2 && json_int(r, "count", -1) == 1); // live ones first
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "channel")), "13"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "server")), "Night \xc3\xa9"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "names")), "bob"));
+    cJSON *call = cJSON_GetObjectItem(o, "call");
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(call, "state")), "idle"));
+    assert(cJSON_GetArraySize(cJSON_GetObjectItem(call, "people")) == 0);
+    assert(json_int(cJSON_GetObjectItem(o, "prefs"), "call_volume", -1) >= 0);
+    cJSON_Delete(o);
+    // Join a listed room: the next answer has the call, you first, with the volumes set here.
+    const char *bad[] = {"{\"channel\":\"13\"}", "{\"guild\":\"10\",\"channel\":\"11\"}", "{\"guild\":\"10\"}"};
+    const char *want[] = {"400 Bad Request", "409 Conflict", "400 Bad Request"};
+    for (int i = 0; i < 4; i++) {
+        int sv[2];
+        char response[512];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        api_menu_join(sv[0], i < 3 ? bad[i] : "{\"guild\":\"10\",\"channel\":\"13\"}");
+        ssize_t got = read(sv[1], response, sizeof response - 1);
+        assert(got > 0);
+        response[got] = 0;
+        assert(strstr(response, i < 3 ? want[i] : "202 Accepted"));
+        close(sv[0]);
+        close(sv[1]);
+    }
+    o = menu_get(key, "", "X-Dcord-Menu: 1\r\n");
+    call = cJSON_GetObjectItem(o, "call");
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(call, "channel")), "13"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(call, "name")), "Raid"));
+    cJSON *people = cJSON_GetObjectItem(call, "people"), *bob = cJSON_GetArrayItem(people, 1);
+    assert(cJSON_GetArraySize(people) == 2 && cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetArrayItem(people, 0), "self")));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(bob, "name")), "bob") && json_int(bob, "volume", -1) == 100);
+    cJSON_Delete(o);
+    voice_leave();
+    o = menu_get(key, "", ""); // without the header it counts as the app, as before
+    assert(app_seen && !cJSON_GetObjectItem(o, "rooms") && json_int(o, "rooms_total", -1) == 2);
+    cJSON_Delete(o);
+    app_seen = 0;
+    chat_reset();
+}
+
 int main(void)
 {
     // Replies may land on a socketpair end the test already closed (R20-11); the core ignores SIGPIPE too.
@@ -1496,9 +1771,16 @@ int main(void)
     assert(!key_header_ok(req, strstr(req, "\r\n\r\n") + 4));
     snprintf(req, sizeof req, "POST /api/send HTTP/1.0\r\nContent-Length: 77\r\n\r\n\r\nX-Core-Key: %s\r\n", disk);
     assert(!key_header_ok(req, strstr(req, "\r\n\r\n") + 4)); // in the body: not a header
+    snprintf(req, sizeof req, "POST /api/send HTTP/1.0\r\n\r\nX-Core-Key: %s\r\n", disk); // nor as its first line
+    assert(!key_header_ok(req, strstr(req, "\r\n\r\n") + 4));
+    snprintf(req, sizeof req, "POST /api/send HTTP/1.0\r\nx-core-key: %s\r\n\r\n", disk); // any case
+    assert(key_header_ok(req, strstr(req, "\r\n\r\n") + 4));
+    snprintf(req, sizeof req, "POST /api/send HTTP/1.0\r\nhost: evil.example\r\n\r\n");
+    assert(!host_ok(-1, req, strstr(req, "\r\n\r\n") + 4));
     assert(core_key_ok(disk, CORE_KEY_LEN) && !core_key_ok(disk, CORE_KEY_LEN - 1));
 
     health_api(disk);
+    menu_api(disk);
     rp_setup_api(disk, 0);
     rp_setup_api(disk, 1);
     qr_restart_auth(disk);

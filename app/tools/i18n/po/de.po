@@ -107,6 +107,9 @@ msgstr "Hinzufügen"
 msgid "Add to message"
 msgstr "Zur Nachricht hinzufügen"
 
+msgid "Adds a Dcord icon to Control Center for your call, rooms, messages, streaming and settings. It appears about 15 seconds after Dcord starts. It works even when Overlay is off."
+msgstr "Fügt dem Kontrollzentrum ein Dcord-Symbol hinzu – für Anruf, Räume, Nachrichten, Streaming und Einstellungen. Es erscheint etwa 15 Sekunden nach dem Start von Dcord. Funktioniert auch bei deaktiviertem Overlay."
+
 msgid "Adjust"
 msgstr "Anpassen"
 
@@ -400,6 +403,9 @@ msgstr "Konsolenkonto"
 
 msgid "Continue"
 msgstr "Weiter"
+
+msgid "Control Center menu"
+msgstr "Menü im Kontrollzentrum"
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Der Controller-Ton wird noch freigegeben. Versuche Live gehen erneut."
@@ -2433,12 +2439,8 @@ msgid "Badge position"
 msgstr "Abzeichenort"
 
 msgctxt "overlay"
-msgid "Bluetooth"
-msgstr "Bluetooth"
-
-msgctxt "overlay"
-msgid "Bluetooth headset"
-msgstr "Bluetooth-Headset"
+msgid "Bitrate"
+msgstr "Bitrate"
 
 msgctxt "overlay"
 msgid "Bluetooth off"

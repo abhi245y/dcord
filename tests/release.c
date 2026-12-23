@@ -315,6 +315,7 @@ static void signing_validation(const char *directory)
         "names = ['eboot.bin', 'sce_sys/param.json', 'assets/dcord.elf', 'assets/ps5-discord.elf', 'version.txt',\n"
         " 'LICENSE', 'THIRD_PARTY_NOTICES.txt',\n"
         " 'assets/dcord-overlay.elf', 'assets/dcord-overlay-restart.elf', 'assets/dcord-overlay.build',\n"
+        " 'assets/dcord-control-center.elf',\n"
         " 'assets/dcord-capture.elf', 'assets/dcord-capture-LICENSE.txt', 'assets/controller-audio.elf',\n"
         " 'firmware/rtl8761bu_fw.bin', 'firmware/LICENCE.rtlwifi_firmware.txt']\n"
         "with zipfile.ZipFile(path, 'w') as z:\n"
@@ -333,7 +334,7 @@ static void signing_validation(const char *directory)
         "  z.writestr(entry, data)\n");
     assert(python(generator, zip, "-1", "-1") == 0);
     assert(python(validator, zip, "0.5.0", NULL) == 0);
-    for (int i = 0; i < 15; i++) {
+    for (int i = 0; i < 16; i++) {
         char index[16];
         snprintf(index, sizeof index, "%d", i);
         assert(python(generator, zip, index, "-1") == 0);
@@ -811,7 +812,7 @@ int main(void)
     char directory[] = "/tmp/dcord-release-test-XXXXXX";
     assert(mkdtemp(directory));
     char path[512], runner[512];
-    const char *folders[] = {"app", "overlay", "overlay/build", "package"};
+    const char *folders[] = {"app", "overlay", "overlay/build", "control-center", "control-center/dist", "package"};
     for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) {
         join_path(path, sizeof path, directory, folders[i]);
         assert(mkdir(path, 0700) == 0);
@@ -824,38 +825,39 @@ int main(void)
     assert(fputs(begin, f) >= 0 && fclose(f) == 0);
     free(script);
 
-    const char *inputs[] = {"dcord-overlay-service.elf", "dcord-overlay-restart.elf", "dcord-overlay.build"};
-    const char *outputs[] = {"dcord-overlay.elf", "dcord-overlay-restart.elf", "dcord-overlay.build"};
-    const char *contents[] = {"current service", "current restart", "current build id"};
+    const char *inputs[] = {"overlay/build/dcord-overlay-service.elf", "overlay/build/dcord-overlay-restart.elf",
+                            "overlay/build/dcord-overlay.build", "control-center/dist/dcord-control-center.elf"};
+    const char *outputs[] = {"dcord-overlay.elf", "dcord-overlay-restart.elf", "dcord-overlay.build", "dcord-control-center.elf"};
+    const char *contents[] = {"current service", "current restart", "current build id", "current menu"};
     assert(package(runner, directory) != 0);
-    for (int missing = 0; missing < 3; missing++) {
-        for (int i = 0; i < 3; i++) {
-            join_path3(path, sizeof path, directory, "overlay/build", inputs[i]);
+    for (int missing = 0; missing < 4; missing++) {
+        for (int i = 0; i < 4; i++) {
+            join_path(path, sizeof path, directory, inputs[i]);
             put(path, contents[i]);
         }
-        join_path3(path, sizeof path, directory, "overlay/build", inputs[missing]);
+        join_path(path, sizeof path, directory, inputs[missing]);
         assert(unlink(path) == 0);
         assert(package(runner, directory) != 0);
         put(path, ""); // Empty artifacts also fail closed.
         assert(package(runner, directory) != 0);
     }
-    for (int i = 0; i < 3; i++) {
-        join_path3(path, sizeof path, directory, "overlay/build", inputs[i]);
+    for (int i = 0; i < 4; i++) {
+        join_path(path, sizeof path, directory, inputs[i]);
         put(path, contents[i]);
     }
     assert(package(runner, directory) == 0);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         join_path3(path, sizeof path, directory, "package/assets", outputs[i]);
         char *copied = read_file(path);
         assert(!strcmp(copied, contents[i]));
         free(copied);
         assert(unlink(path) == 0);
-        join_path3(path, sizeof path, directory, "overlay/build", inputs[i]);
+        join_path(path, sizeof path, directory, inputs[i]);
         assert(unlink(path) == 0);
     }
     join_path(path, sizeof path, directory, "overlay-make.log");
     char *invocations = read_file(path);
-    assert(strstr(invocations, "/overlay all PS5_PAYLOAD_SDK="));
+    assert(strstr(invocations, "/overlay all PS5_PAYLOAD_SDK=") && strstr(invocations, "/control-center all PS5_PAYLOAD_SDK="));
     free(invocations);
 
     required_release_files(directory);

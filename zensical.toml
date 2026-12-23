@@ -23,6 +23,7 @@ nav = [
     "guides/audio.md",
     "guides/headsets.md",
     "guides/overlay.md",
+    "guides/control-center.md",
     "guides/go-live.md",
     "guides/notifications.md",
     "guides/users-and-accounts.md",

@@ -107,6 +107,9 @@ msgstr "Добавить"
 msgid "Add to message"
 msgstr "Добавить в сообщение"
 
+msgid "Adds a Dcord icon to Control Center for your call, rooms, messages, streaming and settings. It appears about 15 seconds after Dcord starts. It works even when Overlay is off."
+msgstr "Добавляет значок Dcord в центр управления: звонок, комнаты, сообщения, эфир и настройки. Появляется примерно через 15 секунд после запуска Dcord. Работает, даже если оверлей выключен."
+
 msgid "Adjust"
 msgstr "Изменить"
 
@@ -400,6 +403,9 @@ msgstr "Учётная запись консоли"
 
 msgid "Continue"
 msgstr "Продолжить"
+
+msgid "Control Center menu"
+msgstr "Меню в центре управления"
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Звук контроллера ещё освобождается. Начни прямой эфир ещё раз."
@@ -2443,12 +2449,8 @@ msgid "Badge position"
 msgstr "Место значка"
 
 msgctxt "overlay"
-msgid "Bluetooth"
-msgstr "Bluetooth"
-
-msgctxt "overlay"
-msgid "Bluetooth headset"
-msgstr "Гарнитура Bluetooth"
+msgid "Bitrate"
+msgstr "Битрейт"
 
 msgctxt "overlay"
 msgid "Bluetooth off"

@@ -20,6 +20,7 @@ void chat_dispatch(const char *type, cJSON *d);
 char *chat_tree_json(void); // with "version": chat_tree_version() when it was made
 long chat_tree_version(void); // -1 before READY
 // The account's id into out. 0 until READY: the "not signed in" check of the voice routes.
+char chat_own_status(void); // your own Discord status: o, i(dle), d(nd), n (invisible); 0: not known
 int chat_me_id(char *out, size_t cap);
 int chat_premium_type(void); // READY user's premium_type; -1 if missing, malformed or reset
 // 1 when a call exists in this DM (ringing or running), from the calls entries.
@@ -27,8 +28,8 @@ int chat_call_active(const char *channel_id);
 // Rooms (Booskazed, discussion #60). A group has no guild. -1 before READY.
 // The current channel comes first, then group calls by age and server rooms by occupancy.
 typedef struct {
-    char guild[21], chan[21], server[64], name[64], names[96];
-    int count, ours;
+    char guild[21], chan[21], server[64], name[64], names[96], icon[40]; // icon: the server's or group's picture hash
+    int count, ours, owned; // owned: in a server of yours
 } chat_room;
 // Empty connectable voice channels follow in server/name order. Both counts are global.
 // Offset moves only if the optional focused channel has moved outside the page.
@@ -45,6 +46,10 @@ typedef struct {
     char avatar[40]; // the avatar hash, "" for Discord's default picture
     int muted, deaf; // self or server
 } chat_person;
+// Up to max people in a voice room or call, without you. Returns how many.
+int chat_room_people(const char *channel_id, chat_person *out, int max);
+// The friend a direct message is with. 0 when the channel is not one.
+int chat_dm_friend(const char *channel_id, chat_person *out);
 int chat_call_people(const char *channel_id, char *name, size_t name_cap, char server[64],
                      chat_person *out, int max, chat_person *self);
 // Where a message worth an alert goes (not quiet, not muted), and a ring: who and where,
@@ -83,3 +88,13 @@ int chat_msg_read(cJSON *m, chat_msg *out);
 typedef struct { char chan[24], title[72], sub[72]; int readonly; } chat_target;
 int chat_target_page(const char *context, const char *fallback, int offset,
                      chat_target *out, int cap, int *total);
+
+// Messages in the Control Center menu. Rows are JSON objects for the caller to finish: "kind", "art"
+// and "icon" name the picture (overlay_picture's arguments). NULL before the account has arrived.
+// {recent: chats newest first, unread ones before the rest, and server channels that mention you;
+//  friends: online first; servers: your own first}.
+cJSON *chat_menu_chats(void);
+cJSON *chat_menu_channels(const char *guild_id); // the server's text channels, in Discord's order
+int chat_menu_waiting(void);                     // how many messages wait: mentions and unread direct chats
+// The channel's newest message ("" when it has none), and whether it is unread.
+int chat_newest(const char *channel_id, char *out, size_t cap);

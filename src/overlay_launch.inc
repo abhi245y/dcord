@@ -122,6 +122,25 @@ static int launch(void)
     return ok;
 }
 
+// The Control Center menu (control-center/, built into the app). Not while the overlay loads or
+// reloads: both go into the same process.
+static int menu_launch(void)
+{
+    if (!launch_assets_ready()) return 0;
+    pthread_mutex_lock(&launch_mu);
+    if (reloading || launching) {
+        pthread_mutex_unlock(&launch_mu);
+        return 0;
+    }
+    launching = 1;
+    pthread_mutex_unlock(&launch_mu);
+    const int ok = send_elf(app_asset("dcord-control-center.elf"));
+    pthread_mutex_lock(&launch_mu);
+    launching = 0;
+    pthread_mutex_unlock(&launch_mu);
+    return ok;
+}
+
 static void *reload_thread(void *arg)
 {
     (void)arg;
@@ -130,6 +149,7 @@ static void *reload_thread(void *arg)
         for (int i = 0; i < 60 && running(); i++)
             usleep(200000);
     }
+    const int menu = menu_running();
     if (!send_elf(app_asset("dcord-overlay-restart.elf"))) {
         LOG("overlay: reload failed, restart payload not uploaded");
         pthread_mutex_lock(&launch_mu);
@@ -139,6 +159,8 @@ static void *reload_thread(void *arg)
         pthread_mutex_unlock(&launch_mu);
         return NULL;
     }
+    if (menu)
+        (void)menu_clear(); // it goes with the home screen, which is not its fault
     sleep(30); // the home screen comes back
     if (!launch_upload()) {
         LOG("overlay: reload failed, service payload not uploaded");

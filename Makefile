@@ -154,6 +154,9 @@ release:
 	$(MAKE) -C overlay clean
 	$(MAKE) -C overlay PS5_PAYLOAD_SDK=$(abspath $(SDK)) all
 	$(MAKE) -C overlay test
+	$(MAKE) -C control-center clean
+	$(MAKE) -C control-center PS5_PAYLOAD_SDK=$(abspath $(SDK)) all
+	$(MAKE) -C control-center test
 	cd app && RELEASE=1 $(MAKE)
 	rm -rf dist && mkdir -p dist
 	cp build/dcord.elf dist/dcord-core-v$(VERSION).elf
