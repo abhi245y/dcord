@@ -33,7 +33,8 @@ typedef struct {
 // Empty connectable voice channels follow in server/name order. Both counts are global.
 // Offset moves only if the optional focused channel has moved outside the page.
 int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *out, int cap, int *total, int *live);
-// Revalidate immediately before dispatch. Invoke only the supplied silent join, outside the lock.
+// Revalidate immediately before dispatch. Invoke only the supplied silent join, under
+// the chat lock: it must not call back into chat.c.
 int chat_join_room(const char *guild, const char *channel, void (*join)(const char *, const char *));
 // The call in channel_id for the in-game overlay: its name (the room, a group DM's name, or
 // the other person) into name, guild name or "" into server, us into self and up to max others into out.

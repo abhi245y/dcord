@@ -37,7 +37,7 @@
 //   B<TAB>id<TAB>text  (R20-16: requested full mention, at most 8191 UTF-8 bytes)
 //   P<TAB>offset<TAB>total<TAB>revision and T<TAB>channel<TAB>title<TAB>sub<TAB>readonly (four targets)
 //   A<TAB>account_epoch retires transient state on sign-out/account change.
-//   C<TAB>count<TAB>call_channel<TAB>since_ms[<TAB>server]  (up to 16, including self)
+//   C<TAB>count<TAB>call_channel<TAB>since_ms[<TAB>server[<TAB>name]]  (up to 16, including self)
 //   U<TAB>id<TAB>avatar<TAB>name<TAB>mic<TAB>volume<TAB>muted<TAB>self
 //   mic m/d/-; only the core's line below signals speech, matched by id.
 //   L<TAB>offset<TAB>total<TAB>call state<TAB>live count<TAB>rooms commands handled, then up to eight rows
@@ -210,7 +210,7 @@ struct Chat : RoomPage {
     int unseen=0;
     Msg msgs[kMsgMax]; int n=0;
     Men men[kMenMax]; int nmen=0;
-    char call[24]="",since[24]="",call_server[64]="";
+    char call[24]="",since[24]="",call_server[64]="",call_name[64]="";
     Member people[kPeopleMax];int count=0;
 };
 struct AudioOption { int choice=0,vid=0,pid=0; char name[40]="Automatic"; };
@@ -570,7 +570,7 @@ bool parse_chat(const char* feed,Chat& next){
     next.nrooms=next.room_offset=next.room_live=0;next.room_total=-1;next.call_state='-';
     next.room_focus[0]=0;
     next.join_seq=0;next.join_room[0]=next.room_error[0]=0;
-    next.count=0;next.call[0]=next.since[0]=next.call_server[0]=0;
+    next.count=0;next.call[0]=next.since[0]=next.call_server[0]=next.call_name[0]=0;
     next.ntargets=next.target_offset=next.target_total=next.target_rev=0;next.targets_loaded=false; // R20-17
     next.reader_id[0]=next.reader_text[0]=next.target[0]=0;next.revision=next.account_epoch=0;
     next.n=next.nmen=0;next.kind='-';next.chan[0]=next.title[0]=next.sub[0]=next.icon[0]=next.focus[0]=0;next.unseen=0;next.send_error[0]=0;
@@ -609,10 +609,15 @@ bool parse_chat(const char* feed,Chat& next){
             if(audio_number(q,q+std::strlen(q),2147483647,0,epoch)&&epoch>0)next.account_epoch=epoch;
         }else if(one[0]=='C'&&!expected){
             int count=0;
+            char call[24],since[24],server[64],name[64];
             if(audio_number(q,one+copy,kPeopleMax,'\t',count)&&
-               wire_field(q,next.call,sizeof next.call)&&decimal_id(next.call)&&
-               wire_field(q,next.since,sizeof next.since,!std::strchr(q,'\t'))&&decimal_id(next.since)&&
-               wire_field(q,next.call_server,sizeof next.call_server,true))expected=count;
+               wire_field(q,call,sizeof call)&&decimal_id(call)&&
+               wire_field(q,since,sizeof since,!std::strchr(q,'\t'))&&decimal_id(since)&&
+               wire_field(q,server,sizeof server,!std::strchr(q,'\t'))&&
+               wire_field(q,name,sizeof name,true)){
+                expected=count;std::strcpy(next.call,call);std::strcpy(next.since,since);
+                std::strcpy(next.call_server,server);std::strcpy(next.call_name,name);
+            }
         }else if(one[0]=='U'&&next.count<expected){
             Member m{};char flag[2];
             if(wire_field(q,m.who.id,sizeof m.who.id)&&decimal_id(m.who.id)&&
@@ -1448,7 +1453,8 @@ float render_rooms(Builder& b){
     const bool on=!reveal;
     if(rooms.choice>=0){
         const Room& r=chat.rooms[rooms.sel];
-        const char* source=st.call[0]?st.call:"your call";
+        // Name and server from the same record: st.call comes from another file and may be a call behind.
+        const char* source=chat.call_name[0]?chat.call_name:"your call";
         char from[144],to[144];
         switch_line(from,"From ",source,chat.call_server,24);
         switch_line(to,"To ",r.name,r.guild[0]?r.server:"",25);
@@ -2011,7 +2017,7 @@ void reset(){
     rooms=Rooms{};room_layout=false;chat.nrooms=chat.room_offset=chat.room_live=0;chat.room_total=-1;
     chat.room_focus[0]=0;
     rooms_after=last_join_seq=chat.join_seq=0;chat.join_room[0]=chat.room_error[0]=0;chat.call_state='-';
-    person_sel=control=-1;person_top=stick_hold=0;chat.count=0;chat.call[0]=chat.since[0]=chat.call_server[0]=0;
+    person_sel=control=-1;person_top=stick_hold=0;chat.count=0;chat.call[0]=chat.since[0]=chat.call_server[0]=chat.call_name[0]=0;
     st=State{};chat.n=chat.nmen=chat.unseen=0;chat.kind='-';chat.chan[0]=chat.title[0]=chat.sub[0]=chat.icon[0]=chat.focus[0]=0;chat.send_error[0]=0;
     clear_pending_chat();latest_pending=false;latest_revision=0;
     msg_sel=-1;chat_position=live_heading=other_heading=nullptr;
@@ -2726,10 +2732,8 @@ void on_text(const char* line,Builder& b){
     if(same&&!combo_save&&!pending_expired&&st.state!='x'){alive_at=frame_now;return;}
     const int hold=st.set[5];
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,3); // state parse
-    char source[64];
-    if(rooms.choice>=0)std::snprintf(source,sizeof source,"%s",st.call);
     if(!parse(line,st))return;
-    if(rooms.choice>=0&&((st.state!='c'&&st.state!='j')||std::strcmp(source,st.call)))rooms.choice=-1;
+    if(rooms.choice>=0&&st.state!='c'&&st.state!='j')rooms.choice=-1; // another call: update_rooms, by its id
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,4); // parsed; reconcile UI state
     // Only the actual core echo acknowledges a save, before optimistic values merge.
     if(combo_save==1&&st.set[kOpenCombo]==recorded_combo){combo_save=2;combo_next=0;}
@@ -2775,11 +2779,14 @@ void update_rooms(Chat& next,Builder& b){
     }else if(pending){
         if(next.join_seq>last_join_seq&&!std::strcmp(next.join_room,rooms.joining)){
             if(next.room_error[0])room_failure(next.room_error);
-            else rooms.accepted=true;
+            else{rooms.accepted=true;rooms.join_until=frame_now+60*3;} // until we see it joining: it may be dropped at once
         }
         // The core samples the call after dispatch. This may be the only feed with 'j'.
         if(rooms.join_until&&rooms.accepted&&next.room_total>=0){
-            if(next.call_state=='j')rooms.saw_joining=same;
+            if(next.call_state=='j'){
+                if(same&&!rooms.saw_joining)rooms.join_until=frame_now+60*21;
+                rooms.saw_joining=same;
+            }
             else if(rooms.saw_joining)room_failure("Couldn’t join");
         }
     }

@@ -557,7 +557,7 @@ const char *web_join_room(const char *guild, const char *channel, int wait)
 {
     const char *why = web_room_lock(&setup_lock, wait);
     if (why) return why;
-    const int active = chat_join_room(guild, channel, voice_join);
+    const int active = chat_join_room(guild, channel, voice_join_live);
     if (active) stream_forget_error();
     pthread_mutex_unlock(&setup_lock);
     return active ? NULL : *guild ? "Room ended" : "The call has ended.";

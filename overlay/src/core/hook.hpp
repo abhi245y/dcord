@@ -70,36 +70,35 @@ inline bool near_jump(std::uint8_t* out,const void* from,const void* to){
     const auto relative=std::int32_t(delta);if(relative!=delta)return false;
     out[0]=0xe9;std::memcpy(out+1,&relative,4);return true;
 }
-inline std::size_t native_patch_length(const std::uint8_t* code,std::size_t available=16,std::size_t* fallback=nullptr){
-    // Our jump needs 12 bytes, but move 14 when they decode: an overlay hooking on top (nexHEN)
-    // may overwrite 14, and our trampoline must not return into the middle of its jump.
+constexpr std::size_t stacked_patch=14;
+inline std::size_t native_patch_length(const std::uint8_t* code,std::size_t available=16){
+    // Our jump needs 12 bytes, but always move 14: an overlay hooking on top (nexHEN) may overwrite
+    // 14, and our trampoline must not return into the middle of its jump. Only an entry that ends
+    // in a jump may be shorter, as nothing returns behind it.
     using home_bridge::Relocation;
-    if(!code)return 0;std::size_t length=0,shortest=0;
-    while(length<14){
+    if(!code)return 0;std::size_t length=0;
+    while(length<stacked_patch){
         Relocation move;
         auto decoded=home_bridge::decode_relocatable_instruction(code+length,available-length,&move);
-        if(!decoded)return shortest;
+        if(!decoded)return 0;
         length+=decoded;
         // What follows an unconditional jump may be another function: never patch into it.
         if(move.kind==Relocation::jump)return length>=12?length:0;
-        if(length>=12&&!shortest)shortest=length;
     }
-    if(fallback)*fallback=shortest;
     return length;
 }
 // Writes the first length bytes of the entry at from so that they run at out, then returns to
 // from+length. Firmwares differ in what an entry holds, so branches and RIP-relative operands move too.
-// too_far reports an operand out of reach from out, the one failure that moving less may avoid.
-inline bool move_entry(std::uint8_t* out,std::size_t capacity,const std::uint8_t* code,std::size_t length,std::uintptr_t from,bool* too_far=nullptr){
+inline bool move_entry(std::uint8_t* out,std::size_t capacity,const std::uint8_t* code,std::size_t length,std::uintptr_t from){
     using home_bridge::Relocation;
-    std::size_t used=0;
+    std::size_t used=0;const auto patched=length<stacked_patch?stacked_patch:length;
     for(std::size_t offset=0;offset<length;){
         Relocation move;
         const auto size=home_bridge::decode_relocatable_instruction(code+offset,length-offset,&move);
         if(!size||capacity-used<size+16+14)return false; // largest form below, and the jump back
         const auto next=from+offset+size;auto* at=out+used;
         const auto destination=next+std::uintptr_t(std::intptr_t(move.relative));
-        if(move.kind!=Relocation::copy&&destination>=from&&destination<from+length)return false;
+        if(move.kind!=Relocation::copy&&destination>=from&&destination<from+patched)return false;
         if(move.kind==Relocation::jump){
             preserving_jump(at,reinterpret_cast<void*>(destination));used+=14;
         }else if(move.kind==Relocation::conditional){
@@ -112,7 +111,7 @@ inline bool move_entry(std::uint8_t* out,std::size_t capacity,const std::uint8_t
                 const auto operand=next+std::uintptr_t(std::intptr_t(near));
                 if(operand+32>from&&operand<from+16)return false; // it would read our patch
                 const auto delta=std::int64_t(operand-(reinterpret_cast<std::uintptr_t>(at)+size));
-                near=std::int32_t(delta);if(near!=delta){if(too_far)*too_far=true;return false;}
+                near=std::int32_t(delta);if(near!=delta)return false;
                 std::memcpy(at+move.rip,&near,4);
             }
             used+=size;
@@ -169,7 +168,7 @@ inline bool prepare_hook(Hook& h,void* target,void* replacement,ProtectionQuery 
     std::uintptr_t next=0;
     const auto detour=home_bridge::decode_detour(h.before,reinterpret_cast<std::uintptr_t>(target),&next);
     if(detour&&(next==reinterpret_cast<std::uintptr_t>(target)||next==reinterpret_cast<std::uintptr_t>(replacement)))return false;
-    std::size_t fallback=0;auto length=detour?std::size_t(0):native_patch_length(h.entry,h.entry_size,&fallback);
+    const auto length=detour?std::size_t(0):native_patch_length(h.entry,h.entry_size);
     if(!detour&&length<12)return false;
     if(step)step("decode done");
     // A 5-byte detour and RIP-relative operands need our slot within rel32 range: ask for one near the target.
@@ -180,11 +179,7 @@ inline bool prepare_hook(Hook& h,void* target,void* replacement,ProtectionQuery 
     auto* code=static_cast<std::uint8_t*>(trampoline);
     bool ok=true;
     if(detour)preserving_jump(code,reinterpret_cast<void*>(next));
-    else{
-        bool too_far=false;const auto from=reinterpret_cast<std::uintptr_t>(target);
-        ok=move_entry(code,trampoline_slot,h.entry,length,from,&too_far);
-        if(!ok&&too_far&&fallback&&fallback<length){length=fallback;ok=move_entry(code,trampoline_slot,h.entry,length,from);}
-    }
+    else ok=move_entry(code,trampoline_slot,h.entry,length,reinterpret_cast<std::uintptr_t>(target));
     std::memcpy(h.after,h.before,16);
     if(detour==5){
         // The other overlay's trampoline may return to target+5 or later: change only the five

@@ -1803,7 +1803,9 @@ int main(){
         press(kR1);live(accepted);press(kL1);deferred("join 0 21","rooms 0 21");settle();
         assert(rooms.join_until&&shows("Finding rooms…"));
         live(crew+"J\t4294967299\t21\t\n");assert(shows("Joining…"));
-        for(int i=0;i<3;i++){on_text(idle,b);on_tick(frame_now+360,b);}
+        assert(rooms.join_until==frame_now+180); // accepted but not joining: the call may have ended at once
+        live(joining+"J\t4294967299\t21\t\n");assert(rooms.join_until==frame_now+60*21);
+        for(int i=0;i<3;i++){on_text(idle,b);on_tick(frame_now+360,b);}assert(rooms.join_until);
         on_tick(rooms.join_until,b);
         assert(shows("Couldn’t join")&&!rooms.join_until);
         live("C\t0\t22\t123\nL\t0\t1\tc\n"+group);assert(shows("Couldn’t join"));
@@ -1815,27 +1817,39 @@ int main(){
         sent[0]=0;press(kUp);press(kCross);assert(!sent[0]&&rooms.choice<0&&!w(hint_icon[0])->visible);
         on_pad(0,0,0.7f,b);on_pad(0,0,0,b);press(kDown);press(kCross);
         assert(rooms.choice==0&&shows("Stay")&&shows("Switch"));
-        assert(shows("From Raid Night")&&shows("To Moonwell: Drift Club")); // old C line
+        assert(shows("From your call")&&shows("To Moonwell: Drift Club")); // old C line
         assert(!shows("Tabs")&&!w(mrow[0].bg)->visible&&w(set_focus)->r.y==324);
         press(kOptionsButton);press(kR1);assert(!settings&&page==3);
         press(kCross);assert(rooms.choice<0&&rooms.sel==2&&!sent[0]);
         press(kUp);press(kCross);assert(shows("To Crew"));press(kCircle);press(kDown);
         auto question=[&](const std::string& room,const std::string& from,const std::string& to){
             on_text(("3|c|o|1||0|"+room+"|1:00|720p|||").c_str(),b);
-            live("C\t0\t555\t123\t"+from+"\nL\t0\t1\tc\nR\t11\t22\t2\t"+to+"\t"+room+"\tJo, Bo\n");
+            live("C\t0\t555\t123\t"+from+"\t"+room+"\nL\t0\t1\tc\nR\t11\t22\t2\t"+to+"\t"+room+"\tJo, Bo\n");
             press(kCross);assert(rooms.choice==0);
         };
         question("General","Kalamadan server","Starcraft's server");
         assert(shows("From General: Kalamadan server")&&shows("To General: Starcraft's server"));
+        press(kCircle); // chat.bin already has the next call, text.bin not yet: never one's room with the other's server
+        live("C\t0\t777\t124\tNight Shift\tDrift Club\nL\t0\t1\tc\nR\t11\t22\t2\tHome\tRaid\tJo\n");
+        press(kCross);assert(rooms.choice==0&&shows("From Drift Club: Night Shift")&&!shows("From General: Night Shift"));
+        on_text("3|c|o|1||0|Drift Club|0:01|720p|||",b);assert(rooms.choice==0&&shows("From Drift Club: Night Shift")); // text.bin caught up
+        press(kCircle);live("C\t0\t777\t124\tNight Shift\nL\t0\t1\tc\nR\t11\t22\t2\tHome\tRaid\tJo\n"); // no name
+        assert(!std::strcmp(chat.call_server,"Night Shift")&&!chat.call_name[0]);
+        live("C\t0\t777\t124\tNight Shift\t"+std::string(64,'x')+"\nL\t0\t1\tc\nR\t11\t22\t2\tHome\tRaid\tJo\n");
+        assert(!chat.call[0]&&!chat.since[0]&&!chat.call_server[0]&&!chat.call_name[0]); // a bad record is dropped whole
+        live("C\t0\t777\t124\t\tCrew\nL\t0\t1\tc\nR\t11\t22\t2\tHome\tRaid\tJo\n"); // a group call has no server
+        press(kCross);assert(rooms.choice==0&&shows("From Crew"));press(kCircle);
         std::string wide;
         for(int i=0;i<21;i++)wide+="界";
-        question(wide,wide,wide); // changing the source name closed the previous question
+        question(wide,wide,wide);
         for(int i=0;i<2;i++){
             const auto* line=w(reader_line[i]);
             assert(help_width(line->text,line->size)<=471&&line->r.y+line->r.h<=324);
             assert(std::strstr(line->text,"界…: 界")&&std::string(line->text).ends_with("界…"));
         }
-        on_text(kCall,b);assert(rooms.choice<0);live(four);assert(!chat.call_server[0]);
+        live(call+"L\t0\t1\tc\nR\t11\t22\t2\tHome\tRaid\tJo\n");assert(rooms.choice==0); // same call
+        live("C\t0\t777\t124\nL\t0\t1\tc\nR\t11\t22\t2\tHome\tRaid\tJo\n");assert(rooms.choice<0); // another call closes it
+        on_text(kCall,b);live(four);assert(!chat.call_server[0]);
         press(kCross);press(kDown);press(kCircle);assert(open&&rooms.sel==2&&rooms.choice<0&&!sent[0]);
         press(kCross);live(call+"L\t0\t4\tc\n"+raid+moon+group+last);
         assert(rooms.choice==0&&rooms.sel==1);

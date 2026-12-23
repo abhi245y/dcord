@@ -161,6 +161,9 @@ static void test_moved_entries(){
         {{0x83,0x07,1,0x75,0x3b},5,0x21},{{0x83,0x07,1,0x74,0x3b},5,5}, // short branch to code+0x40
         {{0x83,0x07,1,0x0f,0x85,0x37,0,0,0},9,0x21},{{0x83,0x07,1,0x0f,0x84,0x37,0,0,0},9,5},
         {{0x83,0x07,1,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0xeb,0x34,0xcc},13,0x21}, // ends in a jump at 12
+        {{0x83,0x07,1,0x90,0x90,0x90,0x90,0x90,0x74,3,0xeb,0x34,0xcc},13,-1}, // the same, but branches to 13
+        {{0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0xe8,0,0,0,0,0xc3},18,-1}, // only 12 can move
+        {{0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0xf3,0x0f,0x11,0x44,0x24,0xf8},18,4}, // movss at 12
         {{0x8b,0x05,0xfa,1,0,0,0x01,0x07},8,7+4}, // loads code+0x200
         {{0x8b,0x05,2,0,0,0,0x01,0x07},8,-1}, // loads bytes we would patch
         {{0x83,0x07,1,0x75,3},5,-1},{{0x83,0x07,1,0xe8,3,0,0,0},8,-1}, // into the moved bytes
@@ -197,17 +200,16 @@ static void test_moved_entries(){
     int n=0;assert(active.entry_size==16&&install_hook(active,page_query));reinterpret_cast<void(*)(int*)>(last)(&n);assert(n==257);
     // An operand further away than a disp32 can reach is refused, not truncated.
     std::uint8_t out[trampoline_slot];const std::uint8_t load[]={0x48,0x8b,0x05,0,1,0,0,0x90,0x90,0x90,0x90,0x90,0x90,0x90};
-    const auto here=reinterpret_cast<std::uintptr_t>(out);bool too_far=false;
-    assert(move_entry(out,sizeof out,load,sizeof load,here,&too_far)&&!too_far);
-    assert(!move_entry(out,sizeof out,load,sizeof load,here+(std::uintptr_t(1)<<32),&too_far)&&too_far);
-    // Then only the first 12 bytes move, if they can: the load after them stays where it is.
+    const auto here=reinterpret_cast<std::uintptr_t>(out);
+    assert(move_entry(out,sizeof out,load,sizeof load,here));
+    assert(!move_entry(out,sizeof out,load,sizeof load,here+(std::uintptr_t(1)<<32)));
+    // Moving only the first 12 bytes would reach, but a second overlay could then overwrite our return.
     std::memset(code,0x90,0x40);std::memcpy(code,"\x83\x07\x01",3);
     std::memcpy(code+12,"\x8b\x05\xee\x01\x00\x00\x01\x07\xc3",9);
     auto* far=static_cast<std::uint8_t*>(mmap(code-(std::uintptr_t(1)<<33),page,prot_rwx,MAP_PRIVATE|MAP_ANONYMOUS,-1,0));assert(far!=MAP_FAILED);
     const auto apart=std::int64_t(far-code);assert(apart>INT32_MAX||apart<INT32_MIN);
     TrampolinePool far_pool(reinterpret_cast<std::uintptr_t>(far),page);active=Hook{};
-    assert(prepare_hook(active,code,reinterpret_cast<void*>(&counted_replacement),page_query,no_mprotect,no_mmap,no_munmap,nullptr,&far_pool)&&active.length==12);
-    n=0;assert(install_hook(active,page_query));reinterpret_cast<void(*)(int*)>(code)(&n);assert(n==1+7+256&&!munmap(far,page));
+    assert(!prepare_hook(active,code,reinterpret_cast<void*>(&counted_replacement),page_query,no_mprotect,no_mmap,no_munmap,nullptr,&far_pool)&&!munmap(far,page));
     ours_live=false;active=Hook{};assert(!munmap(code,3*page));
 }
 int main(){
@@ -261,8 +263,9 @@ int main(){
             assert(!host_mprotect(mapped,mapped_size,PROT_READ|PROT_WRITE));std::memset(code,0xcc,16);
             std::memset(code,0x90,length-10);code[length-10]=0x49;code[length-9]=0xbb;
             std::memset(code+length-8,0,8);
-            assert(native_patch_length(code)==length);assert(!host_mprotect(mapped,mapped_size,original_prot));
-            Hook prepared;assert(prepare_hook(prepared,mapped,reinterpret_cast<void*>(&replacement),query,host_mprotect,host_mmap,host_munmap));
+            assert(native_patch_length(code)==(length<14?0:length));assert(!host_mprotect(mapped,mapped_size,original_prot));
+            Hook prepared;if(length<14){assert(!prepare_hook(prepared,mapped,reinterpret_cast<void*>(&replacement),query,host_mprotect,host_mmap,host_munmap));continue;}
+            assert(prepare_hook(prepared,mapped,reinterpret_cast<void*>(&replacement),query,host_mprotect,host_mmap,host_munmap));
             assert(mapped_prot==original_prot);check_jump(prepared.after,reinterpret_cast<void*>(&replacement));
             for(std::size_t i=12;i<length;i++)assert(prepared.after[i]==0x90);
             for(std::size_t i=length;i<16;i++)assert(prepared.after[i]==prepared.before[i]);

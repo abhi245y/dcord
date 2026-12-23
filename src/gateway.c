@@ -410,6 +410,7 @@ static int send_pending(gateway *g)
     // resume is answered with 4003 and lost with the connection. It waits in its queue.
     if (!g->ready)
         return 0;
+    voice_check_live_join(chat_call_active);
     voice_op4 v;
     if (voice_take_request(&v)) {
         if (v.leave_first) { // otherwise a join of the channel Discord has us in brings no reply

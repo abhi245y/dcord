@@ -7,6 +7,7 @@
 #include <math.h>
 #include <time.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <zlib.h>
 
 #include <stdlib.h>
@@ -646,6 +647,8 @@ static void test_bin_frame(void)
 // The voice state machine without a socket: a join, the server's confirmation (no server
 // details yet, so no thread starts), a leave. Runs before any thread exists.
 void voice_test_join_timeout(void);
+static int no_call(const char *id) { (void)id; return 0; }
+
 static void test_voice_state(void)
 {
     voice_op4 op;
@@ -745,6 +748,40 @@ static void test_voice_state(void)
     assert(strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "joining") == 0);
     cJSON_Delete(j);
     voice_leave();
+    voice_take_request(&op);
+
+    // A Rooms join was sent, a mute change queued it again, and the call ended before the answer.
+    voice_join_live(NULL, "71");
+    assert(voice_take_request(&op) && !strcmp(op.channel, "71") && voice_set_flags(1, 0) == 0);
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !op.channel[0]);
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "error"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "error")), "The call has ended."));
+    cJSON_Delete(j);
+    // The same for a switch: we stay in the old call, which was still connecting.
+    cJSON *in = cJSON_Parse("{\"user_id\":\"1\",\"session_id\":\"D\",\"channel_id\":\"70\"}");
+    cJSON *server = cJSON_Parse("{\"channel_id\":\"70\",\"token\":\"t\",\"endpoint\":\"127.0.0.1:9\"}");
+    voice_join(NULL, "70");
+    voice_take_request(&op);
+    voice_on_state(in);
+    voice_on_server(server);
+    voice_join_live(NULL, "71");
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "connecting"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "channel")), "70"));
+    cJSON_Delete(j);
+    // Discord repeats the old channel while the switch waits: the switch is still dropped.
+    voice_join_live(NULL, "71");
+    voice_on_state(in);
+    voice_check_live_join(no_call);
+    assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
+    cJSON_Delete(in);
+    cJSON_Delete(server);
+    voice_leave();
+    assert(voice_wait_stopped(10000) == 0);
     voice_take_request(&op);
 }
 
@@ -1453,6 +1490,27 @@ static int lines_of(const char *feed, char kind)
 }
 
 static int room_joins;
+// CALL_DELETE from the gateway thread while a join runs: it must wait for the join.
+static atomic_int room_ending, room_ended;
+static void *end_room(void *arg)
+{
+    cJSON *d = cJSON_Parse("{\"channel_id\":\"21\"}");
+    atomic_store(&room_ending, 1);
+    chat_dispatch("CALL_DELETE", d);
+    cJSON_Delete(d);
+    atomic_store(&room_ended, 1);
+    return arg;
+}
+static pthread_t room_ender;
+static void join_while_ending(const char *guild, const char *channel)
+{
+    assert(!guild && !strcmp(channel, "21"));
+    assert(!pthread_create(&room_ender, NULL, end_room, NULL));
+    while (!atomic_load(&room_ending)) usleep(1000);
+    usleep(50000);
+    assert(!atomic_load(&room_ended));
+}
+
 static void joined_room(const char *guild, const char *channel)
 {
     if (guild) {
@@ -1544,7 +1602,7 @@ static void test_rooms(void)
     d = cJSON_Parse("{\"channel_id\":\"21\",\"user_id\":\"2\"}");chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
     assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS);
     assert(!strcmp(page[1].chan, "21") && page[1].count == 1 && !strcmp(page[1].names, "Bob"));
-    d = cJSON_Parse("{\"channel_id\":\"21\"}");chat_dispatch("CALL_DELETE", d);cJSON_Delete(d);
+    assert(chat_join_room("", "21", join_while_ending) && !pthread_join(room_ender, NULL) && room_ended);
     // Stale voice seats must never turn a join-only request into a new call or a ring.
     assert(!chat_call_active("21") && !chat_join_room("", "21", joined_room) && room_joins == 3);
     assert(chat_room_page("", "", &offset, page, OVERLAY_ROOMS, &total, &live) == OVERLAY_ROOMS && total == 10 && live == 9);
@@ -1910,7 +1968,27 @@ static void test_overlay_feed(void)
     assert(lines_of(no_reader, 'R') == OVERLAY_ROOMS && lines_of(no_reader, 'B') == 1);
     c.call.server[0] = 'L'; // A rename alone must change the feed.
     assert(overlay_chat_feed(feed, sizeof feed, &c, 1000) > 0 && strcmp(feed, no_reader));
+    memset(c.call.name, 'N', 63);
+    n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
+    assert(n && n < OVERLAY_FEED_MAX && strstr(feed, "K\tNNN") && lines_of(feed, 'B') == 1);
+    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && lines_of(feed, 'N') == OVERLAY_MENTIONS);
+    // The largest feed: every text full, every id and counter as long as a real one can be.
+    static overlay_chat largest;
+    largest = c;largest.kind = 'd';largest.rev = largest.account_epoch = largest.unseen = INT32_MAX;
+    memset(largest.chan, '1', 23);memset(largest.focus, '1', 23);memset(largest.target, '1', 23);memset(largest.title, 't', 71);
+    memset(largest.sub, 's', 71);memset(largest.icon, 'i', 63);memset(largest.send_error, 'e', 95);memset(largest.call.channel, '1', 23);
+    largest.room_offset = largest.room_total = largest.room_live = largest.target_offset = largest.target_total = largest.target_rev = 999999;
+    for (int i = 0; i < OVERLAY_ROOMS; i++) {
+        memset(largest.rooms[i].guild, '1', 20);
+        largest.rooms[i].count = 999999;
+    }
+    n = overlay_chat_feed(feed, sizeof feed, &largest, 2000000000);
+    printf("largest overlay feed: %d of %d bytes\n", n, OVERLAY_FEED_MAX);
+    assert(n && n < OVERLAY_FEED_MAX && lines_of(feed, 'B') == 1 && lines_of(feed, 'U') == OVERLAY_PEOPLE);
+    assert(lines_of(feed, 'R') == OVERLAY_ROOMS && lines_of(feed, 'N') == OVERLAY_MENTIONS && lines_of(feed, 'T') == OVERLAY_TARGETS);
     c.call.server[0] = 0;
+    assert(overlay_chat_feed(feed, sizeof feed, &c, 1000) > 0 && strstr(feed, "\t1234567890123\t\tNNN"));
+    c.call.name[0] = 0;
     c.rooms_loaded = 0;
     // Short messages leave room for all 20 plus the full reader and max-size roster.
     for (int i = 0; i < OVERLAY_MSGS; i++) {

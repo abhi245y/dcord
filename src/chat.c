@@ -1050,8 +1050,10 @@ int chat_join_room(const char *guild, const char *channel, void (*join)(const ch
             active = room_allowed(g, c, seats, g ? NULL : active_call(channel));
             break;
         }
-    pthread_mutex_unlock(&lock);
+    // Still under the lock: a CALL_DELETE is then handled before the check, or after the join is
+    // queued, where voice_check_live_join drops it.
     if (active) join(*guild ? guild : NULL, channel);
+    pthread_mutex_unlock(&lock);
     return active;
 }
 

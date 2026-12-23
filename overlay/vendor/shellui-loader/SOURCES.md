@@ -47,4 +47,5 @@ map an optional RWX trampoline page and publish it before the renderer thread st
 `pt.c`/`pt.h` retry `PT_ATTACH` for about 5 s while another tracer holds the target (`EBUSY`);
 `prologue.hpp` adds `decode_detour`, which recognises an existing 5-, 12-, 13- or 14-byte jump at a
 function entry. The instruction decoder can also describe relative branches and RIP-relative operands
-for `hook.hpp` to move; without that argument it still rejects them.
+for `hook.hpp` to move; without that argument it still rejects them. It also reads the SSE moves and
+`xorps`/`xorpd` that some entries hold.

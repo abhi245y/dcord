@@ -71,8 +71,9 @@ uint64_t overlay_read_outbox(const char *path, char *text, size_t cap, char *cha
 #define OVERLAY_MSGS 20        // the chat's messages
 #define OVERLAY_MENTIONS 10    // the mentions list
 // L including the focused channel fits in 64 bytes, each R in 280.
-// With full B (8218), C/U (2674), L/R (2304), J (108), compact N (1860),
-// H/A (401) and P/T (723), at most 16288 bytes before the terminator.
+// With full B (8218), C/U (2802), L/R (2290), J (108), compact N (1860),
+// H/A (401) and P/T (723) that is 16402 with ten-digit counters. Real ones have six at most, which
+// fits; past the limit B is left out. The selftest builds the largest feed.
 #define OVERLAY_ROOMS 8
 #define OVERLAY_PEOPLE 16
 typedef struct {
@@ -80,7 +81,7 @@ typedef struct {
     int volume, muted, self;
 } overlay_member;
 typedef struct {
-    char channel[24], server[64];
+    char channel[24], server[64], name[64];
     uint64_t since_ms;
     int count;
     overlay_member people[OVERLAY_PEOPLE];

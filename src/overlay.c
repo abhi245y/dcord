@@ -443,7 +443,8 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = snprintf(one, sizeof one, "C\t%d\t", count);
         n = put_text(one, sizeof one, n, c->call.channel, 23);
         n += snprintf(one + n, sizeof one - (size_t)n, "\t%llu", (unsigned long long)c->call.since_ms);
-        if (c->call.server[0]) n = tab_put(one, sizeof one, n, c->call.server, 63);
+        if (c->call.server[0] || c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.server, 63);
+        if (c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.name, 63);
         APPEND_LINE();
         for (int i = 0; i < count; i++) {
             const overlay_member *m = c->call.people + i;
@@ -1024,6 +1025,7 @@ static void compose(char *line, int cap, time_t *live_since)
     cur_call.since_ms = since > 0 ? (uint64_t)since : 0;
     const int others = state != '-' && channel ?
         chat_call_people(channel, call, sizeof call, cur_call.server, people + 1, OVERLAY_PEOPLE - 1, people) : 0;
+    snprintf(cur_call.name, sizeof cur_call.name, "%s", call);
     const int first = people[0].id[0] ? 0 : 1;
     cur_call.count = others + 1 - first;
     int talking = 0, count = 0;

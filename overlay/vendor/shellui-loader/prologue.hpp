@@ -120,7 +120,10 @@ inline std::size_t decode_relocatable_instruction(
         if (cursor >= available)
             return 0;
         const std::uint8_t second = code[cursor++];
-        if (second == 0x1e || second == 0x1f ||
+        // 10, 11, 28, 29, 57: SSE moves and xorps/xorpd, with any prefix
+        if (second == 0x10 || second == 0x11 ||
+            second == 0x28 || second == 0x29 || second == 0x57 ||
+            second == 0x1e || second == 0x1f ||
             second == 0xb6 || second == 0xb7 ||
             second == 0xbe || second == 0xbf) {
             has_modrm = true;
