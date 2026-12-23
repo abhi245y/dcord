@@ -1,5 +1,10 @@
-"""Walks the menu in a browser and prints focus and overflow problems. Run from control-center/."""
-import os
+"""Walks the menu in a browser. Prints focus and overflow, and fails when one is wrong. Run from control-center/."""
+import os, sys
+bad=[]
+LONG=('Rin the Magnificent','long name','long-name','never ends') # names that are too long on purpose: cut with dots
+def say(*a,ok=True):
+    print(*a)
+    if not ok: bad.append(' '.join(map(str,a)))
 from playwright.sync_api import sync_playwright
 os.makedirs('build/preview',exist_ok=True)
 E=os.environ.get('CHROMIUM') # when Playwright's own browser is missing
@@ -10,15 +15,16 @@ with sync_playwright() as p:
     pg.goto('file://'+os.path.abspath('tests/preview/index.html')); pg.wait_for_timeout(500)
     foc=lambda:pg.evaluate("document.activeElement.dataset.id")
     clip=dict(x=40,y=60,width=1250,height=860)
+    fits=lambda:pg.evaluate("""(()=>{const P=document.querySelector('#popup').getBoundingClientRect();let bad=[];document.querySelectorAll('#popup *').forEach(e=>{const r=e.getBoundingClientRect();if(r.bottom>P.bottom+1||r.right>P.right+1||r.left<P.left-1||r.top<P.top-1)bad.push((e.dataset.id||e.textContent.slice(0,20)||e.src||e.tagName)+' '+Math.round(r.right-P.right)+','+Math.round(r.bottom-P.bottom))});
+          document.querySelectorAll('.t').forEach(e=>{if(e.scrollWidth>e.clientWidth+1)bad.push('CLIP '+e.textContent)});return bad})()""")
     def shot(n):
         pg.wait_for_timeout(350); pg.screenshot(path=f'build/preview/{n}.png',clip=clip)
-        o=pg.evaluate("""(()=>{const P=document.querySelector('#popup').getBoundingClientRect();let bad=[];document.querySelectorAll('#popup *').forEach(e=>{const r=e.getBoundingClientRect();if(r.bottom>P.bottom+1||r.right>P.right+1||r.top<P.top-1)bad.push((e.dataset.id||e.textContent.slice(0,20)||e.src||e.tagName)+' '+Math.round(r.right-P.right)+','+Math.round(r.bottom-P.bottom))});
-          document.querySelectorAll('.t').forEach(e=>{if(e.scrollWidth>e.clientWidth+1)bad.push('CLIP '+e.textContent)});return bad})()""")
-        print(n,'focus',foc(),'overflow',o[:6])
+        o=fits()
+        say(n,'focus',foc(),'overflow',o[:6],ok=all(x.startswith('CLIP') and any(l in x for l in LONG) for x in o))
     press=lambda k:(pg.keyboard.press(k),pg.wait_for_timeout(60))
-    go=lambda i:(pg.focus(f'[data-id=dcord-{i}]'),press('Enter'),pg.wait_for_timeout(300))
+    go=lambda i:(pg.focus(f'[data-id="dcord-{i}"]'),press('Enter'),pg.wait_for_timeout(300))
     def chk(n,*ok):
-        pg.wait_for_timeout(350); f=foc(); print('FOCUS',n,f,'OK' if f in ['dcord-'+x for x in ok] else 'BAD')
+        pg.wait_for_timeout(350); f=foc(); good=f in ['dcord-'+x for x in ok]; say('FOCUS',n,f,'OK' if good else 'BAD',ok=good)
     chk('open','voice','rooms'); shot('home')
     go('voice'); shot('voice'); pg.focus('[data-id=dcord-2]'); press('ArrowRight'); press('ArrowRight'); go('3'); shot('voice2')
     pg.focus('[data-id=dcord-4]'); press('ArrowDown'); chk('people list moves','5'); press('ArrowDown'); chk('last person','6'); shot('voice3')
@@ -51,9 +57,9 @@ with sync_playwright() as p:
     go('room-2'); shot('switch'); chk('switch','cancel'); press('Escape'); chk('switch back','room-2')
     go('room-2'); go('switch'); pg.wait_for_timeout(200); shot('alone'); chk('joined','mic'); press('Escape'); chk('joined back','voice')
     go('settings'); shot('settings')
-    for x in ('Voice','Overlay','Alerts'):
+    for x in ('Voice','Go Live','Overlay','Alerts'):
         go('set-'+x); shot('set-'+x)
-        for i in pg.evaluate("[...document.querySelectorAll('[data-id]')].map(e=>e.dataset.id).filter(i=>/^dcord-pref-/.test(i))"): pg.focus(f'[data-id={i}]'); pg.wait_for_timeout(80); print('HELP',i,'BAD' if pg.evaluate("[...document.querySelectorAll('#popup *')].some(e=>e.getBoundingClientRect().bottom>document.querySelector('#popup').getBoundingClientRect().bottom+1)") else 'ok')
+        for i in pg.evaluate("[...document.querySelectorAll('[data-id]')].map(e=>e.dataset.id).filter(i=>/^dcord-pref-/.test(i))"): pg.focus(f'[data-id={i}]'); pg.wait_for_timeout(80); low=[x for x in fits() if not x.startswith('CLIP')]; say('HELP',i,'BAD' if low else 'ok',low,ok=not low)
         press('Escape'); chk('back '+x,'set-'+x)
     go('set-Voice'); go('pref-bt_handsfree'); print('PICKER',pg.evaluate('document.activeElement.innerText')); pg.focus('[data-id=opt1]'); press('Enter'); chk('picked','pref-bt_handsfree'); print('VALUE',pg.inner_text('[data-id=dcord-pref-bt_handsfree]')); shot('picked'); press('Escape')
     press('Escape')
@@ -62,3 +68,5 @@ with sync_playwright() as p:
     go('voice'); go('leave'); shot('leave'); go('exit'); shot('left'); chk('left','rooms')
     go('chat'); shot('chatoff'); press('Escape'); go('rooms'); chk('rooms off','room-1','room-2'); go('room-1'); pg.wait_for_timeout(200); chk('rejoin','mic'); press('Escape'); chk('rejoin back','voice')
     print('\n'.join(pg.evaluate('logs')[:4])); print('ERRORS',errs[:8]); b.close()
+if errs or bad: sys.exit('\n'.join(['FAILED']+bad+errs))
+print('PASS: every page of the menu in a browser')
