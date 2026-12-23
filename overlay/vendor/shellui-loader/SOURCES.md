@@ -45,5 +45,6 @@ for restoration, matching the DF handling in `remote_call.cpp` and `inject.c`.
 Local changes for 14.xx and other overlays (2026-12-22): `stable_shellui_injector.cpp`/`.hpp`
 map an optional RWX trampoline page and publish it before the renderer thread starts;
 `pt.c`/`pt.h` retry `PT_ATTACH` for about 5 s while another tracer holds the target (`EBUSY`);
-`prologue.hpp` adds `decode_detour`, which recognises an existing 5-, 12- or 14-byte jump at a
-function entry. The instruction decoder still rejects relative branches.
+`prologue.hpp` adds `decode_detour`, which recognises an existing 5-, 12-, 13- or 14-byte jump at a
+function entry. The instruction decoder can also describe relative branches and RIP-relative operands
+for `hook.hpp` to move; without that argument it still rejects them.

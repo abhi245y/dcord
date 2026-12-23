@@ -1206,17 +1206,17 @@ void cleanup_uninstalled_hooks(){
     }
 }
 void hook_failure(const Hook& hook,void* entry){
-    std::uint8_t bytes[16]{};std::memcpy(bytes,hook.before,sizeof bytes);
+    std::uint8_t bytes[entry_window];std::size_t size=hook.entry_size;std::memcpy(bytes,hook.entry,sizeof bytes);
     void* lo=nullptr;void* hi=nullptr;int prot=0;
     auto at=reinterpret_cast<std::uintptr_t>(entry);
     bool readable=entry&&fn<ProtectionQuery>(QueryProtection)(entry,&lo,&hi,&prot)==0&&
         (prot&PROT_READ)&&reinterpret_cast<std::uintptr_t>(lo)<=at&&
         at<=UINTPTR_MAX-16&&at+16<=reinterpret_cast<std::uintptr_t>(hi);
-    if(readable)std::memcpy(bytes,entry,sizeof bytes);
     // If reading was refused, report only bytes already captured by prepare_hook.
-    const auto* b=bytes;
-    note("HOOKFAIL bytes=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x readable=%d prot=0x%x",
-        b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15],readable,prot);
+    if(readable&&!size){size=16;std::memcpy(bytes,entry,size);}
+    char text[2*sizeof bytes+1]{};
+    for(std::size_t i=0;i<size;i++){text[2*i]="0123456789abcdef"[bytes[i]>>4];text[2*i+1]="0123456789abcdef"[bytes[i]&15];}
+    note("HOOKFAIL bytes=%s readable=%d prot=0x%x",text,readable,prot);
 }
 bool prepare_update_hook(void* entry){
     auto query=fn<ProtectionQuery>(QueryProtection);
@@ -1224,9 +1224,8 @@ bool prepare_update_hook(void* entry){
     if(!prepare_hook(update_hook_store,entry,reinterpret_cast<void*>(&update_hook),query,fn<MprotectCall>(TargetMprotect),fn<MmapCall>(TargetMmap),fn<MunmapCall>(TargetMunmap),hook_step,&trampolines)){
         hook_failure(update_hook_store,entry);
         note("REFUSED Update alignment, permissions or relocatable prologue");return false;}
-    auto length=native_patch_length(update_hook_store.before);
     note("HOOKSTEP prepared len=%zu bytes=%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x tramp=%p chained=%zu",
-        (std::size_t)length,
+        update_hook_store.length,
         update_hook_store.before[0],update_hook_store.before[1],update_hook_store.before[2],update_hook_store.before[3],
         update_hook_store.before[4],update_hook_store.before[5],update_hook_store.before[6],update_hook_store.before[7],
         update_hook_store.before[8],update_hook_store.before[9],update_hook_store.before[10],update_hook_store.before[11],
@@ -1251,6 +1250,7 @@ bool install_pad_hook(){
         hook_failure(pad_hook_store,pad_entry);
         note("REFUSED pad hook preparation");return false;}
     pad_original.store(reinterpret_cast<PadCall>(pad_hook_store.trampoline),std::memory_order_release);
+    note("PAD hook prepared len=%zu chained=%zu",pad_hook_store.length,pad_hook_store.chained);
     if(!install_hook(pad_hook_store,query)){cleanup_uninstalled_hooks();note("REFUSED pad hook installation");return false;}
     return true;
 }

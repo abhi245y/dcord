@@ -38,6 +38,11 @@ static int no_mprotect(void*,std::size_t,int){assert(!"mprotect called");return 
 static void* no_mmap(void*,std::size_t,int,int,int,long){assert(!"mmap called");return nullptr;}
 static int no_munmap(void*,std::size_t){assert(!"munmap called");return -1;}
 static bool ours_live=false;
+// nexHEN's jump, without the nop it adds to make 14 bytes: mov r11, to; jmp r11.
+static void r11_jump(std::uint8_t* out,const void* to){
+    const auto address=reinterpret_cast<std::uintptr_t>(to);const std::uint8_t tail[]={0x41,0xff,0xe3};
+    out[0]=0x49;out[1]=0xbb;std::memcpy(out+2,&address,8);std::memcpy(out+10,tail,sizeof tail);
+}
 static void counted_replacement(int* n){
     reinterpret_cast<void(*)(int*)>(active.trampoline)(n);
     if(ours_live)*n+=256;
@@ -59,7 +64,7 @@ static void test_pool_and_chaining(){
     std::memcpy(top,add_4096,sizeof add_4096);
     preserving_jump(top+sizeof add_4096,reinterpret_cast<void*>(&counted_replacement));
     TrampolinePool pool(reinterpret_cast<std::uintptr_t>(slots),page);assert(pool.provided());
-    for(std::size_t detour:{0,5,12,14})for(bool stacked:{false,true}){
+    for(std::size_t detour:{0,5,12,13,14})for(bool stacked:{false,true}){
         std::memcpy(code,function,sizeof function);
         if(detour){
             // The other overlay moved exactly the bytes it overwrote and returns right after them.
@@ -67,6 +72,7 @@ static void test_pool_and_chaining(){
             std::memcpy(below_trampoline,function,detour);preserving_jump(below_trampoline+detour,code+detour);
             if(detour==5)assert(near_jump(code,code,below));
             else if(detour==12)absolute_jump(code,below);
+            else if(detour==13)r11_jump(code,below);
             else preserving_jump(code,below);
         }
         const int prior=detour?17:1;assert(call_target()==prior);
@@ -74,11 +80,12 @@ static void test_pool_and_chaining(){
         active=Hook{};ours_live=true;
         assert(prepare_hook(active,code,reinterpret_cast<void*>(&counted_replacement),query,no_mprotect,no_mmap,no_munmap,nullptr,&pool));
         const auto slot=reinterpret_cast<std::uintptr_t>(active.trampoline);
-        assert(active.pooled&&active.chained==detour&&!(slot&63));
+        assert(active.pooled&&active.chained==detour&&!(slot&(trampoline_slot-1)));
         assert(slot>=reinterpret_cast<std::uintptr_t>(slots)&&slot+trampoline_slot<=reinterpret_cast<std::uintptr_t>(slots)+page);
         assert(install_hook(active,query)&&call_target()==prior+256);
         // Bytes the overlay below may return to are untouched.
-        if(detour)assert(!std::memcmp(code+(detour==5?5:12),entry+(detour==5?5:12),detour==5?11:4));
+        if(detour)assert(!std::memcmp(code+detour,entry+detour,16-detour));
+        for(std::size_t i=12;i<detour;i++)assert(code[i]==0x90); // and no half of its jump is left
         ours_live=false; // as drain_callbacks does before removal
         if(!stacked){
             assert(remove_hook(active,query)&&!active.installed&&!active.passthrough);
@@ -86,13 +93,20 @@ static void test_pool_and_chaining(){
             continue;
         }
         if(detour==5)assert(near_jump(code,code,top)); // the one below still returns to code+5
-        else absolute_jump(code,top);
+        else if(detour==12)absolute_jump(code,top); // the one below returns to code+12
+        else{r11_jump(code,top);if(detour!=13)code[13]=0x90;}
         std::memcpy(entry,code,16);
         assert(remove_hook(active,query)&&!active.installed&&active.passthrough&&active.was_installed);
         assert(!std::memcmp(code,entry,16)); // the overlay on top keeps its hook
         discard_uninstalled_hook(active,no_munmap);assert(active.trampoline);
         assert(call_target()==prior+4096); // everyone but us still runs
     }
+    // Seen on 13.00: nexHEN wrote 14 bytes over our 12 and our trampoline returned into them.
+    // Update's real entry: five instructions, ending at 1, 4, 8, 12 and 16.
+    const std::uint8_t update[16]={0x55,0x48,0x8b,0xec,0x48,0x83,0xec,0x60,0x4c,0x89,0x6d,0xe8,0x4c,0x89,0x75,0xf0};
+    std::memcpy(code,update,sizeof update);active=Hook{};
+    assert(prepare_hook(active,code,reinterpret_cast<void*>(&counted_replacement),query,no_mprotect,no_mmap,no_munmap,nullptr,&pool));
+    check_preserving_jump(static_cast<std::uint8_t*>(active.trampoline)+16,code+16);
     // Prepared but never installed: the slot is dropped, not unmapped. An exhausted pool refuses.
     std::memcpy(code,function,sizeof function);
     TrampolinePool one(reinterpret_cast<std::uintptr_t>(slots),trampoline_slot);
@@ -129,9 +143,77 @@ static void test_shellui_lock(){
     char file[256];assert(path(file,sizeof file,directory,"pt.lock"));
     assert(!std::remove(file)&&!rmdir(directory));
 }
+static int page_query(void* at,void** lo,void** hi,int* prot){
+    const auto page=std::uintptr_t(sysconf(_SC_PAGESIZE)),start=reinterpret_cast<std::uintptr_t>(at)&~(page-1);
+    *lo=reinterpret_cast<void*>(start);*hi=reinterpret_cast<void*>(start+page);*prot=prot_rwx;return 0;
+}
+// Entries as other firmwares may have them: each runs for real, before and through the hook.
+static void test_moved_entries(){
+    const auto page=std::size_t(sysconf(_SC_PAGESIZE));
+    auto* code=static_cast<std::uint8_t*>(mmap(nullptr,3*page,prot_rwx,MAP_PRIVATE|MAP_ANONYMOUS,-1,0));
+    assert(code!=MAP_FAILED&&!mprotect(code+page,page,PROT_NONE)); // reading past the entry's page crashes
+    TrampolinePool pool(reinterpret_cast<std::uintptr_t>(code+2*page),page);
+    const std::uint8_t taken[]={0x83,0x07,0x20,0xc3},tail[]={0x83,0x07,0x04,0xc3};
+    struct Entry{std::uint8_t bytes[24];std::size_t size;int result;}; // result -1: must be refused
+    const Entry entries[]={
+        {{0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0x81,0x07,1,0,0,0,0xc3},20,1}, // straddles byte 16
+        {{0x48,0x83,0xec,8,0xe8,0xf7,2,0,0,0x83,0x07,1,0x48,0x83,0xc4,8,0xc3},17,-1}, // a call: Mono cannot unwind through a trampoline
+        {{0x83,0x07,1,0x75,0x3b},5,0x21},{{0x83,0x07,1,0x74,0x3b},5,5}, // short branch to code+0x40
+        {{0x83,0x07,1,0x0f,0x85,0x37,0,0,0},9,0x21},{{0x83,0x07,1,0x0f,0x84,0x37,0,0,0},9,5},
+        {{0x83,0x07,1,0x90,0x90,0x90,0x90,0x90,0x90,0x90,0xeb,0x34,0xcc},13,0x21}, // ends in a jump at 12
+        {{0x8b,0x05,0xfa,1,0,0,0x01,0x07},8,7+4}, // loads code+0x200
+        {{0x8b,0x05,2,0,0,0,0x01,0x07},8,-1}, // loads bytes we would patch
+        {{0x83,0x07,1,0x75,3},5,-1},{{0x83,0x07,1,0xe8,3,0,0,0},8,-1}, // into the moved bytes
+        {{0x83,0x07,1,0xc3},4,-1},{{0x83,0x07,1,0xeb,0x3b},5,-1}, // ends before 12: not ours behind it
+        {{0x83,0x07,1,0xe3,0x3b},5,-1}, // jrcxz
+        {{0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0},12,-1}, // a jump to nowhere, not a detour
+        {{0x49,0xbb,0,0,0,0,0,0,0,0,0x41,0xff,0xe3},13,-1},
+    };
+    ours_live=true;
+    for(const auto& entry:entries){
+        std::memset(code,0x90,0x40);std::memcpy(code+20,tail,sizeof tail);
+        std::memcpy(code+0x40,taken,sizeof taken);code[0x200]=7;
+        std::memcpy(code,entry.bytes,entry.size);
+        const auto run=[&]{int n=0;reinterpret_cast<void(*)(int*)>(code)(&n);return n;};
+        std::uint8_t before[0x40];std::memcpy(before,code,sizeof before);active=Hook{};
+        TrampolinePool slot=pool;
+        const bool ok=prepare_hook(active,code,reinterpret_cast<void*>(&counted_replacement),page_query,no_mprotect,no_mmap,no_munmap,nullptr,&slot);
+        assert(ok==(entry.result>=0)&&!std::memcmp(code,before,sizeof before));
+        if(!ok){assert(active.entry_size==entry_window&&!std::memcmp(active.entry,before,entry_window));continue;}
+        assert(run()==entry.result&&active.length>=12);
+        assert(install_hook(active,page_query)&&run()==entry.result+256);
+        assert(!std::memcmp(code+16,before+16,sizeof before-16));
+        if(active.length>=14){ // an overlay hooking on top moves 14 of our bytes and writes 14
+            const std::uint8_t add_4096[]={0x81,0x07,0,0x10,0,0};auto* top=code+0x400;
+            std::memcpy(top,add_4096,sizeof add_4096);std::memcpy(top+6,code,14);preserving_jump(top+20,code+14);
+            std::uint8_t ours[16];std::memcpy(ours,code,16);r11_jump(code,top);code[13]=0x90;
+            assert(run()==entry.result+256+4096);std::memcpy(code,ours,16);
+        }
+        assert(remove_hook(active,page_query)&&!std::memcmp(code,before,sizeof before)&&run()==entry.result);
+    }
+    // The last 16 bytes of a page: the unreadable page behind them is left alone.
+    auto* last=code+page-16;std::memset(last,0x90,16);last[0]=0x83;last[1]=0x07;last[2]=1;last[15]=0xc3;active=Hook{};
+    assert(prepare_hook(active,last,reinterpret_cast<void*>(&counted_replacement),page_query,no_mprotect,no_mmap,no_munmap,nullptr,&pool));
+    int n=0;assert(active.entry_size==16&&install_hook(active,page_query));reinterpret_cast<void(*)(int*)>(last)(&n);assert(n==257);
+    // An operand further away than a disp32 can reach is refused, not truncated.
+    std::uint8_t out[trampoline_slot];const std::uint8_t load[]={0x48,0x8b,0x05,0,1,0,0,0x90,0x90,0x90,0x90,0x90,0x90,0x90};
+    const auto here=reinterpret_cast<std::uintptr_t>(out);bool too_far=false;
+    assert(move_entry(out,sizeof out,load,sizeof load,here,&too_far)&&!too_far);
+    assert(!move_entry(out,sizeof out,load,sizeof load,here+(std::uintptr_t(1)<<32),&too_far)&&too_far);
+    // Then only the first 12 bytes move, if they can: the load after them stays where it is.
+    std::memset(code,0x90,0x40);std::memcpy(code,"\x83\x07\x01",3);
+    std::memcpy(code+12,"\x8b\x05\xee\x01\x00\x00\x01\x07\xc3",9);
+    auto* far=static_cast<std::uint8_t*>(mmap(code-(std::uintptr_t(1)<<33),page,prot_rwx,MAP_PRIVATE|MAP_ANONYMOUS,-1,0));assert(far!=MAP_FAILED);
+    const auto apart=std::int64_t(far-code);assert(apart>INT32_MAX||apart<INT32_MIN);
+    TrampolinePool far_pool(reinterpret_cast<std::uintptr_t>(far),page);active=Hook{};
+    assert(prepare_hook(active,code,reinterpret_cast<void*>(&counted_replacement),page_query,no_mprotect,no_mmap,no_munmap,nullptr,&far_pool)&&active.length==12);
+    n=0;assert(install_hook(active,page_query));reinterpret_cast<void(*)(int*)>(code)(&n);assert(n==1+7+256&&!munmap(far,page));
+    ours_live=false;active=Hook{};assert(!munmap(code,3*page));
+}
 int main(){
     test_shellui_lock();
     test_pool_and_chaining();
+    test_moved_entries();
     Request r;r.pid=123;r.epoch=456;r.build=789;r.token=1;r.deadline_ms=15000;
     for(auto& f:r.functions)f=0x100000;
     assert(valid(r,123,789,456,10000));
@@ -153,7 +235,7 @@ int main(){
     bad=r;bad.functions[0]=0;assert(!valid(bad,123,789,456,10000));
     // The trampoline pool is optional, but a half-filled or odd one is refused.
     bad=r;bad.trampoline_pool=0x200000;bad.trampoline_pool_size=0x4000;assert(valid(bad,123,789,456,10000));
-    bad.trampoline_pool=0x200001;assert(!valid(bad,123,789,456,10000));
+    bad.trampoline_pool=0x200040;assert(!valid(bad,123,789,456,10000));
     bad.trampoline_pool=0;assert(!valid(bad,123,789,456,10000));
     bad=r;bad.trampoline_pool=0x200000;assert(!valid(bad,123,789,456,10000));
     char directory[]="/tmp/overlay-poc-test-XXXXXX";assert(mkdtemp(directory));
@@ -257,5 +339,5 @@ int main(){
         assert(mapped_prot==original_prot);
         munmap(active.trampoline,active.page_size);munmap(mapped,mapped_size);
     }
-    std::puts("PASS: protocol identity/deadline guards, exact files, atomic ownership, instruction rejection, 12..16-byte register jumps, RX/exec-only hook/trampoline/restore and refusal cleanup, trampoline pool, 5/12/14-byte detour chaining, stacked teardown, ShellUI lock; no console calls");
+    std::puts("PASS: protocol identity/deadline guards, exact files, atomic ownership, instruction rejection, 12..16-byte register jumps, RX/exec-only hook/trampoline/restore and refusal cleanup, trampoline pool, 5/12/13/14-byte detour chaining, stacked teardown, moved branches and RIP-relative entries, ShellUI lock; no console calls");
 }

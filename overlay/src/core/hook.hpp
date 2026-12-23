@@ -13,11 +13,11 @@ using MprotectCall=int(*)(void*,std::size_t,int);
 // Same rule as mprotect: plain mmap/munmap do not resolve inside SceShellUI.
 using MmapCall=void*(*)(void*,std::size_t,int,int,int,std::int64_t);
 using MunmapCall=int(*)(void*,std::size_t);
-constexpr std::size_t trampoline_slot=64,gateway_offset=32;
+constexpr std::size_t trampoline_slot=128,gateway_offset=32,entry_window=32;
 constexpr int prot_rwx=PROT_READ|PROT_WRITE|PROT_EXEC;
 // One RWX page the loader mapped into SceShellUI (Request::trampoline_pool): hooks take slots
 // from it, because an in-process mprotect(RX) of our own mapping can fail on 14.xx.
-// ponytail: slots are never reused; the page holds 256 and the worker prepares at most three.
+// ponytail: slots are never reused; the page holds 128 and the worker prepares at most three.
 struct TrampolinePool {
     std::uintptr_t next=0,end=0;
     TrampolinePool()=default;
@@ -41,6 +41,8 @@ struct Hook {
     bool installed=false;
     bool was_installed=false; // sticky: distinguishes "prepared" from "really patched"
     bool pooled=false; // the trampoline is a pool slot: never unmap it
+    std::uint8_t entry[entry_window]{}; // what target held, for the log
+    std::size_t entry_size=0,length=0; // bytes read into entry, and bytes of it moved
     std::size_t chained=0; // length of another overlay's detour found at target, 0 if none
     // Another overlay hooked target after us, so its bytes stay. Its trampoline may still call
     // our replacement, which must only forward to the (still mapped) trampoline from now on.
@@ -68,13 +70,56 @@ inline bool near_jump(std::uint8_t* out,const void* from,const void* to){
     const auto relative=std::int32_t(delta);if(relative!=delta)return false;
     out[0]=0xe9;std::memcpy(out+1,&relative,4);return true;
 }
-inline std::size_t native_patch_length(const std::uint8_t* code){
-    if(!code)return 0;std::size_t length=0;
-    while(length<12){
-        auto decoded=home_bridge::decode_relocatable_instruction(code+length,16-length);
-        if(!decoded)return 0;length+=decoded;
+inline std::size_t native_patch_length(const std::uint8_t* code,std::size_t available=16,std::size_t* fallback=nullptr){
+    // Our jump needs 12 bytes, but move 14 when they decode: an overlay hooking on top (nexHEN)
+    // may overwrite 14, and our trampoline must not return into the middle of its jump.
+    using home_bridge::Relocation;
+    if(!code)return 0;std::size_t length=0,shortest=0;
+    while(length<14){
+        Relocation move;
+        auto decoded=home_bridge::decode_relocatable_instruction(code+length,available-length,&move);
+        if(!decoded)return shortest;
+        length+=decoded;
+        // What follows an unconditional jump may be another function: never patch into it.
+        if(move.kind==Relocation::jump)return length>=12?length:0;
+        if(length>=12&&!shortest)shortest=length;
     }
-    return length<=16?length:0;
+    if(fallback)*fallback=shortest;
+    return length;
+}
+// Writes the first length bytes of the entry at from so that they run at out, then returns to
+// from+length. Firmwares differ in what an entry holds, so branches and RIP-relative operands move too.
+// too_far reports an operand out of reach from out, the one failure that moving less may avoid.
+inline bool move_entry(std::uint8_t* out,std::size_t capacity,const std::uint8_t* code,std::size_t length,std::uintptr_t from,bool* too_far=nullptr){
+    using home_bridge::Relocation;
+    std::size_t used=0;
+    for(std::size_t offset=0;offset<length;){
+        Relocation move;
+        const auto size=home_bridge::decode_relocatable_instruction(code+offset,length-offset,&move);
+        if(!size||capacity-used<size+16+14)return false; // largest form below, and the jump back
+        const auto next=from+offset+size;auto* at=out+used;
+        const auto destination=next+std::uintptr_t(std::intptr_t(move.relative));
+        if(move.kind!=Relocation::copy&&destination>=from&&destination<from+length)return false;
+        if(move.kind==Relocation::jump){
+            preserving_jump(at,reinterpret_cast<void*>(destination));used+=14;
+        }else if(move.kind==Relocation::conditional){
+            at[0]=std::uint8_t(0x70|(move.condition^1));at[1]=14; // the opposite condition skips the jump
+            preserving_jump(at+2,reinterpret_cast<void*>(destination));used+=16;
+        }else{
+            std::memcpy(at,code+offset,size);
+            if(move.rip){
+                std::int32_t near;std::memcpy(&near,at+move.rip,4);
+                const auto operand=next+std::uintptr_t(std::intptr_t(near));
+                if(operand+32>from&&operand<from+16)return false; // it would read our patch
+                const auto delta=std::int64_t(operand-(reinterpret_cast<std::uintptr_t>(at)+size));
+                near=std::int32_t(delta);if(near!=delta){if(too_far)*too_far=true;return false;}
+                std::memcpy(at+move.rip,&near,4);
+            }
+            used+=size;
+        }
+        offset+=size;
+    }
+    preserving_jump(out+used,reinterpret_cast<void*>(from+length));return true;
 }
 inline bool code_protection(int prot){
     return prot==(PROT_READ|PROT_EXEC)||prot==PROT_EXEC||prot==prot_rwx;}
@@ -114,7 +159,9 @@ inline bool prepare_hook(Hook& h,void* target,void* replacement,ProtectionQuery 
     if(prot==PROT_EXEC&&mprotect(page,std::size_t(size),PROT_READ|PROT_EXEC))return false;
     if(prot==PROT_EXEC)h.restore_pending=true;
     if(step)step("copy begin");
-    std::memcpy(h.before,target,16);
+    const auto left=std::size_t(size)-(reinterpret_cast<std::uintptr_t>(target)&(std::size_t(size)-1));
+    h.entry_size=left<entry_window?left:entry_window; // the next page may not be readable
+    std::memcpy(h.entry,target,h.entry_size);std::memcpy(h.before,h.entry,16);
     if(step)step("restore begin");
     if(!restore_hook_protection(h))return false;
     if(step)step("decode begin");
@@ -122,33 +169,39 @@ inline bool prepare_hook(Hook& h,void* target,void* replacement,ProtectionQuery 
     std::uintptr_t next=0;
     const auto detour=home_bridge::decode_detour(h.before,reinterpret_cast<std::uintptr_t>(target),&next);
     if(detour&&(next==reinterpret_cast<std::uintptr_t>(target)||next==reinterpret_cast<std::uintptr_t>(replacement)))return false;
-    const auto length=detour?std::size_t(0):native_patch_length(h.before);
-    if(!detour&&(length<12||length>16||length+14>std::size_t(size)))return false;
+    std::size_t fallback=0;auto length=detour?std::size_t(0):native_patch_length(h.entry,h.entry_size,&fallback);
+    if(!detour&&length<12)return false;
     if(step)step("decode done");
-    // A 5-byte detour needs our slot within rel32 range: ask for a mapping near the target.
+    // A 5-byte detour and RIP-relative operands need our slot within rel32 range: ask for one near the target.
     void* trampoline=pooled?pool->take():
-        do_mmap(detour==5?page:nullptr,std::size_t(size),PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+        do_mmap(page,std::size_t(size),PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     if(!trampoline||trampoline==reinterpret_cast<void*>(-1))return false;
     if(step)step(pooled?"pool slot taken":"mmap done");
     auto* code=static_cast<std::uint8_t*>(trampoline);
-    std::memcpy(code,h.before,length);
-    preserving_jump(code+length,detour?reinterpret_cast<void*>(next):static_cast<std::uint8_t*>(target)+length);
-    std::memcpy(h.after,h.before,16);bool ok=true;
+    bool ok=true;
+    if(detour)preserving_jump(code,reinterpret_cast<void*>(next));
+    else{
+        bool too_far=false;const auto from=reinterpret_cast<std::uintptr_t>(target);
+        ok=move_entry(code,trampoline_slot,h.entry,length,from,&too_far);
+        if(!ok&&too_far&&fallback&&fallback<length){length=fallback;ok=move_entry(code,trampoline_slot,h.entry,length,from);}
+    }
+    std::memcpy(h.after,h.before,16);
     if(detour==5){
         // The other overlay's trampoline may return to target+5 or later: change only the five
         // bytes it owns, through a gateway in our slot. Out of range is refused.
         preserving_jump(code+gateway_offset,replacement);
         ok=near_jump(h.after,target,code+gateway_offset);
     }else{
-        // For a 12/14-byte detour bytes 12..15 stay: its trampoline may return there.
-        absolute_jump(h.after,replacement);for(std::size_t i=12;i<length;i++)h.after[i]=0x90;
+        // Bytes past another overlay's detour stay: its trampoline may return there. What is left
+        // of the detour itself becomes nops, so an overlay hooking on top can still decode it.
+        absolute_jump(h.after,replacement);for(std::size_t i=12;i<16&&i<(detour?detour:length);i++)h.after[i]=0x90;
     }
     if(ok&&!pooled){
         if(step)step("trampoline protect begin");
         ok=!mprotect(trampoline,std::size_t(size),PROT_READ|PROT_EXEC);
     }
     if(!ok){if(!pooled)do_munmap(trampoline,std::size_t(size));return false;}
-    h.pooled=pooled;h.chained=detour;h.target=target;h.trampoline=trampoline;return true;
+    h.pooled=pooled;h.chained=detour;h.length=length;h.target=target;h.trampoline=trampoline;return true;
 }
 inline bool install_hook(Hook& h,ProtectionQuery query){
     if(!h.trampoline||h.installed||!h.mprotect||!restore_hook_protection(h))return false;
