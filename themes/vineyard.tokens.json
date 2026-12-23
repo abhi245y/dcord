@@ -1,7 +1,7 @@
 {
   "$description": "Faded plum, tan and olive on pale paper.",
   "$extensions": {
-    "io.github.dcord": { "id": 9, "name": "Vineyard", "group": "Colour blends", "mode": "light" }
+    "io.github.dcord": { "id": 9, "name": "Vineyard", "group": "Colour blends", "mode": "light", "art": ["marble", "leaves"] }
   },
   "page": {
     "$type": "gradient",

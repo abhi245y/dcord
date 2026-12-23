@@ -167,6 +167,24 @@ void paint_swatch(DrawList &list, const theme_data &t, const Rect &r, float radi
     paint_gradient(list, t, r.inset(in), r.inset(in), 1.0f, 1.0f);
 }
 
+const theme_data &stock_art(float dt)
+{
+    static const theme_data *shown = active_theme, *wanted = active_theme;
+    static float waited = 0.0f;
+    static bool first = true; // at the start there is nothing to wait for
+    waited = wanted == active_theme ? waited + dt : 0.0f; // each step through the list starts the wait again
+    wanted = active_theme;
+    if (first || waited > 0.6f)
+        shown = active_theme;
+    first = false;
+    return *shown;
+}
+
+bool light()
+{
+    return active_theme->light != 0;
+}
+
 hui::ui::Theme widget_theme()
 {
     hui::ui::Theme t = hui::ui::default_theme();

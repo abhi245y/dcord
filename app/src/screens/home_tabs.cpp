@@ -308,7 +308,7 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
                 continue;
             const discord::User &u = s.friends[static_cast<std::size_t>(items[i].ref)];
             const bool focused = content_focus && static_cast<int>(i) == tab_focus_[t];
-            list.rounded_rect(r, kCardRadius, kRaised);
+            card(list, r, kCardRadius);
             avatar(list, ink_, u, r.x + 86.0f, r.y + 88.0f, 62.0f);
             ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, u.name, 30.0f, r.w - 190.0f), r.x + 172.0f,
                      r.y + 64.0f, 30.0f, kText);
@@ -343,7 +343,7 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             if (r.y > 1080.0f || r.y + r.h < 0.0f)
                 continue;
             const discord::Guild &g = s.guilds[static_cast<std::size_t>(items[i].ref)];
-            list.rounded_rect(r, kCardRadius, kRaised);
+            card(list, r, kCardRadius);
             list.push_clip({r.x, r.y, r.w, kBannerH});
             scene(list, ink_, g.art, {r.x, r.y, r.w, kBannerH + kCardRadius}, kCardRadius, g.banner_url);
             list.pop_clip();
@@ -383,8 +383,8 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
                 continue;
             const discord::Mention &m = s.mentions[static_cast<std::size_t>(items[i].ref)];
             const bool focused = content_focus && static_cast<int>(i) == tab_focus_[t];
-            list.rounded_rect(r, 16.0f, kRaised);
-            list.push_opacity(m.unread ? 1.0f : 0.72f);
+            card(list, r, 16.0f);
+            list.push_opacity(m.unread ? 1.0f : 0.85f);
             if (m.unread)
                 list.circle(r.x + 32.0f, r.cy(), 8.0f, kAccent);
             const discord::User *known = discord::find_user(s, m.author_id);

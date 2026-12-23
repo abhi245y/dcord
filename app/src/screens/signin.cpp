@@ -41,7 +41,7 @@ void draw_sign_in(DrawList &list, const Ink &ink, const discord::Snapshot &s, fl
     if (!s.login_key_problem)
     {
         const Rect status{left, 742.0f, 940.0f, 108.0f};
-        list.rounded_rect(status, 22.0f, kRaised);
+        card(list, status, 22.0f);
         spinner(list, status.x + 66.0f, status.cy(), 26.0f, time);
         if (!s.login_note.empty() && !s.login_scanned)
             ui::paragraph(list, ink.fonts.regular, s.login_note, status.x + 120.0f, status.y + 34.0f, 22.0f,

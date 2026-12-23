@@ -194,6 +194,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
 
     // Banner.
     const Rect banner{kMargin, kBannerY, kRowWidth, kBannerH};
+    lift(list, banner, kCardRadius);
     scene(list, ink_, g->art, banner, kCardRadius, g->banner_url);
     list.gradient_rect({banner.x, banner.y + banner.h * 0.55f, banner.w, banner.h * 0.45f}, kCardRadius,
                        kImageDisc.with_alpha(0.0f), kImageDisc.with_alpha(0.45f));
@@ -214,6 +215,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
         const bool empty = room.member_count == 0;
         if (empty)
             list.push_opacity(0.55f);
+        lift(list, r, kCardRadius);
         scene(list, ink_, room.art, r, kCardRadius);
         list.gradient_rect_h({r.x, r.y, r.w * 0.8f, r.h}, kCardRadius, kImageScrim.with_alpha(0.85f),
                              kImageScrim.with_alpha(0.0f));
@@ -272,7 +274,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
         if (r.x > 1920.0f || r.x + r.w < 0.0f)
             continue;
         const discord::Channel &c = *chans[static_cast<std::size_t>(i)];
-        list.rounded_rect(r, 16.0f, c.mentioned ? kMentionTint : kRaised);
+        card(list, r, 16.0f, c.mentioned ? kMentionTint : kRaised);
         const float icx = r.x + 52.0f, icy = r.cy();
         list.circle(icx, icy, 30.0f, c.mentioned ? kMentionDisc : kRaisedHigh);
         ui::text(list, ink_.fonts.semibold, c.mentioned ? "@" : "#", icx, icy + 13.0f, 36.0f, c.mentioned ? kAccentInk : kText,

@@ -1,7 +1,7 @@
 {
   "$description": "Indigo ink sinking to near black.",
   "$extensions": {
-    "io.github.dcord": { "id": 17, "name": "Inkwell", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 17, "name": "Inkwell", "group": "Colour blends", "mode": "dark", "art": ["marble", "atlas"] }
   },
   "page": {
     "$type": "gradient",

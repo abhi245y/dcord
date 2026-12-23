@@ -133,9 +133,9 @@ static const struct SettingHelp kSettingHelp[] = {
     // Appearance
     {"theme", "Theme",
      "Changes the colours of the app, the overlay in games, and the controller's light bar while "
-     "Dcord is in front. Each choice is a set of colours, shown as soon as you highlight it. "
-     "Pictures and the live badge stay as they are. Saved for this PS5 user only; your Discord "
-     "account and other devices don't change."},
+     "Dcord is in front. A theme shows as soon as you highlight it. Each has its own stock pictures. "
+     "Real Discord pictures and the live badge stay as they are. Saved for this PS5 user only; "
+     "your Discord account and other devices don't change."},
 
     // Privacy
     {"share_game", "Share game activity",

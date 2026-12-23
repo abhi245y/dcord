@@ -1,7 +1,7 @@
 {
   "$description": "Sky, sea spray and dune grass on a bright day.",
   "$extensions": {
-    "io.github.dcord": { "id": 11, "name": "Boardwalk", "group": "Colour blends", "mode": "light" }
+    "io.github.dcord": { "id": 11, "name": "Boardwalk", "group": "Colour blends", "mode": "light", "art": ["waves", "weave"] }
   },
   "page": {
     "$type": "gradient",

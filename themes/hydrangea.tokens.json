@@ -1,7 +1,7 @@
 {
   "$description": "Pink blooms fading into periwinkle blue.",
   "$extensions": {
-    "io.github.dcord": { "id": 10, "name": "Hydrangea", "group": "Colour blends", "mode": "light" }
+    "io.github.dcord": { "id": 10, "name": "Hydrangea", "group": "Colour blends", "mode": "light", "art": ["petals", "glass"] }
   },
   "page": {
     "$type": "gradient",

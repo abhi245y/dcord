@@ -1354,7 +1354,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
     {
         const Rect r = section_rect(i, in_rows_);
         const bool chosen = i == section_;
-        list.rounded_rect(r, kCardRadius, kRaised);
+        card(list, r, kCardRadius);
         const float icon_x = r.x + (in_rows_ ? r.w * 0.5f : 56.0f);
         list.circle(icon_x, r.cy(), 34.0f, chosen ? kAccent.with_alpha(0.22f) : kRaisedHigh);
         section_icon(list, i, icon_x, r.cy(), chosen ? kAccentInk : kText);
@@ -1369,6 +1369,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
     sections_scroll_.draw(canvas);
 
     const Rect panel{geometry.panel_x, kPanelY, geometry.panel_width, kPanelH};
+    lift(list, panel, 28.0f);
     list.bordered_rect(panel, 28.0f, kPanelGround, 1.0f, kLine);
     ui::text(list, ink_.fonts.display, kSections[section_].name, panel.x + 40.0f, kPanelY + 76.0f, 50.0f, kText);
     ui::text(list, ink_.fonts.regular, kSections[section_].about, panel.x + 42.0f, kPanelY + 122.0f, 26.0f, kDim);
@@ -1383,7 +1384,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         list.push_opacity(row.soon ? 0.4f : 1.0f);
         // Controls are cards; facts are text on the panel, with a rule under them.
         if (row.act != Act::none || row.soon)
-            list.rounded_rect(r, kCardRadius, kRaised);
+            card(list, r, kCardRadius);
         else
             list.rounded_rect({r.x + 28.0f, r.y + r.h + kRowGap * 0.5f - 1.0f, r.w - 56.0f, 1.0f}, 0.0f, kLine);
         ui::text(list, ink_.fonts.semibold, row.title, r.x + 28.0f, cy + 10.0f, 28.0f, kText);
@@ -1649,7 +1650,7 @@ void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float a
     const float status_indent = busy ? 42.0f : 0.0f;
     ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, status, 25.0f, width - status_indent),
              left + status_indent, card.y + 146.0f, 25.0f,
-             failed ? kDnd : kDim);
+             failed ? kDndInk : kDim);
     const int n = std::min(5, static_cast<int>(b.devices.size()));
     const int focused_idx = find_bt_focus(b, n);
     if (n == 0)
@@ -1765,7 +1766,7 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             const Rect b{card.x + 56.0f, card.y + 170.0f + i * 96.0f, card.w - 112.0f, 80.0f};
             list.rounded_rect(b, kCardRadius, kRaisedHigh);
             ui::text(list, ink_.fonts.semibold, o[i].label, b.x + 28.0f, b.cy() + 10.0f, 28.0f,
-                     o[i].act == Do::remove ? kDnd : kText);
+                     o[i].act == Do::remove ? kDndInk : kText);
             if (i == menu_at_)
                 focus_outline(list, b, kCardRadius, 1.0f);
         }
@@ -1778,7 +1779,7 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
         if (done)
             status = "Paired.", tone = kOnline;
         else if (!fresh && v.pair_state == "error")
-            status = v.pair_error.empty() ? "Pairing failed." : v.pair_error, tone = kDnd;
+            status = v.pair_error.empty() ? "Pairing failed." : v.pair_error, tone = kDndInk;
         const bool pairing = !done && (fresh || v.pair_state != "error");
         if (pairing)
             spinner(list, left + 14.0f, card.y + 170.0f, 12.0f, animation_time);
@@ -1805,7 +1806,7 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             if (done)
                 status = "Paired.", tone = kOnline;
             else if (!fresh && v.pair_state == "error")
-                status = v.pair_error.empty() ? "Pairing failed." : v.pair_error, tone = kDnd;
+                status = v.pair_error.empty() ? "Pairing failed." : v.pair_error, tone = kDndInk;
             else
                 status = "Pairing with the console…";
         }

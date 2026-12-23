@@ -1,7 +1,7 @@
 {
   "$description": "Dusky mauve drifting into slate blue.",
   "$extensions": {
-    "io.github.dcord": { "id": 19, "name": "Harbour Fog", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 19, "name": "Harbour Fog", "group": "Colour blends", "mode": "dark", "art": ["contours", "ripples"] }
   },
   "page": {
     "$type": "gradient",

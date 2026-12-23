@@ -62,6 +62,20 @@ void chevron(DrawList &list, float x, float cy, Color c)
     list.line(x + 4.0f, cy, x - 6.0f, cy + 10.0f, 3.0f, c);
 }
 
+void lift(DrawList &list, const Rect &r, float radius)
+{
+    // Two layers: a tight one where it touches, a wide one that falls below.
+    const float dark = style::light() ? 1.0f : 1.9f; // a dark page swallows most of it
+    list.shadow({r.x + 1.0f, r.y + 2.0f, r.w - 2.0f, r.h}, radius, 5.0f, kShadow.with_alpha(0.13f * dark));
+    list.shadow({r.x + 6.0f, r.y + 10.0f, r.w - 12.0f, r.h - 2.0f}, radius, 22.0f, kShadow.with_alpha(0.17f * dark));
+}
+
+void card(DrawList &list, const Rect &r, float radius, Color fill)
+{
+    lift(list, r, radius);
+    list.rounded_rect(r, radius, fill);
+}
+
 void focus_outline(DrawList &list, const Rect &r, float radius, float strength)
 {
     if (strength <= 0.01f)
@@ -91,7 +105,7 @@ void art_circle(DrawList &list, const Ink &ink, discord::ArtIndex art, const std
     // A soft shadow under the letter keeps it readable on bright art.
     ui::text(list, ink.fonts.semibold, letter, cx + 2, cy + size * 0.36f + 3, size, Color::rgb(0, 0.35f),
              gfx::Align::center);
-    ui::text(list, ink.fonts.semibold, letter, cx, cy + size * 0.36f, size, kOnImage, gfx::Align::center);
+    ui::text(list, ink.fonts.semibold, letter, cx, cy + size * 0.36f, size, kLetter, gfx::Align::center);
 }
 
 void avatar(DrawList &list, const Ink &ink, const discord::User &user, float cx, float cy, float radius,
@@ -210,7 +224,7 @@ float count_badge_width(const Ink &ink, int count, float height)
 
 void empty_note(DrawList &list, const Ink &ink, const Rect &r, const std::string &title, const std::string &body)
 {
-    list.rounded_rect(r, kCardRadius, kRaised);
+    card(list, r, kCardRadius);
     const float top = r.cy() - 14.0f;
     hui::ui::text(list, ink.fonts.semibold, title, r.x + 48.0f, top, 34.0f, kText);
     hui::ui::text(list, ink.fonts.regular, body, r.x + 48.0f, top + 46.0f, kBodySize, kDim);
@@ -357,7 +371,7 @@ float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, fl
     const float tw = ink.fonts.regular.measure(text, 24.0f);
     const float w = tw + (muted ? 120.0f : 84.0f);
     const Rect pill{right - w, y, w, h};
-    list.rounded_rect(pill, pill.h * 0.5f, kRaised);
+    card(list, pill, pill.h * 0.5f);
     list.circle(pill.x + 36.0f, pill.cy(), 9.0f, voice_dot(voice));
     hui::ui::text(list, ink.fonts.regular, text, pill.x + 60.0f, pill.cy() + 9.0f, 24.0f, kText);
     if (muted)
@@ -383,7 +397,7 @@ float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, f
     const char *text = "Overlay not loaded";
     const float w = ink.fonts.regular.measure(text, 22.0f) + 64.0f;
     const Rect pill{right - w, y, w, h};
-    list.rounded_rect(pill, h * 0.5f, kRaised);
+    card(list, pill, h * 0.5f);
     // Two layers, as Settings' Overlay icon, dim: off.
     const float cx = pill.x + 32.0f, cy = pill.cy();
     list.rounded_rect({cx - 11.0f, cy - 3.0f, 18.0f, 14.0f}, 4.0f, kDim);
@@ -407,7 +421,7 @@ void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt,
     const Rect pill{right - w, y, w, h};
     const float cx = pill.x + h * 0.5f, cy = pill.cy();
     const bool connected = !bt.name.empty();
-    list.rounded_rect(pill, h * 0.5f, kRaised);
+    card(list, pill, h * 0.5f);
     headphones(list, cx, cy - 1.0f, connected ? kText : kFaint);
     if (connected)
         list.circle(cx + 16.0f, cy + 16.0f, 7.0f, kOnline);
@@ -441,7 +455,7 @@ void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, floa
     const float icons_w = muted ? 44.0f : 0.0f;
     const float w = 60.0f + tw + faces_w + more_w + icons_w + 24.0f;
     const Rect dock{right - w, y, w, h};
-    list.rounded_rect(dock, dock.h * 0.5f, kRaised);
+    card(list, dock, dock.h * 0.5f);
     list.circle(dock.x + 36.0f, dock.cy(), 9.0f, voice_dot(voice));
     hui::ui::text(list, ink.fonts.regular, text, dock.x + 60.0f, dock.cy() + 9.0f, 24.0f, kText);
     float x = dock.x + 60.0f + tw + 24.0f;

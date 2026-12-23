@@ -52,7 +52,7 @@ void rail(DrawList &list, const Ink &ink, Step step, bool restart)
         const Rect box{104, 228 + 100.0f * number++, 460, 100};
         const bool current = step == row;
         if (current)
-            list.rounded_rect(box, kCardRadius, kRaised);
+            card(list, box, kCardRadius);
         const float x = box.x + 48, y = box.cy();
         if (row < step)
         {
@@ -209,7 +209,7 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
         y += 44;
     };
     const auto username = [&] {
-        list.rounded_rect({left, y + 4, width, 140}, kCardRadius, kRaised);
+        card(list, {left, y + 4, width, 140}, kCardRadius);
         ui::text(list, fonts.display, discord::kGoLiveUser, left + 36, y + 98, 72, kText);
         y += 194;
     };

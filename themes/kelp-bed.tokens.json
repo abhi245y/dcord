@@ -1,7 +1,7 @@
 {
   "$description": "Muted sea greens, still and shadowed.",
   "$extensions": {
-    "io.github.dcord": { "id": 20, "name": "Kelp Bed", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 20, "name": "Kelp Bed", "group": "Colour blends", "mode": "dark", "art": ["leaves", "ripples"] }
   },
   "page": {
     "$type": "gradient",

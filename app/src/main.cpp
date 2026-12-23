@@ -279,6 +279,7 @@ int main()
     app::attach_text_engine(shaper, renderer, std::string(kAssets) + "/fonts",
                             {&regular, &semibold, &display_font, &mono});
     app::ArtSet art = app::load_art(renderer, std::string(kAssets) + "/art");
+    app::Stock stock(std::string(kAssets) + "/art");
     // The account comes from the core payload over loopback (discord::Client);
     // a sample account stands in only for the scripted tour run.
     discord::Snapshot snapshot;
@@ -575,6 +576,7 @@ int main()
             texture_bytes += t.bytes;
         }
         evict_textures();
+        stock.follow(renderer, screens::style::stock_art(dt), art);
         shell.update(input, dt);
         if (shell.take_settings_changed())
         {

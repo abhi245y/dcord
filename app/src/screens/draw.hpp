@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "app/concept.hpp"
+#include "screens/style.hpp"
 #include "discord/model.hpp"
 #include "gfx/draw_list.hpp"
 #include "ui/fonts.hpp"
@@ -32,6 +33,10 @@ struct Ink
 
 // The outline around the focused element; strength 0..1 fades it.
 void focus_outline(DrawList &list, const Rect &r, float radius, float strength);
+// The soft shadow of something that lies on the page: draw it first.
+void lift(DrawList &list, const Rect &r, float radius);
+// A card or pill on the page, with its shadow.
+void card(DrawList &list, const Rect &r, float radius, hui::gfx::Color fill = screens::style::kRaised);
 
 // A round avatar: the user's art (placeholder scene) with their initial, a
 // green ring while they are in voice, and a status badge at the lower right

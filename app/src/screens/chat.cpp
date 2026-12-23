@@ -1174,7 +1174,7 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
         }
         // Call (Square) and Profile (Options). The call's state sits to its left.
         const bool calling = s.voice.active() && s.voice.channel_id == channel_id_;
-        list.rounded_rect(call, 32.0f, kRaised);
+        card(list, call, 32.0f);
         ui::draw_button(list, ink_.fonts, hint_glyphs(), ui::Button::square, call.x + 40.0f, call.cy(), 34.0f);
         ui::text(list, ink_.fonts.semibold, call_label(s, channel_id_), call.x + 84.0f, call.cy() + 9.0f, 26.0f,
                  calling ? kOnline : kText);
@@ -1182,7 +1182,7 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
             voice_dock(list, ink_, s, kHeaderY, kHeaderH, call.x - 16.0f);
         if (group)
             return;
-        list.rounded_rect(profile, 32.0f, kRaised);
+        card(list, profile, 32.0f);
         ui::draw_button(list, ink_.fonts, hint_glyphs(), ui::Button::options, profile.x + 40.0f, profile.cy(),
                         34.0f);
         ui::text(list, ink_.fonts.semibold, "Profile", profile.x + 84.0f, profile.cy() + 9.0f, 26.0f, kText);
@@ -1236,7 +1236,7 @@ void Chat::draw_message(const discord::Snapshot &s, DrawList &list, const Row &r
         // A sticker on its own stands bare, as in Discord.
         const bool bare = m.content.empty() && m.reply_author.empty() && m.attachments.empty() && !m.stickers.empty();
         if (!bare)
-            list.rounded_rect(bubble, 18.0f, mine ? kOwn : kRaised);
+            card(list, bubble, 18.0f, mine ? kOwn : kRaised);
         if (mine && !bare)
             list.rounded_rect({bubble.x, bubble.y + 10.0f, 4.0f, bubble.h - 20.0f}, 2.0f, kAccent);
         text_x = bubble.x + 24.0f;
@@ -1399,7 +1399,7 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
                  kFaint, gfx::Align::center);
         return;
     }
-    list.rounded_rect(bar, 22.0f, kRaised);
+    card(list, bar, 22.0f);
     list.circle(bar.x + 52.0f, bar.cy(), 30.0f, kRaisedHigh); // L3's emoji
     emoji_picture(list, ink_, "\xF0\x9F\x99\x82", std::string(), {bar.x + 35.0f, bar.cy() - 17.0f, 34.0f, 34.0f});
 
@@ -1577,12 +1577,12 @@ void Chat::draw_image(const discord::Snapshot &s, DrawList &list) const
     else
         scene(list, ink_, a.art, {area.cx() - 480.0f, area.cy() - 270.0f, 960.0f, 540.0f}, 12.0f, std::string());
     if (loading)
-        ui::text(list, ink_.fonts.semibold, "Loading…", area.cx(), area.y + 40.0f, 26.0f, kOnImageFaint, gfx::Align::center);
+        ui::text(list, ink_.fonts.semibold, "Loading…", area.cx(), area.y + 40.0f, 26.0f, kViewerText, gfx::Align::center);
     std::string line = author_name(s, m) + "  ·  " + a.name + "  ·  " + a.size_text;
     if (pics.size() > 1)
         line += "  ·  " + std::to_string(image_at_ + 1) + " of " + std::to_string(pics.size());
     ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 24.0f, 1100.0f), kMargin, kHintsBaseline + 8.0f,
-             24.0f, kOnImageFaint);
+             24.0f, kViewerText);
     ui::Hint hints[2] = {{ui::Button::circle, "Close"}, {}};
     int count = 1;
     if (pics.size() > 1)
@@ -1599,13 +1599,13 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
 {
     paint_page(list);
     const float top = kTop;
-    list.push_clip({0, top, 1920, kListBottom - top + 4.0f});
+    list.push_clip({0, top, 1920, kComposerY - top});
     const std::vector<Row> rows = layout(s);
     Rect focused_rect{};
     for (const Row &row : rows)
     {
         const Rect r = row_rect(row);
-        if (r.y > kListBottom || r.y + r.h < top)
+        if (r.y > kComposerY || r.y + r.h < top)
             continue;
         const bool focused = row.index == focus_ && mode_ != Mode::channels;
         if (focused)

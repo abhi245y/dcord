@@ -126,6 +126,7 @@ const Call *ringing_call(const Snapshot &s)
 namespace screens
 {
 void focus_outline(DrawList &, const Rect &, float, float) {}
+void card(DrawList &, const Rect &, float, Color) {}
 void spinner(DrawList &, float, float, float, float) {}
 void avatar(DrawList &, const Ink &, const discord::User &, float, float, float, bool) {}
 float count_badge(DrawList &, const Ink &, int, float, float, float) { return 0.0f; }

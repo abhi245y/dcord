@@ -64,20 +64,29 @@ inline const Color &kGlyph = active_roles[THEME_GLYPH];
 inline const Color &kOnline = active_roles[THEME_ONLINE];
 inline const Color &kIdle = active_roles[THEME_IDLE];
 inline const Color &kDnd = active_roles[THEME_DANGER];
+inline const Color &kDndInk = active_roles[THEME_DANGER_INK]; // written out
 inline const Color &kOnDanger = active_roles[THEME_ON_DANGER];
 
-// Over a picture the theme does not reach: a dark veil and light ink, always.
-inline const Color kImageScrim = Color::rgb(0x0d0e12);
-inline const Color kImageDisc = Color::rgb(0x16181d);
-inline const Color kOnImage = Color::rgb(0xf2f3f5);
-inline const Color kOnImageDim = Color::rgb(0xd8dbe2);
-inline const Color kOnImageFaint = Color::rgb(0xa3a9b6);
-inline const Color kOnImageLive = Color::rgb(0x3ddc84);
-inline const Color &kOnImageAccent = active_roles[THEME_OV_GLANCE_RING]; // the accent, light enough for a dark disc
+inline const Color &kShadow = active_roles[THEME_SHADOW];
+// On a card's picture: a veil under the text, light with dark ink in a light theme.
+inline const Color &kImageScrim = active_roles[THEME_IMAGE_SCRIM];
+inline const Color &kImageDisc = active_roles[THEME_IMAGE_DISC];
+inline const Color &kOnImage = active_roles[THEME_ON_IMAGE];
+inline const Color &kOnImageDim = active_roles[THEME_ON_IMAGE_DIM];
+inline const Color &kOnImageFaint = active_roles[THEME_ON_IMAGE_FAINT];
+inline const Color &kOnImageLive = active_roles[THEME_ON_IMAGE_LIVE];
+inline const Color &kOnImageAccent = active_roles[THEME_ON_IMAGE_ACCENT];
+// The same in every theme: the letter on a stock avatar (it has a shadow), and the picture viewer's text.
+inline const Color kLetter = Color::rgb(0xf2f3f5);
+inline const Color kViewerText = Color::rgb(0xa3a9b6);
 
 // Switches every role above at once; an unknown id is the default. True if it changed.
 bool set_theme(int id);
 int theme_id();
+// The stock pictures to show: the theme's own, once it has been on for a moment (the picker
+// passes many by).
+const theme_data &stock_art(float dt);
+bool light();
 // The last saved theme, kept beside the app's settings so the first frame already wears it:
 // the core, which owns the setting, answers later.
 void open_theme_store(std::string path);

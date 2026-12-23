@@ -29,6 +29,7 @@ nav = [
     "guides/running-and-quitting.md",
   ] },
   { "Settings" = "settings/index.md" },
+  { "Themes" = "themes/index.md" },
   { "Help" = [
     "help/troubleshooting.md",
     "help/faq.md",

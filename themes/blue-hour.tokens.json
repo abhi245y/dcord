@@ -1,7 +1,7 @@
 {
   "$description": "Saturated dusk blue, just after sunset.",
   "$extensions": {
-    "io.github.dcord": { "id": 26, "name": "Blue Hour", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 26, "name": "Blue Hour", "group": "Colour blends", "mode": "dark", "art": ["aurora", "atlas"] }
   },
   "page": {
     "$type": "gradient",

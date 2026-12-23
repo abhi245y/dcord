@@ -343,8 +343,7 @@ void Home::draw_header(const discord::Snapshot &s, DrawList &list) const
     // Tab chips in one pill.
     const Rect first = item_rect(s, kChips, 0);
     const Rect last = item_rect(s, kChips, static_cast<int>(HomeTab::count) - 1);
-    list.rounded_rect({first.x - 6.0f, kHeaderY, last.x + last.w - first.x + 12.0f, kHeaderH}, kHeaderH * 0.5f,
-                      kRaised);
+    card(list, {first.x - 6.0f, kHeaderY, last.x + last.w - first.x + 12.0f, kHeaderH}, kHeaderH * 0.5f);
     for (int i = 0; i < static_cast<int>(HomeTab::count); ++i)
     {
         const Rect r = item_rect(s, kChips, i);
@@ -384,8 +383,8 @@ void Home::draw_friends(const discord::Snapshot &s, DrawList &list) const
             continue;
         if (i >= shown) // the +N chip
         {
-            list.rounded_rect({cx - kAvatarR * 0.82f, kAvatarCy - kAvatarR * 0.82f, kAvatarR * 1.64f, kAvatarR * 1.64f},
-                              kAvatarR * 0.82f, kRaised);
+            card(list, {cx - kAvatarR * 0.82f, kAvatarCy - kAvatarR * 0.82f, kAvatarR * 1.64f, kAvatarR * 1.64f},
+                 kAvatarR * 0.82f);
             ui::text(list, ink_.fonts.semibold, "+" + std::to_string(s.friends_online - shown), cx, kAvatarCy + 13.0f,
                      38.0f, kText, gfx::Align::center);
             continue;
@@ -419,6 +418,7 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
             continue;
         const discord::Room &room = s.live_rooms[static_cast<std::size_t>(i)];
         const bool focused = zone_ == kRooms && index_[kRooms] == i;
+        lift(list, r, kCardRadius);
         scene(list, ink_, room.art, r, kCardRadius);
         // Darken the left side for the text, and the bottom for the avatars.
         list.gradient_rect_h({r.x, r.y, r.w * 0.75f, r.h}, kCardRadius, kImageScrim.with_alpha(0.82f),
@@ -485,7 +485,7 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
         if (r.x > 1920.0f || r.x + r.w < 0.0f)
             continue;
         const discord::Conversation &c = s.recent[static_cast<std::size_t>(i)];
-        list.rounded_rect(r, 16.0f, c.mention ? kMentionTint : kRaised);
+        card(list, r, 16.0f, c.mention ? kMentionTint : kRaised);
         const float icx = r.x + 54.0f;
         const float icy = r.cy();
         if (c.type == 3)

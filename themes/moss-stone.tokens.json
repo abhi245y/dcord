@@ -1,7 +1,7 @@
 {
   "$description": "Deep forest greens with a patch of old gold.",
   "$extensions": {
-    "io.github.dcord": { "id": 15, "name": "Moss Stone", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 15, "name": "Moss Stone", "group": "Colour blends", "mode": "dark", "art": ["leaves", "contours"] }
   },
   "page": {
     "$type": "gradient",

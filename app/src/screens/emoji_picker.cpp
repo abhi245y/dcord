@@ -494,7 +494,7 @@ void EmojiPicker::draw(DrawList &list) const
                  foot.cy() + (it.usable ? 10.0f : -6.0f), size, kText);
         if (!it.usable)
             ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, it.why, 22.0f, room), foot.x + 124.0f,
-                     foot.cy() + 28.0f, 22.0f, kDnd);
+                     foot.cy() + 28.0f, 22.0f, kDndInk);
     }
     ui::draw_hints(list, ink_.fonts, hint_glyphs(), hints, count, foot.x + foot.w - 40.0f, true, layout);
 }

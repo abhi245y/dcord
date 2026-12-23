@@ -1,7 +1,7 @@
 {
   "$description": "Dcord in daylight: coral sun, pale blue sky.",
   "$extensions": {
-    "io.github.dcord": { "id": 29, "name": "Daybreak", "group": "Dcord", "mode": "light" }
+    "io.github.dcord": { "id": 29, "name": "Daybreak", "group": "Dcord", "mode": "light", "art": ["waves", "strata"] }
   },
   "page": {
     "$type": "gradient",

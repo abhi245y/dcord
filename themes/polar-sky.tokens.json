@@ -1,7 +1,7 @@
 {
   "$description": "Midnight blue with faint bands of aurora green.",
   "$extensions": {
-    "io.github.dcord": { "id": 24, "name": "Polar Sky", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 24, "name": "Polar Sky", "group": "Colour blends", "mode": "dark", "art": ["aurora", "facets"] }
   },
   "page": {
     "$type": "gradient",

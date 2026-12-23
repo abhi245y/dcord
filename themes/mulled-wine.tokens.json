@@ -1,7 +1,7 @@
 {
   "$description": "Berry, spice and honey on a winter evening.",
   "$extensions": {
-    "io.github.dcord": { "id": 23, "name": "Mulled Wine", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 23, "name": "Mulled Wine", "group": "Colour blends", "mode": "dark", "art": ["fans", "marble"] }
   },
   "page": {
     "$type": "gradient",

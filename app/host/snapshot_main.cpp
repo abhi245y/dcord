@@ -20,6 +20,7 @@
 #include "app/tour.hpp"
 #include "core/save_file.hpp"
 #include "app/art.hpp"
+#include "../../src/themes.h"
 #include "app/text_engine.hpp"
 #include "discord/sample.hpp"
 #include "gfx/gl_program.hpp"
@@ -39,6 +40,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace
@@ -187,7 +189,7 @@ int main(int argc, char **argv)
         return 1;
     hui::gfx::Shaper shaper;
     hui::app::attach_text_engine(shaper, renderer, assets + "/fonts", {&regular, &semibold, &display, &mono});
-    const hui::app::ArtSet art = hui::app::load_art(renderer, assets + "/art");
+    hui::app::ArtSet art = hui::app::load_art(renderer, assets + "/art");
     discord::Snapshot snapshot = discord::sample_snapshot();
     snapshot.health = discord::parse_health(R"({"running":false,"finished_ms":123,"checks":[
         {"id":"console_user","status":"ok"},
@@ -292,6 +294,9 @@ int main(int argc, char **argv)
         snapshot.prefs.theme = std::atoi(theme);
         snapshot.prefs_loaded = true; // the app wears it only once the settings are read
     }
+    hui::app::Stock stock(assets + "/art");
+    while (stock.follow(renderer, *theme_by_id(snapshot.prefs.theme), art))
+        usleep(1000);
     const char *wanted = std::getenv("DCORD_PICTURES");
     const std::string pictures = wanted ? "," + std::string(wanted) + "," : std::string();
     const auto render = [&](const std::string &name)

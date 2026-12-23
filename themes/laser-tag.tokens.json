@@ -1,7 +1,7 @@
 {
   "$description": "Cyan and violet beams crossing a dark arena.",
   "$extensions": {
-    "io.github.dcord": { "id": 14, "name": "Laser Tag", "group": "Colour blends", "mode": "dark" }
+    "io.github.dcord": { "id": 14, "name": "Laser Tag", "group": "Colour blends", "mode": "dark", "art": ["maze", "facets"] }
   },
   "page": {
     "$type": "gradient",

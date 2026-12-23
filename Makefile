@@ -332,10 +332,14 @@ $(HOST_BUILD)/png-decode-test: tests/png_decode.c src/png_circle.c src/png_circl
 
 # The themes: token files, contrast and the generated header, then the overlay's art in them.
 .PHONY: theme-test
-theme-test: $(HOST_BUILD)/overlay-paint-test
+theme-test: $(HOST_BUILD)/overlay-paint-test $(HOST_BUILD)/painter-test
 	python3 -B tools/themes.py check
 	./$(HOST_BUILD)/overlay-paint-test
+	./$(HOST_BUILD)/painter-test
 test: theme-test
+$(HOST_BUILD)/painter-test: tests/painter.cpp app/src/app/painter.cpp app/src/app/painter.hpp src/themes.h
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -O2 -Wall -Wextra -Werror -Iapp/src tests/painter.cpp app/src/app/painter.cpp -o $@
 $(HOST_BUILD)/overlay-paint-test: tests/overlay_paint.c src/overlay_paint.c src/overlay_paint.h src/png_circle.c src/png_circle.h src/themes.h $(wildcard app/assets/overlay/ink/*.png) $(patsubst %.c,$(HOST_BUILD)/%.o,$(ZLIB_SRC))
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(ZLIB) -o $@ tests/overlay_paint.c src/overlay_paint.c src/png_circle.c $(patsubst %.c,$(HOST_BUILD)/%.o,$(ZLIB_SRC)) -lm $(HOST_LDFLAGS)

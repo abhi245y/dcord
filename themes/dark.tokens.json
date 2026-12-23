@@ -1,7 +1,7 @@
 {
   "$description": "Neutral near-black with a blue-violet accent.",
   "$extensions": {
-    "io.github.dcord": { "id": 3, "name": "Dark", "group": "Solid", "mode": "dark" }
+    "io.github.dcord": { "id": 3, "name": "Dark", "group": "Solid", "mode": "dark", "art": ["facets", "maze"] }
   },
   "role": {
     "$type": "color",

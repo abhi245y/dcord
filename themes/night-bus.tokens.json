@@ -1,7 +1,7 @@
 {
   "$description": "Indigo windows and a sodium street lamp.",
   "$extensions": {
-    "io.github.dcord": { "id": 31, "name": "Night Bus", "group": "Dcord", "mode": "dark" }
+    "io.github.dcord": { "id": 31, "name": "Night Bus", "group": "Dcord", "mode": "dark", "art": ["lights", "atlas"] }
   },
   "page": {
     "$type": "gradient",

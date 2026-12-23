@@ -172,14 +172,14 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
     theme.success = kOnline;
     theme.warning = kIdle;
     theme.danger = kDnd;
-    list.push_clip({kLeft, kTop, kWidth, kViewHeight});
+    list.push_clip({kLeft - 24.0f, kTop, kWidth + 48.0f, kViewHeight}); // room for the shadows
     for (const Row &row : rows)
     {
         Rect box = row.box;
         box.y -= scroll;
         if (box.y + box.h < kTop || box.y > kTop + kViewHeight)
             continue;
-        list.rounded_rect(box, kCardRadius, kRaised);
+        card(list, box, kCardRadius);
         if (row.check->status == discord::HealthStatus::running)
             spinner(list, box.x + 42.0f, box.cy(), 14.0f, time_);
         else

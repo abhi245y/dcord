@@ -8,6 +8,7 @@
 
 themes/README.md says how to add a theme.
 """
+import colorsys
 import json
 import math
 import os
@@ -50,6 +51,7 @@ ROLES = [
     ("online", "online, in a call"),
     ("idle", "idle, connecting"),
     ("danger", "do not disturb, muted, failed, leave"),
+    ("danger_ink", "the same as text"),
     ("on_danger", "ink on danger"),
     ("ov_dock", "overlay: the panel"),
     ("ov_card", "overlay: a card or row"),
@@ -70,7 +72,18 @@ ROLES = [
     ("ov_dim", "overlay: secondary labels"),
     ("ov_on_accent", "overlay: ink on a tab, badge or button filled with accent"),
     ("ov_glance_ring", "overlay: who is talking, on a speaker card"),
+    ("shadow", "the soft shadow under a card"),
+    ("image_scrim", "the veil over a card's picture, under its text"),
+    ("image_disc", "small discs on a picture"),
+    ("on_image", "text on a veiled picture"),
+    ("on_image_dim", "secondary text on a veiled picture"),
+    ("on_image_faint", "an empty room's bars on a picture"),
+    ("on_image_live", "online, on a picture's disc"),
+    ("on_image_accent", "the accent, on a picture's disc"),
 ]
+# The patterns app/src/app/painter.cpp draws stock pictures with, in its order.
+ARTS = ("paintings", "fans", "silk", "marble", "contours", "waves", "ripples", "lights", "facets", "glass", "maze",
+        "confetti", "strata", "petals", "aurora", "sprites", "leaves", "flow", "weave", "atlas", "halftone")
 NAMES = [n for n, _ in ROLES]
 SEEDS = ("text", "dim", "accent")  # every theme gives these, and a ground or a gradient
 
@@ -110,6 +123,28 @@ def readable(c, grounds, ratio, toward):
         if min(contrast(got, g) for g in grounds) >= ratio:
             return got
     raise Bad("no readable shade of " + hex_of(c))
+
+
+def lab(c):
+    r, g, b = (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
+    f = lambda t: t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    x, y, z = (f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), f(0.2126 * r + 0.7152 * g + 0.0722 * b),
+               f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883))
+    return 116 * y - 16, 500 * (x - y), 200 * (y - z)
+
+
+def distance(a, b):
+    """CIE76: how different two areas look. Contrast ratios are for text and say little about two pale areas."""
+    return math.dist(lab(a), lab(b))
+
+
+def apart(c, others, need, toward):
+    """c, moved toward another colour only as far as it takes to stand out from the others."""
+    for step in range(101):
+        got = quantised(mix(c, toward, step / 100))
+        if min(distance(got, o) for o in others) >= need:
+            return got
+    raise Bad("no shade of %s stands out" % hex_of(c))
 
 
 # Reading the format.
@@ -152,6 +187,7 @@ def load(path):
     about = doc.get("$extensions", {}).get(EXT, {})
     table = {name: (kind, value, ext) for name, kind, value, ext in tokens(doc)}
     theme = {"file": os.path.basename(path), "id": about["id"], "name": about["name"], "group": about["group"],
+             "art": about["art"], "raw": [],
              "light": {"light": True, "dark": False}[about["mode"]], "angle": 0.0, "stops": []}
     given = {}
     for name, (kind, value, ext) in table.items():
@@ -171,6 +207,7 @@ def load(path):
                 raise Bad("gradient positions rise from 0 to 1")
             theme["angle"] = float(ext["angle"])
             # The veil is laid over the gradient here, so the console draws it in one go.
+            theme["raw"] = [colour(s["color"], table) for s in value]
             theme["stops"] = [(p, quantised(mix(colour(s["color"], table), veil, ext["veil"])))
                               for p, s in zip(at, value)]
         elif group != "palette":
@@ -178,6 +215,10 @@ def load(path):
     for seed in SEEDS + (() if theme["stops"] else ("ground",)):
         if seed not in given:
             raise Bad("missing role." + seed)
+    if len(theme["art"]) != 2 or any(a not in ARTS for a in theme["art"]):
+        raise Bad("art names two of: " + ", ".join(ARTS))
+    if [a == "paintings" for a in theme["art"]] != [theme["id"] == 0] * 2:
+        raise Bad("paintings are theme 0's, and all of its art")
     theme["given"] = given
     theme["role"] = derive(theme, given)
     return theme
@@ -199,33 +240,41 @@ def derive(theme, given):
 
     text, accent = given["text"], given["accent"]
     toward = BLACK if light else WHITE
+    shade = mix(text, accent, 0.5)
+    if light:  # a pale page is deepened until near-white cards stand out on it
+        paper = given.get("surface") or mix(WHITE, accent, 0.012)
+        theme["stops"] = [(p, apart(c, [paper], 9, shade)) for p, c in theme["stops"]]
+        if "ground" in given:
+            given = dict(given, ground=apart(given["ground"], [paper], 9, shade))
+        given.setdefault("surface", quantised(paper))
     role("ground", lambda: page_average(theme["stops"]))
     ground = r["ground"]
     top = max(ground)  # dark surfaces rise toward a light tint of the page's own hue
     lift = mix(WHITE, tuple(c / top for c in ground) if top > 0.02 else accent, 0.45 if top > 0.02 else 0.1)
     page = [c for _, c in theme["stops"]] or [ground]
-    role("surface", lambda: mix(ground, WHITE, 0.72) if light else mix(ground, lift, 0.10))
-    role("surface_high", lambda: mix(ground, mix(text, accent, 0.4), 0.10) if light else mix(ground, lift, 0.165))
+    role("surface", lambda: apart(mix(ground, lift, 0.10), page, 5, lift))
+    role("surface_high", lambda: apart(mix(ground, shade, 0.06), page, 6, shade) if light else mix(ground, lift, 0.165))
     surface, high = r["surface"], r["surface_high"]
     cards = page + [surface, high]
     role("surface_off", lambda: mix(ground, surface, 0.5))
-    role("panel", lambda: mix(ground, surface, 0.4))
-    role("line", lambda: mix(ground, text, 0.14 if light else 0.12))
-    role("track", lambda: mix(ground, text, 0.38) if light else high)
+    role("panel", lambda: mix(ground, surface, 0.25 if light else 0.4))  # rows lie on it as surfaces
+    role("line", lambda: mix(ground, text, 0.2 if light else 0.12))
+    role("track", lambda: readable(mix(ground, text, 0.38), [surface], 3, BLACK) if light else high)
     role("strong", lambda: mix(text, toward, 0.6))
     role("text", None)
     role("text_title", lambda: readable(mix(text, accent, 0.4), page, 4.5, toward))
-    given = dict(given, dim=readable(given["dim"], cards, 4.5, toward) if theme["id"] else given["dim"])
+    given = dict(given, dim=readable(given["dim"], cards + [apart(mix(surface, accent, 0.14), page, 5, accent)], 5.5 if light else 4.5, toward) if theme["id"] else given["dim"])
     role("dim", None)
     role("text_soft", lambda: mix(text, r["dim"], 0.45))
-    role("faint", lambda: readable(mix(r["dim"], ground, 0.4), page, 3, toward))
     role("accent", None)
     ink = WHITE if contrast(WHITE, accent) >= 4.5 else mix(BLACK, accent, 0.1)
     role("on_accent", lambda: ink)
     role("on_badge", lambda: r["on_accent"])
-    role("tint", lambda: mix(surface, accent, 0.14))
-    role("tint_high", lambda: mix(surface, accent, 0.26))
-    role("own", lambda: mix(surface, accent, 0.13))
+    role("tint", lambda: apart(mix(surface, accent, 0.14), page, 5, accent))
+    role("tint_high", lambda: mix(r["tint"], accent, 0.14))
+    role("own", lambda: apart(mix(surface, accent, 0.13), page + [surface], 7, accent))
+    notes = page + [surface, high, r["own"], r["tint"]]  # "(edited)" stands in every kind of bubble
+    role("faint", lambda: readable(readable(mix(r["dim"], ground, 0.4), notes, 3, toward), page, 4 if light else 3, toward))
     role("text_body", lambda: readable(mix(text, ground, 0.08), cards + [r["tint"], r["own"]], 7, toward))
     role("accent_ink", lambda: readable(accent, cards + [r["tint"], r["tint_high"], r["own"]], 4.5, toward))
     role("scrim", lambda: mix(BLACK, mix(text, accent, 0.4), 0.16) if light else mix(BLACK, ground, 0.55))
@@ -233,7 +282,9 @@ def derive(theme, given):
     role("glyph", lambda: r["scrim"] if light else ground)
     for name, dark_c, light_c in (("online", 0x3ddc84, 0x1c8a4e), ("idle", 0xf5b544, 0xa86a00), ("danger", 0xed4245, 0xd6363f)):
         value = light_c if light else dark_c
-        role(name, lambda: readable(tuple((value >> s & 255) / 255 for s in (16, 8, 0)), cards, 3, toward))
+        value = tuple((value >> s & 255) / 255 for s in (16, 8, 0))
+        role(name, lambda: readable(value, cards, 4.5 if name == "online" else 3, toward))  # "Connected" is text
+    role("danger_ink", lambda: readable(r["danger"], cards, 4.5, toward))
     role("on_danger", lambda: WHITE if contrast(WHITE, r["danger"]) >= 3 else mix(BLACK, r["danger"], 0.1))
     role("ov_dock", lambda: ground)
     role("ov_card", lambda: surface)
@@ -242,12 +293,12 @@ def derive(theme, given):
     role("ov_leave_ink", lambda: readable(r["danger"], [r["ov_leave"]], 4.5, toward))
     # Over the game, with white names at any opacity: dark in light themes too.
     role("ov_glance", lambda: mix(BLACK, accent, 0.14) if light else mix(ground, surface, 0.35))
-    role("ov_tabs", lambda: mix(ground, text, 0.05) if light else mix(ground, BLACK, 0.25))
+    role("ov_tabs", lambda: mix(ground, text, 0.07) if light else mix(ground, BLACK, 0.25))
     role("ov_field", lambda: surface if light else mix(ground, BLACK, 0.18))
     role("ov_outline", lambda: r["track"] if light else mix(ground, lift, 0.26))
-    role("ov_chip", lambda: mix(ground, lift, 0.18) if not light else high)
+    role("ov_chip", lambda: mix(ground, lift, 0.18) if not light else apart(high, [r["ov_dock"], r["ov_tabs"]], 6, shade))
     role("ov_key", lambda: surface if light else mix(ground, lift, 0.18))
-    role("ov_fkey", lambda: mix(ground, text, 0.16) if light else mix(ground, lift, 0.25))
+    role("ov_fkey", lambda: mix(ground, text, 0.16) if light else apart(mix(ground, lift, 0.25), [r["ov_key"]], 5.5, lift))
     role("ov_hint", lambda: readable(r["dim"], [r["ov_fkey"], r["ov_chip"]], 4.5, toward))
     role("ov_mention", lambda: mix(r["ov_card"], accent, 0.14))
     role("ov_strong", lambda: r["strong"])
@@ -255,6 +306,16 @@ def derive(theme, given):
     role("ov_dim", lambda: readable(r["dim"], [r[n] for n in ("ov_dock", "ov_card", "ov_tabs", "ov_mention")], 4.5, toward))
     role("ov_on_accent", lambda: r["on_accent"])
     role("ov_glance_ring", lambda: readable(accent, [r["ov_glance"]], 3, WHITE))
+    fixed = lambda n: tuple((n >> s & 255) / 255 for s in (16, 8, 0))
+    role("shadow", lambda: mix(BLACK, shade, 0.45) if light else BLACK)
+    role("image_scrim", lambda: surface if light else fixed(0x0d0e12))
+    role("image_disc", lambda: surface if light else fixed(0x16181d))
+    disc = [r["image_disc"]]
+    role("on_image", lambda: r["strong"] if light else fixed(0xf2f3f5))
+    role("on_image_dim", lambda: r["text_body"] if light else fixed(0xd8dbe2))
+    role("on_image_faint", lambda: r["faint"] if light else fixed(0xa3a9b6))
+    role("on_image_live", lambda: readable(r["online"], disc, 3, toward) if light else fixed(0x3ddc84))
+    role("on_image_accent", lambda: readable(accent, disc, 3, toward))
     return r
 
 
@@ -294,20 +355,46 @@ def load_all():
     return themes
 
 
+def paints(theme, face):
+    """Six colours for the theme's stock pictures, from the gradient as it is before the veil."""
+    r, accent, light = theme["role"], theme["role"]["accent"], theme["light"]
+    raw = theme["raw"] or [mix(accent, r["ground"], 0.35), turned(accent, 0.09)]
+    # The most vivid one; in a dark theme rather a deep one.
+    first = max(raw, key=lambda c: ((max(c) - min(c)) * (1 if light else 1.2 - luminance(c)), c))
+    second = max(raw, key=lambda c: distance(c, accent))
+    if distance(second, accent) < 30:
+        second = turned(accent, 0.09)
+    if light and not face:
+        paper = r["surface"]  # white in most of them, green in Pocket Green
+        out = [mix(paper, first, 0.16), mix(paper, first, 0.34), mix(paper, second, 0.42), mix(paper, second, 0.68),
+               mix(paper, accent, 0.62), mix(paper, WHITE, 0.6)]
+    else:
+        deep = mix(BLACK, accent, 0.42) if light else mix(mix(BLACK, first, 0.15), r["ground"], 0.3)
+        out = [deep, mix(deep, first, 0.42), mix(deep, second, 0.55), mix(deep, second, 0.85), mix(deep, accent, 0.9),
+               mix(accent, WHITE, 0.62)]
+    return [quantised(c) for c in out]
+
+
+def turned(c, by):
+    h, l, s = colorsys.rgb_to_hls(*c)
+    return colorsys.hls_to_rgb((h + by) % 1, l, s)
+
+
 # (role, grounds, ratio). "page" is every stop of the page's gradient.
 NEEDS = [
     ("text", ("page", "surface", "surface_high", "panel", "tint", "own"), 7.0),
     ("text_body", ("page", "surface", "own", "tint"), 7.0),
     ("text_soft", ("surface", "tint"), 4.5),
-    ("dim", ("page", "surface", "surface_high"), 4.5),
-    ("faint", ("page",), 3.0),
+    ("dim", ("page", "surface", "surface_high", "tint"), 4.5),
+    ("faint", ("page", "surface", "surface_high", "own", "tint"), 3.0),
     ("accent", ("page", "surface"), 3.0),
     ("accent_ink", ("page", "surface", "surface_high", "tint", "tint_high", "own"), 4.5),
     ("on_accent", ("accent",), 4.5),
     ("on_badge", ("accent",), 4.5),
     ("on_danger", ("danger",), 3.0),
-    ("online", ("surface",), 3.0),
+    ("online", ("surface", "surface_high"), 4.5),
     ("danger", ("page", "surface"), 3.0),
+    ("danger_ink", ("page", "surface", "surface_high"), 4.5),
     ("ov_strong", ("ov_dock", "ov_card", "ov_tile", "ov_key", "ov_fkey", "ov_field", "ov_tabs", "ov_mention"), 4.5),
     ("ov_text", ("ov_dock", "ov_card", "ov_tile", "ov_key", "ov_fkey", "ov_field", "ov_mention", "ov_chip"), 4.5),
     ("ov_dim", ("ov_dock", "ov_card", "ov_tabs", "ov_mention"), 4.5),
@@ -318,8 +405,21 @@ NEEDS = [
     ("ov_glance_ring", ("ov_glance",), 3.0),
     ("accent", ("ov_card", "ov_dock"), 3.0),
 ]
+# Parts that lie on each other must look like two parts: (role, grounds, distance in dark themes, in light ones).
+APART = [
+    ("surface", ("page",), 4.5, 8.5),
+    ("surface", ("panel",), 3.0, 6.0),
+    ("surface_high", ("page", "surface"), 4.5, 5.5),
+    ("tint", ("page", "surface"), 5.0, 5.0),
+    ("own", ("page", "surface"), 6.5, 6.5),
+    ("line", ("page", "panel"), 7.0, 7.0),
+    ("ov_card", ("ov_dock",), 4.5, 6.0),
+    ("ov_key", ("ov_dock",), 4.5, 6.0),
+    ("ov_fkey", ("ov_dock", "ov_key"), 5.0, 5.0),
+    ("ov_chip", ("ov_dock", "ov_tabs"), 5.0, 5.0),
+]
 # Theme 0 is the look Dcord already had; these known misses stay as they were.
-KNOWN = {("on_badge", "accent"), ("accent_ink", "tint_high"), ("ov_hint", "ov_fkey"),
+KNOWN = {("faint", "own"), ("faint", "surface_high"), ("danger_ink", "surface"), ("danger_ink", "surface_high"), ("danger_ink", "page"), ("on_badge", "accent"), ("accent_ink", "tint_high"), ("ov_hint", "ov_fkey"),
          ("ov_on_accent", "accent")}
 
 
@@ -331,6 +431,12 @@ def contrast_misses(theme):
                 got = contrast(r[role], c)
                 if got < need and not (theme["id"] == 0 and (role, g) in KNOWN):
                     yield "%s: %s on %s is %.2f:1, needs %.1f" % (theme["name"], role, g, got, need)
+    for role, grounds, dark, light in APART:
+        for g in grounds:
+            for c in ([s for _, s in theme["stops"]] or [r["ground"]]) if g == "page" else [r[g]]:
+                got, need = distance(r[role], c), light if theme["light"] else dark
+                if got < need:
+                    yield "%s: %s hardly stands out from %s: %.1f, needs %.1f" % (theme["name"], role, g, got, need)
 
 
 def header(themes):
@@ -339,16 +445,19 @@ def header(themes):
            "// Generated by tools/themes.py from themes/. Do not edit: change a token file, then run it.",
            "// Shared by the core, the app and the overlay.",
            "#pragma once", "", "#include <stdint.h>", "",
-           "enum { THEME_COUNT = %d, THEME_MAX_STOPS = %d };" % (len(themes), MAX_STOPS), "",
+           "enum { THEME_COUNT = %d, THEME_MAX_STOPS = %d, THEME_PAINTS = 6, THEME_ARTS = %d };" % (len(themes), MAX_STOPS, len(ARTS)), "",
            "enum theme_role {"]
     out += ["    THEME_%s, // %s" % (n.upper(), about) for n, about in ROLES]
     out += ["    THEME_ROLES", "};", "",
-            "typedef struct {", "    const char *name, *group;", "    uint8_t light;",
+            "typedef struct {", "    const char *name, *group;",
+            "    uint8_t light;", "    uint8_t art[2];                   // the patterns of its stock pictures",
             "    uint8_t stops;                    // 0: a flat page in THEME_GROUND",
             "    float angle;                      // CSS degrees: 180 runs top to bottom",
             "    float at[THEME_MAX_STOPS];        // 0..1 along the gradient",
             "    uint32_t stop[THEME_MAX_STOPS];   // 0xRRGGBB, the veil already laid over",
-            "    uint32_t role[THEME_ROLES];       // 0xRRGGBB", "} theme_data;", "",
+            "    uint32_t role[THEME_ROLES];       // 0xRRGGBB",
+            "    uint32_t paint[THEME_PAINTS];     // a stock picture's colours: ground, low, mid, second, accent, light",
+            "    uint32_t face[THEME_PAINTS];      // the same behind a white initial", "} theme_data;", "",
             "// A theme by its saved id; anything unknown is the default.",
             "static inline const theme_data *theme_by_id(int id)", "{",
             "    static const theme_data all[THEME_COUNT] = {"]
@@ -357,10 +466,10 @@ def header(themes):
         at = ", ".join("%.4ff" % p for p, _ in t["stops"]) or "0"
         stops = ", ".join(num(c) for _, c in t["stops"]) or "0"
         roles = [num(t["role"][n]) for n in NAMES]
-        out.append('        {%s, %s, %d, %d, %.2ff, {%s}, {%s}, { // %d' % (
-            json.dumps(t["name"], ensure_ascii=False), json.dumps(t["group"], ensure_ascii=False), t["light"], len(t["stops"]), t["angle"], at, stops, t["id"]))
+        out.append('        {%s, %s, %d, {%s}, %d, %.2ff, {%s}, {%s}, { // %d' % (
+            json.dumps(t["name"], ensure_ascii=False), json.dumps(t["group"], ensure_ascii=False), t["light"], ", ".join(str(ARTS.index(a)) for a in t["art"]), len(t["stops"]), t["angle"], at, stops, t["id"]))
         out += ["            " + ", ".join(roles[i:i + 9]) + "," for i in range(0, len(roles), 9)]
-        out.append("        }},")
+        out.append("        }, {%s}, {%s}}," % tuple(", ".join(num(c) for c in paints(t, face)) for face in (False, True)))
     out += ["    };", "    return &all[id > 0 && id < THEME_COUNT ? id : 0];", "}", "",
             "// The picker's order: position to id.", "static inline int theme_in_order(int position)", "{",
             "    static const uint8_t order[THEME_COUNT] = {" + ", ".join(str(t["id"]) for t in themes) + "};",

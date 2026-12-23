@@ -791,7 +791,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         ui::text(list, ink_.fonts.regular, "Not in voice", kMargin, 150.0f, 28.0f, kDim);
     if (here && v.state == discord::VoiceState::error)
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, v.error, 26.0f, 1300.0f), kMargin, 196.0f, 26.0f,
-                 kDnd);
+                 kDndInk);
     else if (here && !v.broadcast.empty() && v.broadcast != "off")
     {
         // Go Live: what it is doing, or why it stopped.
@@ -806,7 +806,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                                  : v.broadcast == "starting" ? "Going live…"
                                                              : v.broadcast_error;
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 26.0f, 1300.0f), kMargin, 196.0f, 26.0f,
-                 failed ? kDnd : kDim);
+                 failed ? kDndInk : kDim);
     }
     else if (false && here) // parked with controller audio
     {
@@ -817,7 +817,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                                            : "Audio on the TV · in a game it moves to a USB controller";
         const bool failed = missing;
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 26.0f, 1300.0f), kMargin, 196.0f, 26.0f,
-                 failed ? kDnd : kDim);
+                 failed ? kDndInk : kDim);
     }
 
     // The connection, always in the top right.
@@ -825,7 +825,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     const float right = 1920.0f - kMargin;
     const float pw = ink_.fonts.regular.measure(link, 24.0f) + 84.0f;
     const Rect pill{right - pw, 46.0f, pw, 64.0f};
-    list.rounded_rect(pill, 32.0f, kRaised);
+    card(list, pill, 32.0f);
     list.circle(pill.x + 36.0f, pill.cy(), 9.0f, here ? connection_dot(v) : kFaint);
     ui::text(list, ink_.fonts.regular, link, pill.x + 60.0f, pill.cy() + 9.0f, 24.0f, kText);
 
@@ -867,6 +867,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             fill = kDnd;
         else if (lit)
             fill = kRaisedHigh;
+        lift(list, {x - kCtrlR, kCtrlY - kCtrlR, 2 * kCtrlR, 2 * kCtrlR}, kCtrlR);
         list.circle(x, kCtrlY, kCtrlR, fill);
         switch (c)
         {
@@ -993,7 +994,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                  relay_uncertain_ ? "Couldn’t confirm the request. Check the selected source."
                  : relay_error_ && !s.relay_pick_error.empty() ? s.relay_pick_error
                                                                 : "The overlay didn’t load. Check the selected source.",
-                 right, 150.0f, 24.0f, kDnd, gfx::Align::right);
+                 right, 150.0f, 24.0f, kDndInk, gfx::Align::right);
     if (relay_prompt_)
         confirm_card(list, ink_, "Overlay needs to be loaded",
                      "To capture your mic and send call audio to the TV or controller while the app is paused or a game is running, "

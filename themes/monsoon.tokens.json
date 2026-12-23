@@ -1,7 +1,7 @@
 {
   "$description": "Wet slate and leaf green, one marigold light.",
   "$extensions": {
-    "io.github.dcord": { "id": 30, "name": "Monsoon", "group": "Dcord", "mode": "dark" }
+    "io.github.dcord": { "id": 30, "name": "Monsoon", "group": "Dcord", "mode": "dark", "art": ["ripples", "leaves"] }
   },
   "page": {
     "$type": "gradient",

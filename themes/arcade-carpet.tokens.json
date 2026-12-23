@@ -1,7 +1,7 @@
 {
   "$description": "Black-light purple, pink and cyan underfoot.",
   "$extensions": {
-    "io.github.dcord": { "id": 36, "name": "Arcade Carpet", "group": "Dcord", "mode": "dark" }
+    "io.github.dcord": { "id": 36, "name": "Arcade Carpet", "group": "Dcord", "mode": "dark", "art": ["confetti", "maze"] }
   },
   "page": {
     "$type": "gradient",
