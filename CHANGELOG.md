@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Control Center menu**: A new Dcord icon in the PS5 Control Center opens a menu for your
+  call, rooms, messages, streaming and settings without leaving your game. It is on by default.
+- **Menu logs**: The menu writes `menu-loader.log` and `menu-worker.log`, which are next to the
+  overlay's logs.
+
 ## [0.8.2-alpha.1] - 2026-12-06
 
 ### Added
