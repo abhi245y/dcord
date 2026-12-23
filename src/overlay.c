@@ -1091,6 +1091,8 @@ static void compose(char *line, int cap, time_t *live_since)
     int n = 0;
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
         n += snprintf(settings + n, sizeof settings - (size_t)n, "%s%d", i ? "." : "", prefs_get(keys[i]));
+    // Last, the language to show: always a real one, so the overlay needs no system call.
+    snprintf(settings + n, sizeof settings - (size_t)n, ".%d", console_language());
     overlay_headset bt = {0};
     cJSON *hs = hs_state_json();
     bt.on = cJSON_IsTrue(cJSON_GetObjectItem(hs, "on"));

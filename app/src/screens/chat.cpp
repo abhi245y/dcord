@@ -310,14 +310,14 @@ bool Chat::start_typing(const discord::Snapshot &s, hui::ui::Feedback &feedback)
     std::string title = T("Message");
     for (const discord::Channel *c : chips(s))
         if (c->id == channel_id_)
-            title = T("Message #") + c->name;
+            title = Tf("Message {0}", {"#" + c->name});
     if (const auto *group = discord::find_group(s, channel_id_))
-        title = T("Message ") + group->title;
+        title = Tf("Message {0}", {group->title});
     else if (const discord::User *other = dm() ? dm_person(s) : nullptr)
-        title = T("Message ") + other->name;
+        title = Tf("Message {0}", {other->name});
     for (const discord::Message &m : messages(s))
         if (!reply_to_.empty() && m.id == reply_to_)
-            title = T("Replying to ") + author_name(s, m);
+            title = Tf("Replying to {0}", {author_name(s, m)});
     if (ink_.art.keyboard_open && ink_.art.keyboard_open(title))
         mode_ = Mode::typing; // the system keyboard, where the console lets us have it
     else
@@ -1162,7 +1162,7 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
             const float width = s.voice.active() ? 620.0f : call.x - x - 24.0f;
             ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, group->title, 56.0f, width), x,
                      kHeaderY + 50.0f, 56.0f, kText);
-            ui::text(list, ink_.fonts.regular, std::to_string(group->recipient_ids.size() + 1) + T(" people"),
+            ui::text(list, ink_.fonts.regular, Tn("{0} person", "{0} people", group->recipient_ids.size() + 1),
                      x, kHeaderY + 95.0f, 25.0f, kDim);
         }
         else if (const discord::User *other = dm_person(s))
@@ -1408,7 +1408,7 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
     list.circle(bar.x + 52.0f, bar.cy(), 30.0f, kRaisedHigh); // L3's emoji
     emoji_picture(list, ink_, "\xF0\x9F\x99\x82", std::string(), {bar.x + 35.0f, bar.cy() - 17.0f, 34.0f, 34.0f});
 
-    std::string placeholder = T("Message ");
+    std::string placeholder;
     if (dm())
     {
         if (const auto *group = discord::find_group(s, channel_id_))
@@ -1428,7 +1428,7 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
         placeholder += "#" + channel_id_;
         for (const discord::Channel *c : chips(s))
             if (c->id == channel_id_)
-                placeholder = T("Message #") + c->name;
+                placeholder = "#" + c->name;
     }
     // What waits to be sent (written, or emoji added), one line, emoji as pictures.
     const bool draft = !keys_.text().empty();
@@ -1443,7 +1443,7 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
                     next);
     }
     else
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, placeholder, 28.0f, bar.w - 112.0f - 180.0f),
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, Tf("Message {0}", {placeholder}), 28.0f, bar.w - 112.0f - 180.0f),
                  bar.x + 112.0f, bar.cy() + 10.0f, 28.0f, kDim);
 
     ui::GlyphStyle glyphs = hint_glyphs();
@@ -1471,7 +1471,7 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
         for (const discord::Message &m : messages(s))
             if (m.id == reply_to_)
             {
-                const std::string text = T("Replying to ") + author_name(s, m) + ": " + discord::plain_text(m);
+                const std::string text = Tf("Replying to {0}", {author_name(s, m)}) + ": " + discord::plain_text(m);
                 const float w = std::min(980.0f, ink_.fonts.regular.measure(text, 24.0f) + 52.0f);
                 const Rect chip{bar.x + 100.0f, bar.y - 62.0f, w, 50.0f};
                 list.rounded_rect(chip, 25.0f, kRaisedHigh);
@@ -1585,7 +1585,7 @@ void Chat::draw_image(const discord::Snapshot &s, DrawList &list) const
         ui::text(list, ink_.fonts.semibold, T("Loading…"), area.cx(), area.y + 40.0f, 26.0f, kDim, gfx::Align::center);
     std::string line = author_name(s, m) + "  ·  " + a.name + "  ·  " + a.size_text;
     if (pics.size() > 1)
-        line += "  ·  " + std::to_string(image_at_ + 1) + T(" of ") + std::to_string(pics.size());
+        line += "  ·  " + Tf("{0} of {1}", {std::to_string(image_at_ + 1), std::to_string(pics.size())});
     ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 24.0f, 1100.0f), kMargin, kHintsBaseline + 8.0f,
              24.0f, kDim);
     ui::Hint hints[2] = {{ui::Button::circle, T("Close")}, {}};
@@ -1628,7 +1628,7 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
                 if (c->id == channel_id_)
                     name = "#" + c->name;
             const bool start = s.history_start.count(channel_id_) > 0;
-            ui::text(list, ink_.fonts.regular, start ? T("This is the start of ") + name + "." : T("Loading older messages…"),
+            ui::text(list, ink_.fonts.regular, start ? Tf("This is the start of {0}.", {name}) : T("Loading older messages…"),
                      left() + kAvatarCol, first.y - 22.0f, 22.0f, kFaint);
         }
     }
@@ -1704,7 +1704,7 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
             ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, u->name, 46.0f, card.w - 60.0f), card.cx(),
                      card.y + 310.0f, 46.0f, kText, gfx::Align::center);
             if (!u->voice_room.empty())
-                ui::text(list, ink_.fonts.semibold, T("In voice: ") + u->voice_room, card.cx(), card.y + 362.0f, 26.0f,
+                ui::text(list, ink_.fonts.semibold, Tf("In voice: {0}", {u->voice_room}), card.cx(), card.y + 362.0f, 26.0f,
                          kOnline, gfx::Align::center);
             else
                 ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, status_line(*u), 26.0f, card.w - 60.0f),
@@ -1718,7 +1718,7 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
         }
     if (size_note_ > 0.0f)
     {
-        const std::string note = std::string(T("Text size: ")) + T(kTextLevelNames[g_text_level]);
+        const std::string note = Tf("Text size: {0}", {T(kTextLevelNames[g_text_level])});
         const float w = ink_.fonts.semibold.measure(note, 26.0f) + 60.0f;
         const Rect r{960.0f - w * 0.5f, 470.0f, w, 64.0f};
         list.push_opacity(std::min(1.0f, size_note_ * 3.0f));
@@ -1793,7 +1793,7 @@ void Chat::draw_channel_list(const discord::Snapshot &s, DrawList &list) const
         list.rounded_rect(d, 24.0f, kRaised);
         speaking_bars(list, d.x + 42.0f, d.y + 46.0f, 26.0f, kCoral);
         const std::string title = v.state != discord::VoiceState::connected ? voice_status(v)
-                                  : v.guild_id.empty() ? T("Call with ") + v.room_name
+                                  : v.guild_id.empty() ? Tf("Call with {0}", {v.room_name})
                                                        : v.room_name + " · " + std::to_string(v.member_count);
         ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, title, 25.0f, d.w - 100.0f), d.x + 72.0f,
                  d.y + 55.0f, 25.0f, kText);
@@ -1838,7 +1838,9 @@ void Chat::draw_channel_list(const discord::Snapshot &s, DrawList &list) const
                 hang_up(list, cx, cy, 32.0f, kText);
             const char *label = b == 0 ? ((v.muted || v.system_mute) ? T("Unmute") : T("Mute")) : b == 1 ? (v.deafened ? T("Undeafen") : T("Deafen"))
                                                                                  : T("Leave");
-            ui::text(list, ink_.fonts.semibold, label, cx, cy + 70.0f, 21.0f, kText, gfx::Align::center);
+            const float size = fit_size(ink_.fonts.semibold, label, 21.0f, 138.0f);
+            ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, label, size, 138.0f), cx, cy + 70.0f, size,
+                     kText, gfx::Align::center);
             if (list_index_ == n + b)
                 focus_outline(list, {cx - 42.0f, cy - 42.0f, 84.0f, 84.0f}, 42.0f, 1.0f);
         }

@@ -37,6 +37,7 @@
 
 #include "discord/json_log.hpp"
 #include "discord/read_state.hpp"
+#include "../../../src/languages.h"
 #include "core/i18n.hpp"
 
 namespace discord
@@ -856,7 +857,7 @@ Message message_from(const json &m, const std::string &me_id)
     if (out.content.empty() && m.contains("embeds") && m["embeds"].is_array() && !m["embeds"].empty())
     {
         const std::string title = text(m["embeds"][0], "title");
-        out.content = title.empty() ? std::string(T("[Embed]")) : T("[Embed: ") + title + "]";
+        out.content = title.empty() ? std::string(T("[Embed]")) : Tf("[Embed: {0}]", {title});
     }
     // A forwarded message carries its text in a snapshot of the original.
     if (out.content.empty() && m.contains("message_snapshots") && m["message_snapshots"].is_array() &&
@@ -1111,7 +1112,7 @@ void apply_tree(Snapshot &s, const json &t)
                         conv.type = type;
                         conv.channel_id = ch.id;
                         conv.guild_id = guild.id;
-                        conv.title = mentions > 0 ? T("@you in #") + ch.name : "#" + ch.name;
+                        conv.title = mentions > 0 ? Tf("@you in {0}", {"#" + ch.name}) : "#" + ch.name;
                         conv.preview = guild.name;
                         conv.time_ms = snowflake_ms(last);
                         conv.unread = mentions;
@@ -1172,7 +1173,7 @@ void apply_tree(Snapshot &s, const json &t)
                 u.presence = presence_of(text(*p, "status"));
                 u.activity = text(*p, "activity");
                 if (!u.activity.empty())
-                    u.activity = T("Playing ") + u.activity;
+                    u.activity = Tf("Playing {0}", {u.activity});
             }
             const auto room = in_room.find(id);
             if (room != in_room.end() && rooms.count(room->second))
@@ -1795,8 +1796,8 @@ void Client::poll_state()
         update.version = text(u, "version");
         update.installed = text(u, "installed");
         update.notes = text(u, "notes");
-        update.error = hui::i18n::tr(text(u, "error"));
-        update.check_error = hui::i18n::tr(text(u, "check_error"));
+        update.error = text(u, "error"); // English: compared to tell a new failure; T() where drawn
+        update.check_error = text(u, "check_error");
         update.previous = text(u, "previous");
         update.done = clamp_num<std::int64_t>(num(u, "done", 0.0), 0);
         update.total = clamp_num<std::int64_t>(num(u, "total", 0.0), 0);
@@ -1912,9 +1913,8 @@ void Client::poll_state()
     {
         snapshot_.waiting_title.clear();
         snapshot_.connection = Connection::starting;
-        snapshot_.status_message = T("This app needs core API ") + std::to_string(kApiVersionMin) + "-" +
-                                   std::to_string(kApiVersionMax) + T(", the running core has ") +
-                                   std::to_string(api) + T(". Update both to the same release.");
+        snapshot_.status_message = Tf("This app needs core API {0}, the running core has {1}. Update both to the same release.",
+                                      {std::to_string(kApiVersionMin) + "-" + std::to_string(kApiVersionMax), std::to_string(api)});
         snapshot_.core_error = snapshot_.status_message;
         ready_ = false;
         publish();
@@ -2038,7 +2038,8 @@ void refresh_mentions(Snapshot &s);
 void Client::poll_chat()
 {
     chat_dirty_ = false; // before asking: an event during the request asks again
-    const long long held = chat_version_;
+    const int language = hui::i18n::language();
+    const long long held = language == chat_language_ ? chat_version_.load() : -1; // labels are translated as built
     const Reply reply = http(port_, "GET", held >= 0 ? "/api/chat?v=" + std::to_string(held) : "/api/chat", {},
                              kChatMax);
     last_chat_ms_ = monotonic_ms();
@@ -2074,11 +2075,14 @@ void Client::poll_chat()
         }
         next = snapshot_;
         chat_version_ = clamp_num<long long>(num(tree, "version", -1.0), -1);
+        chat_language_ = language;
     }
     apply_tree(next, tree);
     refresh_mentions(next);
     std::lock_guard<std::mutex> lock(mutex_);
     // What the events thread changed meanwhile is newer than the copy: carry it over.
+    // ponytail: labels in loaded messages ("[Embed]", "left the group.") keep the language they came in
+    // until the chat loads again; keep the message type and translate at draw if that matters.
     next.messages = std::move(snapshot_.messages);
     next.notices = std::move(snapshot_.notices);
     next.history_start = std::move(snapshot_.history_start);
@@ -2268,6 +2272,8 @@ void Client::poll_voice()
             prefs.overlay_hold = clamp_num(num(p, "overlay_hold", 3.0), 3, 0, 12);
             prefs.overlay_card_style = clamp_num(num(p, "overlay_card_style", 0.0), 0, 0, 2);
             prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
+            prefs.language = clamp_num(num(p, "language", 0.0), 0, 0, int(LANGUAGE_COUNT)) % LANGUAGE_COUNT; // unknown: 0
+            hui::i18n::set_choice(prefs.language);
         }
         snapshot_.overlay_state =
             v.contains("overlay") && v["overlay"].is_object() ? text(v["overlay"], "state") : std::string();
@@ -2293,7 +2299,7 @@ void Client::poll_voice()
             bt.enabled = flag(b, "enabled", false);
             bt.on = flag(b, "on", false);
             bt.state = text(b, "state");
-            bt.message = hui::i18n::tr(text(b, "message"));
+            bt.message = text(b, "message"); // English: Settings compares it, and translates it to draw
             bt.adapter = text(b, "adapter");
             if (b.contains("headset") && b["headset"].is_object())
             {
@@ -2428,7 +2434,7 @@ bool Client::poll_events()
                                 n.place += " · #" + c.name;
                     }
                 n.text = !m.content.empty()       ? plain_text(m)
-                         : !m.stickers.empty()    ? T("sent a sticker: ") + m.stickers.front().name
+                         : !m.stickers.empty()    ? Tf("sent a sticker: {0}", {m.stickers.front().name})
                          : !m.attachments.empty() ? T("sent an attachment")
                                                   : plain_text(m);
                 snapshot_.notices.push_back(std::move(n));
@@ -2918,6 +2924,7 @@ void Client::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_); // shown at once, not at the next poll
             if (request.content != "golive_h265")
                 snapshot_.prefs.set(request.content, request.value);
+            hui::i18n::set_choice(snapshot_.prefs.language);
             publish();
         }
         const Reply reply = http(port_, "POST", "/api/prefs", json{{request.content, request.value}}.dump());
@@ -2944,7 +2951,7 @@ void Client::handle(const Request &request)
         if (reply.status != 202) // in a call, low space...: the offer shows why
         {
             const json r = json::parse(reply.body, nullptr, false);
-            start_error_ = r.is_object() && !text(r, "error").empty() ? hui::i18n::tr(text(r, "error")) : T("The update did not start.");
+            start_error_ = r.is_object() && !text(r, "error").empty() ? text(r, "error") : TN("The update did not start.");
         }
         break;
     }

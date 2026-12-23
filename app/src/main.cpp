@@ -244,8 +244,8 @@ int main()
         int language = 1;
         const int language_rc = sceSystemServiceParamGetInt(1, &language);
         i18n::set_system_language(language_rc == 0 ? language : 1);
-        sys::log("[HUI] console language=%d rc=0x%08x spanish=%d", language, static_cast<unsigned>(language_rc),
-                 i18n::language() == i18n::Language::spanish ? 1 : 0);
+        sys::log("[HUI] console language=%d rc=0x%08x shown=%d", language, static_cast<unsigned>(language_rc),
+                 i18n::language());
     }
     sys::log("[HUI] storage dir=%d", save::ensure_directory(kDataRoot) ? 1 : 0);
     screens::EmojiPicker::set_store(std::string(kDataRoot) + "/emoji-recent.txt");

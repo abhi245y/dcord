@@ -358,13 +358,14 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             for (const discord::Room &room : s.live_rooms)
                 live += !room.guild_id.empty() && room.guild_id == g.id ? 1 : 0;
             // Member presence is not tracked per server yet; the member count stands in.
-            const std::string line = std::to_string(live) + (live == 1 ? T(" live room · ") : T(" live rooms · ")) +
-                                     (g.online > 0 ? std::to_string(g.online) + T(" online")
-                                                   : compact(g.members) + T(" members"));
+            const std::string line = Tn("{0} live room", "{0} live rooms", live) + " · " +
+                                     (g.online > 0 ? Tn("{0} online", "{0} online", g.online)
+                                                   : Tn("{0} member", "{0} members", g.members, compact(g.members)));
             const float badge = g.unread > 0 ? count_badge_width(ink_, g.unread, 44.0f) + 30.0f : 0.0f;
             list.circle(r.x + 156.0f, r.y + kBannerH + 88.0f, 6.0f, kOnline);
-            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 23.0f, r.w - 196.0f - badge),
-                     r.x + 172.0f, r.y + kBannerH + 96.0f, 23.0f, kDim);
+            const float line_size = fit_size(ink_.fonts.regular, line, 23.0f, r.w - 196.0f - badge);
+            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, line_size, r.w - 196.0f - badge),
+                     r.x + 172.0f, r.y + kBannerH + 96.0f, line_size, kDim);
             if (g.unread > 0)
                 count_badge(list, ink_, g.unread, r.x + r.w - 26.0f, r.y + kBannerH + 66.0f, 44.0f);
         }
@@ -375,7 +376,7 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
         for (const discord::Mention &m : s.mentions)
             unread += m.unread ? 1 : 0;
         row_label(list, ink_, kPageTop + kSectionLabel - 22.0f - scroll, T("Mentions"),
-                  unread > 0 ? std::to_string(unread) + T(" unread") : std::string(), true);
+                  unread > 0 ? Tn("{0} unread", "{0} unread", unread) : std::string(), true);
         for (std::size_t i = 0; i < items.size(); ++i)
         {
             Rect r = items[i].rect;

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Languages**: Dcord's menus and in-game overlay can now be shown in English, Spanish,
+  French, German, Italian, Brazilian Portuguese, Polish, Russian and Turkish. It follows
+  the PS5's language by default, or uses English if that language is not one of these.
+  Chat messages are not translated, and PS5 notifications from Dcord stay in English for now.
+
+Thanks to [tepaseointenso](https://github.com/tepaseointenso) (Eric Trasancos Palmeiro) for
+the Spanish translation and for building the way texts are looked up (#108).
+
 ## [0.8.2-alpha.1] - 2026-12-06
 
 ### Added

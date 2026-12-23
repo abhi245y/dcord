@@ -18,6 +18,7 @@
 
 #include "app/shell.hpp"
 #include "app/tour.hpp"
+#include "core/i18n.hpp"
 #include "core/save_file.hpp"
 #include "app/art.hpp"
 #include "app/text_engine.hpp"
@@ -152,6 +153,8 @@ int main(int argc, char **argv)
                      argv[0]);
         return 2;
     }
+    if (const char *language = std::getenv("HUI_LANGUAGE")) // a value of src/languages.h
+        hui::i18n::set_choice(std::atoi(language));
     const std::string assets = argv[1];
     const std::string output = argv[2];
     const std::string only = argc > 3 && std::string(argv[3]) != "all" ? argv[3] : "";

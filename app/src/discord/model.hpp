@@ -459,6 +459,7 @@ struct Prefs
     bool overlay_load_on_start = true; // not loaded when Discord starts: reload the home screen by itself
     int overlay_card_style = 0;   // Full, Compact, Avatar only
     int overlay_card_opacity = 0; // 100%, 75%, 50%, 25%, None
+    int language = 0;             // src/languages.h: 0 follows the console
 
     void set(const std::string &key, int value) // a set_pref request, applied here
     {
@@ -540,6 +541,8 @@ struct Prefs
             overlay_card_style = value;
         else if (key == "overlay_card_opacity")
             overlay_card_opacity = value;
+        else if (key == "language")
+            language = value;
     }
 };
 

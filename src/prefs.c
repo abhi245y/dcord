@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "languages.h"
 #include "log.h"
 #include "voice_people.h"
 
@@ -64,6 +65,7 @@ static pref prefs[] = {
     // On by default; renamed from overlay_autoload (saved as 0 for everyone) so upgrades get it on too.
     {"overlay_card_style", 0, 2, 0, 0}, // Full, Compact, Avatar only
     {"overlay_card_opacity", 0, 4, 0, 0}, // 100%, 75%, 50%, 25%, None
+    {"language", 0, LANGUAGE_COUNT - 1, 0, 0}, // languages.h: 0 follows the console
 };
 #define COUNT ((int)(sizeof prefs / sizeof *prefs))
 

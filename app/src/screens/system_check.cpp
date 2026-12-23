@@ -213,11 +213,14 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
     const char *labels[] = {T("Check again"), T("Continue"), T("Set up Remote Play")};
     for (int i = 0; i < (setup ? 3 : 2); ++i)
     {
-        const Rect button{kLeft + i * 320.0f, 932.0f, 300.0f, 66.0f};
+        // Only the last one has room to grow with a long translation.
+        const float need = i == 2 ? ink_.fonts.semibold.measure(labels[i], 26.0f) + 56.0f : 0.0f;
+        const Rect button{kLeft + i * 320.0f, 932.0f, std::max(300.0f, need), 66.0f};
         const bool enabled = i == 0 || proceed;
         const bool on = enabled && focus == i;
         list.rounded_rect(button, 33.0f, on ? kCoral : kRaisedHigh);
-        ui::text(list, ink_.fonts.semibold, labels[i], button.cx(), button.cy() + 9.0f, 26.0f,
+        ui::text(list, ink_.fonts.semibold, labels[i], button.cx(), button.cy() + 9.0f,
+                 fit_size(ink_.fonts.semibold, labels[i], 26.0f, button.w - 40.0f),
                  !enabled ? kFaint : on ? kOnCoral : kText, gfx::Align::center);
         if (on)
             focus_outline(list, button, 33.0f, 1.0f);

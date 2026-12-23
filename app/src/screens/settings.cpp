@@ -11,6 +11,7 @@
 #include "screens/settings.hpp"
 #include "../../../src/settings_help_lookup.h"
 #include "../../../overlay/src/app/overlay_buttons.hpp"
+#include "../../../src/languages.h"
 
 #include <algorithm>
 #include <cctype>
@@ -122,6 +123,7 @@ constexpr const char *kCallGameAudio[] = {TN("Off"), TN("Lowered while talking")
 // Prefs::overlay_glance.
 constexpr const char *kGlance[] = {TN("Off"), TN("While someone talks"), TN("Always")};
 constexpr const char *kCardStyle[] = {TN("Full"), TN("Compact"), TN("Avatar only")};
+constexpr const char *kLanguages[] = {TN("Automatic"), LANGUAGE_NAMES}; // by languages.h value
 constexpr const char *kCardOpacity[] = {"100%", "75%", "50%", "25%", TN("None")};
 constexpr const char *kCorners[] = {TN("Top left"), TN("Top right"), TN("Bottom left"), TN("Bottom right")};
 constexpr const char *kHold[] = {"0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.7 s", "0.8 s", "0.9 s",
@@ -285,7 +287,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
         Row power{Kind::toggle, "Bluetooth",
                   !b.enabled                    ? T("Off")
                   : b.on                        ? b.adapter
-                  : !b.message.empty() && std::isupper(static_cast<unsigned char>(b.message[0])) ? b.message
+                  : !b.message.empty() && std::isupper(static_cast<unsigned char>(b.message[0])) ? T(b.message)
                                                 : T("Starting the adapter…"),
                   "", 0, b.enabled, false, Act::bt_power};
         if (!b.on)
@@ -302,7 +304,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                            : b.route == "a2dp"     ? T("Calls switch it to hands-free")
                                                    : T("Hands-free for this call");
             if (b.delay_ms > 0 && b.route != "hands-free")
-                headset.desc += " · " + std::to_string(b.delay_ms) + T(" ms delay");
+                headset.desc += " · " + Tf("{0} ms delay", {std::to_string(b.delay_ms)});
         }
         else if (b.state == "connecting")
             headset.value = T("Connecting…"), headset.desc = T("A paired headset is coming on.");
@@ -359,6 +361,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
         };
     case 6:
         return {
+            choice_row(T("Language"), "", "language", kLanguages, s.prefs.language),
             {Kind::slider, T("Navigation sounds"), T("Moving around, selecting and going back."), "", app.ui_volume, false, false,
              Act::ui_volume},
             {Kind::slider, T("Notification sounds"), T("Calls, banners and other cues."), "", app.sfx_volume, false, false,
@@ -384,21 +387,21 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             const bool open = u.state == "available" || u.state == "ready" || u.state == "downloading" ||
                               u.state == "unpacking";
             std::string desc = u.state == "checking"      ? T("Checking...")
-                               : u.state == "available"   ? T("Version ") + u.version + T(" available")
-                               : u.state == "downloading" ? T("Downloading ") + std::to_string(u.total > 0 ? u.done * 100 / u.total : 0) + "%"
+                               : u.state == "available"   ? Tf("Version {0} available", {u.version})
+                               : u.state == "downloading" ? std::string(T("Downloading")) + " " + std::to_string(u.total > 0 ? u.done * 100 / u.total : 0) + "%"
                                : u.state == "unpacking"   ? T("Unpacking...")
                                : u.state == "ready"       ? T("Ready: restart to finish")
                                : u.state == "applying"    ? T("Restarting...")
                                : u.state == "restoring"   ? T("Rolling back...")
-                               : u.state == "failed"      ? (u.error.empty() ? T("The last update failed") : u.error)
-                               : !u.error.empty()         ? u.error
-                               : !u.check_error.empty()   ? u.check_error
+                               : u.state == "failed"      ? (u.error.empty() ? std::string(T("The last update failed")) : T(u.error))
+                               : !u.error.empty()         ? T(u.error)
+                               : !u.check_error.empty()   ? T(u.check_error)
                                                           : T("Up to date");
             rows.push_back({Kind::button, T("Updates"), desc, open ? T("Open") : T("Check"), 0, false, false, Act::update});
         }
         rows.push_back({Kind::button, T("System check"), "", T("Open"), 0, false, false, Act::system_check});
         if (!u.previous.empty() && u.state == "none")
-            rows.push_back({Kind::button, T("Previous version"), T("Roll back to ") + u.previous, T("Roll back"), 0, false,
+            rows.push_back({Kind::button, T("Previous version"), Tf("Roll back to {0}", {u.previous}), T("Roll back"), 0, false,
                             false, Act::restore});
         rows.insert(rows.end(), {
             {Kind::value, T("License"), "", "AGPL-3.0"},
@@ -958,7 +961,7 @@ bool SettingsScreen::update(const discord::Snapshot &s, const hui::InputFrame &i
         }
     }
     if (bt_connect_awaiting_poll_ && (s.bt.state != "idle" ||
-        s.bt.message == T("the paired headset did not answer") || s.bt.message.rfind(T("Could not connect"), 0) == 0))
+        s.bt.message == "the paired headset did not answer" || s.bt.message.rfind("Could not connect", 0) == 0))
         bt_connect_awaiting_poll_ = false;
     if (!bt_open_ || !s.bt.on ||
         (!bt_pending_awaiting(s.bt) && !bt_pending_valid(s.bt, bt_connecting_addr_, time_, bt_connect_deadline_))) {
@@ -1486,11 +1489,12 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
                      T("Reload"));
     else if (confirm_ == Confirm::restore)
         confirm_card(list, ink_, T("Roll back the update?"),
-                     T("The app closes, a call or Go Live ends, and ") + s.update.previous +
-                         T(" comes back. Open Dcord again to use it. Check for updates offers this version again."),
+                     Tf("The app closes, a call or Go Live ends, and {0} comes back. Open Dcord again to use it. "
+                        "Check for updates offers this version again.",
+                        {s.update.previous}),
                      T("Roll back"));
     else if (confirm_ == Confirm::quality)
-        confirm_card(list, ink_, std::string(T("Use ")) + kQualities[std::clamp(quality_, 0, 3)] + "?",
+        confirm_card(list, ink_, Tf("Use {0}?", {T(kQualities[std::clamp(quality_, 0, 3)])}),
                      T("Discord allows this only with Nitro or in a boosted server. Without them it may lag or fail "
                        "for viewers, and Discord could act on your account. 720p · 30 fps is recommended."),
                      T("Use it"));
@@ -1608,7 +1612,7 @@ void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float a
     const bool busy = b.state == "scanning" || linking;
     const std::string status = b.state == "scanning" ? T("Searching for 30 seconds…")
                                : linking             ? T("Connecting…")
-                               : failed              ? b.message
+                               : failed              ? T(b.message)
                                : !b.name.empty()     ? T("Disconnect this one to use another.")
                                                      : T("Select one to connect it.");
     if (busy)
@@ -1669,7 +1673,7 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
     for (const discord::RemotePlayUser &u : v.rp_users)
         if (u.id == target_)
             who = u.name;
-    ui::text(list, ink_.fonts.display, pair_ == Pair::users || who.empty() ? T("Go Live pairing") : T("Go Live as ") + who,
+    ui::text(list, ink_.fonts.display, pair_ == Pair::users || who.empty() ? T("Go Live pairing") : Tf("Go Live as {0}", {who}),
              card.x + 56.0f, card.y + 92.0f, 50.0f, kText);
     const float left = card.x + 58.0f, width = card.w - 116.0f;
 
@@ -1691,7 +1695,8 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             list.push_opacity(u.paired || (u.account && u.on_screen) ? 1.0f : 0.45f);
             list.rounded_rect(r, kCardRadius, kRaisedHigh);
             ui::text(list, ink_.fonts.semibold,
-                     u.name + (u.dummy ? T("  · Go Live dummy") : "") + (u.on_screen ? T("  · on screen") : ""),
+                     u.name + (u.dummy ? std::string("  · ") + T("Go Live dummy") : "") +
+                         (u.on_screen ? std::string("  · ") + T("on screen") : ""),
                      r.x + 28.0f, r.y + 40.0f, 28.0f, kText);
             const std::string line =
                 !u.account ? (u.dummy ? T("Not activated.")

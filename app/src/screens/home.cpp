@@ -436,8 +436,8 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
                  r.x + 112.0f, r.y + 62.0f, 34.0f, kText);
         std::string sub = group ? (joined ? T("You're in this call") : T("Group call")) : room.name;
         if (room.member_count > 0)
-            sub += " · " + std::to_string(room.member_count) +
-                   (group ? (room.member_count == 1 ? T(" person") : T(" people")) : T(" talking"));
+            sub += " · " + (group ? Tn("{0} person", "{0} people", room.member_count)
+                                  : Tn("{0} talking", "{0} talking", room.member_count));
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, sub, 24.0f, r.w - 140.0f), r.x + 112.0f,
                  r.y + 98.0f, 24.0f, Color::rgb(0xd8dbe2));
         // Who is in it.
@@ -479,7 +479,7 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
 void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
 {
     row_label(list, ink_, kRecentLabel, T("Recent conversations"),
-          s.unread_total > 0 ? std::to_string(s.unread_total) + T(" unread") : std::string(), true);
+          s.unread_total > 0 ? Tn("{0} unread", "{0} unread", s.unread_total) : std::string(), true);
     for (int i = 0; i < static_cast<int>(s.recent.size()); ++i)
     {
         const Rect r = item_rect(s, kRecent, i);
@@ -526,7 +526,7 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
             if (!joined && seats != s.seats.end() && !seats->second.empty())
             {
                 const auto n = seats->second.size();
-                preview += " · " + std::to_string(n) + (n == 1 ? T(" person") : T(" people"));
+                preview += " · " + Tn("{0} person", "{0} people", n);
             }
         }
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, preview, 23.0f, r.x + r.w - x - 22.0f - badge_w),

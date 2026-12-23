@@ -295,7 +295,18 @@ controller-audio-test:
 	$(MAKE) -C tools/vpad-probe test HOST_CC="$(HOST_CC)"
 
 # The app's translations (T()), linked into host tests that build app sources.
-I18N_TEST_SRC = app/src/core/i18n.cpp app/src/core/i18n_es.cpp
+I18N_TEST_SRC = app/src/core/i18n.cpp app/src/core/i18n_tables.cpp
+
+# The language lookup, and that no text is untranslated or stale.
+test: i18n-test
+i18n-test: $(HOST_BUILD)/i18n-test
+	python3 app/tools/i18n/gen.py --check
+	./$(HOST_BUILD)/i18n-test
+.PHONY: i18n-test
+
+$(HOST_BUILD)/i18n-test: tests/i18n.cpp $(I18N_TEST_SRC) app/src/core/i18n.hpp app/src/core/i18n_tables.hpp src/languages.h
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_SAN_FLAGS) -std=c++20 -Wall -Wextra -Werror -g -Iapp/src -o $@ $< $(I18N_TEST_SRC) $(HOST_LDFLAGS)
 
 test: $(HOST_BUILD)/pad-user-test
 

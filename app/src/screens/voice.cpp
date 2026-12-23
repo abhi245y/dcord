@@ -150,7 +150,7 @@ std::string connection_text(const discord::Voice &v)
     case discord::VoiceState::securing:
         return T("Securing…");
     case discord::VoiceState::connected:
-        return v.ping_ms > 0 ? T("Connected · ") + std::to_string(v.ping_ms) + " ms" : std::string(T("Connected"));
+        return v.ping_ms > 0 ? std::string(T("Connected")) + " · " + std::to_string(v.ping_ms) + " ms" : std::string(T("Connected"));
     case discord::VoiceState::error:
         return T("Connection lost");
     }
@@ -770,12 +770,13 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     const std::string calling = calling_who(s, channel);
     const bool here = v.active() && v.channel_id == channel;
     if (!calling.empty())
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, T("Calling ") + calling + "…", 28.0f, 1200.0f),
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, Tf("Calling {0}…", {calling}), 28.0f, 1200.0f),
                  kMargin, 150.0f, 28.0f, kDim);
     else if (here)
     {
         list.circle(kMargin + 9.0f, 140.0f, 9.0f, kCoral);
-        const std::string line = std::to_string(v.member_count) + (dm ? T(" in call") : T(" in voice")) +
+        const std::string line = (dm ? Tn("{0} in call", "{0} in call", v.member_count)
+                                     : Tn("{0} in voice", "{0} in voice", v.member_count)) +
                                  (v.state == discord::VoiceState::connected ? " · " + elapsed_text(s.now_ms - v.since_ms)
                                                                               : std::string());
         ui::text(list, ink_.fonts.regular, line, kMargin + 28.0f, 150.0f, 28.0f, kDim);
@@ -784,7 +785,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             // The meter sits after the line: "Mic" then the bar.
             const float x = kMargin + 28.0f + ink_.fonts.regular.measure(line, 28.0f) + 40.0f;
             ui::text(list, ink_.fonts.regular, T("Mic"), x, 150.0f, 24.0f, kDim);
-            mic_meter(list, x + 66.0f, 143.0f, 200.0f, discord::mic_display_level(v.mic_level, s.prefs.mic_gain), muted);
+            mic_meter(list, x + std::max(66.0f, ink_.fonts.regular.measure(T("Mic"), 24.0f) + 16.0f), 143.0f, 200.0f, discord::mic_display_level(v.mic_level, s.prefs.mic_gain), muted);
         }
     }
     else
@@ -797,7 +798,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         // Go Live: what it is doing, or why it stopped.
         const bool failed = v.broadcast == "error";
         const std::string line = v.broadcast == "live" && !v.broadcast_notice.empty()
-                                     ? T("Live · ") + v.broadcast_notice
+                                     ? std::string(T("Live")) + " · " + T(v.broadcast_notice)
                                  : v.broadcast == "live" && v.effective_owner == "remote_play"
                                      ? T("Live · controller mic, speaker and game input")
                                  : v.broadcast == "live" && v.effective_owner == "controller"
@@ -849,7 +850,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     }
     if (total > kMaxCells)
     {
-        const std::string range = std::to_string(start + 1) + "–" + std::to_string(end) + T(" of ") + std::to_string(total);
+        const std::string range = Tf("{0} of {1}", {std::to_string(start + 1) + "–" + std::to_string(end), std::to_string(total)});
         ui::text(list, ink_.fonts.regular, range, right, 196.0f, 23.0f, kDim, gfx::Align::right);
     }
 
@@ -958,8 +959,9 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             if (person)
             {
                 const auto audio = playback(s, face_.id);
-                ui::text(list, ink_.fonts.regular, i == 0 ? T("Volume") : T("Mute for me"), r.x + 16.0f,
-                         r.cy() + 9.0f, 25.0f, kText);
+                const char *label = i == 0 ? T("Volume") : T("Mute for me");
+                ui::text(list, ink_.fonts.regular, label, r.x + 16.0f, r.cy() + 9.0f,
+                         i == 0 ? fit_size(ink_.fonts.regular, label, 25.0f, r.w - 480.0f) : 25.0f, kText);
                 if (i == 0)
                     slider(list, ink_, r.x + r.w - 16.0f, r.cy(), audio.volume / 10.0f, 10, 20);
                 else

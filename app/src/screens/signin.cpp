@@ -26,8 +26,8 @@ void draw_sign_in(DrawList &list, const Ink &ink, const discord::Snapshot &s, fl
 {
     list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
     const float left = 104.0f;
-    ui::text(list, ink.fonts.display, s.login_browser ? T("Finish signing in") : T("Sign in with your phone"),
-             left, 250.0f, 66.0f, kText);
+    const char *title = s.login_browser ? T("Finish signing in") : T("Sign in with your phone");
+    ui::text(list, ink.fonts.display, title, left, 250.0f, fit_size(ink.fonts.display, title, 66.0f, 960.0f), kText);
     const char *qr_steps[] = {T("Open Discord on your phone"), T("Settings  ›  Scan QR Code"), T("Approve the login")};
     const char *browser_steps[] = {T("Sign in on Discord's website"), T("Complete any verification"), T("Close browser to return here")};
     const char *const *steps = s.login_browser ? browser_steps : qr_steps;
@@ -148,7 +148,7 @@ void draw_reconnecting(DrawList &list, const Ink &ink, const discord::Snapshot &
                                                  : std::string(T("Connection to Discord lost."));
     ui::text(list, ink.fonts.regular, fit(ink.fonts.regular, line, 28.0f, card.w - 100.0f), card.cx(),
              card.y + 278.0f, 28.0f, kText, gfx::Align::center);
-    std::string muted = s.reconnect_attempt > 0 ? T("Attempt ") + std::to_string(s.reconnect_attempt) : std::string();
+    std::string muted = s.reconnect_attempt > 0 ? Tf("Attempt {0}", {std::to_string(s.reconnect_attempt)}) : std::string();
     if (s.voice.active())
         muted += (muted.empty() ? "" : " · ") + std::string(T("Your call will resume"));
     if (!muted.empty())

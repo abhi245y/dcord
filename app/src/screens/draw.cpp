@@ -262,6 +262,12 @@ std::string status_line(const discord::User &u)
     }
 }
 
+float fit_size(const hui::ui::FontRef &font, const std::string &text, float size, float max_width)
+{
+    const float wide = font.measure(text, size);
+    return wide <= max_width ? size : std::max(size * 0.7f, size * max_width / wide);
+}
+
 // Cuts text to max_width with an ellipsis.
 std::string fit(const hui::ui::FontRef &font, const std::string &text, float size, float max_width)
 {
@@ -319,19 +325,19 @@ void mic_off(DrawList &list, float cx, float cy, float s, Color c)
 // "Joining Raid Night…", "In Raid Night · 12", "Voice lost": what the voice pill and dock say.
 std::string voice_status(const discord::Voice &voice)
 {
-    const std::string room = voice.room_name.empty() ? std::string("voice") : voice.room_name;
+    const std::string room = voice.room_name.empty() ? std::string(T("voice")) : voice.room_name;
     switch (voice.state)
     {
     case discord::VoiceState::joining:
-        return T("Joining ") + room + "…";
+        return Tf("Joining {0}…", {room});
     case discord::VoiceState::connecting:
         return T("Connecting…");
     case discord::VoiceState::securing:
         return T("Securing…");
     case discord::VoiceState::connected:
         if (voice.guild_id.empty()) // a DM call
-            return T("Call with ") + room;
-        return T("In ") + room + " · " + std::to_string(voice.member_count);
+            return Tf("Call with {0}", {room});
+        return Tf("In {0}", {room}) + " · " + std::to_string(voice.member_count);
     case discord::VoiceState::error:
         return T("Voice lost");
     case discord::VoiceState::idle:
@@ -353,7 +359,7 @@ float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, fl
     if (!voice.active())
         return 0.0f;
     const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
-    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f) + (muted ? T(" · muted") : "");
+    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f) + (muted ? std::string(" · ") + T("muted") : std::string());
     const float right = 1920.0f - style::kMargin;
     const float tw = ink.fonts.regular.measure(text, 24.0f);
     const float w = tw + (muted ? 120.0f : 84.0f);
@@ -671,7 +677,7 @@ void confirm_card(DrawList &list, const Ink &ink, const std::string &title, cons
     const Rect card = notice ? Rect{400.0f, 230.0f, 1120.0f, 620.0f} : Rect{560.0f, 340.0f, 800.0f, 400.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, style::kRaised);
-    const float title_size = notice ? 44.0f : 50.0f;
+    const float title_size = fit_size(ink.fonts.display, title, notice ? 44.0f : 50.0f, card.w - 112.0f);
     ui::text(list, ink.fonts.display, fit(ink.fonts.display, title, title_size, card.w - 112.0f),
              card.x + 56.0f, card.y + 92.0f, title_size, style::kText);
     ui::paragraph(list, ink.fonts.regular, text, card.x + 58.0f, card.y + 150.0f, 26.0f, card.w - 116.0f, 36.0f,

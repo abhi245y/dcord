@@ -17,7 +17,7 @@ struct AudioDeviceChoice
 inline std::string audio_device_active(const Snapshot &s, bool input)
 {
     const std::string &effective = (input ? s.voice.microphone : s.voice.speaker).effective;
-    if (effective == T("app") || effective == T("controller") || effective == T("remote_play")) return T("TV / Controller");
+    if (effective == "app" || effective == "controller" || effective == "remote_play") return T("TV / Controller");
     if (effective == "bluetooth") return s.bt.name;
     if (effective == "usb_headset")
         for (const auto &d : s.voice.usb_devices)

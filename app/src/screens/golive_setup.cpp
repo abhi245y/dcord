@@ -201,12 +201,18 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     const auto heading = [&](std::string_view title) {
         ui::text(list, fonts.display, title, left, 292, 48, kText);
     };
-    const auto action = [&](std::string_view text, std::string_view label = "", std::string_view end = ".") {
+    // One numbered step; label, in bold, takes the place of the text's {0}.
+    const auto action = [&](std::string_view text, const std::string &label = {}) {
         ui::text(list, fonts.semibold, std::to_string(++number) + ".", left, y, 30, kDim);
+        const std::size_t at = label.empty() ? std::string_view::npos : text.find("{0}");
         float x = left + 46;
-        x += ui::text(list, fonts.regular, text, x, y, 30, kText);
-        if (!label.empty()) x += ui::text(list, fonts.semibold, T(std::string(label)), x, y, 30, kText);
-        ui::text(list, fonts.regular, end, x, y, 30, kText);
+        x += ui::text(list, fonts.regular, text.substr(0, at), x, y, 30, kText);
+        if (at != std::string_view::npos)
+        {
+            x += ui::text(list, fonts.semibold, T(label), x, y, 30, kText);
+            x += ui::text(list, fonts.regular, text.substr(at + 3), x, y, 30, kText);
+        }
+        ui::text(list, fonts.regular, ".", x, y, 30, kText);
         y += 44;
     };
     const auto username = [&] {
@@ -245,14 +251,14 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
         break;
     case Page::wrong_name:
         heading(T("Fix the username"));
-        action(T("Change "), discord::similar_user(s.voice), T(" to the name below."));
+        action(T("Change {0} to the name below"), std::string(discord::similar_user(s.voice)));
         username();
         note = T("Use lowercase letters.");
         break;
     case Page::create:
         heading(T("Create a local user"));
-        action(T("Open "), menus.add);
-        action(T("Choose "), menus.offline);
+        action(T("Open {0}"), menus.add);
+        action(T("Choose {0}"), menus.offline);
         action(T("Enter the name below"));
         username();
         action(T("Switch back to your account and reopen Dcord"));
@@ -260,7 +266,7 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     case Page::return_to_activate:
         heading(T("Switch back to your account"));
         action(T("Open Dcord"));
-        action(T("Choose "), TN("Settings > Go Live > Set up Remote Play"));
+        action(T("Choose {0}"), TN("Settings > Go Live > Set up Remote Play"));
         break;
     case Page::activate:
         heading(T("Activate this user"));
@@ -270,7 +276,7 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     case Page::restart:
         heading(T("Restart your PS5"));
         action(T("Save your game"));
-        action(T("Choose "), menus.restart);
+        action(T("Choose {0}"), menus.restart);
         action(T("Load the jailbreak again and reopen Dcord"));
         note = T("Rest mode isn't enough.");
         break;
@@ -281,15 +287,15 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
             break;
         }
         heading(T("Turn on Remote Play"));
-        action(T("Open "), menus.remote);
-        action(T("Choose "), menus.enable);
+        action(T("Open {0}"), menus.remote);
+        action(T("Choose {0}"), menus.enable);
         action(T("Select the user below"));
         username();
         note = T("Setup continues automatically when Remote Play is on.");
         break;
     case Page::switch_user:
         heading(T("Switch users"));
-        action(T("Choose "), menus.switch_user);
+        action(T("Choose {0}"), menus.switch_user);
         action(T("Select the user below"));
         action(T("Open Dcord"));
         username();
@@ -305,7 +311,7 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
         break;
     case Page::switch_back:
         heading(T("Switch back to your account"));
-        action(T("Choose "), menus.switch_user);
+        action(T("Choose {0}"), menus.switch_user);
         action(T("Select your account"));
         break;
     case Page::ready: return;

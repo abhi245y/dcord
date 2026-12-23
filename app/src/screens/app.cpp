@@ -873,9 +873,9 @@ class DiscordApp final : public app::Concept
             if (leaving_)
                 busy_card(frame.scene, ink_, T("Leaving the call"), "", nullptr, time_);
             else if (!join_error_.empty())
-                busy_card(frame.scene, ink_, T("Couldn't join ") + room, join_error_, T("Close"), time_);
+                busy_card(frame.scene, ink_, Tf("Couldn't join {0}", {room}), join_error_, T("Close"), time_);
             else
-                busy_card(frame.scene, ink_, T("Joining ") + room, "", T("Cancel"), time_);
+                busy_card(frame.scene, ink_, Tf("Joining {0}", {room}), "", T("Cancel"), time_);
         }
         for (int i = static_cast<int>(banners_.size()) - 1; i >= 0; --i)
             draw_banner(frame.scene, banners_[i]);
@@ -1306,8 +1306,8 @@ class DiscordApp final : public app::Concept
             if (join_seen_ && v.state == discord::VoiceState::connected && v.channel_id != joining_)
             {
                 // A switch Discord refused: the core stayed in the call we were in.
-                join_error_ = T("Discord did not confirm that channel. You are still in ") +
-                              room_title(context_.snapshot, v.channel_id) + ".";
+                join_error_ = Tf("Discord did not confirm that channel. You are still in {0}.",
+                                 {room_title(context_.snapshot, v.channel_id)});
                 feedback.play(hui::audio::Cue::error);
             }
             else if ((v.state == discord::VoiceState::error && (join_seen_ || voice_wait_ > 8.0f)) ||

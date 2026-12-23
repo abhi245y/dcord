@@ -63,12 +63,10 @@ bool set_open(void*,int mode,std::uint32_t combo){configured_mask=oui::open_butt
 bool set_recording(void*,bool on){recorder_active=on;return true;}
 std::uint32_t held_buttons(void*){return fake_held;}
 std::uint64_t clock_ms(void*){return fake_now;}
-int fake_language=-1;
-int language(void*){return fake_language;}
 float sw(void*){return 1920;}
 float sh(void*){return 1080;}
 const oui::Builder::Vt vt{add_panel,add_label,set_text,set_visible,set_color,sw,sh,set_capture,send,
-                          add_image,set_image,set_tint,set_style,set_rect,set_hold,send_text,text_width,set_valign,set_open,set_recording,held_buttons,clock_ms,language};
+                          add_image,set_image,set_tint,set_style,set_rect,set_hold,send_text,text_width,set_valign,set_open,set_recording,held_buttons,clock_ms};
 
 Widget* w(void* p){return static_cast<Widget*>(p);}
 bool shows(const char* text){
@@ -2094,6 +2092,62 @@ int main(){
         press(kCross);live("L\t0\t1\t-\t1\t25\n"+group);
         assert(rooms_ready()&&shows("Warmup")&&shows("Room ended"));
         press(kCircle);
+    }
+
+    // Languages: the value after the settings. An older core sends none, a newer one may send one
+    // this build does not have: both English.
+    {
+        using namespace oui::app;
+        const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
+        const auto say=[&](const char* tail){char line[256];std::snprintf(line,sizeof line,wire,tail);on_text(line,b);};
+        for(const char* tail:{"",".0",".1",".99",".-3",".x",".2junk"}){say(tail);assert(language==LANGUAGE_ENGLISH);}
+        assert(!std::strcmp(tr("no such text"),"no such text"));
+        if(!open)on_gesture(oui::Gesture::Chord,b);
+        int too_long=0; // all of them listed, then one failure
+        const auto within=[&](void* const label){
+            const Widget* const one=w(label);
+            if(one->visible&&one->text[0]&&help_width(one->text,one->size)>one->r.w+0.5f&&one->size>13.01f){
+                std::fprintf(stderr,"language %d: '%s' is wider than its box\n",language,one->text);++too_long;}
+            // Below 13 px nothing is readable: such a word needs a shorter translation.
+            if(one->visible&&one->size<=13.01f&&help_width(one->text,one->size)>one->r.w+0.5f){
+                std::fprintf(stderr,"language %d: shorten '%s'\n",language,one->text);++too_long;}};
+        // English keeps its designed sizes (checked above); the estimate is wider than the real font.
+        say(".2.7");assert(language==2); // a newer core may add values after it
+        assert(std::strcmp(audio_label({1,0,0,"TV / Controller"},0),"TV / Controller"));
+        assert(!std::strcmp(audio_label({3,1,2,"Headset"},0),"Headset")); // a device keeps its name
+        assert(!std::strcmp(automatic_route("Automatic (TV / Controller)"),tr("TV / Controller")));
+        assert(std::strstr(audio_label({0,0,0,"Automatic (TV / Controller)"},0),tr("TV / Controller")));
+        assert(!std::strcmp(automatic_route("Automatic (DAC (2))"),"DAC (2)")&&!automatic_route("Automatic"));
+        for(int now=LANGUAGE_FIRST_TRANSLATED;now<LANGUAGE_COUNT;now++){
+            char tail[8];std::snprintf(tail,sizeof tail,".%d",now);say(tail);assert(language==now);
+            settings=true;settings_help=false;expanded=false;recording=false;
+            for(tab=0;tab<kTabCount;tab++){
+                row=0;render(b);
+                assert(w(chip_r1)->r.x+w(chip_r1)->r.w<=kDockX+kDockW+0.5f);
+                for(void* label:tab_word)within(label);
+                for(void* label:set_name)within(label);
+                for(void* label:hint_text)within(label);
+                for(row=0;row<rows_in(kTabs[tab]);row++){ // every help text whole on the panel
+                    char lines[20][512]={};int titles=0;
+                    if(selected_help()){const int n=help_content(lines,titles);assert(n>0&&n<20);
+                        settings_help=true;assert(settings_end()+130<=kDockY+kDockH);settings_help=false;}
+                }
+            }
+            tab=row=0;recording=true;recorder.combo=0xfffff;
+            {char lines[8][160]={};const int n=combo_lines(lines);assert(n>2);
+             for(int i=0;i<n;i++)assert(lines[i][0]&&(static_cast<unsigned char>(lines[i][0])&0xc0)!=0x80);} // whole characters
+            recording=false;recorder.combo=0;settings=false;
+            for(page=0;page<kPages;page++){
+                strip_page=-1;render(b);
+                for(void* label:page_word)within(label);
+                for(void* label:hint_text)within(label);
+                for(void* label:tile_label)within(label);
+                within(empty_text);
+            }
+            page=0;
+        }
+        assert(!too_long);
+        say(".1");
     }
 
     // Bounded removal of this test's own flat temporary cache .

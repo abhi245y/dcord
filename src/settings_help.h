@@ -127,6 +127,10 @@ static const struct SettingHelp kSettingHelp[] = {
     // Sounds and controls
     {"ui_volume", "Navigation sounds", "Sounds for moving around, selecting and going back."},
     {"sfx_volume", "Notification sounds", "Sounds for calls, banners and other alerts."},
+    {"language", "Language",
+     "The language used for Dcord's menus and overlay. Automatic uses the PS5's own language, or English "
+     "if it isn't available. Changes take effect right away, with no restart. Chat messages aren't "
+     "translated, and PS5 notifications stay in English for now."},
     {"reduced_motion", "Reduce motion", "Fewer and shorter animations."},
     {"swap_confirm", "Swap Cross and Circle", "Circle selects and Cross goes back, as on some PS5 setups."},
 

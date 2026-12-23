@@ -58,7 +58,7 @@ struct NotificationCenterStyle : ComponentStyle
     std::string new_label = T("New");
     std::string earlier_label = T("Earlier");
     std::string clear_label = T("Clear all");
-    std::string unread_suffix = T(" unread"); // the summary: the count, then this
+    std::string unread_suffix = std::string(" ") + T("unread"); // the summary: the count, then this
     std::string read_label = T("All read");   // the summary when nothing is unread
     std::string empty_title = T("No notifications");
     std::string empty_body = T("What you miss while you play will wait for you here.");

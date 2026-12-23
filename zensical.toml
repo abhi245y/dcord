@@ -33,6 +33,7 @@ nav = [
     "help/troubleshooting.md",
     "help/faq.md",
     "help/logs-and-bugs.md",
+    "help/translating.md",
   ] },
   { "Releases" = "https://github.com/abhi245y/dcord/releases" },
 ]
