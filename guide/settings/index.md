@@ -47,7 +47,7 @@ How to pair: [Headsets](../guides/headsets.md).
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
 | **Stream quality** | 720p · 30 fps, 720p · 60 fps, 1080p · 30 fps, 1080p · 60 fps | 720p · 30 fps | Resolution and frame rate of your stream. Above 720p · 30 fps may need Nitro or a boosted server. Applies from your next stream. |
-| **Bitrate** | Recommended, 2–10 Mbit/s (720p), 2–20 Mbit/s (1080p) | Recommended | How much data your stream uses. Recommended matches the quality (4 Mbit/s at 720p · 30, 6 at 720p · 60 and 1080p · 30, 8 at 1080p · 60). Lower it if viewers stutter. |
+| **Bitrate** | Auto, 2–10 Mbit/s (720p), 2–20 Mbit/s (1080p) | Auto | How much data your stream uses. Auto uses 4 Mbit/s without Nitro. With Nitro, it uses 6 Mbit/s at 720p · 30 fps, 8 at 720p · 60 fps and 9 at 1080p. Lower it if viewers stutter. |
 
 See [Go Live](../guides/go-live.md).
 
