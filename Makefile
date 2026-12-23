@@ -42,7 +42,12 @@ CHIAKI := third_party/chiaki-ng
 CHIAKI_SRC := $(wildcard $(CHIAKI)/src/*.c) $(CHIAKI)/src/remote/rudp.c $(CHIAKI)/src/remote/rudpsendbuffer.c \
 	$(CHIAKI)/gen/takion.pb.c $(addprefix third_party/nanopb/,pb_common.c pb_encode.c pb_decode.c) \
 	$(wildcard third_party/gf-complete/src/*.c) $(wildcard third_party/jerasure/src/*.c)
-PS5_ONLY_SRC = $(CHIAKI_SRC) $(DS5)/ds5_usb.c $(DS5)/ds5_usb_owner.c $(SBC_SRC)
+PS5_ONLY_SRC = $(CHIAKI_SRC) $(DS5)/ds5_usb.c $(DS5)/ds5_usb_owner.c $(SBC_SRC) $(TEXT_C)
+# The overlay's text pictures (src/text_picture.h): the app's text layout, HarfBuzz and zlib's deflate.
+HARFBUZZ := $(or $(wildcard .deps/src/harfbuzz-11.2.1),$(wildcard app/.deps/src/harfbuzz-11.2.1),.deps/src/harfbuzz-11.2.1)
+TEXT_C := app/src/third_party/stb/truetype.c $(addprefix .deps/src/zlib-1.3.2/,deflate.c trees.c)
+TEXT_CXX := src/text_picture.cpp app/src/gfx/font.cpp app/src/gfx/shaper.cpp $(HARFBUZZ)/src/harfbuzz.cc
+TEXT_FLAGS := -Isrc -Iapp/src -I$(HARFBUZZ)/src -I.deps/src/zlib-1.3.2 -DHB_NO_MT
 # The Bluetooth headset (console only): BlueV's stack (third_party/bluev, C++) and ours (src/bt).
 BLUEV := third_party/bluev
 BLUEV_CXX := $(shell find $(BLUEV)/src/core $(BLUEV)/src/platform -name '*.cpp' | sort) $(wildcard src/bt/*.cpp)
@@ -124,7 +129,8 @@ PS5_CFLAGS += -Ibuild
 HOST_CFLAGS += -Ibuild
 
 PS5_OBJ = $(patsubst %.c,build/ps5/%.o,$(APP_SRC) $(PS5_ONLY_SRC) $(PS5_DAVE_SRC) src/platform/entropy_ps5.c src/platform/kernel_1423_shim.c build/ca_bundle.c $(DEP_SRC)) \
-	$(patsubst %.cpp,build/ps5/%.o,$(BLUEV_CXX) src/usb_headset.cpp)
+	$(patsubst %.cpp,build/ps5/%.o,$(BLUEV_CXX) src/usb_headset.cpp) \
+	$(patsubst %,build/ps5/%.o,$(basename $(TEXT_CXX)))
 HOST_OBJ = $(patsubst %.c,$(HOST_BUILD)/%.o,$(APP_SRC) src/headset_stub.c src/usb_headset_stub.c $(HOST_DAVE_SRC) build/ca_bundle.c $(DEP_SRC))
 
 .PHONY: all deps dave ffmpeg host test deploy stop clean release capture capture-test controller-audio-test FORCE
@@ -197,6 +203,11 @@ build/ps5/%.o: %.c
 	@mkdir -p $(@D)
 	@PS5_PAYLOAD_SDK=$(abspath $(SDK)) $(PS5_CC) $(if $(filter .deps/% third_party/%,$<),-w) $(PS5_CFLAGS) -MMD -MP -c $< -o $@
 
+$(patsubst %,build/ps5/%.o,$(basename $(TEXT_CXX))): PS5_CXXFLAGS += $(TEXT_FLAGS)
+build/ps5/%.o: %.cc
+	@mkdir -p $(@D)
+	@PS5_PAYLOAD_SDK=$(abspath $(SDK)) $(PS5_CXX) -w $(PS5_CXXFLAGS) -MMD -MP -c $< -o $@
+
 build/ps5/%.o: %.cpp
 	@mkdir -p $(@D)
 	@PS5_PAYLOAD_SDK=$(abspath $(SDK)) $(PS5_CXX) $(if $(filter third_party/%,$<),-w) $(PS5_CXXFLAGS) -MMD -MP -c $< -o $@
@@ -213,7 +224,7 @@ $(HOST_BUILD)/%.o: %.c
 	@mkdir -p $(@D)
 	@$(HOST_CC) $(if $(filter .deps/%,$<),-w) $(HOST_CFLAGS) $(if $(filter src/% tests/%,$<),-Werror) -MMD -MP -c $< -o $@
 
-test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BUILD)/app-path-test $(HOST_BUILD)/login-error-test $(HOST_BUILD)/health-model-test $(HOST_BUILD)/tls-resolver-test $(HOST_BUILD)/bt-radio-test $(HOST_BUILD)/bt-storage-test $(HOST_BUILD)/aacp-decoder-test $(HOST_BUILD)/bt-session-test $(HOST_BUILD)/overlay-launch-test $(HOST_BUILD)/app-mic-owner-test $(HOST_BUILD)/sce-module-test $(HOST_BUILD)/mic-owner-test $(HOST_BUILD)/relay-mic-test $(HOST_BUILD)/png-decode-test $(HOST_BUILD)/sdp-server-test $(HOST_BUILD)/data-logs-test $(HOST_BUILD)/aacp-control-test $(HOST_BUILD)/selftest $(HOST_BUILD)/overlay-account-test $(HOST_BUILD)/controller-holds-test \
+test: $(HOST_BUILD)/text-picture-test $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BUILD)/app-path-test $(HOST_BUILD)/login-error-test $(HOST_BUILD)/health-model-test $(HOST_BUILD)/tls-resolver-test $(HOST_BUILD)/bt-radio-test $(HOST_BUILD)/bt-storage-test $(HOST_BUILD)/aacp-decoder-test $(HOST_BUILD)/bt-session-test $(HOST_BUILD)/overlay-launch-test $(HOST_BUILD)/app-mic-owner-test $(HOST_BUILD)/sce-module-test $(HOST_BUILD)/mic-owner-test $(HOST_BUILD)/relay-mic-test $(HOST_BUILD)/png-decode-test $(HOST_BUILD)/sdp-server-test $(HOST_BUILD)/data-logs-test $(HOST_BUILD)/aacp-control-test $(HOST_BUILD)/selftest $(HOST_BUILD)/overlay-account-test $(HOST_BUILD)/controller-holds-test \
 		$(HOST_BUILD)/browser-storage-test $(HOST_BUILD)/web-lan-test $(HOST_BUILD)/health-test $(HOST_BUILD)/remote-auth-test $(HOST_BUILD)/client-read-state-test $(HOST_BUILD)/client-core-connection-test $(HOST_BUILD)/client-num-test $(HOST_BUILD)/gif-frames-test \
 		$(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/bt-bounds-test $(HOST_BUILD)/crash-hook-test $(HOST_BUILD)/release-test $(HOST_BUILD)/usb-headset-rescue-test $(HOST_BUILD)/client-core-launch-test $(HOST_BUILD)/app-overlay-prompt-test \
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
@@ -247,6 +258,7 @@ test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUIL
 	./$(HOST_BUILD)/health-model-test
 	./$(HOST_BUILD)/selftest
 	./$(HOST_BUILD)/overlay-account-test
+	./$(HOST_BUILD)/text-picture-test
 	./$(HOST_BUILD)/overlay-launch-test
 	./$(HOST_BUILD)/pcm-clients-test
 	./$(HOST_BUILD)/headset-volume-test
@@ -481,8 +493,17 @@ $(HOST_BUILD)/overlay-launch-test: tests/overlay_launch.c src/overlay_launch.inc
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) tests/overlay_launch.c -lpthread $(HOST_LDFLAGS) -o $@
 
+$(HOST_BUILD)/harfbuzz.o: $(HARFBUZZ)/src/harfbuzz.cc
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -w -O1 -DHB_NO_MT -c -o $@ $<
+TEXT_TEST_C := app/src/third_party/stb/truetype.c app/src/third_party/stb/image.c $(ZLIB_SRC) $(ZLIB)/deflate.c $(ZLIB)/trees.c
+$(HOST_BUILD)/text-picture-test: tests/text_picture.cpp $(filter-out $(HARFBUZZ)/%,$(TEXT_CXX)) $(HOST_BUILD)/harfbuzz.o $(patsubst %.c,$(HOST_BUILD)/%.o,$(TEXT_TEST_C)) \
+		src/text_picture.h src/plain_letters.h app/src/gfx/font.hpp app/src/gfx/shaper.hpp
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -g -O1 $(TEXT_FLAGS) -o $@ $(filter %.cpp %.o,$^) -lm $(HOST_LDFLAGS)
+
 OVERLAY_ACCOUNT_TEST_FLAGS = $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -Isrc -I$(CJSON) $(OPUS_INCLUDES) $(HOST_DAVE_INC)
-$(HOST_BUILD)/overlay-account-test: tests/overlay_account.c src/overlay.c src/overlay.h src/app_path.c src/app_path.h $(CJSON)/cJSON.c
+$(HOST_BUILD)/overlay-account-test: tests/overlay_account.c src/overlay.c src/overlay.h src/text_picture.h src/app_path.c src/app_path.h $(CJSON)/cJSON.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(OVERLAY_ACCOUNT_TEST_FLAGS) -MM -MP -MT $@ tests/overlay_account.c src/app_path.c $(CJSON)/cJSON.c > $@.d.tmp && mv $@.d.tmp $@.d
 	$(HOST_CC) $(OVERLAY_ACCOUNT_TEST_FLAGS) -o $@ tests/overlay_account.c src/app_path.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS)

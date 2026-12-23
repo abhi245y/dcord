@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Text the console's font cannot draw, as a picture for the overlay. The layout is the app's own
+// (app/src/gfx: HarfBuzz and stb_truetype), drawn in memory instead of by the GPU.
+#include "text_picture.h"
+
+#include "gfx/font.hpp"
+#include "gfx/shaper.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <string>
+#include <vector>
+#include <zlib.h>
+
+namespace
+{
+
+using hui::gfx::Font;
+using hui::gfx::GlyphQuad;
+using hui::gfx::Shaper;
+
+constexpr int kScale = 2;
+
+// In the order they are asked for a letter. Read only once a text needs them.
+constexpr const char *kFonts[] = {
+    "NotoSans-Regular.ttf",          "NotoEmoji-Regular.ttf",        "NotoSansMalayalam-Regular.ttf",
+    "NotoSansDevanagari-VF.ttf",     "NotoSansTamil-VF.ttf",         "NotoSansKannada-VF.ttf",
+    "NotoSansTelugu-VF.ttf",         "NotoSansBengali-VF.ttf",       "NotoSansGujarati-Regular.ttf",
+    "NotoSansGurmukhi-Regular.ttf",  "NotoSansOriya-Regular.ttf",    "NotoSansSinhala-Regular.ttf",
+    "NotoSansArabic-Regular.ttf",    "NotoSansHebrew-Regular.ttf",   "NotoSansThaana-Regular.ttf",
+    "NotoSansArmenian-Regular.ttf",  "NotoSansGeorgian-Regular.ttf", "NotoSansEthiopic-Regular.ttf",
+    "NotoSansKhmer-Regular.ttf",     "NotoSansLao-Regular.ttf",      "Padauk-Regular.ttf",
+    "NotoSansSymbols-Regular.ttf",   "NotoSansSymbols2-Regular.ttf", "NotoSansMath-Regular.ttf",
+    "/preinst/common/font/SSTThai-Roman.otf",      "/preinst/common/font/SSTJpPro-Regular.otf",
+    "/preinst/common/font/DFHEI5-SONY.ttf",        "/preinst/common/font/YoonGothicProSIE760.otf",
+};
+
+bool read_font(const std::string &path, std::string *data)
+{
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr)
+        return false;
+    char part[16384];
+    for (std::size_t n; data->size() < (24u << 20) && (n = std::fread(part, 1, sizeof part, f)) > 0;)
+        data->append(part, n);
+    const bool ok = std::ferror(f) == 0 && !data->empty();
+    std::fclose(f);
+    return ok;
+}
+
+struct Engine
+{
+    Shaper shaper;
+    Font font; // empty: every letter comes from the shaper's faces
+    std::size_t next = 0;
+
+    // Loads faces until every letter has one, or none is left.
+    void cover(std::string_view text, const char *folder)
+    {
+        for (std::size_t at = 0; at < text.size();)
+        {
+            const std::uint32_t c = hui::gfx::next_codepoint(text, &at);
+            while (c >= 0x20 && next < std::size(kFonts) && shaper.face_for(c) < 0)
+            {
+                const std::string name = kFonts[next++];
+                std::string data;
+                if (read_font(name[0] == '/' ? name : std::string(folder) + "/" + name, &data))
+                    shaper.add_face(std::move(data));
+            }
+        }
+    }
+};
+
+void put32(std::string &out, std::uint32_t v)
+{
+    for (int shift = 24; shift >= 0; shift -= 8)
+        out.push_back(static_cast<char>(v >> shift));
+}
+
+void chunk(std::string &out, const char *kind, const std::string &data)
+{
+    put32(out, static_cast<std::uint32_t>(data.size()));
+    const std::string body = kind + data;
+    out += body;
+    put32(out, static_cast<std::uint32_t>(crc32(0, reinterpret_cast<const Bytef *>(body.data()), static_cast<uInt>(body.size()))));
+}
+
+// White pixels with this coverage. 0 on success.
+int write_png(const std::vector<std::uint8_t> &cover, int w, int h, FILE *out)
+{
+    std::string raw;
+    raw.reserve(static_cast<std::size_t>(w * 4 + 1) * static_cast<std::size_t>(h));
+    for (int y = 0; y < h; ++y)
+    {
+        raw.push_back(0); // no filter
+        for (int x = 0; x < w; ++x)
+        {
+            raw.append(3, '\xff');
+            raw.push_back(static_cast<char>(cover[static_cast<std::size_t>(y * w + x)]));
+        }
+    }
+    z_stream z{};
+    if (deflateInit(&z, 6) != Z_OK)
+        return -1;
+    std::string packed(deflateBound(&z, static_cast<uLong>(raw.size())), '\0');
+    z.next_in = reinterpret_cast<Bytef *>(raw.data());
+    z.avail_in = static_cast<uInt>(raw.size());
+    z.next_out = reinterpret_cast<Bytef *>(packed.data());
+    z.avail_out = static_cast<uInt>(packed.size());
+    const int done = deflate(&z, Z_FINISH);
+    packed.resize(z.total_out);
+    deflateEnd(&z);
+    if (done != Z_STREAM_END)
+        return -1;
+    std::string size;
+    put32(size, static_cast<std::uint32_t>(w));
+    put32(size, static_cast<std::uint32_t>(h));
+    size.append("\x08\x06\x00\x00\x00", 5); // 8 bits, RGBA
+    std::string png("\x89PNG\r\n\x1a\n", 8);
+    chunk(png, "IHDR", size);
+    chunk(png, "IDAT", packed);
+    chunk(png, "IEND", "");
+    return std::fwrite(png.data(), 1, png.size(), out) == png.size() ? 0 : -1;
+}
+
+} // namespace
+
+static Engine *engine_for(std::string_view text, const char *fonts)
+{
+    static Engine *const engine = new Engine;
+    engine->cover(text, fonts);
+    engine->font.set_shaper(&engine->shaper);
+    engine->shaper.per_frame = 1 << 20; // no frames here: every letter at once
+    engine->shaper.new_frame();
+    return engine;
+}
+
+int text_picture_wrap(const char *text, const char *fonts, char (*lines)[TEXT_PICTURE_BYTES + 1], int cap)
+{
+    const text_box &box = kTextBoxes[TEXT_READER];
+    int n = 0;
+    for (const std::string &line : engine_for(text, fonts)->font.wrap(text, box.size * kScale, box.w * kScale))
+    {
+        if (n >= cap || line.size() > TEXT_PICTURE_BYTES)
+            return -1;
+        std::snprintf(lines[n++], TEXT_PICTURE_BYTES + 1, "%s", line.c_str());
+    }
+    return n;
+}
+
+int text_picture_draw(const char *text, int style, const char *fonts, FILE *out)
+{
+    if (style < 0 || style >= TEXT_STYLES)
+        return -1;
+    std::size_t n = strnlen(text, TEXT_PICTURE_BYTES);
+    while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xc0) == 0x80)
+        --n; // not inside a letter
+    Engine *const engine = engine_for({text, n}, fonts);
+
+    const text_box &box = kTextBoxes[style];
+    const int w = box.w * kScale, h = box.h * kScale;
+    const float size = static_cast<float>(box.size * kScale);
+    const std::string line = engine->font.fit({text, n}, size, static_cast<float>(w));
+    std::vector<GlyphQuad> quads;
+    for (int pass = 0; pass < 2; ++pass) // the first can start the glyph atlas over; then every letter is in it
+    {
+        quads.clear();
+        // Where the console's labels put their first line: its ascent below the box's top.
+        engine->font.layout(line, 0.0f, std::round(size * 1.06f), size, hui::gfx::Align::left, quads);
+    }
+    std::vector<std::uint8_t> cover(static_cast<std::size_t>(w * h), 0);
+    const std::vector<std::uint8_t> &atlas = engine->shaper.atlas();
+    const int side = Shaper::kAtlasSide;
+    for (const GlyphQuad &q : quads)
+    {
+        const int x0 = std::max(0, static_cast<int>(std::floor(q.x0))), x1 = std::min(w, static_cast<int>(std::ceil(q.x1)));
+        const int y0 = std::max(0, static_cast<int>(std::floor(q.y0))), y1 = std::min(h, static_cast<int>(std::ceil(q.y1)));
+        for (int y = y0; y < y1; ++y)
+            for (int x = x0; x < x1; ++x)
+            {
+                // The distance to the letter's edge, between the atlas's pixels.
+                const float u = (q.u0 + (q.u1 - q.u0) * (static_cast<float>(x) + 0.5f - q.x0) / (q.x1 - q.x0)) * static_cast<float>(side) - 0.5f;
+                const float v = (q.v0 + (q.v1 - q.v0) * (static_cast<float>(y) + 0.5f - q.y0) / (q.y1 - q.y0)) * static_cast<float>(side) - 0.5f;
+                const int ax = std::clamp(static_cast<int>(std::floor(u)), 0, side - 2), ay = std::clamp(static_cast<int>(std::floor(v)), 0, side - 2);
+                const float fx = std::clamp(u - static_cast<float>(ax), 0.0f, 1.0f), fy = std::clamp(v - static_cast<float>(ay), 0.0f, 1.0f);
+                const auto at = [&](int dx, int dy) { return static_cast<float>(atlas[static_cast<std::size_t>((ay + dy) * side + ax + dx)]); };
+                const float d = (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy;
+                const float a = std::clamp((d - 128.0f) / 128.0f * q.range + 0.5f + (box.bold ? size * 0.018f : 0.0f), 0.0f, 1.0f);
+                std::uint8_t &c = cover[static_cast<std::size_t>(y * w + x)];
+                c = std::max(c, static_cast<std::uint8_t>(a * 255.0f + 0.5f));
+            }
+    }
+    return write_png(cover, w, h, out);
+}

@@ -4,8 +4,6 @@
 
 #include "gfx/shaper.hpp"
 
-#include "gfx/gl_batch.hpp"
-
 #include <hb.h>
 
 #include "third_party/stb/stb_truetype.h"
@@ -21,7 +19,7 @@ namespace
 {
 
 // Glyphs are rasterised as the baked fonts are: 56 px em, 8 px distance spread.
-constexpr int kAtlas = 2048;
+constexpr int kAtlas = Shaper::kAtlasSide;
 constexpr float kPixels = 56.0f;
 constexpr int kRange = 8;
 
@@ -111,21 +109,6 @@ bool Shaper::add_face(std::string data, float scale)
     hb_blob_destroy(blob);
     faces_.push_back(std::move(face));
     return true;
-}
-
-void Shaper::attach(GlBatch &batch)
-{
-    texture_ = batch.create_font_texture(kAtlas, kAtlas, atlas_.data());
-}
-
-void Shaper::upload(GlBatch &batch)
-{
-    rasterised_ = 0;
-    if (texture_ == 0 || dirty_bottom_ <= dirty_top_)
-        return;
-    batch.update_font_texture(texture_, dirty_top_, dirty_bottom_ - dirty_top_, kAtlas,
-                              &atlas_[static_cast<std::size_t>(dirty_top_ * kAtlas)]);
-    dirty_top_ = dirty_bottom_ = 0;
 }
 
 int Shaper::face_for(std::uint32_t codepoint) const

@@ -4,6 +4,7 @@
 #include "../../../src/languages.h"
 #include "../../../src/settings_help_lookup.h"
 #include "../../../src/settings_model.h"
+#include "../../../src/text_picture.h"
 // The Discord call overlay, laid out from the approved mockups (docs/overlay-plan.md,
 // .impeccable/mocks/overlay/a-dock.png and c-glance.png; their 1672 px measures x 1.148).
 // LIVE pill and trimmed card: tmp/mockups/live-pill-demo.html, at 1920x1080:
@@ -100,6 +101,7 @@ namespace {
 
 constexpr const char* kArt="/user/data/dcord/overlay/art/";
 constexpr const char* kAvatars="/user/data/dcord/overlay/av/";
+constexpr const char* kTexts="/user/data/dcord/overlay/tx/"; // text_picture.h
 
 const Color kWhite{1,1,1,1};
 const Color kText{0.93f,0.94f,0.96f,1};
@@ -307,12 +309,12 @@ void* hint_icon[4]={}; void* hint_text[4]={};
 // The tabs, and Chat/Mentions/Rooms: the four rows are shared.
 void* tabs_bg=nullptr; void* tab_on=nullptr; void* page_word[kPages]={}; void* tab_badge=nullptr; void* tab_count=nullptr;
 void* head_icon=nullptr; void* head_title=nullptr; void* head_sub=nullptr;
-struct MsgRow { void *bg,*avatar,*name,*time,*text,*chip,*loc; } mrow[kMsgRows]={};
+struct MsgRow { void *bg,*avatar,*name,*time,*text,*chip,*loc,*name_pic,*text_pic; bool name_is_pic,text_is_pic; } mrow[kMsgRows]={};
 void* men_focus=nullptr; void* in_field=nullptr; void* in_text=nullptr; void* in_kb=nullptr;
 void* chat_position=nullptr; // R20-18
 void* empty_text=nullptr;
 void* live_heading=nullptr;void* other_heading=nullptr;
-void* reader_line[5]={};void* reader_hint=nullptr; // R20-16
+void* reader_line[5]={};void* reader_pic[5]={};bool reader_is_pic[5]={};void* reader_hint=nullptr; // R20-16
 int rows_layout=0; bool row_mine[kMsgRows]={}; int strip_page=-1,strip_language=0,title_mode=1; bool strip_badge=false;
 // A tab switch: the page's content is set at once but shown a frame later (PUI trims and lays
 // text out lazily: a fast switch drew the new text in the old layout, past the panel), and the
@@ -1330,6 +1332,11 @@ float reader_glyph_width(unsigned char c){
 // Wrap complete UTF-8 characters to the same inner width as collapsed row text.
 void wrap_reader(const char* text){
     reader_lines=0;int start=0;
+    if(text[0]==TEXT_PICTURE_MARK){ // the core broke the lines: a mark and a picture's name for each
+        const int all=int(std::strlen(text)),one=TEXT_PICTURE_KEY;
+        while(reader_lines<all/one)reader_starts[reader_lines]=one*reader_lines,++reader_lines;
+        start=one*reader_lines;
+    }else
     while(text[start]&&reader_lines<1023){
         reader_starts[reader_lines++]=start;
         int at=start,space=-1;float width=0;
@@ -1349,9 +1356,20 @@ void wrap_reader(const char* text){
     if(reader_scroll>limit)reader_scroll=limit;
     if(reader_scroll<0)reader_scroll=0;
 }
+// A person's text: a label, or the picture the core drew of a text the console's font lacks, tinted like it.
+bool put_text(Builder& b,void* label,void* picture,const char* text,const Rect& r,const Color& c){
+    const bool named=text[0]==TEXT_PICTURE_MARK;
+    b.set_text(label,named?"":text);
+    if(!named||!picture)return false;
+    char p[160];path(p,sizeof p,kTexts,text+1);
+    if(!b.set_image(picture,p))return false; // it would still show an earlier text
+    b.set_rect(picture,r);b.set_tint(picture,c);
+    return true;
+}
+Rect text_rect(int style,float x,float y){return {x,y,float(kTextBoxes[style].w),float(kTextBoxes[style].h)};}
 void render_reader(Builder& b,float y,const Men& m){
     const bool ready=!std::strcmp(chat.reader_id,m.id);
-    const char* text=ready?chat.reader_text:m.text;
+    const char* text=ready?chat.reader_text:m.text[0]==TEXT_PICTURE_MARK?"":m.text;
     wrap_reader(text);
     for(int i=0;i<5;i++){
         char body[512]="";const int line=reader_scroll+i;
@@ -1360,8 +1378,9 @@ void render_reader(Builder& b,float y,const Men& m){
             const int n=end-reader_starts[line];
             if(n<int(sizeof body)){std::memcpy(body,text+reader_starts[line],n);body[n]=0;}
         }
-        b.set_text(reader_line[i],body);
-        b.set_rect(reader_line[i],{kRowX+24,y+122+i*30,kReaderWidth,30});
+        const Rect at{kRowX+24,y+122+i*30,kReaderWidth,30};
+        reader_is_pic[i]=put_text(b,reader_line[i],reader_pic[i],body,text_rect(TEXT_READER,at.x,at.y),kText);
+        b.set_rect(reader_line[i],at);
     }
     char hint[96];
     if(ready)std::snprintf(hint,sizeof hint,"%d-%d / %d%s",reader_lines?reader_scroll+1:0,
@@ -1376,6 +1395,7 @@ void set_key_avatar(Builder& b,void* w,const char* key){
     else path(p,sizeof p,kArt,"avatar_none"); // until the core has fetched it
     b.set_image(w,p);
 }
+
 
 float pill_target(){return kPageX[page]+3;}
 float pill_width(){return kPageX[page+1]-kPageX[page]-6;}
@@ -1433,7 +1453,7 @@ void layout_rows(Builder& b,int layout){
 float render_targets(Builder& b){
     show(b,head_icon,false);show(b,head_title,true);show(b,head_sub,true);
     show(b,in_field,false);show(b,in_text,false);show(b,in_kb,false);
-    for(void* line:reader_line)show(b,line,false);show(b,reader_hint,false);
+    for(void* line:reader_line)show(b,line,false);for(void* pic:reader_pic)show(b,pic,false);show(b,reader_hint,false);
     b.set_text(head_title,tr("Choose chat"));b.set_rect(head_title,{kRowX,kHeadY,kRowW,38});
     char cue[96];
     if(picker_failed)std::snprintf(cue,sizeof cue,"%s",tr("Chats unavailable"));
@@ -1448,7 +1468,7 @@ float render_targets(Builder& b){
     for(int i=0;i<kMsgRows;i++){
         MsgRow& r=mrow[i];const bool on=!picker_wait&&!picker_failed&&i<chat.ntargets;
         show(b,r.bg,on);show(b,r.name,on);show(b,r.text,on);
-        show(b,r.avatar,false);show(b,r.time,false);show(b,r.chip,false);show(b,r.loc,false);
+        show(b,r.avatar,false);show(b,r.time,false);show(b,r.chip,false);show(b,r.loc,false);show(b,r.name_pic,false);show(b,r.text_pic,false);
         if(!on)continue;
         const float y=kChatY+kChatStep*i;const Target& t=chat.targets[i];
         art(b,r.bg,"msg_row");b.set_rect(r.bg,{kRowX,y,kRowW,kChatH});
@@ -1458,7 +1478,7 @@ float render_targets(Builder& b){
     }
     show(b,men_focus,!picker_wait&&!picker_failed&&chat.ntargets>0);
     if(reveal){show(b,head_title,false);show(b,head_sub,false);show(b,empty_text,false);show(b,men_focus,false);
-        for(MsgRow& r:mrow){show(b,r.bg,false);show(b,r.name,false);show(b,r.text,false);}}
+        for(MsgRow& r:mrow){show(b,r.bg,false);show(b,r.name,false);show(b,r.text,false);show(b,r.name_pic,false);show(b,r.text_pic,false);}}
     rows_layout=0;
     return kChatY+kChatStep*3+kChatH;
 }
@@ -1611,7 +1631,7 @@ float render_rooms(Builder& b){
         b.set_tint(w.avatar,mine?kOnline:kDim);
         b.set_rect(w.name,{1433,y+(quiet?47:54),409,56});b.set_text(w.name,r.name);
         show(b,w.bg,on);show(b,w.loc,on);show(b,w.avatar,on);show(b,w.name,on);
-        show(b,w.time,on&&(!quiet||status));show(b,w.text,on&&!quiet);
+        show(b,w.time,on&&(!quiet||status));show(b,w.text,on&&!quiet);show(b,w.name_pic,false);show(b,w.text_pic,false);
         if(selected)b.set_rect(men_focus,{kRowX,y,kRowW,h});
         end+=h;
     }
@@ -1688,7 +1708,10 @@ float render_pages(Builder& b){
             const Msg& m=chat.msgs[first+i];MsgRow& r=mrow[i];
             art(b,r.bg,m.mine?"msg_row_me":"msg_row");
             set_key_avatar(b,r.avatar,m.avatar);
-            b.set_text(r.name,m.name);b.set_text(r.time,m.time);b.set_text(r.text,m.text);
+            const float y=kChatY+kChatStep*i,x=kRowX+112;
+            r.name_is_pic=put_text(b,r.name,r.name_pic,m.name,text_rect(TEXT_CHAT_NAME,x,y+14),kWhite);
+            r.text_is_pic=put_text(b,r.text,r.text_pic,m.text,text_rect(m.mine?TEXT_CHAT_MINE:TEXT_CHAT,x+(m.mine?72:0),y+66),kText);
+            b.set_text(r.time,m.time);
             if(row_mine[i]!=m.mine){row_mine[i]=m.mine;
                 b.set_rect(r.text,{kRowX+112+(m.mine?72:0),kChatY+kChatStep*i+66,kRowW-112-20-(m.mine?72:0),44});}
         }
@@ -1715,21 +1738,25 @@ float render_pages(Builder& b){
             b.set_rect(r.text,{kRowX+24,y+122,kRowW-48,38});
             if(men_top+i==men_sel)b.set_rect(men_focus,{kRowX,y,kRowW,height});
             if(reading)render_reader(b,y,m);
+            r.name_is_pic=put_text(b,r.name,r.name_pic,m.name,text_rect(TEXT_MENTION_NAME,kRowX+96,y+58),kWhite);
+            r.text_is_pic=put_text(b,r.text,r.text_pic,m.text,text_rect(TEXT_MENTION,kRowX+24,y+122),kText);
             y+=height+10;
             art(b,r.bg,"men_row");
             set_key_avatar(b,r.avatar,m.avatar);
-            b.set_text(r.loc,place_text(m.place));b.set_text(r.time,m.age);b.set_text(r.name,m.name);b.set_text(r.text,m.text);
+            b.set_text(r.loc,place_text(m.place));b.set_text(r.time,m.age);
         }
         end=y-10;
     }
     for(int i=0;i<kMsgRows;i++){
         MsgRow& r=mrow[i];
         const bool on=i<shown_rows&&(rows_chat||rows_men);
-        show(b,r.bg,on);show(b,r.avatar,on);show(b,r.name,on);show(b,r.time,on);show(b,r.text,on&&!(rows_men&&men_reader&&men_top+i==men_sel));
+        show(b,r.bg,on);show(b,r.avatar,on);show(b,r.name,on);show(b,r.time,on);
+        const bool line=on&&!(rows_men&&men_reader&&men_top+i==men_sel);
+        show(b,r.text,line);show(b,r.text_pic,line&&r.text_is_pic);show(b,r.name_pic,on&&r.name_is_pic);
         show(b,r.chip,on&&rows_chat&&row_mine[i]);show(b,r.loc,on&&rows_men);
     }
     show(b,men_focus,rows_men||(rows_chat&&msg_sel>=chat.n-kMsgRows-scroll&&msg_sel<chat.n-scroll));
-    for(void* line:reader_line)show(b,line,rows_men&&men_reader&&!reveal);
+    for(int i=0;i<5;i++){const bool on=rows_men&&men_reader&&!reveal;show(b,reader_line[i],on);show(b,reader_pic[i],on&&reader_is_pic[i]);}
     show(b,reader_hint,rows_men&&men_reader&&!reveal);
     // The empty states.
     const char* none=wait?TN("Loading\xe2\x80\xa6"):(chat_on&&chat.kind!='-'&&!chat.n)?TN("No messages yet"):(men_on&&!chat.nmen)?TN("No mentions"):nullptr;
@@ -1742,7 +1769,7 @@ float render_pages(Builder& b){
     if(reveal){ // the new page is laid out (and the panel sized for it); it shows next frame
         void* const heads[]={head_icon,head_title,head_sub,in_field,in_text,in_kb,men_focus,empty_text,chat_position};
         for(void* w:heads)show(b,w,false);
-        for(MsgRow& r:mrow){void* const parts[]={r.bg,r.avatar,r.name,r.time,r.text,r.chip,r.loc};for(void* w:parts)show(b,w,false);}}
+        for(MsgRow& r:mrow){void* const parts[]={r.bg,r.avatar,r.name,r.time,r.text,r.chip,r.loc,r.name_pic,r.text_pic};for(void* w:parts)show(b,w,false);}}
     return end;
 }
 
@@ -2102,7 +2129,7 @@ void reset(){
     msg_sel=-1;chat_position=live_heading=other_heading=nullptr;
     picker=picker_wait=picker_failed=pend_auto=false;picker_retry_at=picker_deadline=0;chat.account_epoch=chat.revision=0;chat.target[0]=0;
     target_sel=target_want=picker_rev=0;chat.ntargets=chat.target_offset=chat.target_total=chat.target_rev=0;chat.targets_loaded=false;
-    men_reader=reader_failed=false;reader_deadline=reader_retry_at=0;reader_scroll=reader_lines=0;reader_hint=nullptr;for(void*& line:reader_line)line=nullptr;
+    men_reader=reader_failed=false;reader_deadline=reader_retry_at=0;reader_scroll=reader_lines=0;reader_hint=nullptr;for(void*& line:reader_line)line=nullptr;for(void*& pic:reader_pic)pic=nullptr;
     chat.reader_id[0]=chat.reader_text[0]=0;
     page=scroll=men_sel=men_top=0;men_id[0]=last_focus[0]=pend_chan[0]=0;reveal=0;pill_x=-1;slide_t=99;
     tabs_bg=tab_on=tab_badge=tab_count=head_icon=head_title=head_sub=men_focus=in_field=in_text=in_kb=empty_text=nullptr;
@@ -2250,9 +2277,10 @@ bool build(Builder& b){
         r.time=label(b,at,19,0,kDim,2);
         r.text=label(b,at,24,0,kText);
         r.chip=image(b,at,"chip_you");
-        r.loc=label(b,at,19,0,kDim);}
+        r.loc=label(b,at,19,0,kDim);
+        r.name_pic=b.add_image(at,"");r.text_pic=b.add_image(at,"");}
     men_focus=image(b,at,"men_focus");
-    for(void*& line:reader_line)line=label(b,at,kReaderSize,0,kText);reader_hint=label(b,at,18,0,kDim);
+    for(void*& line:reader_line)line=label(b,at,kReaderSize,0,kText);for(void*& pic:reader_pic)pic=b.add_image(at,"");reader_hint=label(b,at,18,0,kDim);
     in_field=image(b,at,"chat_field");
     in_text=label(b,at,24,0,kDim);
     in_kb=image(b,at,"kb_glyph");
@@ -2708,7 +2736,7 @@ void men_pad(std::uint32_t down,Builder& b){
         close_reader(b,true);clear_pending_chat();latest_pending=false;
         std::snprintf(pend_chan,sizeof pend_chan,"%s",m.chan);
         char server[80],chan[80];split_place(m.place,server,sizeof server,chan,sizeof chan);
-        std::snprintf(pend_title,sizeof pend_title,"%s",chan[0]?chan:m.name);
+        std::snprintf(pend_title,sizeof pend_title,"%s",chan[0]?chan:m.name[0]==TEXT_PICTURE_MARK?"":m.name);
         std::snprintf(pend_sub,sizeof pend_sub,"%s",server[0]?server:tr("Direct message"));
         scroll=0;msg_sel=-1;last_focus[0]=0;
         set_page(1,b);}

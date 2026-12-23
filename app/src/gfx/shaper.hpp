@@ -48,6 +48,17 @@ class Shaper
     // New glyphs rasterised per frame (~0.1 ms each on a PC); the rest wait
     // for later frames, so a screen of new text fills in instead of stalling.
     int per_frame = 12;
+    void new_frame()
+    {
+        rasterised_ = 0;
+    }
+
+    // The glyphs so far: one distance a pixel, kAtlasSide a side.
+    static constexpr int kAtlasSide = 2048;
+    const std::vector<std::uint8_t> &atlas() const
+    {
+        return atlas_;
+    }
 
     // True when a line may not break or be cut between previous and next:
     // a mark, a joiner, or a letter after a virama belongs to the cluster.

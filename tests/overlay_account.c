@@ -397,6 +397,19 @@ static const overlay_lifecycle_ops lc_ops = {
     .notify = lc_fake_notify,
 };
 
+static int picture_asked;
+static int picture_later(const char *text, int style, const char *key)
+{
+    picture_asked++;
+    assert(!strcmp(text, "എടാ വാ") && style == TEXT_CHAT && strlen(key) == 16);
+    return 0;
+}
+static int picture_now(const char *text, int style, const char *key)
+{
+    (void)text, (void)style, (void)key;
+    return 1;
+}
+
 int main(void)
 {
     // 1. User A signs in, opens a channel, receives a live mention, fetches messages & inbox mentions.
@@ -612,6 +625,45 @@ int main(void)
     char error_feed[OVERLAY_FEED_MAX];
     overlay_chat_feed(error_feed, sizeof error_feed, &chat_state, 0);
     assert(strstr(error_feed, "Send failed: HTTP 403 (channel 800)"));
+
+    // A text the console has no letters for is sent as its picture's name once that is ready.
+    static overlay_chat scripts = {.nmsg = 2};
+    snprintf(scripts.msgs[0].id, sizeof scripts.msgs[0].id, "1");
+    snprintf(scripts.msgs[0].name, sizeof scripts.msgs[0].name, "Mira");
+    snprintf(scripts.msgs[0].text, sizeof scripts.msgs[0].text, "എടാ വാ");
+    snprintf(scripts.msgs[1].id, sizeof scripts.msgs[1].id, "2");
+    snprintf(scripts.msgs[1].name, sizeof scripts.msgs[1].name, "\x1f" "0123456789abcdef");
+    snprintf(scripts.msgs[1].text, sizeof scripts.msgs[1].text, "Привет 你好 สวัสดี مرحبا 안녕 日本 🎮");
+    text_picture = picture_later;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(strstr(error_feed, "എടാ വാ") && picture_asked == 1 && !strchr(error_feed, TEXT_PICTURE_MARK));
+    text_picture = picture_now;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    char key[TEXT_PICTURE_KEY], other[TEXT_PICTURE_KEY], field[24];
+    assert(text_picture_key("എടാ വാ", TEXT_CHAT, key) && text_picture_key("എടാ വാ", TEXT_MENTION, other) && strcmp(key, other));
+    snprintf(field, sizeof field, "\t%c%s\n", TEXT_PICTURE_MARK, key);
+    assert(strstr(error_feed, field) && strstr(error_feed, "Mira") && strstr(error_feed, "Привет 你好 สวัสดี مرحبا 안녕 日本 🎮"));
+    // The open mention: its lines' pictures, nothing while they are drawn, its text when they cannot be.
+    scripts.nmen = 1;
+    snprintf(scripts.men[0].id, sizeof scripts.men[0].id, "901");
+    snprintf(scripts.men[0].text, sizeof scripts.men[0].text, "രാത്രി\n9 മണിക്ക്");
+    snprintf(scripts.reader_id, sizeof scripts.reader_id, "901");
+    reader_pictures = reader_ready;
+    assert(overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0) > 0 && !strstr(error_feed, "\nB\t"));
+    assert(!strcmp(reader_page.text, "രാത്രി 9 മണിക്ക്") && !reader_page.state);
+    snprintf(kept[3].key, sizeof kept[3].key, "0123456789abcdef");
+    snprintf(reader_page.lines, sizeof reader_page.lines, "\x1f" "0123456789abcdef" "\x1f" "0123456789abcdef");
+    reader_page.state = 1;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(strstr(error_feed, "\nB\t901\t\x1f" "0123456789abcdef" "\x1f" "0123456789abcdef\n") && kept[3].used == kept_clock);
+    kept[3].key[0] = 0; // it made way for others: drawn again
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(!strstr(error_feed, "\nB\t") && !reader_page.state);
+    reader_page.state = -1;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(strstr(error_feed, "\nB\t901\tരാത്രി 9 മണിക്ക്\n"));
+    reader_pictures = NULL;
+    text_picture = NULL;
     fake_http_status = 0;
     post_thread(outgoing_new("800", "transport failure"));
     assert(strstr(chat_state.send_error, "request failed"));

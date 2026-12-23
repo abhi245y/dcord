@@ -22,11 +22,11 @@ struct Widget {
     int valign=0,weight=0,align=0;float size=0;
     oui::Color tint{},ink{};
 };
-Widget widgets[224];
+Widget widgets[240];
 int used=0,fail_widget_at=-1;
 
 void* add(bool label,bool image,const oui::Rect* r,const char* text){
-    assert(used<224); // the engine's limit
+    assert(used<240); // the engine's limit
     if(used==fail_widget_at){++used;return nullptr;}
     Widget& w=widgets[used++];
     w=Widget{};w.label=label;w.image=image;w.r=*r;
@@ -39,7 +39,8 @@ void* add_image(void*,const oui::Rect* r,const char* p){return add(false,true,r,
 bool set_text(void*,void* w,const char* t){std::snprintf(static_cast<Widget*>(w)->text,2200,"%s",t);return true;}
 bool set_visible(void*,void* w,bool on){if(w)static_cast<Widget*>(w)->visible=on;return true;}
 bool set_color(void*,void*,const oui::Color*){return true;}
-bool set_image(void*,void* w,const char* p){std::snprintf(static_cast<Widget*>(w)->path,160,"%s",p);return true;}
+bool image_fails=false;
+bool set_image(void*,void* w,const char* p){if(image_fails)return false;std::snprintf(static_cast<Widget*>(w)->path,160,"%s",p);return true;}
 bool set_tint(void*,void* w,const oui::Color* c){static_cast<Widget*>(w)->tint=*c;return true;}
 bool set_style(void*,void* w,float size,int weight,const oui::Color* c,int align){
     auto& item=*static_cast<Widget*>(w);item.size=size;item.weight=weight;item.ink=*c;item.align=align;return true;}
@@ -182,7 +183,7 @@ int main(){
         FILE* f=std::fopen(path,"wb");assert(f);std::fputs("sentinel",f);assert(std::fclose(f)==0);};
     reset();
     assert(build(b));
-    assert(used==223&&used<=224);
+    assert(used==236&&used<=240);
     for(int i=0;i<used;i++)assert(!widgets[i].visible); // nothing before the core says anything
 
     // In a call, only talkers appear: no call title, self row, header or hints.
@@ -739,6 +740,26 @@ int main(){
     padx(0x2);assert(scroll==2);
     assert(!w(mrow[0].chip)->visible&&w(mrow[3].chip)->visible&&ends(w(mrow[3].bg)->path,"msg_row_me.png")&&ends(w(mrow[0].bg)->path,"msg_row.png"));
     assert(w(mrow[3].text)->r.x==1347+112+72&&w(mrow[1].text)->r.x==1347+112); // the chip's room
+    // A text the console has no letters for comes as a picture in the label's place; the next plain one is a label again.
+    for(const MsgRow& r:mrow)assert(!w(r.name_pic)->visible&&!w(r.text_pic)->visible);
+    {
+        const Chat before=chat;const int was_scroll=scroll,was_sel=msg_sel;
+        on_chat("H\tc\t555\t#raid-night\tNight Shift\t\t0\t\nM\t1\t\t\x1f""00112233445566aa\t1:00 AM\t0\t\x1f""0123456789abcdef\nM\t2\t\tMira\t1:01 AM\t1\t\x1f""0123456789abcde0\n"
+                "N\t9\t555\t#raid-night\t\tMira\t1m\t\x1f""0123456789abcde1\n",b);
+        render(b);
+        assert(w(mrow[0].text_pic)->visible&&!std::strcmp(w(mrow[0].text_pic)->path,"/user/data/dcord/overlay/tx/0123456789abcdef.png")&&!w(mrow[0].text)->text[0]);
+        assert(w(mrow[0].name_pic)->visible&&ends(w(mrow[0].name_pic)->path,"tx/00112233445566aa.png"));
+        assert(!w(mrow[1].name_pic)->visible&&w(mrow[1].text_pic)->visible);
+        const auto over=[&](void* picture,void* text){const auto &p=w(picture)->r,&t=w(text)->r;assert(p.x==t.x&&p.y==t.y&&p.w==t.w&&p.h==t.h);};
+        over(mrow[0].name_pic,mrow[0].name);over(mrow[0].text_pic,mrow[0].text);over(mrow[1].text_pic,mrow[1].text);
+        const int was=page;page=2;render(b);
+        assert(w(mrow[0].text_pic)->visible&&!w(mrow[0].name_pic)->visible&&!w(mrow[1].text_pic)->visible);
+        over(mrow[0].text_pic,mrow[0].text);
+        page=3;render(b);assert(!w(mrow[0].text_pic)->visible);
+        page=was;chat=before;scroll=was_scroll;msg_sel=was_sel;render(b);
+        for(const MsgRow& r:mrow)assert(!w(r.name_pic)->visible&&!w(r.text_pic)->visible);
+        assert(!std::strcmp(w(mrow[0].name)->text,"Mira"));
+    }
     // A new message arriving while scrolled keeps the view where it was; at the end it follows.
     chat_feed(kHead,(std::string(kConvo)+"M\t7\t\tTheo\t6:20 PM\t0\tnew one\n").c_str());
     assert(scroll==3&&!std::strcmp(w(mrow[0].name)->text,"Mira")&&chat.n==7);
@@ -1175,6 +1196,21 @@ int main(){
         on_pad(kCross,0,0,b);assert(men_reader&&page==2&&open);
         assert(w(reader_line[0])->visible&&!w(mrow[0].text)->visible&&w(mrow[0].bg)->r.h==326);
         assert(reader_lines>5&&reader_scroll==0);
+        {   // The same in a script the console lacks: a picture for each line, scrolled as the text is.
+            std::string row="B\t901\t";
+            for(int i=0;i<7;i++){char one[24];std::snprintf(one,sizeof one,"\x1f%016x",0xa0+i);row+=one;}
+            on_chat((std::string("H\tc\t555\t#chat\tServer\t\t0\t\n")+mentions+row+"\n").c_str(),b);render(b);
+            assert(reader_lines==7&&w(reader_pic[0])->visible&&ends(w(reader_pic[0])->path,"tx/00000000000000a0.png")&&!w(reader_line[0])->text[0]);
+            assert(w(reader_pic[4])->r.y==w(reader_line[4])->r.y&&w(reader_pic[4])->r.w==kReaderWidth);
+            for(int i=0;i<9;i++)on_pad(kDown,0,0,b);
+            assert(reader_scroll==2&&ends(w(reader_pic[4])->path,"tx/00000000000000a6.png"));
+            image_fails=true;on_pad(kUp,0,0,b);image_fails=false;
+            for(void* pic:reader_pic)assert(!w(pic)->visible); // never the picture of another line
+            on_pad(kUp,0,0,b);assert(reader_scroll==0);
+            on_chat((std::string("H\tc\t555\t#chat\tServer\t\t0\t\n")+body).c_str(),b);render(b);
+            for(void* pic:reader_pic)assert(!w(pic)->visible);
+            assert(w(reader_line[0])->text[0]&&reader_lines>5&&reader_scroll==0);
+        }
         on_pad(kDown,0,0,b);assert(reader_scroll==1);
         for(int i=0;i<500;i++)on_pad(kDown,0,0,b);
         assert(reader_scroll==reader_lines-5);
@@ -1639,7 +1675,7 @@ int main(){
 
     // Call roster is independent of the chat destination and the line's talker order.
     {
-        reset();used=0;assert(build(b)&&used==223);
+        reset();used=0;assert(build(b)&&used==236);
         on_text(kCall,b);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto roster=[&](const char* ids,int gain=130,int muted=0,int since=123){
@@ -1729,12 +1765,12 @@ int main(){
         on_text("3|-|o|0||0||||1~~||",b);
         assert(shows("Not in a call")&&w(title)->r.w==kDockW-74-170&&!w(chat_position)->visible);
         on_text(kCall,b);roster("01234");press(kUp);press(kCross);
-        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==223);
+        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==236);
     }
 
     // Rooms: only complete pages are actionable. No input falls through to tiles.
     {
-        reset();used=0;assert(build(b)&&used==223);
+        reset();used=0;assert(build(b)&&used==236);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto settle=[&]{for(int i=0;i<kSlide;i++)on_tick(frame_now+1,b);};
         const char* idle="3|-|o|0||0||||||";
@@ -1766,7 +1802,7 @@ int main(){
         st.audio_vid[0]=4660;on_tick(frame_now+30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
         st.audio_pid[0]=22136;on_tick(frame_now+30,b);assert(!audio_pick.active);deferred("set microphone 4");
 
-        reset();used=0;assert(build(b)&&used==223);
+        reset();used=0;assert(build(b)&&used==236);
         on_text(idle,b);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
         assert(page==3&&shows("Finding rooms…")&&!std::strcmp(sent,"rooms 0"));
         live("L\t0\t1\t-\nR\t1\t+5\t2\tServer\tRoom\tBob\n");
@@ -1927,7 +1963,7 @@ int main(){
             on_gesture(oui::Gesture::Chord,b);press(kL1);settle();if(!cached)live(five);
             assert(rooms.sel==1&&!rooms.top&&shows("In call")&&shows("1–4 / 5"));
         }
-        reset();used=0;assert(build(b)&&used==223);
+        reset();used=0;assert(build(b)&&used==236);
         on_text(kCall,b);live(mixed);on_gesture(oui::Gesture::Chord,b);press(kL1);
         assert(!w(live_heading)->visible&&!w(other_heading)->visible&&!w(men_focus)->visible);settle();
         auto room_bottom=[&](int end){
@@ -2040,7 +2076,7 @@ int main(){
         assert(shows("Room ended"));press(kDown);assert(!w(hint_icon[3])->visible&&shows("Live rooms · 4"));
         live("L\t0\t3\t-\t3\n"+raid+moon+last);
         assert(shows("Room ended")&&shows("Crew"));press(kCircle);
-        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==223);
+        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==236);
 
         // Only the focus changes. The first page made for this room decides, without a timeout.
         section_page(0,140,13);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
