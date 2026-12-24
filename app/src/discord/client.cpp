@@ -2255,6 +2255,8 @@ void Client::poll_voice()
                     snapshot_.people.emplace(id, audio);
             }
         snapshot_.prefs_loaded = flag(v, "prefs_loaded", false);
+        snapshot_.welcome = text(v, "welcome");
+        snapshot_.welcome_check = flag(v, "welcome_check", false);
         if (v.contains("prefs") && v["prefs"].is_object())
         {
             const json &p = v["prefs"];
@@ -2967,6 +2969,11 @@ void Client::handle(const Request &request)
         last_voice_ms_ = 0;
         break;
     }
+    case Request::Kind::welcome_seen:
+        hui::sys::log("[CLIENT] /api/welcome answered %d", http(port_, "POST", "/api/welcome",
+            json{{"pages", (request.value & 1) != 0}, {"check", (request.value & 2) != 0}}.dump()).status);
+        last_voice_ms_ = 0;
+        break;
     case Request::Kind::reconnect:
         hui::sys::log("[CLIENT] /api/reconnect answered %d", http(port_, "POST", "/api/reconnect").status);
         break;

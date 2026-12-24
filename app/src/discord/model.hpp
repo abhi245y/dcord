@@ -623,6 +623,9 @@ struct Snapshot
     std::vector<Notice> notices; // the latest few, oldest first
     std::string sign_out_error;  // the last sign out failed, and why
     Prefs prefs;
+    // Who is in front: "new", "upgrade", or "" (seen it all, or an older core). Only once prefs_loaded.
+    std::string welcome;
+    bool welcome_check = false; // this version's system check is still to be shown
     bool prefs_loaded = false; // the core has read this user's settings; until then prefs are defaults
     Update update;
     Voice voice;

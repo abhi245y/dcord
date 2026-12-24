@@ -46,6 +46,7 @@
 #include "tls.h"
 #include "capture_layouts.h"
 #include "update.h"
+#include "welcome.h"
 
 #ifdef __PROSPERO__
 #define DATA_DIR "/data/dcord"
@@ -213,11 +214,15 @@ static void use_user(int32_t user)
     char path[64];
     token_path(path, sizeof path);
     FILE *f = fopen(path, "r"); // access() refuses payloads on the console
+    if (!f && user >= 0) { // the legacy sign-in is for a real user, not "nobody on screen"
+        data_token_migrate(DATA_DIR, token_name);
+        f = fopen(path, "r");
+    }
+    const int signed_in = f != NULL;
     if (f)
         fclose(f);
-    else if (user >= 0) // the legacy sign-in is for a real user, not "nobody on screen"
-        data_token_migrate(DATA_DIR, token_name);
     prefs_load(DATA_DIR, user);
+    welcome_load(DATA_DIR, user, signed_in || prefs_found(), CORE_VERSION);
     notify_set_owner(user);
     LOG("console user %08x: their Discord account", (unsigned)user);
 }

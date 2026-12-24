@@ -37,6 +37,7 @@
 #include "controller_voice.h"
 #include "broadcast.h"
 #include "prefs.h"
+#include "welcome.h"
 #include "settings_help_lookup.h"
 #include "settings_model.h"
 #include "usb_headset.h"
@@ -920,6 +921,20 @@ static void api_prefs(int c, const char *body)
         refuse(c, "400 Bad Request", "Unknown setting or value out of range.");
 }
 
+// The app finished the welcome or "What's new" ({"pages":true}), or the system check ({"check":true}).
+static void api_welcome(int c, const char *body)
+{
+    cJSON *in = cJSON_Parse(body ? body : "");
+    const int pages = cJSON_IsTrue(cJSON_GetObjectItem(in, "pages")), check = cJSON_IsTrue(cJSON_GetObjectItem(in, "check"));
+    cJSON_Delete(in);
+    if (!pages && !check)
+        refuse(c, "400 Bad Request", "Nothing was finished.");
+    else if (welcome_seen(pages, check) != 0)
+        refuse(c, "503 Service Unavailable", "Could not save it.");
+    else
+        reply_ok(c);
+}
+
 // The menu joins a room it listed: {guild ("" for a group call), channel}. Checked again here.
 static void api_menu_join(int c, const char *body)
 {
@@ -1379,6 +1394,10 @@ static char *voice_json(void)
         return NULL;
     }
     cJSON_AddBoolToObject(o, "prefs_loaded", loaded);
+    if (loaded) { // before that nobody is new
+        cJSON_AddStringToObject(o, "welcome", welcome_kind());
+        cJSON_AddBoolToObject(o, "welcome_check", welcome_check());
+    }
     cJSON_AddItemToObject(o, "bt", hs_state_json());
     cJSON *usb = cJSON_AddArrayToObject(o, "usb_devices");
     size_t capacity = usb_headset_devices(NULL, 0);
@@ -1816,6 +1835,8 @@ static void handle(int c, int local)
         api_bt(c, path, body);
     } else if (post && strcmp(path, "/api/prefs") == 0) {
         api_prefs(c, body);
+    } else if (post && strcmp(path, "/api/welcome") == 0) {
+        api_welcome(c, body);
     } else if (post && strcmp(path, "/api/reconnect") == 0) {
         gateway_retry();
         voice_retry();
