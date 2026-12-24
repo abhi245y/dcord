@@ -159,10 +159,11 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, const char
     ui::text(list, ink_.fonts.display, T("System check"), kLeft, 112.0f, 66.0f, kText);
     const bool running = discord::checks_running(health);
     const bool blocked = discord::blocks(health);
-    const char *subtitle = blocked                  ? T("Fix the items below to continue.")
-                           : running                ? T("Making sure everything is ready.")
-                           : discord::warns(health) ? T("Some features may not work.")
-                                                    : T("Everything is ready.");
+    const char *subtitle = blocked                     ? T("Fix the items below to continue.")
+                           : running                   ? T("Making sure everything is ready.")
+                           : discord::warns(health)    ? T("Some features may not work.")
+                           : discord::untested(health) ? T("All checks passed so far. Go Live is still untested.")
+                                                       : T("Everything is ready.");
     ui::text(list, ink_.fonts.regular, subtitle, kLeft, 164.0f, 30.0f, kDim);
 
     const auto rows = layout(ink_, health);

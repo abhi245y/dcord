@@ -119,6 +119,9 @@ msgstr "Ajustar"
 msgid "All"
 msgstr "Tudo"
 
+msgid "All checks passed so far. Go Live is still untested."
+msgstr "Tudo certo até agora. A Transmissão ao vivo ainda não foi testada."
+
 msgid "All messages"
 msgstr "Todas as mensagens"
 
@@ -908,14 +911,8 @@ msgstr "Por quanto tempo segurar o botão da sobreposição até o menu abrir. M
 msgid "How loud other people sound in calls, on every output."
 msgstr "O volume das outras pessoas nas chamadas, em todas as saídas."
 
-msgid "How loud others hear you. Join a call to see your level move as you speak."
-msgstr "O volume com que os outros ouvem você. Entre em uma chamada para ver seu nível se mover enquanto fala."
-
 msgid "How loud the others sound to you."
 msgstr "O volume com que você ouve os outros."
-
-msgid "How loud you are in calls. Join one to see your level here."
-msgstr "O volume da sua voz nas chamadas. Entre em uma para ver seu nível aqui."
 
 msgid "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live."
 msgstr "Quantos dados sua transmissão usa. Auto usa cerca de 9 Mbit/s com Nitro e 4 Mbit/s sem, devido aos limites do Discord. Vale para a próxima Transmissão ao vivo."
@@ -1757,6 +1754,9 @@ msgstr "Página do servidor"
 msgid "Servers"
 msgstr "Servidores"
 
+msgid "Set how loud others hear you in calls."
+msgstr "Ajuste o volume da sua voz para os outros nas chamadas."
+
 msgid "Set the console's date and time."
 msgstr "Ajuste a data e a hora do console."
 
@@ -2422,6 +2422,9 @@ msgstr "O microfone do headset está indisponível. Escolha outra entrada."
 
 msgid "Your microphone and the call's sound."
 msgstr "Seu microfone e o som da chamada."
+
+msgid "Your microphone level appears below during a call."
+msgstr "O nível do seu microfone aparece abaixo durante a chamada."
 
 msgid "Your sign-in is encrypted to this console, and nothing on your network can reach the app."
 msgstr "Seu login é criptografado para este console, e nada na sua rede consegue acessar o app."

@@ -61,6 +61,7 @@ int main()
         health = parse_health(good);
         health.checks.push_back({"golive", *detail == 'N' ? HealthStatus::info : HealthStatus::running, detail, ""});
         assert(!warns(health) && !blocks(health) && !checks_running(health));
+        assert(untested(health) == (*detail == 'N') && !untested(parse_health(good)));
         health.checks[4].status = HealthStatus::warn;
         assert(warns(health) && !blocks(health) && !checks_running(health));
         health.checks[0].status = HealthStatus::running;

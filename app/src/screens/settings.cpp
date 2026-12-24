@@ -210,7 +210,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
              0, false, false, Act::quit},
         };
     case 1: {
-        Row mic{Kind::slider, T("Microphone volume"), T("How loud you are in calls. Join one to see your level here."), "",
+        Row mic{Kind::slider, T("Microphone volume"), T("Your microphone level appears below during a call."), "",
                 s.prefs.mic_gain, false, false, Act::pref};
         mic.key = "mic_gain";
         mic.percent = 20;

@@ -440,7 +440,7 @@ int main(){
     sent[0]=0;on_pad(kTriangle,0,0,b);
     assert(settings_help&&!expanded&&!kb&&!w(set_focus)->visible&&!w(set_bg[0])->visible);
     assert(shows("Microphone volume")&&!w(hint_icon[2])->visible);
-    assert(!std::strncmp(w(combo_note[1])->text,"How loud others hear you.",25)); // src/settings_help.h, wrapped
+    assert(!std::strncmp(w(combo_note[1])->text,"Set how loud others hear",24)); // src/settings_help.h, wrapped
     const int oldrow=row;on_pad(kDown|kRight|kCross|kR1,0,0,b);
     assert(settings_help&&row==oldrow&&tab==0&&!sent[0]);
     on_pad(kCircle,0,0,b);assert(settings&&!settings_help&&w(set_focus)->visible);
