@@ -179,7 +179,7 @@ static void open_browser(int quiet)
     int owned = 0, ready = 0;
     // NULL browser options select the physical foreground user, never the sender.
     int64_t until = now_ms() + 30000;
-    for (;;) {
+    for (int first = 1;; first = 0) {
         int user = -1, can_launch = 1;
         if (initialize && foreground && terminate) {
             if (!ready) {
@@ -194,7 +194,7 @@ static void open_browser(int quiet)
                 errno = 0;
                 int rc = foreground(&user), error = errno;
                 can_launch = rc == 0 && user >= 0;
-                if (can_launch && screen_user < 0) screen_user = user; // the first one: a retry may see another
+                if (can_launch && first) screen_user = user; // a retry may see another user
                 if (!can_launch) launch_error("sceUserServiceGetForegroundUser (no foreground user)",
                                               rc, error, user_seen, &user_count);
             }
@@ -664,9 +664,10 @@ static void clear_browser(void)
     if (screen_user < 0) { detail("PS5 browser: no user on screen, Discord cookies kept"); return; }
     char dir[96];
     snprintf(dir, sizeof dir, "/user/home/%08x/webkit/shell", (unsigned)screen_user);
-    int removed = cookies_clear_discord(dir);
+    char why[400];
+    int removed = cookies_clear_discord(dir, why, sizeof why);
     errno = 0;
-    if (removed < 0) detail("PS5 browser: could not clear Discord cookies; the install is not affected");
+    if (removed < 0) detail("PS5 browser: could not clear Discord cookies; the install is not affected.%s", why);
     else detail("PS5 browser: cleared Discord cookies and sign-in (%d items)", removed);
 }
 
