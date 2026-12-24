@@ -412,6 +412,7 @@ class DiscordApp final : public app::Concept
             settings_.forget_theme();
             style::set_theme(theme_); // not the one that was only being looked at
             route_ = voice_from_ = settings_from_ = Route::home;
+            about_page_ = false;
             joining_.clear();
             join_error_.clear();
             leaving_ = join_seen_ = false;
@@ -477,6 +478,7 @@ class DiscordApp final : public app::Concept
         {
             welcome_user_ = snapshot.welcome_user;
             welcome_.reset();
+            about_page_ = false;
             settings_.forget_theme();
             welcomed_ = version_check_ = version_checked_ = false;
         }
@@ -596,6 +598,7 @@ class DiscordApp final : public app::Concept
             else if (!snapshot.welcome.empty() && !welcome_.seen() && welcome_.page() == Welcome::Page::none)
             {
                 welcome_.open(new_here ? Welcome::Page::theme : Welcome::Page::news);
+                about_page_ = false;
                 hold_confirm(input);
                 opened = true;
                 fade_.snap(0.0f);
@@ -746,6 +749,17 @@ class DiscordApp final : public app::Concept
             update_welcome(input, dt, feedback, requests);
             if (welcome_.page() != page && welcome_.page() != Welcome::Page::none)
                 fade_.snap(0.0f);
+            else if (welcome_.page() == Welcome::Page::none && about_page_)
+            {
+                // Back to the row in About, but "Go to Home" means it.
+                if (page != Welcome::Page::start || input.is_pressed(Action::back))
+                {
+                    settings_.open_at(9, page == Welcome::Page::start ? "getting_started" : "whats_new", false);
+                    route_ = Route::settings;
+                    fade_.snap(0.0f);
+                }
+                about_page_ = false;
+            }
         }
         else if (route_ == Route::system_check) // manual: rings and call progress take input first
         {
@@ -768,7 +782,7 @@ class DiscordApp final : public app::Concept
             bool changed = false;
             if (!settings_.update(context_.snapshot, input, dt, feedback, requests, context_.settings, changed))
             {
-                route_ = settings_from_;
+                route_ = about_page_ ? Route::home : settings_from_; // to the page whose card opened this setting
                 fade_.snap(0.0f);
             }
             context_.settings_changed |= changed;
@@ -778,6 +792,7 @@ class DiscordApp final : public app::Concept
             {
                 welcome_.close(); // not back to the news it may have come from
                 welcome_.open(pages == SettingsScreen::Pages::news ? Welcome::Page::news : Welcome::Page::start);
+                about_page_ = true;
                 route_ = Route::home;
                 fade_.snap(0.0f);
             }
@@ -1094,6 +1109,7 @@ class DiscordApp final : public app::Concept
     unsigned account_ = 0;
     Route route_ = Route::home;
     Route settings_from_ = Route::home; // the screen Circle returns to from settings
+    bool about_page_ = false; // the open welcome page came from Settings and leads back; settings_from_ stays as it was
     Route voice_from_ = Route::home; // the screen Circle returns to from the voice room
     std::string dismissed_ring_;     // a ring answered or declined: hidden until it ends
     std::string cued_ring_;          // the ring whose chime has played
@@ -1454,8 +1470,11 @@ class DiscordApp final : public app::Concept
     void open_settings(app::Feedback &feedback)
     {
         settings_.open();
-        if (route_ != Route::settings)
+        if (route_ != Route::settings && !(about_page_ && route_ == Route::home))
+        {
             settings_from_ = route_;
+            about_page_ = false; // ponytail: one way back is kept; the page under this screen then closes to Home
+        }
         route_ = Route::settings;
         fade_.snap(0.0f);
         feedback.play(hui::audio::Cue::open);

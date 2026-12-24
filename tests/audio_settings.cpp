@@ -1187,7 +1187,8 @@ int main()
     assert(!std::strcmp(screens::rows_for(4,s,app,"test")[1].key,"overlay_open"));
     s.prefs.has_overlay_menu=true;
     s.prefs.overlay=false;
-    assert(screens::rows_for(4,s,app,"test").size()==12);
+    overlay_rows=screens::rows_for(4,s,app,"test"); // no overlay, no menu in it
+    assert(overlay_rows.size()==9 && !std::strcmp(overlay_rows[1].key,"control_center"));
     s.prefs.overlay=true;
     s.bt.state="ready";s.bt.enabled=true;s.bt.on=false;
     auto headsets=screens::rows_for(2,s,app,"test");
@@ -1412,6 +1413,16 @@ int main()
         assert(screen.take_pages() == screens::SettingsScreen::Pages::none);
         assert(screen.update(s, cross, 0.0f, cues, sent, app, changed)); // now it is the row on screen
         assert(screen.take_pages() == screens::SettingsScreen::Pages::news);
+        // From a page of the app Circle leaves at once; back in About it goes to the sections first.
+        hui::InputFrame circle;
+        circle.pressed = hui::action_bit(hui::Action::back);
+        screen.open_at(9, "whats_new");
+        assert(!screen.update(s, circle, 0.0f, cues, sent, app, changed));
+        screen.open_at(9, "whats_new", false);
+        assert(screen.update(s, cross, 0.0f, cues, sent, app, changed));
+        assert(screen.take_pages() == screens::SettingsScreen::Pages::news);
+        assert(screen.update(s, circle, 0.0f, cues, sent, app, changed));
+        assert(!screen.update(s, circle, 0.0f, cues, sent, app, changed));
     }
     puts("Audio settings: dropdown identity/count invalidation, simultaneous input priority, pending/pick/cancel/wrap and placement, route choices/fallbacks, dynamic call devices, USB direction fallback, four USB modes, Manual saved/disconnected/PS5-owned devices passed");
 }

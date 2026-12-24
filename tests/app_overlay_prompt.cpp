@@ -216,7 +216,7 @@ int ThemePicker::chosen() const { return 5; }
 void ThemePicker::draw(DrawList &, const Ink &, int, const char *title, const char *) const { g_drawn_texts.emplace_back(title); }
 PreviewView ThemePicker::view() const { return {}; }
 void ThemePicker::draw_swatch(DrawList &, int, const Rect &) {}
-void SettingsScreen::open_at(int section, const char *id) { g_setting = std::to_string(section) + id; }
+void SettingsScreen::open_at(int section, const char *id, bool linked) { g_setting = std::to_string(section) + id + (linked ? "" : " own"); }
 std::optional<std::string> setting_value(const discord::Snapshot &, int, const char *id)
 {
     if (!std::strncmp(id, "b", 1)) // no Bluetooth here
@@ -1609,6 +1609,10 @@ int main()
         press(*app, hui::Action::confirm);
         assert(front(*app, "Choose your menus"));
         press(*app, hui::Action::back);
+        press(*app, hui::Action::confirm); // See menus again
+        assert(front(*app, "Choose your menus"));
+        press(*app, hui::Action::back);
+        move(*app, hui::Direction::up);
         press(*app, hui::Action::confirm);
         assert(front(*app, "Pick a colour theme"));
         press(*app, hui::Action::back);
@@ -1620,6 +1624,9 @@ int main()
         assert(front(*app, "Go to Home") == false && front(*app, "Share game activity"));
         press(*app, hui::Action::back);
         assert(front(*app, "What's new"));
+        press(*app, hui::Action::confirm); // the focus is still on the button that led there
+        assert(front(*app, "Share game activity"));
+        press(*app, hui::Action::back);
         press(*app, hui::Action::back);
         assert(sent(Kind::welcome_seen, 1) == 1 && !front(*app, "What's new"));
 
@@ -1677,21 +1684,65 @@ int main()
         assert(front(*app, "What's new"));
         press(*app, hui::Action::back);
         assert(!sent(Kind::welcome_seen, 1));
+        g_settings_back = true;
+        idle(*app);
         idle(*app);
         assert(front(*app, "Pick a colour theme"));
         fresh("", false);
         app = make_app();
         idle(*app);
         press(*app, hui::Action::menu);
-        g_settings_pages = static_cast<int>(screens::SettingsScreen::Pages::news);
-        idle(*app);
+        const auto drawn = [&](int &screen) {
+            screen = 0;
+            draw_app(*app);
+            return screen == 1;
+        };
+        const auto about = [&](screens::SettingsScreen::Pages pages) {
+            g_setting.clear();
+            g_settings_pages = static_cast<int>(pages);
+            idle(*app);
+        };
+        // Circle and Done lead back to the row in About, only "Go to Home" to Home.
+        about(screens::SettingsScreen::Pages::news);
         press(*app, hui::Action::back);
-        press(*app, hui::Action::menu);
-        g_settings_pages = static_cast<int>(screens::SettingsScreen::Pages::start);
-        idle(*app);
+        assert(drawn(g_settings_drawn) && g_setting == "9whats_new own");
+        about(screens::SettingsScreen::Pages::start);
         assert(front(*app, "Go to Home"));
         press(*app, hui::Action::back);
         assert(!front(*app, "What's new") && !front(*app, "Go to Home") && submitted.empty());
+        assert(drawn(g_settings_drawn) && g_setting == "9getting_started own");
+        about(screens::SettingsScreen::Pages::start);
+        press(*app, hui::Action::confirm);
+        assert(drawn(g_home_drawn) && g_setting.empty());
+        // Settings itself still leads back to where it was opened, also after a setting of a card.
+        snapshot.guilds.resize(1);
+        snapshot.guilds[0].id = "guild1";
+        g_home_next_open = screens::HomeOpen{"guild1", "", "", false};
+        idle(*app);
+        assert(drawn(g_server_drawn));
+        snapshot.connection = discord::Connection::reconnecting; // its card opens Settings from any screen
+        idle(*app);
+        move(*app, hui::Direction::right);
+        press(*app, hui::Action::confirm);
+        snapshot.connection = discord::Connection::ready;
+        about(screens::SettingsScreen::Pages::start);
+        move(*app, hui::Direction::up);
+        press(*app, hui::Action::confirm);
+        assert(drawn(g_settings_drawn) && !g_setting.empty());
+        about(screens::SettingsScreen::Pages::news); // from that setting on to About, and round again
+        press(*app, hui::Action::back);
+        assert(drawn(g_settings_drawn) && g_setting == "9whats_new own");
+        about(screens::SettingsScreen::Pages::start);
+        move(*app, hui::Direction::up);
+        press(*app, hui::Action::confirm);
+        g_settings_back = true;
+        idle(*app);
+        assert(front(*app, "Go to Home"));
+        press(*app, hui::Action::back);
+        assert(drawn(g_settings_drawn) && g_setting == "9getting_started own");
+        g_settings_back = true;
+        idle(*app);
+        assert(drawn(g_server_drawn));
 
         // Nobody new, settings not read yet, or an older core: nothing.
         for (int i = 0; i < 2; ++i)

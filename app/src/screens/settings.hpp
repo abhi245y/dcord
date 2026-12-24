@@ -80,8 +80,8 @@ class SettingsScreen
     explicit SettingsScreen(const Ink &ink);
 
     void open();
-    // One setting, from a page of the app: Circle on it returns there. id: Row::help_id.
-    void open_at(int section, const char *id);
+    // One setting, from a page of the app: Circle on it returns there, unless it is not linked. id: Row::help_id.
+    void open_at(int section, const char *id, bool linked = true);
     // Returns false when the screen is left (Circle on the sections). app_settings are the
     // app's saved settings (volumes, motion, buttons); changed is set when one changes.
     bool update(const discord::Snapshot &snapshot, const hui::InputFrame &input, float dt,

@@ -341,9 +341,9 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             open.value = names;
         }
         std::vector<Row> rows{on};
-        if (s.prefs.has_overlay_menu)
+        if (s.prefs.overlay && s.prefs.has_overlay_menu) // the menu is part of the overlay
             rows.push_back(toggle_row(T("Overlay menu"), "", "overlay_menu", s.prefs.overlay_menu));
-        if (s.prefs.overlay_menu) // without the menu there is nothing to open
+        if (s.prefs.overlay && s.prefs.overlay_menu) // without the menu there is nothing to open
         {
             rows.push_back(open);
             rows.push_back(choice_row(T("Button hold time"), "", "overlay_hold", kHold, s.prefs.overlay_hold));
@@ -678,12 +678,13 @@ std::optional<std::string> setting_value(const discord::Snapshot &s, int section
     return std::nullopt;
 }
 
-void SettingsScreen::open_at(int section, const char *id)
+void SettingsScreen::open_at(int section, const char *id, bool linked)
 {
     open();
     section_ = section;
     wanted_ = id;
-    in_rows_ = linked_ = true;
+    in_rows_ = true;
+    linked_ = linked;
 }
 
 void SettingsScreen::open()

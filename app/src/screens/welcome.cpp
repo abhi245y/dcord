@@ -276,8 +276,9 @@ bool overlay_on(const discord::Snapshot &s) { return s.prefs.overlay && s.prefs.
 
 void Welcome::open(Page page)
 {
+    const int opener = page_ == Page::menus ? 1 : page_ == Page::start ? kNews + 1 : 0; // back on the news: what led there
     page_ = page;
-    focus_ = page == Page::menus ? kContinue : page == Page::start ? kLeave : 0; // a quick press changes nothing
+    focus_ = page == Page::menus ? kContinue : page == Page::start ? kLeave : opener; // a quick press changes nothing
     if (page == Page::news)
         news_ = true;
     else if (page == Page::hello)
