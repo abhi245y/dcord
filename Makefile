@@ -34,7 +34,7 @@ OPUS_FLAGS := -DOPUS_BUILD -DFIXED_POINT=1 -DDISABLE_FLOAT_API -DVAR_ARRAYS '-DP
 OPUS_INCLUDES := -I$(OPUS)/include -I$(OPUS)/celt -I$(OPUS)/silk -I$(OPUS)/silk/fixed
 
 DS5 := tools/ds5-usb-bridge
-APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
+APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/account_status.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
 	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/welcome.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/overlay_paint.c src/png_circle.c $(DS5)/pcm_stream.c
 # Go Live (console only): a loopback Remote Play session (vendored chiaki-ng,
 # third_party/README.md) and the DualSense USB runtime from tools/ds5-usb-bridge.
@@ -229,7 +229,7 @@ test: $(HOST_BUILD)/text-picture-test $(HOST_BUILD)/rp-activate-test $(HOST_BUIL
 		$(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/bt-bounds-test $(HOST_BUILD)/crash-hook-test $(HOST_BUILD)/release-test $(HOST_BUILD)/usb-headset-rescue-test $(HOST_BUILD)/client-core-launch-test $(HOST_BUILD)/app-overlay-prompt-test \
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
 		$(HOST_BUILD)/mic-agc-test $(HOST_BUILD)/bt-profile-test $(HOST_BUILD)/resample-test $(HOST_BUILD)/usb-headset-test $(HOST_BUILD)/usb-headset-driver-test $(HOST_BUILD)/call-mix-test $(HOST_BUILD)/uac-desc-test $(HOST_BUILD)/ds5-usb-test \
-		$(HOST_BUILD)/web-test $(HOST_BUILD)/ws-http-test $(HOST_BUILD)/gateway-test $(HOST_BUILD)/update-test $(HOST_DAVE_TEST) $(HOST_BUILD)/golive-opus-test $(HOST_BUILD)/game-audio-test $(HOST_BUILD)/game-audio-tsan-test \
+		$(HOST_BUILD)/web-test $(HOST_BUILD)/account-status-test $(HOST_BUILD)/ws-http-test $(HOST_BUILD)/gateway-test $(HOST_BUILD)/update-test $(HOST_DAVE_TEST) $(HOST_BUILD)/golive-opus-test $(HOST_BUILD)/game-audio-test $(HOST_BUILD)/game-audio-tsan-test \
 		$(HOST_BUILD)/encoder-check-test $(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/capture-layouts-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test capture-test controller-audio-test
 	./$(HOST_BUILD)/console-user-test
 	./$(HOST_BUILD)/rp-activate-test
@@ -284,6 +284,7 @@ test: $(HOST_BUILD)/text-picture-test $(HOST_BUILD)/rp-activate-test $(HOST_BUIL
 	./$(HOST_BUILD)/ds5-usb-test
 	./$(HOST_BUILD)/web-test
 	./$(HOST_BUILD)/web-lan-test
+	./$(HOST_BUILD)/account-status-test
 	./$(HOST_BUILD)/ws-http-test
 	./$(HOST_BUILD)/gateway-test
 	./$(HOST_BUILD)/update-test
@@ -665,6 +666,11 @@ $(HOST_BUILD)/browser-storage-test: tests/browser_storage.c src/browser_storage.
 		$(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(SQLITE)/sqlite3.c $(wildcard $(MBED)/library/*.c))
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -o $@ $^ -lm $(HOST_LDFLAGS)
+# Your status in the account's settings, against a made-up Discord.
+$(HOST_BUILD)/account-status-test: tests/account_status.c src/account_status.c src/account_status.h \
+		$(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(wildcard $(MBED)/library/*.c))
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_LEGACY_ASAN) -Werror -o $@ $(filter-out src/%,$^) $(HOST_LDFLAGS)
 # web.c's helpers (tests/web.c includes it): every other module of the host core, not main.
 WEB_TEST_CONSOLE_DEFS := $(if $(and $(filter src/console_user.c,$(APP_SRC)),$(wildcard src/console_user_test.h)),,-DWEB_TEST_LOCAL_CONSOLE_USER)
 $(HOST_BUILD)/web-test: $(HOST_BUILD)/tests/web.o $(filter-out $(HOST_BUILD)/src/main.o $(HOST_BUILD)/src/web.o,$(HOST_OBJ))

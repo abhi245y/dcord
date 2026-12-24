@@ -2592,6 +2592,14 @@ msgid "Could not open this chat."
 msgstr "Impossible d'ouvrir ce chat."
 
 msgctxt "menu"
+msgid "Couldn't confirm your status. Check it in Discord on another device."
+msgstr "Impossible de confirmer ton statut. Vérifie-le sur Discord depuis un autre appareil."
+
+msgctxt "menu"
+msgid "Couldn't save your status. Your previous status is still active."
+msgstr "Impossible d’enregistrer ton statut. Ton ancien statut est toujours actif."
+
+msgctxt "menu"
 msgid "Dcord did not answer. Try again."
 msgstr "Dcord n'a pas répondu. Réessaie."
 
@@ -3460,6 +3468,10 @@ msgstr "Sans eux, ça peut laguer ou échouer pour les spectateurs"
 msgctxt "overlay"
 msgid "You"
 msgstr "Toi"
+
+msgctxt "overlay"
+msgid "You're live"
+msgstr "Tu es en direct"
 
 msgctxt "overlay"
 msgid "your call"

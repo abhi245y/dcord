@@ -20,6 +20,7 @@
 
 #include <cJSON.h>
 
+#include "account_status.h"
 #include "app_path.h"
 #include "chat.h"
 #include "core_key.h"
@@ -222,23 +223,41 @@ static void reply_json(int c, char *j)
 // Proxy a Discord REST call; the UI gets {"status":N,"body":<Discord JSON>}.
 // One REST call; a 429 is retried once after the wait Discord names, if short.
 // An answer that comes after the account changed is dropped (as if none came): it is the old account's.
-static http_response rest(const char *method, const char *path, const char *json)
-{
+struct rest_caller {
+    unsigned session, pick; // pick: 0, or the number of a picked status, which a newer one replaces
     char token[256];
-    const unsigned session = chat_token(token, sizeof token);
-    http_response res = http_request(method, path, json, token);
+    int64_t until; // of a picked status: nothing more is sent after it
+};
+static _Atomic unsigned status_picks;
+
+static int rest_wanted(const struct rest_caller *who)
+{
+    return who->session == chat_session() && (!who->pick || who->pick == status_picks);
+}
+
+static http_response rest_as(const struct rest_caller *who, const char *method, const char *path, const char *json)
+{
+    http_response res = http_request(method, path, json, who->token);
     const double wait = ratelimit_retry_after(&res, 5.0);
-    if (wait > 0 && session == chat_session()) {
+    if (wait > 0 && rest_wanted(who)) {
         LOG("rate limited on %s %.*s, retrying in %.2f s", method, (int)strcspn(path, "?#"), path, wait);
         free(res.body);
         usleep((useconds_t)(wait * 1e6) + 50000);
-        res = session == chat_session() ? http_request(method, path, json, token) : (http_response){.status = -1};
+        const int again = rest_wanted(who) && (!who->pick || web_mono_ms() < who->until);
+        res = again ? http_request(method, path, json, who->token) : (http_response){.status = -1};
     }
-    if (session != chat_session()) {
+    if (who->session != chat_session()) {
         free(res.body);
         res = (http_response){.status = -1};
     }
     return res;
+}
+
+static http_response rest(const char *method, const char *path, const char *json)
+{
+    struct rest_caller who = {0};
+    who.session = chat_token(who.token, sizeof who.token);
+    return rest_as(&who, method, path, json);
 }
 
 static void reply_rest(int c, http_response res)
@@ -486,16 +505,50 @@ static void api_dm(int c, const char *body)
     reply_rest(c, rest("POST", "/users/@me/channels", json));
 }
 
-// Your Discord status: {status: online | idle | dnd | invisible}.
+// Read and write of one pick go to the same sign-in, and stop once a newer pick came.
+#ifndef STATUS_SAVE_MS
+#define STATUS_SAVE_MS 25000 // the panel waits 90 s: the last request may take 30 more
+#endif
+static http_response status_ask(void *ctx, const char *method, const char *json)
+{
+    const struct rest_caller *p = ctx;
+    if (!rest_wanted(p))
+        return (http_response){0};
+    if (web_mono_ms() >= p->until)
+        return (http_response){.status = -1};
+    return rest_as(p, method, ACCOUNT_STATUS_PATH, json);
+}
+
+// Your Discord status: {status: online | idle | dnd | invisible}. Saved for the account first, so
+// that nobody believes to be hidden who is not; Dcord's own session says it only after that.
 static void api_status(int c, const char *body)
 {
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
     cJSON *in = cJSON_Parse(body ? body : "");
-    const int r = gateway_set_status(cJSON_GetStringValue(cJSON_GetObjectItem(in, "status")));
+    const char *status = account_status_known(cJSON_GetStringValue(cJSON_GetObjectItem(in, "status")));
     cJSON_Delete(in);
-    if (r == 0)
-        reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
-    else
+    if (!status) {
         reply(c, "400 Bad Request", "text/plain", "status", 6);
+        return;
+    }
+    struct rest_caller p = {.pick = ++status_picks, .until = web_mono_ms() + STATUS_SAVE_MS};
+    p.session = chat_token(p.token, sizeof p.token); // who is signed in now, not after the wait
+    pthread_mutex_lock(&one);
+    account_status saved;
+    account_status_result r = account_status_save(status, status_ask, &p, &saved);
+    if (r == ACCOUNT_STATUS_SAVED && gateway_set_status(&saved, p.session) != 0)
+        r = ACCOUNT_STATUS_UNCONFIRMED; // another device changed it again meanwhile
+    if (!rest_wanted(&p))
+        r = ACCOUNT_STATUS_DROPPED; // the newer pick speaks for itself
+    pthread_mutex_unlock(&one);
+    // The panel shows these two (control-center/scripts/panel.js marks them for translation).
+    const char *why = r == ACCOUNT_STATUS_FAILED        ? "Couldn't save your status. Your previous status is still active."
+                      : r == ACCOUNT_STATUS_UNCONFIRMED ? "Couldn't confirm your status. Check it in Discord on another device."
+                                                        : NULL;
+    if (why)
+        reply(c, "409 Conflict", "text/plain", why, strlen(why));
+    else
+        reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
 }
 
 // Voice (docs/voice-api.md). Each refusal is kept for GET /api/voice ("refused") and

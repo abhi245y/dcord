@@ -2602,6 +2602,14 @@ msgid "Could not open this chat."
 msgstr "Не удалось открыть чат."
 
 msgctxt "menu"
+msgid "Couldn't confirm your status. Check it in Discord on another device."
+msgstr "Не удалось подтвердить статус. Проверь его в Discord на другом устройстве."
+
+msgctxt "menu"
+msgid "Couldn't save your status. Your previous status is still active."
+msgstr "Не удалось сохранить статус. У тебя по-прежнему прежний статус."
+
+msgctxt "menu"
 msgid "Dcord did not answer. Try again."
 msgstr "Dcord не отвечает. Попробуй снова."
 
@@ -3473,6 +3481,10 @@ msgstr "Без них у зрителей возможны лаги и сбои"
 msgctxt "overlay"
 msgid "You"
 msgstr "Ты"
+
+msgctxt "overlay"
+msgid "You're live"
+msgstr "Ты в эфире"
 
 msgctxt "overlay"
 msgid "your call"

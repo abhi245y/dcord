@@ -2592,6 +2592,14 @@ msgid "Could not open this chat."
 msgstr "Bu sohbet açılamadı."
 
 msgctxt "menu"
+msgid "Couldn't confirm your status. Check it in Discord on another device."
+msgstr "Durumun doğrulanamadı. Başka bir cihazda Discord üzerinden kontrol et."
+
+msgctxt "menu"
+msgid "Couldn't save your status. Your previous status is still active."
+msgstr "Durumun kaydedilemedi. Önceki durumun hâlâ geçerli."
+
+msgctxt "menu"
 msgid "Dcord did not answer. Try again."
 msgstr "Dcord yanıt vermedi. Tekrar dene."
 
@@ -3460,6 +3468,10 @@ msgstr "Bunlarsız izleyicide gecikebilir"
 msgctxt "overlay"
 msgid "You"
 msgstr "Sen"
+
+msgctxt "overlay"
+msgid "You're live"
+msgstr "Yayındasın"
 
 msgctxt "overlay"
 msgid "your call"

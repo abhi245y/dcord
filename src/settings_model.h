@@ -40,7 +40,7 @@ SETTINGS_CONST char *const kBitrates[] = {"Auto",      "2 Mbit/s",  "3 Mbit/s", 
                                           "8 Mbit/s",  "9 Mbit/s",  "10 Mbit/s", "11 Mbit/s", "12 Mbit/s", "13 Mbit/s", "14 Mbit/s",
                                           "15 Mbit/s", "16 Mbit/s", "17 Mbit/s", "18 Mbit/s", "19 Mbit/s", "20 Mbit/s"};
 SETTINGS_CONST char *const kCardModes[] = {"Off", "When talking", "Always"};
-SETTINGS_CONST char *const kCorners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+SETTINGS_CONST char *const kBadgePlaces[] = {"Top middle", "Bottom middle"};
 // The corners first, as above: an overlay from before the others takes them for Bottom right.
 SETTINGS_CONST char *const kCardPlaces[] = {"Top left", "Top right", "Bottom left", "Bottom right",
                                             "Middle left", "Middle right", "Top middle", "Bottom middle"};
@@ -76,7 +76,7 @@ enum { SETTING_BLUETOOTH = -2, SETTING_INPUT = -3, SETTING_OUTPUT = -4, SETTING_
     SETTING(OVERLAY, overlay_card_style,   "Card style",         CHOICE,  0, 2,  0,  kCardStyles, 0, "",  16, PANEL_KEEP) \
     SETTING(OVERLAY, overlay_card_opacity, "Background opacity", CHOICE,  0, 4,  0,  kCardOpacities, 0, "", 17, PANEL_KEEP) \
     SETTING(OVERLAY, overlay_card_corner,  "Card position",      CHOICE,  0, 7,  1,  kCardPlaces, 0, "",  12, BOTH) \
-    SETTING(OVERLAY, overlay_pill_corner,  "Badge position",     CHOICE,  0, 3,  1,  kCorners,   0,  "",  11, BOTH) \
+    SETTING(OVERLAY, overlay_pill_corner,  "Badge position",     CHOICE,  0, 1,  1,  kBadgePlaces, 0, "", 11, BOTH) \
     SETTING(ALERTS,  notify_dm,            "DMs and mentions",   TOGGLE,  0, 1,  1,  kOnOff,     0,  "",  6,  BOTH) \
     SETTING(ALERTS,  notify_server,        "Server messages",    CHOICE,  0, 2,  1,  kServer,    0,  "",  7,  BOTH) \
     SETTING(ALERTS,  notify_system,        "Alerts while gaming", TOGGLE, 0, 1,  1,  kOnOff,     0,  "",  8,  BOTH) \

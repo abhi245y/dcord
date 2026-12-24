@@ -504,8 +504,10 @@ static void game_presence(void)
         assert(presence_is(game_name, game_cover) == start);
 
         // A status picked on the console goes out at once, with the game, and again after a READY.
-        assert(gateway_set_status("away") == -1 && gateway_set_status(NULL) == -1);
-        assert(gateway_set_status("dnd") == 0);
+        const account_status none = {.version = 9}, dnd = {.status = account_status_known("dnd"), .version = 6};
+        assert(gateway_set_status(&none, chat_session()) == -1);
+        assert(gateway_set_status(&dnd, chat_session() + 1) == -1); // for the account before this one
+        assert(gateway_set_status(&dnd, chat_session()) == 0);
         assert(send_pending(&g) == 0 && presence_sends == 9); // Discord's limit: 4 s after the last
         presence_advance(4000);
         assert(send_pending(&g) == 0 && presence_sends == 10);
@@ -521,8 +523,41 @@ static void game_presence(void)
             presence_is("", "");
             assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(sent_presence, "status")), "dnd"));
         }
-        game_name = playing;
+        // Another device picks one: ours follows, but only settings of the general kind that name one.
+        static const struct { const char *event; int follows; } settings[] = {
+            {"{\"op\":0,\"s\":4,\"t\":\"USER_SETTINGS_PROTO_UPDATE\",\"d\":{\"settings\":{\"type\":2,\"proto\":\"WggKBgoEaWRsZQ==\"}}}", 0},
+            {"{\"op\":0,\"s\":4,\"t\":\"USER_SETTINGS_PROTO_UPDATE\",\"d\":{\"settings\":{\"type\":1,\"proto\":\"CgIYBw==\"},\"partial\":true}}", 0},
+            {"{\"op\":0,\"s\":4,\"t\":\"USER_SETTINGS_PROTO_UPDATE\",\"d\":{\"settings\":{\"type\":1,\"proto\":\"?\"}}}", 0},
+            // Older than what we have (version 5): it only arrives late.
+            {"{\"op\":0,\"s\":4,\"t\":\"USER_SETTINGS_PROTO_UPDATE\",\"d\":{\"settings\":{\"type\":1,\"proto\":\"CgIYBVoKCggKBm9ubGluZQ==\"}}}", 0},
+            {"{\"op\":0,\"s\":4,\"t\":\"USER_SETTINGS_PROTO_UPDATE\",\"d\":{}}", 0},
+            {"{\"op\":0,\"s\":4,\"t\":\"USER_SETTINGS_PROTO_UPDATE\",\"d\":{\"settings\":{\"type\":1,\"proto\":\"WggKBgoEaWRsZQ==\"},\"partial\":true}}", 1},
+        };
+        for (size_t i = 0; i < sizeof settings / sizeof *settings; i++) {
+            presence_advance(4000);
+            assert(on_message(&quiet, settings[i].event) == 0);
+            assert(send_pending(&quiet) == 0 && presence_sends == 12 + settings[i].follows);
+        }
+        assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(sent_presence, "status")), "idle"));
+        // Changed while we were away: a new session starts with what the account has now.
+        presence_advance(4000);
+        assert(on_message(&quiet, "{\"op\":0,\"s\":1,\"t\":\"READY\",\"d\":{\"session_id\":\"presence\",\"user\":{\"id\":\"1\"},"
+                                  "\"user_settings_proto\":\"CgIYB1oNCgsKCWludmlzaWJsZQ==\"}}") == 0);
+        assert(send_pending(&quiet) == 0 && presence_sends == 14);
+        assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(sent_presence, "status")), "invisible"));
+        // Nothing picked on the console: Discord fills it in, ours stays out of it.
         picked_status = "unknown";
+        newest = (account_status){0};
+        assert(on_message(&quiet, settings[5].event) == 0 && !strcmp(picked_status, "unknown"));
+        // But what another device chose since counts more than our own late answer.
+        assert(on_message(&quiet, settings[3].event) == 0 && !strcmp(picked_status, "unknown")); // online, version 5
+        const account_status late = {.status = account_status_known("invisible"), .version = 4};
+        const account_status same = {.status = account_status_known("online"), .version = 4};
+        assert(gateway_set_status(&late, chat_session()) == -1 && !strcmp(picked_status, "unknown"));
+        assert(gateway_set_status(&same, chat_session()) == 0 && !strcmp(picked_status, "online"));
+        picked_status = "unknown";
+        newest = (account_status){0};
+        game_name = playing;
         presence_sends = 9;
 
         // Another account playing the same game gets its own elapsed time.

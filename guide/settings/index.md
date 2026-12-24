@@ -64,7 +64,7 @@ See [Go Live](../guides/go-live.md).
 | **Card style** | Full, Compact, Avatar only | Full | Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars. |
 | **Background opacity** | 100%, 75%, 50%, 25%, None | 100% | Change the background behind speakers. Names and avatars stay visible. |
 | **Speaker card position** | Top left, Top right, Bottom left, Bottom right, Middle left, Middle right, Top middle, Bottom middle | Top right | Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row. |
-| **Live badge position** | Top left, Top right, Bottom left, Bottom right | Top right | Where the live badge sits while you stream. |
+| **Live badge position** | Top middle, Bottom middle | Bottom middle | Where the live badge sits while you stream. |
 | **Load when Dcord starts** | On, Off | Off | If the overlay isn't loaded when Dcord starts, the home screen reloads once to load it. |
 | **Reload overlay** | Button | | Reloads the home screen to load the overlay again. Use it if the overlay stops responding. A running game keeps running. |
 | **Control Center menu** | On, Off | On | Adds a Dcord icon to the PS5 Control Center. It opens a menu for your call, rooms, messages, streaming and settings without leaving your game. It works by itself, also with **Overlay** off. |
@@ -143,5 +143,6 @@ other. <kbd>Triangle</kbd> shows the help for the highlighted row.
 
 The Control Center menu has settings for Voice, Go Live, Overlay and Alerts. These are the same
 settings as in the app, so a change in one shows in the other. Status is available separately in
-the menu. It sets how others see you: Online, Idle, Do Not Disturb or Invisible. Learn more in
-[The Control Center menu](../guides/control-center.md).
+the menu. It sets how others see you: Online, Idle, Do Not Disturb or Invisible. Your status
+applies to your entire Discord account on every device. The menu tells you if Dcord can't save
+your status. Learn more in [The Control Center menu](../guides/control-center.md).
