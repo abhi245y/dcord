@@ -486,6 +486,7 @@ int main()
     double fps_seconds = 0.0;
     int fps_frames = 0;
     PadSample samples[64];
+    bool in_background = false; // behind the PS5 home screen
     gfx::Canvas capture;
     std::int64_t last_frame_start = sys::monotonic_us();
     for (;;)
@@ -540,9 +541,11 @@ int main()
         if (!tour) // the tour runs on the sample account
         {
             // In front or not: the core shows the PS5's alert instead of our banner when not.
-            if (frames % 30 == 0)
+            // About ten times a second: a second press on the PS5's icon follows the first that fast.
+            if (frames % 6 == 0)
             {
                 SystemStatus status{};
+                in_background = false; // also when the PS5 does not answer: confirm must not stay blocked
                 if (sceSystemServiceGetStatus(&status) == 0)
                 {
                     const bool front = !status.in_background && !status.ui_overlaid;
@@ -550,11 +553,13 @@ int main()
                         sys::log("[HUI] in front %d (background %d, overlaid %d)", front, status.in_background,
                                  status.ui_overlaid);
                     client.set_front(front);
+                    in_background = status.in_background;
                 }
             }
             client.take(snapshot);
             // take replaces the snapshot; keep local audio health on every publication.
             snapshot.audio_output_startup = audio_output_startup;
+            snapshot.in_background = in_background;
             snapshot.mic_input_failures = voice_audio.input_failures();
             // Call intent only: VoiceAudio also requires the core's exclusive mic grant.
             // The persistent ShellUI relay owns capture while connected, even with its
