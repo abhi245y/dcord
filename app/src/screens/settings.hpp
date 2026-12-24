@@ -93,6 +93,7 @@ class SettingsScreen
     // The rows in About that open the welcome's pages.
     enum class Pages { none, news, start };
     Pages take_pages() { return std::exchange(pages_, Pages::none); }
+    void drop_question() { confirm_ = Confirm::none; }
     bool take_system_check() { return std::exchange(system_check_, false); }
     // Id of the theme to wear this frame (ThemePicker::worn).
     int theme(int saved, bool here, float dt) { return themes_.worn(saved, here, dt); }

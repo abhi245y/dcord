@@ -617,6 +617,16 @@ int main()
         };
         auto cross = [&] { step(Direction::none, hui::action_bit(Action::confirm)); };
         auto back = [&] { step(Direction::none, hui::action_bit(Action::back)); };
+        // Leaving Dcord drops an open question: Cross then asks again instead of signing out.
+        screen.open();
+        step(Direction::right);
+        step(Direction::down); // Account: Sign out
+        cross();
+        screen.drop_question();
+        cross();
+        assert(requests.empty());
+        cross();
+        assert(requests.size() == 1 && requests[0].kind == discord::Request::Kind::sign_out);
         // About keeps section and row focus when its shell-owned screen returns.
         snapshot.update.state = "none";
         screen.open();
