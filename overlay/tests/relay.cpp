@@ -66,12 +66,12 @@ static void hook_diagnostics(){
 static unsigned personal_opens,main_opens,closes, mic_opens;
 static int mic_close_failures, mic_open_result = 23, expected_mic_user = 7;
 static std::vector<std::uint8_t> sent;
-static int user_rc,foreground_user,personal_rc,main_rc;
+static int user_rc,foreground_user,personal_rc,main_rc,expected_chat_user;
 static int init(){return 0;}
 static int foreground(int* user){*user=foreground_user;return user_rc;}
 static int open(int user,int type,int index,unsigned grain,unsigned rate,unsigned format){
     assert(index==0&&grain==256&&rate==48000&&format==1);
-    if(type==3){assert(user==foreground_user);++personal_opens;return personal_rc;}
+    if(type==3){assert(user==expected_chat_user);++personal_opens;return personal_rc;}
     assert(type==0&&user==0xff);++main_opens;return main_rc;
 }
 static int close(int handle){assert(handle==17||handle==18);++closes;return 0;}
@@ -88,8 +88,8 @@ static void ports(){
     request.functions[UserGetForegroundUser]=reinterpret_cast<std::uintptr_t>(foreground);
     request.functions[RelaySend]=reinterpret_cast<std::uintptr_t>(send);
     auto& r=relay_worker;r.fd=42;r.wanted=1;
-    // Even a working PERSONAL port and foreground user must not enable it:
-    // without a verified jack detector, either jack state must stay on MAIN.
+    // With the chat flag off, a working PERSONAL port and a foreground user must not
+    // enable it: without a verified jack detector, either jack state stays on MAIN.
     for(unsigned test=0;test<5;test++){
         personal_opens=main_opens=closes=0;logs.clear();
         foreground_user=test==3?-1:7;user_rc=test==2?-1:0;
@@ -138,6 +138,126 @@ static int control(int fd,int command,...){
 static int connect(int,const sockaddr*,socklen_t){error_value=connect_error;return connect_rc;}
 static int poll(pollfd* p,nfds_t,int){++poll_calls;if(cancel_connect)relay_worker.stop=true;p->revents=POLLOUT;return 1;}
 static int get_option(int,int,int,void* value,socklen_t*){*static_cast<int*>(value)=socket_error;return 0;}
+static unsigned state_calls,chat_outputs,main_outputs,chat_recvs;
+static std::uint8_t state_byte;
+static int state_rc;
+static int port_state(int handle,void* state){
+    assert(handle==17&&!(reinterpret_cast<std::uintptr_t>(state)&255));
+    auto* bytes=static_cast<std::uint8_t*>(state);
+    for(unsigned i=0;i<256;i++)assert(!bytes[i]);
+    ++state_calls;bytes[0]=state_byte;return state_rc;
+}
+static bool logged(const char* text){
+    for(const auto& line:logs)if(line.find(text)!=std::string::npos)return true;
+    return false;
+}
+static void chat_control(unsigned flags,int user,unsigned identity){
+    std::uint8_t data[12]={1,0,0,0};
+    for(unsigned i=0;i<4;i++){data[4+i]=std::uint8_t(unsigned(user)>>(8*i));data[8+i]=std::uint8_t(identity>>(8*i));}
+    assert(RelayWorker::frame(&relay_worker,'C',std::uint8_t(flags),data,12));
+}
+static ssize_t chat_send(int,const void*,size_t n,int){return ssize_t(n);}
+static void chat_port(){
+    auto& r=relay_worker;r.reset_link();r.fd=42;r.in=r.out=-1;r.unavailable=false;r.stop=false;
+    request.functions[AudioOutOpen]=reinterpret_cast<std::uintptr_t>(open);
+    request.functions[AudioOutClose]=reinterpret_cast<std::uintptr_t>(close);
+    request.functions[RelaySend]=reinterpret_cast<std::uintptr_t>(chat_send);
+    request.functions[AudioOutGetPortState]=0;
+    personal_opens=main_opens=closes=mic_opens=0;personal_rc=17;main_rc=18;logs.clear();
+    mic_open_result=23;mic_close_failures=0;expected_mic_user=expected_chat_user=7;
+    // On: PERSONAL for the control frame's user, with the mic as usual.
+    chat_control(7,7,1);
+    assert(r.update_audio()&&r.out==17&&r.chat==17&&personal_opens==1&&!main_opens&&mic_opens==1);
+    assert(logged("RELAY AudioOut open PERSONAL user=0x7 rc=0x11")&&!logged("AudioOut state"));
+    assert(r.update_audio()&&personal_opens==1&&!closes);
+    // Switch both ways while playing; the queued audio and the mic stay.
+    r.audio.count=1;
+    chat_control(3,7,1);
+    assert(r.update_audio()&&r.out==18&&r.chat<0&&main_opens==1&&closes==1&&r.audio.count==1);
+    chat_control(7,7,1);
+    assert(r.update_audio()&&r.out==17&&personal_opens==2&&closes==2&&r.in==23&&mic_opens==1);
+    // A new identity reopens, also for a reused user id (the mic follows it too).
+    chat_control(7,7,2);
+    assert(r.update_audio()&&r.out==17&&personal_opens==3&&r.in==23&&mic_opens==2&&closes==4);
+    expected_mic_user=expected_chat_user=8;chat_control(7,8,3);
+    assert(r.update_audio()&&r.out==17&&personal_opens==4&&r.in==23&&mic_opens==3&&closes==6);
+    chat_control(5,8,3); // muting closes the mic only
+    assert(r.update_audio()&&r.out==17&&personal_opens==4&&r.in<0&&closes==7);
+    // No user: MAIN, and a user change on MAIN with the flag off leaves it alone.
+    chat_control(5,-1,4);
+    assert(r.update_audio()&&r.out==18&&main_opens==2&&personal_opens==4);
+    chat_control(1,8,5);const unsigned before=closes;
+    assert(r.update_audio()&&r.out==18&&closes==before&&main_opens==2);
+    // PERSONAL fails to open: MAIN, with no retry until the flag or the user changes.
+    r.close_audio();personal_rc=-5;personal_opens=main_opens=closes=0;
+    chat_control(5,8,5);
+    for(unsigned i=0;i<5;i++)assert(r.update_audio()&&r.out==18);
+    assert(personal_opens==1&&main_opens==1&&!closes);
+    chat_control(5,8,6); // a new identity tries once more
+    for(unsigned i=0;i<5;i++)assert(r.update_audio()&&r.out==18);
+    assert(personal_opens==2);
+    r.close_audio();r.reset_link();r.fd=42;chat_control(5,8,6); // and so does a new connection
+    for(unsigned i=0;i<5;i++)assert(r.update_audio()&&r.out==18);
+    assert(personal_opens==3);
+    personal_rc=17;chat_control(1,8,6);assert(r.update_audio()&&r.out==18);
+    chat_control(5,8,6);assert(r.update_audio()&&r.out==17&&personal_opens==4);
+    // Where PERSONAL plays: checked on open and twice a second, logged when it changes.
+    request.functions[AudioOutGetPortState]=reinterpret_cast<std::uintptr_t>(port_state);
+    auto check=[&]{r.chat_check_at=0;return r.update_audio();};
+    r.close_audio();personal_opens=main_opens=closes=state_calls=0;state_byte=0x40;state_rc=0;logs.clear();
+    chat_control(5,8,6);
+    assert(r.update_audio()&&r.out==17&&!main_opens&&state_calls==1&&logged("AudioOut state rc=0x0 4000"));
+    logs.clear();assert(r.update_audio()&&state_calls==1); // not on every pass
+    assert(check()&&state_calls==2&&!logged("AudioOut state"));
+    // Unplugged: MAIN, with PERSONAL kept open and the queued audio kept. Plugged in: back.
+    r.audio.count=1;state_byte=0;
+    assert(check()&&r.out==18&&r.chat==17&&main_opens==1&&!closes&&r.audio.count==1);
+    assert(check()&&check()&&main_opens==1&&!closes);
+    state_byte=0x40;assert(check()&&r.out==17&&r.chat==17&&closes==1&&personal_opens==1&&r.audio.count==1);
+    // No answer, or one we do not know, is not "unplugged".
+    state_byte=0;state_rc=-3;assert(check()&&r.out==17);
+    state_byte=1;state_rc=0;assert(check()&&r.out==17&&main_opens==1);
+    // MAIN refuses: stay, and try again.
+    state_byte=0;main_rc=-5;assert(check()&&r.out==17);main_rc=18;assert(check()&&r.out==18);
+    state_rc=-3;closes=0;assert(check()&&r.out==18&&!closes);state_rc=0; // no answer: stay on the TV
+    // Off while unplugged closes both, and MAIN alone is never asked.
+    closes=main_opens=0;chat_control(1,8,6);
+    assert(r.update_audio()&&r.out==18&&r.chat<0&&closes==2&&main_opens==1);
+    state_calls=0;assert(check()&&!state_calls);
+    // On without a headset: straight to MAIN. The end of the call closes both.
+    closes=main_opens=0;chat_control(5,8,6);assert(r.update_audio()&&r.out==18&&r.chat==17);
+    closes=0;chat_control(0,8,6);assert(r.update_audio()&&r.out<0&&r.chat<0&&closes==2);
+    // Another user while unplugged: their PERSONAL port, not the old one.
+    chat_control(5,8,6);assert(r.update_audio()&&r.out==18);
+    personal_opens=closes=0;expected_chat_user=9;chat_control(5,9,7);
+    assert(r.update_audio()&&r.out==18&&r.chat==17&&personal_opens==1&&closes==2);
+    request.functions[AudioOutGetPortState]=0;state_byte=0x40;
+    r.close_audio();r.fd=-1;r.reset_link();
+}
+// A failing PERSONAL output moves to MAIN on the same connection, once.
+static int chat_output(int handle,const void*){
+    if(handle==17){++chat_outputs;return -7;}
+    assert(handle==18);
+    if(++main_outputs==3)relay_worker.stop=true;
+    return 0;
+}
+static ssize_t chat_recv(int,void* bytes,size_t n,int){
+    const std::uint8_t control[]={'C',5,12,0,1,0,0,0,7,0,0,0,1,0,0,0};
+    if(!chat_recvs++){assert(n>=sizeof control);std::memcpy(bytes,control,sizeof control);return sizeof control;}
+    error_value=EAGAIN;return -1;
+}
+static void chat_output_failure(){
+    auto& r=relay_worker;r.reset_link();r.stop=false;r.done=false;r.in=r.out=-1;r.failed_user=-1;
+    r.fd=::open("/dev/null",O_RDONLY);assert(r.fd>=0); // run() really closes it
+    request.functions[AudioOutOutput]=reinterpret_cast<std::uintptr_t>(chat_output);
+    request.functions[RelayRecv]=reinterpret_cast<std::uintptr_t>(chat_recv);
+    request.functions[RelayError]=reinterpret_cast<std::uintptr_t>(get_error);
+    request.functions[RelayPoll]=reinterpret_cast<std::uintptr_t>(poll); // the pass with no port open
+    personal_opens=main_opens=closes=0;personal_rc=17;main_rc=18;expected_chat_user=7;logs.clear();
+    r.run();
+    assert(chat_outputs==1&&main_outputs==3&&personal_opens==1&&main_opens==1&&closes==2);
+    assert(!logged("RELAY disconnected")&&r.out==-1&&r.fd==-1);
+}
 static void bounded_connect(){
     request.functions[RelayFcntl]=reinterpret_cast<std::uintptr_t>(control);
     request.functions[RelayConnect]=reinterpret_cast<std::uintptr_t>(connect);
@@ -276,6 +396,8 @@ static void teardown_result(){
     worker.start();assert(!create_calls&&worker.started&&!worker.done.load());
     RelayWorker no_raw_user;request.functions[UserGetForegroundUser]=0;
     no_raw_user.start();assert(create_calls==1&&no_raw_user.started);
+    RelayWorker no_port_state;request.functions[AudioOutGetPortState]=0;
+    no_port_state.start();assert(create_calls==2&&no_port_state.started);
     request=saved;
     worker.done=true;join_result=-1;
     assert(!worker.finish()&&join_calls==1&&worker.started);
@@ -411,4 +533,4 @@ static void protocol_fifo_nonblocking(){
     alarm(0);
     assert(unlink(fifo)==0&&rmdir(dir)==0);
 }
-int main(){relay_test::hook_diagnostics();relay_test::ports();relay_test::mic_ownership();relay_test::bounded_connect();relay_test::protocol_skew();relay_test::teardown_result();framing();drift();priming();jitter();protocol_fifo_nonblocking();puts("PASS: relay MAIN-only safety, failure and reopen, fragmented/unknown/oversize frames, Q16 drift, phase continuity, queue cap, priming, jitter, dropout-only underruns");}
+int main(){relay_test::hook_diagnostics();relay_test::ports();relay_test::mic_ownership();relay_test::chat_port();relay_test::chat_output_failure();relay_test::bounded_connect();relay_test::protocol_skew();relay_test::teardown_result();framing();drift();priming();jitter();protocol_fifo_nonblocking();puts("PASS: relay MAIN default, opt-in chat port and its fallbacks, failure and reopen, fragmented/unknown/oversize frames, Q16 drift, phase continuity, queue cap, priming, jitter, dropout-only underruns");}

@@ -219,6 +219,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
                        s.prefs.headset_volume, false, false, Act::pref};
         headphones.key = "headset_volume";
         return {mic, sensitivity, heard, headphones,
+                toggle_row("Chat audio to headphones", "", "voice_chat_audio", s.prefs.voice_chat_audio),
                 choice_row("Game sound during calls", "", "call_game_audio", kCallGameAudio, s.prefs.call_game_audio),
                 toggle_row("Mute TV when using a headset", "", "mute_tv", s.prefs.mute_tv)};
     }

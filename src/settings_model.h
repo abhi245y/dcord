@@ -56,6 +56,7 @@ enum { SETTING_BLUETOOTH = -2, SETTING_INPUT = -3, SETTING_OUTPUT = -4, SETTING_
     SETTING(VOICE,   mic_gain,             "Mic volume",         SLIDER,  0, 10, 5,  NULL,       20, "%", 1,  BOTH) \
     SETTING(VOICE,   call_volume,          "Call volume",        SLIDER,  0, 10, 5,  NULL,       20, "%", 2,  BOTH) \
     SETTING(VOICE,   headset_volume,       "Headset volume",     SLIDER,  0, 10, 10, NULL,       10, "%", 13, BOTH) \
+    SETTING(VOICE,   voice_chat_audio,     "Chat audio to headphones", TOGGLE, 0, 1, 0, kOnOff, 0,  "",  19, OVERLAY) \
     SPECIAL(VOICE,   "input",              "Input",              SETTING_INPUT,  OVERLAY) \
     SPECIAL(VOICE,   "output",             "Output",             SETTING_OUTPUT, OVERLAY) \
     SETTING(GO_LIVE, golive_quality,       "Stream quality",     CHOICE,  0, 3,  0,  kQualities, 0,  "",  0,  BOTH) \

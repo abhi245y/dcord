@@ -56,7 +56,8 @@
 //   state  c in a call, j joining, - none, x the core quit (nothing opens)
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
-//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity
+//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity,
+//             18 is Bitrate (panel only), 19 is Chat audio to headphones
 //             extra slots ignored; missing slots keep defaults
 //   headsets  on~connected addr~addr^name;...
 //   people id~avatar~name~flag,...  (talking first; flag t talking, m muted, d deafened, -)
@@ -131,7 +132,7 @@ constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconn
 constexpr int kBluetooth=SETTING_BLUETOOTH; // Bluetooth on or off (the adapter)
 constexpr int kPillCorner=11,kCardCorner=12;
 constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=SETTING_COMBO;
-constexpr int kCardStyle=16,kCardOpacity=17;
+constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19;
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
 constexpr int kSettingRows=6,kOptions=6,kSliders=3;

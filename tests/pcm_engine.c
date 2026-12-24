@@ -1306,9 +1306,20 @@ static void relay_transports(void)
     assert(test_recv_deadline(relay, wire, 16, MSG_WAITALL) == 16 && wire[0] == 'C' && wire[1] == 3);
     assert(mic_owner_granted(&console_mic, MIC_RELAY));
 
+    // Chat audio: a pref change during the call sends one new C frame, on the same socket.
+    assert(prefs_get("voice_chat_audio") == 0 && prefs_set("voice_chat_audio", 1) == 0);
+    relay_controls(); relay_controls(); relay_flush();
+    assert(test_recv_deadline(relay, wire, 16, MSG_WAITALL) == 16 && wire[0] == 'C' && wire[1] == 7);
+    assert(test_recv_deadline(relay, wire, sizeof wire, MSG_DONTWAIT) < 0 && errno == EAGAIN);
+    assert(prefs_set("voice_chat_audio", 0) == 0);
+    relay_controls(); relay_flush();
+    assert(test_recv_deadline(relay, wire, 16, MSG_WAITALL) == 16 && wire[1] == 3);
+
     // Deafen revokes both directions; undeafen must complete the close barrier.
+    assert(prefs_set("voice_chat_audio", 1) == 0); // never sent without playback
     deaf = 1; external_select(); relay_controls(); relay_flush();
     assert(test_recv_deadline(relay, wire, 16, MSG_WAITALL) == 16 && wire[1] == 0);
+    assert(prefs_set("voice_chat_audio", 0) == 0);
     uint8_t closed[8] = {'A',0,4,0};
     mic_owner_pack(closed + 4, console_mic.generation);
     assert(send(relay, closed, 8, 0) == 8); relay_read();
@@ -1411,6 +1422,7 @@ static void console_identity_handoff(void)
 {
     console_user_test_name(99, CONSOLE_DUMMY_NAME, 1);
     console_user_test_name(1, "second-real", 1);
+    assert(prefs_set("voice_chat_audio", 1) == 0);
     for (unsigned role = MIC_APP; role <= MIC_RELAY; ++role) {
         console_user_test_foreground(0); console_user_poll();
         attached = 1; mute = deaf = system_mute = 0; route_picks(0, 0);
@@ -1419,6 +1431,7 @@ static void console_identity_handoff(void)
         uint8_t control[16];
         assert(test_recv_deadline(peer, control, sizeof control, MSG_WAITALL) == sizeof control);
         assert(control[1] & 2);
+        assert(!!(control[1] & 4) == (role == MIC_RELAY)); // chat audio: the relay only
         const uint32_t grant = mic_owner_unpack(control + 4);
         const uint8_t old_pcm[] = {'M',0,4,0,61,0,62,0};
         mic_count = 0;
@@ -1438,7 +1451,8 @@ static void console_identity_handoff(void)
         assert(!mic_count && console_mic.waiting == role && console_mic.generation == grant + 1);
         if (role == MIC_APP) app_controls(); else { relay_controls(); relay_flush(); }
         assert(test_recv_deadline(peer, control, sizeof control, MSG_WAITALL) == sizeof control);
-        assert(!(control[1] & 2) && mic_owner_unpack(control + 8) == 1);
+        // A's call must not reach B's headset as chat audio, now or once the mic is granted.
+        assert(!(control[1] & 6) && mic_owner_unpack(control + 8) == 1);
         // Old queued PCM before the close ACK cannot cross into B's encoder.
         assert(send(peer, old_pcm, sizeof old_pcm, 0) == sizeof old_pcm);
         if (role == MIC_APP) read_mic(); else relay_read();
@@ -1449,14 +1463,27 @@ static void console_identity_handoff(void)
         if (role == MIC_APP) read_mic(); else relay_read();
         if (role == MIC_APP) app_controls(); else { relay_controls(); relay_flush(); }
         assert(test_recv_deadline(peer, control, sizeof control, MSG_WAITALL) == sizeof control);
-        assert((control[1] & 2) && mic_owner_granted(&console_mic, role));
+        assert((control[1] & 6) == 2 && mic_owner_granted(&console_mic, role));
         assert(send(peer, old_pcm, sizeof old_pcm, 0) == sizeof old_pcm);
         if (role == MIC_APP) read_mic(); else relay_read();
         assert(mic_count == 2);
         close(peer);
         if (role == MIC_APP) read_mic(); else relay_read();
+        if (role == MIC_RELAY) {
+            // The voice connection comes back, first with nobody on screen, then with B.
+            peer = accept_pair(2);
+            for (int user = -1; user <= 1; user += 2) {
+                console_user_test_foreground(user); console_user_poll();
+                attached = 0; relay_controls(); attached = 1; relay_controls();
+                assert((relay_control & 5) == 1);
+            }
+            console_user_test_foreground(0); console_user_poll(); relay_controls();
+            assert((relay_control & 5) == 5); // back to A
+            close(peer); relay_read();
+        }
         attached = 0; external_select();
     }
+    assert(prefs_set("voice_chat_audio", 0) == 0);
     console_user_test_foreground(0); console_user_poll();
     console_mic_select();
     input_owner = ROUTE_APP;
@@ -3214,7 +3241,7 @@ int main(void)
     assert(mkdtemp(directory));
     const unsigned char raw[32] = {0};
     assert(core_key_make(directory, raw) == 0);
-    prefs_load(directory, 1);
+    prefs_load(directory, 0); // the settings of the user on screen
     person_playback();
     missing_key_recovery();
     wave3_audio_lifetime();
@@ -3268,9 +3295,9 @@ int main(void)
     char path[256];
     snprintf(path, sizeof path, "%s/control.key", directory);
     assert(unlink(path) == 0);
-    snprintf(path, sizeof path, "%s/people-00000001", directory);
+    snprintf(path, sizeof path, "%s/people-00000000", directory);
     assert(unlink(path) == 0);
-    snprintf(path, sizeof path, "%s/prefs-00000001", directory);
+    snprintf(path, sizeof path, "%s/prefs-00000000", directory);
     assert(unlink(path) == 0 && rmdir(directory) == 0);
     puts("PCM engine: wrong key and parked USB rejected, app replacement, external owners, "
          "partial stereo alignment, speech buffering/pre-roll, RTP continuity, "
