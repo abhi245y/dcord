@@ -102,6 +102,13 @@ const page = (q) => {
   const part = all.slice(Math.max(0, end - 30), end); talk.reads++;
   return talk.status === 200 ? { status: 200, messages: part.filter((m) => !m.hidden), more: end > 30, oldest: part[0]?.id || "", last: part.at(-1)?.id || "", edits: talk.edits, newest: talk.newest || all.at(-1)?.id || "", unread: talk.unread } : { status: talk.status, messages: [], newest: "", oldest: "", more: false, unread: false };
 };
+// Microphones and outputs as src/overlay.c writes them; two headsets of one kind in the outputs.
+const gear = { overlay: "running", in: ["0.0.0~Automatic (Bob%E2%80%99s Buds)", "1.0.0~TV / Controller", "3.0.0~Bob%E2%80%99s Buds"],
+  out: ["0.0.0~Automatic (TV / Controller)", "1.0.0~TV / Controller", "4.10.20~Desk DAC", "4.10.21~Desk DAC", "4.30.40~USB audio", "4.1.2~Odd %FF%7C%2C"] };
+const wire = (p) => "0.0.0.0" + ["in", "out"].map((d) => {
+  const choice = p[d === "in" ? "microphone" : "speaker"] || 0, id = choice === 4 ? `4.${p["usb_" + d + "_vid"]}.${p["usb_" + d + "_pid"]}~` : choice + ".0.0~";
+  return `;${d}:${Math.max(0, gear[d].findIndex((x) => x.startsWith(id)))}:${gear[d]}`;
+}).join("");
 class FakeXhr {
   headers = {}; readyState = 0;
   open(method, url) { this.method = method; this.url = url; }
@@ -125,7 +132,7 @@ class FakeXhr {
     else if (file === "/api/ack" && talk.lost) { talk.lost++; this.responseText = JSON.stringify({ status: 500 }); }
     else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; this.responseText = JSON.stringify({ status: 200 }); }
     else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists && !fake.bare ? settings : undefined, waiting: 2,
-      chats: file.includes("chats=1") ? talk.chats : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
+      chats: file.includes("chats=1") ? talk.chats : undefined, audio: file.includes("audio=1") ? { list: gear.cut || wire(m.prefs), overlay: gear.overlay } : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
       ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "", edits: talk.edits } : {}) });
     else if (fake.refuse) { this.status = 409; this.responseText = fake.refuse; }
     else {
@@ -475,11 +482,14 @@ for (const page of ["set-Voice", "set-Go Live", "set-Overlay", "set-Alerts", "se
   press(page);
   for (;;) {
     const id = nav.cursor, tap = screen().tap[id], before = state.prefs[id]; seen.push(id); tap.onFocus();
-    assert.ok(screen().text.includes(settings.flatMap((g) => g.rows).find((q) => "pref-" + q.key === id).help), `${id}: no help`);
-    if (tap.onLeftKeyDown) { tap[before ? "onLeftKeyDown" : "onRightKeyDown"]({}); runTimers(250); }
-    else { tap.onPress(); if (screen().picker) choose(((before || 0) + 1) % screen().picker.contextItems.length); }
-    assert.notEqual(state.prefs[id], before, `${id} did not change`);
-    assert.deepEqual(lastPost(), ["/api/prefs", { [id.slice(5)]: state.prefs[id] }], `${id} was not saved`);
+    const set = settings.flatMap((g) => g.rows).find((q) => "pref-" + q.key === id);
+    assert.ok(screen().text.includes(set.help), `${id}: no help`);
+    if (set.type !== "device") { // those: below
+      if (tap.onLeftKeyDown) { tap[before ? "onLeftKeyDown" : "onRightKeyDown"]({}); runTimers(250); }
+      else { tap.onPress(); if (screen().picker) choose(((before || 0) + 1) % screen().picker.contextItems.length); }
+      assert.notEqual(state.prefs[id], before, `${id} did not change`);
+      assert.deepEqual(lastPost(), ["/api/prefs", { [id.slice(5)]: state.prefs[id] }], `${id} was not saved`);
+    }
     const ids = Object.keys(screen().tap), next = ids[ids.indexOf(id) + 1]; // Down
     if (screen().tap[id].onDownKeyDown) screen().tap[id].onDownKeyDown({}); else if (next) nav.cursor = next; else break;
   }
@@ -487,6 +497,37 @@ for (const page of ["set-Voice", "set-Go Live", "set-Overlay", "set-Alerts", "se
 }
 assert.deepEqual(seen.slice().sort(), settings.flatMap((g) => g.rows).map((q) => "pref-" + q.key).filter((k) => k !== "pref-later").sort(), "all of them, and nothing of an unknown kind");
 back({}); assert.equal(nav.view, "home");
+
+{
+// Microphone and output: the devices that are there, saved in one request with their USB numbers.
+press("settings"); const quiet = fake.last; press("set-Voice"); assert.ok(!quiet.includes("audio=1") && fake.last.includes("audio=1"), "asked for by the page that shows them");
+const names = () => Array.from(screen().picker.contextItems, (x) => x.props.label), send = (id, i) => { press(id); choose(i); return lastPost(); };
+assert.ok(screen().text.includes("Automatic (Bob\u2019s Buds)") && screen().text.includes("Automatic (TV / Controller)"));
+press("pref-output"); assert.deepEqual(names(), ["Automatic (TV / Controller)", "TV / Controller", "Desk DAC", "Desk DAC", "USB audio", "Odd \u00ff|,"], "a name that is not UTF-8 breaks nothing");
+assert.equal(new Set(screen().picker.contextItems.map((x) => x.props.key)).size, 6, "two headsets with one name");
+choose(3); assert.deepEqual(lastPost(), ["/api/prefs", { usb_out_vid: 10, usb_out_pid: 21, speaker: 4 }]);
+press("pref-output"); assert.deepEqual(Array.from(screen().picker.contextItems, (x) => x.props.checked), [false, false, false, true, false, false]); assert.equal(screen().picker.initialFocusItem.itemIndex, 3); choose(3);
+assert.deepEqual(send("pref-input", 2), ["/api/prefs", { microphone: 3 }]); assert.deepEqual(send("pref-output", 0), ["/api/prefs", { speaker: 0 }]);
+// Unplugged while the list is open: the list stays, the choice goes by the device, never by its place.
+press("pref-output"); gear.out.splice(2, 1); sync(); assert.equal(names().length, 6); choose(3); assert.deepEqual(lastPost()[1], { usb_out_vid: 10, usb_out_pid: 21, speaker: 4 });
+press("pref-output"); assert.equal(names().length, 5); gear.out.splice(2, 1); sync(); const before = fake.posts.length; choose(2);
+assert.equal(fake.posts.length, before, "nothing is saved for a device that is gone"); assert.ok(screen().text.includes("That device is no longer connected."));
+// Another Bluetooth headset in its place is not the one that was picked.
+press("pref-input"); gear.in[2] = "3.0.0~Cy%E2%80%99s Buds"; sync(); choose(2); assert.equal(fake.posts.length, before); assert.ok(screen().text.includes("That device is no longer connected."));
+press("pref-output"); screen().picker.onItemSelect({ nativeEvent: { position: 0.5 } }); screen().picker.onClose({}); assert.equal(fake.posts.length, before, "no such row");
+// A list that cannot be read costs only the list.
+for (const cut of ["0.0.0.0;in:0", "0.0.0.0;in:0:0.0.0~Automatic;out:1:0.0.0~Automatic,4.10.21"]) {
+  gear.cut = cut; fake.menu.prefs.mic_gain ^= 1; sync(); assert.equal(state.prefs["pref-mic_gain"], fake.menu.prefs.mic_gain, "the rest of the answer counts"); press("pref-output"); assert.equal(screen().picker, null, "nothing to choose from");
+}
+gear.in = ["0.0.0~Automatic", "1.0.0~TV / Controller"]; gear.cut = ""; sync();
+// A choice that is reported after the list was given up still means the device it showed.
+press("pref-output"); const late = screen().picker; back({}); runTimers(1000); assert.equal(screen().picker, null); gear.out.splice(1, 0, "3.0.0~Buds"); sync();
+late.onItemSelect({ nativeEvent: { position: 1 } }); assert.deepEqual(lastPost()[1], { speaker: 1 }); gear.out.splice(1, 1); sync();
+// TV / Controller without the overlay says so.
+const needs = () => screen().text.some((t) => t.startsWith("TV / Controller needs")); nav.cursor = "pref-output"; assert.equal(needs(), false);
+for (const overlay of ["off", "stopped"]) { gear.overlay = overlay; sync(); assert.equal(needs(), true); } nav.cursor = "pref-input"; assert.equal(needs(), false); gear.overlay = "running";
+back({}); back({}); assert.equal(nav.view, "home");
+}
 
 // A setting may be called what a button is called.
 press("settings"); press("set-Alerts"); const toggles = fake.posts.length; press("pref-mic"); assert.equal(fake.posts.length, toggles + 1); assert.deepEqual(lastPost(), ["/api/prefs", { mic: 0 }]);

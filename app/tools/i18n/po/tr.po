@@ -2387,6 +2387,9 @@ msgstr "Bu kanalı okuyamazsın."
 msgid "You can't send messages in this channel."
 msgstr "Bu kanalda mesaj gönderemezsin."
 
+msgid "You hear friends in your controller headset, the game on TV. It needs Output: TV / Controller, the overlay and PS5 Output to Headphones: Chat Audio."
+msgstr "Arkadaşlarını kumandadaki kulaklıktan, oyunu TV'den duyarsın. Çıkış TV / Oyun kumandası olmalı, kaplama yüklü olmalı, PS5'te kulaklığa çıkış Sohbet Sesi olmalı."
+
 msgid "You'll need to sign in again next time."
 msgstr "Bir dahaki sefere tekrar giriş yapman gerekecek."
 
@@ -2753,6 +2756,14 @@ msgstr "Durum"
 msgctxt "menu"
 msgid "Streaming"
 msgstr "Yayında"
+
+msgctxt "menu"
+msgid "TV / Controller needs the overlay. Load it in the Dcord app first."
+msgstr "TV / Oyun kumandası için kaplama gerekir. Onu Dcord uygulamasında yükle."
+
+msgctxt "menu"
+msgid "That device is no longer connected."
+msgstr "Bu cihaz artık bağlı değil."
 
 msgctxt "menu"
 msgid "The call ended."

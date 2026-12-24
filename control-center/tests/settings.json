@@ -60,6 +60,33 @@
     "help": "Volume of USB and Bluetooth headsets. For TV / Controller, use the PS5's own volume.",
     "type": "slider",
     "min": 0
+   },
+   {
+    "labels": [
+     "Off",
+     "On"
+    ],
+    "key": "voice_chat_audio",
+    "title": "Chat audio to headphones",
+    "help": "You hear friends in your controller headset, the game on TV. It needs Output: TV / Controller, the overlay and PS5 Output to Headphones: Chat Audio.",
+    "type": "toggle",
+    "min": 0
+   },
+   {
+    "labels": [],
+    "key": "input",
+    "title": "Input",
+    "help": "The microphone the call uses. Automatic picks for you. TV / Controller uses the PS5's own microphone.",
+    "type": "device",
+    "min": 0
+   },
+   {
+    "labels": [],
+    "key": "output",
+    "title": "Output",
+    "help": "Where you hear the call. Automatic picks for you. TV / Controller uses the PS5's own audio: the TV, or headphones in the controller.",
+    "type": "device",
+    "min": 0
    }
   ],
   "title": "Voice"

@@ -19,7 +19,7 @@ THEME=int(os.environ.get('THEME',0)) # as GET /api/menu sends it: the default ha
 colors=dict(zip(('fill','mark','disc'),('#'+c for c in re.findall(r'\{0x(\w+), 0x(\w+), 0x(\w+)\}\},',open('../src/themes.h').read())[THEME]))) if THEME else None
 OUT='build/preview'+('' if CODE=='en' else '/'+CODE)+(f'/theme{THEME}' if THEME else '')
 bad=[]
-LONG=('Rin the Magnificent','long name','long-name','never ends') # names that are too long on purpose: cut with dots
+LONG=('Rin the Magnificent','long name','long-name','never ends','ddHiFi') # names that are too long on purpose: cut with dots
 def say(*a,ok=True):
     print(*a)
     if not ok: bad.append(' '.join(map(str,a)))
@@ -41,6 +41,9 @@ with sync_playwright() as p:
         say(n,'focus',foc(),'overflow',o[:12],ok=all(x.startswith('CLIP') and any(l in x for l in LONG) for x in o))
     press=lambda k:(pg.keyboard.press(k),pg.wait_for_timeout(60))
     go=lambda i:(pg.focus(f'[data-id="dcord-{i}"]'),press('Enter'),pg.wait_for_timeout(300))
+    def step(): # Down: the menu's own handler at the end of the list, else the next row as on the PS5
+        was=foc(); press('ArrowDown')
+        if foc()==was: pg.evaluate("(()=>{const a=[...document.querySelectorAll('#popup [data-id]')],n=a[a.indexOf(document.activeElement)+1];n&&n.focus()})()"); pg.wait_for_timeout(60)
     def chk(n,*ok):
         pg.wait_for_timeout(350); f=foc(); good=f in ['dcord-'+x for x in ok]; say('FOCUS',n,f,'OK' if good else 'BAD',ok=good)
     chk('open','voice','rooms'); shot('home')
@@ -83,9 +86,15 @@ with sync_playwright() as p:
     go('settings'); shot('settings')
     for x in ('Voice','Go Live','Overlay','Alerts'):
         go('set-'+x); shot('set-'+x)
-        for i in pg.evaluate("[...document.querySelectorAll('[data-id]')].map(e=>e.dataset.id).filter(i=>/^dcord-pref-/.test(i))"): pg.focus(f'[data-id={i}]'); pg.wait_for_timeout(80); low=[x for x in fits() if not x.startswith('CLIP')]; say('HELP',i,'BAD' if low else 'ok',low,ok=not low)
+        i=''
+        while foc()!=i: # down to the last row, which a long page scrolls to
+            i=foc(); pg.wait_for_timeout(80); low=[x for x in fits() if not x.startswith('CLIP')]; say('HELP',i,'BAD' if low else 'ok',low,ok=not low); step()
+        shot('end-'+x)
         press('Escape'); chk('back '+x,'set-'+x)
-    go('set-Voice'); go('pref-bt_handsfree'); print('PICKER',pg.evaluate('document.activeElement.innerText')); pg.focus('[data-id=opt1]'); press('Enter'); chk('picked','pref-bt_handsfree'); print('VALUE',pg.inner_text('[data-id=dcord-pref-bt_handsfree]')); shot('picked'); press('Escape')
+    go('set-Voice')
+    while foc()!='dcord-pref-bt_handsfree': was=foc(); step(); assert foc()!=was,'no such row'
+    press('Enter'); pg.wait_for_timeout(300); print('PICKER',pg.evaluate('document.activeElement.innerText')); pg.focus('[data-id=opt1]'); press('Enter'); chk('picked','pref-bt_handsfree'); print('VALUE',pg.inner_text('[data-id=dcord-pref-bt_handsfree]')); shot('picked')
+    go('pref-output'); shot('devices'); pg.focus('[data-id=opt1]'); press('Enter'); chk('device picked','pref-output'); pg.wait_for_timeout(1300); shot('needs-overlay'); press('Escape')
     press('Escape')
     go('chat'); go('chat-22'); pg.focus('[data-id=dcord-compose]'); pg.keyboard.type('half a mess'); pg.evaluate("Object.assign(fake.call,{state:'idle',channel:'',people:[]})"); pg.wait_for_timeout(1500); chk('typing survives the end of a call','compose')
     pg.focus('[data-id=dcord-send]'); press('Escape'); chk('chats again','chat-22'); press('Escape'); chk('home again','chat'); go('rooms'); go('room-2'); pg.wait_for_timeout(300); press('Escape')

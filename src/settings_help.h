@@ -36,6 +36,10 @@ static const struct SettingHelp kSettingHelp[] = {
      "this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the "
      "overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices "
      "move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."},
+    // "_menu": the same for the Control Center menu, which has room for four lines.
+    {"voice_chat_audio_menu", "Chat audio to headphones",
+     "You hear friends in your controller headset, the game on TV. It needs Output: TV / Controller, "
+     "the overlay and PS5 Output to Headphones: Chat Audio."},
     {"call_game_audio", "Game sound during calls",
      "Game sound in a USB or Bluetooth headset while you are in a call. Lowered while talking turns "
      "the game down whenever someone speaks. Off plays only the call."},

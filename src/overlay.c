@@ -1461,6 +1461,30 @@ static int by_person_id(const void *a, const void *b)
     return strcmp(left->person.id, right->person.id);
 }
 
+// The input and output choices, from the headset's state (hs_state_json).
+static void audio_now(cJSON *hs, char *out, int cap)
+{
+    usb_headset_device usb[32];
+    const size_t usb_total = usb_headset_devices(usb, 32);
+    const int usb_count = usb_total < 32 ? (int)usb_total : 32;
+    cJSON *headset = cJSON_GetObjectItem(hs, "headset");
+    const char *bt_name = cJSON_GetStringValue(cJSON_GetObjectItem(headset, "name"));
+    const char *mic = cJSON_GetStringValue(cJSON_GetObjectItem(headset, "mic"));
+    vau_route_status speaker, microphone;
+    vau_routes(&speaker, &microphone);
+    overlay_audio_field_policy(out, cap, cv_available(), bt_name,
+        mic && strcmp(mic, "failed") && strcmp(mic, "console"), usb, usb_count, prefs_get("usb_headset"),
+        prefs_get("speaker"), prefs_get("microphone"), prefs_get("usb_out_vid"), prefs_get("usb_out_pid"),
+        prefs_get("usb_in_vid"), prefs_get("usb_in_pid"), speaker.effective, microphone.effective);
+}
+
+void overlay_audio_now(char *out, int cap)
+{
+    cJSON *hs = hs_state_json();
+    audio_now(hs, out, cap);
+    cJSON_Delete(hs);
+}
+
 static int outdated(void);
 
 static void compose(char *line, int cap, time_t *live_since)
@@ -1569,19 +1593,8 @@ static void compose(char *line, int cap, time_t *live_since)
             snprintf(bt.name[bt.count], sizeof bt.name[0], "%s", nm && nm[0] ? nm : "Headset");
             bt.count++;
         }
-    char audio[1440];
-    usb_headset_device usb[32];
-    const size_t usb_total = usb_headset_devices(usb, 32);
-    const int usb_count = usb_total < 32 ? (int)usb_total : 32;
-    cJSON *headset = cJSON_GetObjectItem(hs, "headset");
-    const char *bt_name = cJSON_GetStringValue(cJSON_GetObjectItem(headset, "name"));
-    const char *mic = cJSON_GetStringValue(cJSON_GetObjectItem(headset, "mic"));
-    vau_route_status speaker, microphone;
-    vau_routes(&speaker, &microphone);
-    overlay_audio_field_policy(audio, sizeof audio, cv_available(), bt_name,
-        mic && strcmp(mic, "failed") && strcmp(mic, "console"), usb, usb_count, prefs_get("usb_headset"),
-        prefs_get("speaker"), prefs_get("microphone"), prefs_get("usb_out_vid"), prefs_get("usb_out_pid"),
-        prefs_get("usb_in_vid"), prefs_get("usb_in_pid"), speaker.effective, microphone.effective);
+    char audio[OVERLAY_AUDIO_MAX];
+    audio_now(hs, audio, sizeof audio);
     cJSON_Delete(hs);
     overlay_line(line, cap - 2, state, me, glance, live, live[0] ? stream_viewers() : 0, call, timer, quality, settings,
                  &bt, shown, count, older ? "" : audio);
@@ -3217,6 +3230,11 @@ cJSON *overlay_text_pictures(unsigned account, const char *text, int size, int b
     cJSON_AddNumberToObject(one, "width", width);
     cJSON_AddItemToArray(out, one);
     return out;
+}
+
+void overlay_audio_now(char *out, int cap) // for the tests: no devices
+{
+    overlay_audio_field(out, cap, 0, "", 0, NULL, 0, 0, 0, 0, 0, 0, 0, NULL, NULL);
 }
 
 const char *overlay_state(void)
