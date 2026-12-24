@@ -111,7 +111,7 @@ int main(int argc,char** argv){
     const char* dir=argc>1?argv[1]:".";
 #ifndef OVERLAY_APP_LAB
     // In a theme: build/preview <dir> <id>, with its art from overlay-paint-test in <dir>/art.
-    if(argc>2)std::snprintf(kSet,sizeof kSet,"0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.%s",argv[2]);
+    if(argc>2)std::snprintf(kSet,sizeof kSet,"0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0.%s",argv[2]);
 #endif
 #ifdef OVERLAY_APP_LAB
     const int dn=std::snprintf(lab_host_dir,sizeof lab_host_dir,"%s/lab",dir);
@@ -323,8 +323,9 @@ int main(int argc,char** argv){
         st=saved;tab=0;render(b);
     }
     on_pad(kTriangle,0,0,b);snap("settings-help-microphone");on_pad(kCircle,0,0,b);
-    row=3;on_pad(kCross,0,0,b);snap("settings-voice-input");on_pad(kCircle,0,0,b);
-    row=4;on_pad(kCross,0,0,b);snap("settings-voice-output");on_pad(kCircle,0,0,b);
+    row=3;on_pad(kTriangle,0,0,b);snap("settings-help-chat-audio");on_pad(kCircle,0,0,b);
+    row=4;on_pad(kCross,0,0,b);snap("settings-voice-input");on_pad(kCircle,0,0,b);
+    row=5;on_pad(kCross,0,0,b);snap("settings-voice-output");on_pad(kCircle,0,0,b);
     on_pad(kR1,0,0,b);snap("settings-golive");
     on_pad(kTriangle,0,0,b);snap("settings-help-stream");on_pad(kCircle,0,0,b);
     on_pad(kCross,0,0,b);snap("settings-golive-open");

@@ -332,6 +332,9 @@ msgstr "Измени {0} на имя ниже"
 msgid "Channels"
 msgstr "Каналы"
 
+msgid "Chat audio to headphones"
+msgstr "Звук чата в гарнитуре"
+
 msgid "Check"
 msgstr "Проверить"
 
@@ -820,6 +823,9 @@ msgstr "Громкость гарнитуры"
 
 msgid "Headsets"
 msgstr "Гарнитуры"
+
+msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
+msgstr "Слушай друзей в гарнитуре, подключённой к контроллеру, а звук игры останется на ТВ. Для этого в настройках Звук на PS5 для пункта Выход на наушники выбери Звук чата. Нужен загруженный оверлей, а Выход в Dcord — ТВ / контроллер. Если отключить гарнитуру, голоса перейдут на телевизор, а после подключения вернутся. Выключи, чтобы голоса друзей оставались на ТВ."
 
 msgid "Hide"
 msgstr "Скрыть"
@@ -2823,6 +2829,10 @@ msgstr "Стиль карты"
 msgctxt "overlay"
 msgid "Chat"
 msgstr "Чат"
+
+msgctxt "overlay"
+msgid "Chat audio to headphones"
+msgstr "Чат в гарнитуре"
 
 msgctxt "overlay"
 msgid "Chats"

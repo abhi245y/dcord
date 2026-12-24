@@ -680,7 +680,8 @@ static int relay_sent(void *context, uint8_t type, uint8_t flags, const uint8_t 
 {
     (void)context; (void)flags; (void)data;
     if (type == 'P') relay_play_bytes += n;
-    else if (type == 'C') LOG("voice relay: C sent play=%d mic=%d", flags & 1, !!(flags & 2));
+    else if (type == 'C')
+        LOG("voice relay: C sent play=%d mic=%d chat=%d", flags & 1, !!(flags & 2), !!(flags & 4));
     return 1;
 }
 
@@ -748,6 +749,10 @@ static void relay_controls(void)
     if (relay_client.fd < 0) return;
     int flags = (attached && !deaf && output_owner == ROUTE_APP && output_fd == relay_client.fd ? 1 : 0)
               | (attached && !mute && !system_mute && !deaf && input_owner == ROUTE_APP && input_fd == relay_client.fd && mic_owner_granted(&console_mic, MIC_RELAY) ? 2 : 0);
+    // The chat port only qualifies playback, so it is never set on its own. After a console
+    // user switch the old call plays on for a moment, with the old user's settings: never in
+    // the new user's headset.
+    if ((flags & 1) && prefs_get_for(console_mic_user, "voice_chat_audio") == 1) flags |= 4;
     uint8_t control[12]; int32_t user; uint32_t identity;
     console_identity_control(control, &user, &identity);
     if ((relay_control != flags || relay_generation != console_mic.generation ||

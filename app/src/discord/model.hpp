@@ -434,6 +434,7 @@ struct Prefs
     int mic_sensitivity = 5; // 0..10, higher picks up quieter speech
     int call_volume = 5;    // 0..10, the voices heard: 5 = as received
     int headset_volume = 10; // 0 = mute; 1..10 = (step - 10) * 4 dB
+    bool voice_chat_audio = false; // TV / Controller voices play as PS5 chat audio
     int call_game_audio = 1; // 0 off, 1 lowered while people talk, 2 full (Bluetooth)
     bool controller_audio = false; // Automatically use USB controller mic/speaker in calls.
     bool mute_tv = true;   // TV silent while a Bluetooth or USB-audio headset has the game sound
@@ -484,6 +485,8 @@ struct Prefs
             call_volume = value;
         else if (key == "headset_volume")
             headset_volume = value;
+        else if (key == "voice_chat_audio")
+            voice_chat_audio = value != 0;
         else if (key == "call_game_audio")
             call_game_audio = value;
         else if (key == "controller_audio")

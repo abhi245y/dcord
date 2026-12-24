@@ -8,6 +8,8 @@ The installer closes the Dcord app automatically and waits up to 15 seconds for 
 
 User data and logins in `/data/dcord` are never removed or replaced. Installer log stays in `/data/homebrew/.dcord-installer`; the installer never creates `/data/dcord` before migration. A launched core may write its usual runtime files. The USB zip is read only. Only the Dcord app is terminated; the core is stopped through `/api/quit`.
 
+After a successful install, the installer signs the PS5 browser out of Discord for the PS5 user who was on screen when it started. It removes only Discord's cookies and saved page data, leaving other websites, other PS5 users and Dcord's own login in `/data/dcord` untouched. This gives "Browser login" in Dcord a clean start. If the installer cannot do this, the install still counts as successful and the log says so.
+
 Staging uses `/data/homebrew/.PPSA99072.install`; backup uses `/data/homebrew/.PPSA99072.old`. Both are cleaned only after the new core reports the installed version and no app sandbox is mounted; otherwise backup remains for recovery. Later failures attempt rollback, retaining staging for inspection. If an app/core cannot stop or rollback fails, folders remain for recovery; inspect notifications and logs before retrying. An existing `.old` backup blocks another install so it cannot be overwritten.
 
 Logs: `/data/homebrew/.dcord-installer/installer.log`, mirrored to the kernel log from startup. Single instance protection uses the progress server port, not filesystem locks. An already occupied port reopens the existing page and exits quietly with status zero. Exit status: zero on success, nonzero on failure.
@@ -39,4 +41,4 @@ Failures produce exactly one final notification, after any rollback finishes:
 
 On a fresh install, completed rollback says `Nothing was installed.` instead of `Your previous version was restored.` Package discovery still considers only matching Dcord zips; an unrelated or malformed zip that does not match is reported as no Dcord zip found.
 
-Build with `make` here; SDK defaults to `../../.deps/ps5-payload-sdk`, overridable with `PS5_PAYLOAD_SDK=/absolute/path`. Dependencies use the root project's `../../.deps/src` sources. `make test` builds and runs package and progress-page checks with host `cc` (`HOST_CC` overrides it). Neither target deploys anything.
+Build with `make` here; SDK defaults to `../../.deps/ps5-payload-sdk`, overridable with `PS5_PAYLOAD_SDK=/absolute/path`. Dependencies use the root project's `../../.deps/src` sources. `make test` builds and runs package, cookie and progress-page checks with host `cc` (`HOST_CC` overrides it). Neither target deploys anything.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Built with -std=gnu11 (see Makefile): the PS5 headers need the BSD names visible.
+#include "cookies.h"
 #include "pkg.h"
 #include "ui.h"
 #include "../../src/update_guard.h"
@@ -41,7 +42,7 @@
 #define HTTP_CAP (256 * 1024)
 
 static FILE *log_file;
-static int page_started, browser_mode;
+static int page_started, browser_mode, screen_user = -1;
 static char last_cause[768];
 
 #ifdef __PROSPERO__
@@ -178,7 +179,7 @@ static void open_browser(int quiet)
     int owned = 0, ready = 0;
     // NULL browser options select the physical foreground user, never the sender.
     int64_t until = now_ms() + 30000;
-    for (;;) {
+    for (int first = 1;; first = 0) {
         int user = -1, can_launch = 1;
         if (initialize && foreground && terminate) {
             if (!ready) {
@@ -193,6 +194,7 @@ static void open_browser(int quiet)
                 errno = 0;
                 int rc = foreground(&user), error = errno;
                 can_launch = rc == 0 && user >= 0;
+                if (can_launch && first) screen_user = user; // a retry may see another user
                 if (!can_launch) launch_error("sceUserServiceGetForegroundUser (no foreground user)",
                                               rc, error, user_seen, &user_count);
             }
@@ -638,6 +640,7 @@ static enum ui_state register_app(void)
         if (!rc) {
             rc = install(PKG_TITLE, "/data/homebrew/", NULL);
             detail("sceAppInstUtilAppInstallTitleDir rc=0x%x", (unsigned)rc);
+            if ((unsigned)rc == 0x80990002) rc = 0; // already registered, e.g. by the launcher meanwhile
         }
     } else {
         detail("AppInstUtil registration unavailable (library or symbols missing)");
@@ -652,6 +655,20 @@ static enum ui_state register_app(void)
 #endif
     detail("Launcher/ShadowMount will pick up Dcord from /data/homebrew");
     return UI_SKIPPED;
+}
+
+// Only the user on screen when the installer started, and only Discord: other people and
+// other sites keep theirs.
+static void clear_browser(void)
+{
+    if (screen_user < 0) { detail("PS5 browser: no user on screen, Discord cookies kept"); return; }
+    char dir[96];
+    snprintf(dir, sizeof dir, "/user/home/%08x/webkit/shell", (unsigned)screen_user);
+    char why[400];
+    int removed = cookies_clear_discord(dir, why, sizeof why);
+    errno = 0;
+    if (removed < 0) detail("PS5 browser: could not clear Discord cookies; the install is not affected.%s", why);
+    else detail("PS5 browser: cleared Discord cookies and sign-in (%d items)", removed);
 }
 
 static int deploy_core(void)
@@ -884,6 +901,7 @@ int main(void)
     ui_step(UI_REGISTER, registration, registration == UI_DONE ? NULL : last_cause);
     active_step = UI_CLEANUP;
     ui_step(UI_CLEANUP, UI_RUNNING, NULL);
+    clear_browser();
     detail("Cleaning completed installation");
     // Release apps blocked on the old inode before considering removal. A mounted
     // app (including a just-unblocked one) must keep its entire old tree.

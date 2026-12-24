@@ -9,7 +9,8 @@
 /* Shared by relay :9046 and framed app :9042 ("@", version byte, 64-byte key).
  * Relay uses the same hello; "#" + version + key declares non-console raw PCM.
  * Version 3 requires an OK admission reply before either peer opens audio.
- * C: flags bit 0 playback, bit 1 exclusive mic grant; LE32 revoke generation,
+ * C: flags bit 0 playback, bit 1 exclusive mic grant, bit 2 (relay only) play on the PS5 chat port
+ * (only with bit 0; a relay that predates it ignores it); LE32 revoke generation,
  * effective user and identity generation (12 bytes; version 2 used 4).
  * A: LE32 generation acknowledged after close or bounded close-failure retirement.
  * P/M: stereo playback / mono capture S16 PCM. S: relay port status.

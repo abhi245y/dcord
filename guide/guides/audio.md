@@ -25,6 +25,27 @@ the controller's speaker, so there is no echo.
     **Settings → Overlay → Reload overlay**. Until then, call audio works only with the app on
     screen. The volume is the PS5's own.
 
+### Chat audio to headphones
+
+Your friends' voices play in the headset plugged into your controller, while game audio stays on the TV.
+
+**How to turn it on**
+
+1. In Dcord, set **Output** to **TV / Controller**.
+2. Turn on **Settings → Voice → Chat audio to headphones**. You can also find this setting under **Settings → Voice** in the overlay.
+3. In the PS5's own **Sound** settings, set **Output to Headphones** to **Chat Audio**.
+
+**What to know**
+
+- The [overlay](overlay.md) must be loaded.
+- This setting is for a headset plugged into your controller. It does not apply to USB or Bluetooth headsets.
+- If you unplug your headset, your friends' voices move to the TV. They move back when you plug it in again.
+- This automatic switch was only tested on PS5 firmware 13.00. On other versions, if you hear nobody after unplugging your headset, turn off **Chat audio to headphones**.
+
+**How to go back**
+
+Turn off **Chat audio to headphones** to keep your friends' voices on the TV. This setting is off by default.
+
 ### USB headsets and DACs
 
 Plug a USB headset, microphone or DAC into the PS5. A mic-only device can be Input but not

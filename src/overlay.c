@@ -3058,8 +3058,9 @@ static void menu_tick(const overlay_lifecycle *lc)
     if (!wait && prefs_get("overlay") == 1)
         wait = running() ? !lc->auto_reloaded && now - lc->started < 60000 && outdated() : now - lc->started < 60000;
     static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_installed, menu_gone, menu_give_up};
-    // ponytail: a menu from before an app update stays until the home screen restarts; it takes
-    // any core's answers. Reload it here once that stops being true.
+    // ponytail: a menu from before an app update stays until the home screen restarts. One that does
+    // not send "me" with /api/menu/text gets no text pictures until then; no release had such a menu.
+    // Reload it here once a released menu can't take a newer core's answers.
     menu_lifecycle_step(&m, now, on, menu_running(), wait, &ops);
 }
 

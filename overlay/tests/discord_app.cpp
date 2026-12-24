@@ -368,10 +368,10 @@ int main(){
         st=saved;tab=0;render(b);
     }
     const char* tabs[]={"Voice","Go Live","Overlay","Alerts","Headset"};
-    const int voice_rows[]={1,2,kHeadsetVolume,kInput,kOutput};
+    const int voice_rows[]={1,2,kHeadsetVolume,kChatAudio,kInput,kOutput};
     const int overlay_rows[]={kOpenMode,kSetButtons,5,3,kCardCorner,kPillCorner};
     for(int i=0;i<kTabCount;i++)assert(!std::strcmp(kTabs[i].name,tabs[i]));
-    for(int i=0;i<5;i++)assert(kTabs[0].rows[i]==voice_rows[i]);
+    for(int i=0;i<6;i++)assert(kTabs[0].rows[i]==voice_rows[i]);
     for(int i=0;i<6;i++)assert(kTabs[2].rows[i]==overlay_rows[i]);
     assert(rows_in(kTabs[4])==1&&setting_at(kTabs[4],0)==kCallMode);
     for(const auto& set:kSettings)assert(std::strcmp(set.key,"golive_method")&&std::strcmp(set.key,"controller_audio"));
@@ -409,7 +409,10 @@ int main(){
     on_text("3|c|o|1||0|Raid Night|1:00|720p|0.7.5.1.0.3.1.1.1.0.0.1.1|1~68:A5~68:A5^AirPods;00:1B^Buds|11~11_ab~Mira~-",b);
     assert(shows("140%")); // confirmed
     on_text("3|c|o|1||0|Raid Night|1:00|720p|0.7.5.1.0.3.1.1.1.0.0.1.1|1~~|11~~Mira~-|0.0;in:1:0.0.0~Automatic,3.0.0~AirPods,4.4660.22136~USB mic;out:0:0.0.0~Automatic,1.0.0~TV / Controller",b);
-    row=3;on_pad(0x80,0,0,b);
+    row=3;assert(!st.set[kChatAudio]);on_pad(0x80,0,0,b); // Chat audio to headphones: a plain switch
+    assert(!std::strcmp(sent,"set voice_chat_audio 1")&&st.set[kChatAudio]==1&&!expanded);
+    on_pad(0x80,0,0,b);assert(!std::strcmp(sent,"set voice_chat_audio 0"));
+    row=4;on_pad(0x80,0,0,b);
     assert(shows("USB mic")&&w(drop_check)->r.y==w(drop_bg)->r.y+6+48+10);
     on_pad(0x8,0,0,b);on_pad(0x80,0,0,b);
     assert(!std::strcmp(sent,"set usb_in_vid 4660")&&audio_pick.active);
@@ -424,9 +427,9 @@ int main(){
     st.audio_pid[1]=5525;
     on_tick(180,b);assert(!std::strcmp(sent,"set speaker 4")&&!audio_pick.active);
     assert(st.audio_vid[0]==4660&&st.audio_pid[0]==22136);
-    row=4;on_pad(0x80,0,0,b);on_pad(0x8,0,0,b);on_pad(0x80,0,0,b);
+    row=5;on_pad(0x80,0,0,b);on_pad(0x8,0,0,b);on_pad(0x80,0,0,b);
     assert(!std::strcmp(sent,"set speaker 1"));
-    row=3;on_pad(0x80,0,0,b);option=2;
+    row=4;on_pad(0x80,0,0,b);option=2;
     on_text("3|c|o|1||0|Raid Night|1:00|720p|0.7.5.1.0.3.1.1.1.0.0.1.1|1~~|11~~Mira~-",b);
     assert(expanded&&option==1&&shows("Automatic")&&shows("TV / Controller")&&!shows("USB mic")); // Hot unplug / old core.
     on_pad(0x40,0,0,b);
@@ -942,9 +945,10 @@ int main(){
     assert(s.set[kOpenMode]==0&&s.set[kOpenCombo]==0);
     assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.65535|0~~|",s));
     assert(s.set[5]==12&&s.set[kHeadsetVolume]==10&&s.set[kOpenMode]==1&&s.set[kOpenCombo]==65535);
-    assert(s.set[kCardStyle]==0&&s.set[kCardOpacity]==0);
-    assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.1048575.2.4.0.99|1~~|11~~Mira~t",s));
-    assert(s.set[kOpenCombo]==1048575&&s.set[kCardStyle]==2&&s.set[kCardOpacity]==4&&s.set[kTheme]==0&&s.bt_on&&s.count==1);
+    assert(s.set[kCardStyle]==0&&s.set[kCardOpacity]==0&&s.set[kChatAudio]==0);
+    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.7.1|0~~|",s)&&s.set[18]==7&&s.set[kChatAudio]==1); // 18: Bitrate
+    assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.1048575.2.4.0.0.99|1~~|11~~Mira~t",s));
+    assert(s.set[kOpenCombo]==1048575&&s.set[kCardStyle]==2&&s.set[kCardOpacity]==4&&!s.set[kChatAudio]&&s.set[kTheme]==0&&s.bt_on&&s.count==1);
     char combo_names[256];oui::combo_text(0x4c0,combo_names,sizeof combo_names);
     assert(!std::strcmp(combo_names,"Circle + Cross + L1"));
     oui::combo_text(kTouchpad|0x200,combo_names,sizeof combo_names);
@@ -1523,7 +1527,7 @@ int main(){
         on_text("3|c|o|0||0|Call||720p|0.5.5.1.0.3.1.1.1.0.0.1.1|0~~||0.0.0.0;in:0:0.0.0~Automatic,4.4660.22136~USB Mic;out:0:0.0.0~Automatic",b);
         on_gesture(oui::Gesture::Chord,b);
         on_pad(kOptionsButton,0,0,b);assert(settings&&tab==0);
-        row=3; // Input row
+        row=4; // Input row
         on_pad(kCross,0,0,b);assert(expanded);
         on_pad(kDown,0,0,b);assert(option==1);
         sent[0]=0;
@@ -1536,7 +1540,7 @@ int main(){
         on_tick(frame_now+40,b);assert(sent[0]==0);
         // R9-31: final route write keeps audio_pick.active when b.send fails, then succeeds on retry.
         on_text("3|c|o|0||0|Call||720p|0.5.5.1.0.3.1.1.1.0.0.1.1|0~~||0.0.4660.22136;in:0:0.0.0~Automatic,4.4660.22136~USB Mic;out:0:0.0.0~Automatic",b);
-        row=3;on_pad(kCross,0,0,b);on_pad(kDown,0,0,b);
+        row=4;on_pad(kCross,0,0,b);on_pad(kDown,0,0,b);
         fail_send=true;sent[0]=0;
         on_pad(kCross,0,0,b); // vid/pid already match -> attempts final "set microphone 4" and fails
         assert(audio_pick.active&&sent[0]==0);
@@ -1798,7 +1802,7 @@ int main(){
         assert(!settings&&rooms.deadline>frame_now);deferred("set mic_gain 6");
         on_text("3|-|o|0||0|||||||0.0.0.0;in:0:0.0.0~Automatic,4.4660.22136~USB Mic;out:0:0.0.0~Automatic",b);
         press(kOptionsButton);on_tick(rooms.deadline+1,b);
-        row=3;press(kCross);press(kDown);press(kCross);press(kOptionsButton);
+        row=4;press(kCross);press(kDown);press(kCross);press(kOptionsButton);
         assert(!settings&&audio_pick.active&&rooms.deadline>frame_now);
         on_tick(frame_now+200,b);assert(!std::strcmp(sent,"set usb_in_vid 4660"));
         st.audio_vid[0]=4660;on_tick(frame_now+30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
@@ -2142,7 +2146,7 @@ int main(){
             FILE* f=std::fopen(name,"wb");assert(f);std::fputs("x",f);assert(std::fclose(f)==0);}
         auto line=[&](int id,const char* flag){
             char text[260];
-            std::snprintf(text,sizeof text,"3|c|%s|1||0|Raid Night|42:10|720p|0.5.5.2.0.3.1.1.1.0.0.1.3.10.0.0.0.1.0.%d|1~~|"
+            std::snprintf(text,sizeof text,"3|c|%s|1||0|Raid Night|42:10|720p|0.5.5.2.0.3.1.1.1.0.0.1.3.10.0.0.0.1.0.0.%d|1~~|"
                           "11~~Mira~t,12~~Kenji~-,13~~Ana~m",flag,id);
             on_text(text,b);
         };
@@ -2184,7 +2188,7 @@ int main(){
     // this build does not have: both English.
     {
         using namespace oui::app;
-        const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
+        const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
         const auto say=[&](const char* tail){char line[256];std::snprintf(line,sizeof line,wire,tail);on_text(line,b);};
         for(const char* tail:{"",".0",".1",".99",".-3",".x",".2junk"}){say(tail);assert(language==LANGUAGE_ENGLISH);}
         assert(!std::strcmp(tr("no such text"),"no such text"));
@@ -2215,8 +2219,10 @@ int main(){
                 for(void* label:hint_text)within(label);
                 for(row=0;row<rows_in(kTabs[tab]);row++){ // every help text whole on the panel
                     char lines[20][512]={};int titles=0;
-                    if(selected_help()){const int n=help_content(lines,titles);assert(n>0&&n<20);
-                        settings_help=true;assert(settings_end()+130<=kDockY+kDockH);settings_help=false;}
+                    if(selected_help()){const int n=help_content(lines,titles);assert(n>0);
+                        settings_help=true;const float over=settings_end()+130-(kDockY+kDockH);settings_help=false;
+                        if(n>=20||over>0){
+                            std::fprintf(stderr,"language %d: help '%s' has %d lines, %.0f px too high\n",language,selected_help()->title,n,over);++too_long;}}
                 }
             }
             // Chat and Rooms, four hints at once, in every combination of their words.

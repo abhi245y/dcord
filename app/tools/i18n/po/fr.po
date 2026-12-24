@@ -332,6 +332,9 @@ msgstr "Remplace {0} par le nom ci-dessous"
 msgid "Channels"
 msgstr "Salons"
 
+msgid "Chat audio to headphones"
+msgstr "Audio du chat dans le casque"
+
 msgid "Check"
 msgstr "Vérifier"
 
@@ -820,6 +823,9 @@ msgstr "Volume du casque"
 
 msgid "Headsets"
 msgstr "Casques"
+
+msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
+msgstr "Entends la voix de tes amis dans le casque branché à ta manette, pendant que le son du jeu reste sur la TV. Pour que ça marche, dans les paramètres Son de la PS5, règle Sortie vers les écouteurs sur Audio du chat. Il faut aussi que l'overlay soit chargé et que le réglage Sortie de Dcord soit sur TV / Manette. Si tu débranches le casque, la voix de tes amis passe sur la TV. Elle revient dans le casque quand tu le rebranches. Désactive cette option pour garder la voix de tes amis sur la TV."
 
 msgid "Hide"
 msgstr "Masquer"
@@ -2810,6 +2816,10 @@ msgstr "Style de carte"
 msgctxt "overlay"
 msgid "Chat"
 msgstr "Chat"
+
+msgctxt "overlay"
+msgid "Chat audio to headphones"
+msgstr "Chat dans le casque"
 
 msgctxt "overlay"
 msgid "Chats"

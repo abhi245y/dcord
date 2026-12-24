@@ -122,9 +122,9 @@ static int run(){
             r.functions[i]=address(address_value)?address_value:0;
             note("RELAY %s address=0x%llx",symbols[i],(unsigned long long)r.functions[i]);continue;
         }
-        if(i>=AudioOutInit&&i<=UserGetForegroundUser){
+        if((i>=AudioOutInit&&i<=UserGetForegroundUser)||i==AudioOutGetPortState){
             if(!probe&&r.mode!=Mode::Service)continue;
-            const auto handle=i<=AudioOutClose?audioout:i<=AudioInClose?audioin:userservice;
+            const auto handle=i<=AudioOutClose||i==AudioOutGetPortState?audioout:i<=AudioInClose?audioin:userservice;
             std::uint64_t value=handle?kernel_dynlib_dlsym(r.pid,handle,symbols[i]):0;
             if(handle&&!address(value)){char nid[12]{};if(nid_encode(symbols[i],nid))value=kernel_dynlib_resolve(r.pid,handle,nid);}
             r.functions[i]=address(value)?value:0;

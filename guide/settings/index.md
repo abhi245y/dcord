@@ -25,6 +25,7 @@ Most settings are saved per PS5 user and apply at once. Some are also in the
 | **Microphone sensitivity** | 0–10 | 5 | How easily Dcord decides you are speaking. Higher picks up quieter speech, and more background noise. Start in the middle; raise it if others miss your first words. |
 | **Call volume** | 0–200% | 100% | How loud other people sound in calls, on every output. |
 | **Headset volume** | 0–10 | 10 (full) | Volume of USB and Bluetooth headsets. For TV / Controller, use the PS5's own volume. |
+| **Chat audio to headphones** | On, Off | Off | Plays your friends' voices in the headset plugged into your controller while game audio stays on the TV. See [Audio devices](../guides/audio.md#chat-audio-to-headphones). |
 | **Game sound during calls** | Off, Lowered while talking, Full | Lowered while talking | Game sound in a USB or Bluetooth headset during a call. **Lowered while talking** turns the game down whenever someone speaks. **Off** plays only the call. |
 | **Mute TV when using a headset** | On, Off | On | Keeps the TV silent while a USB or Bluetooth headset plays the game. Turn it off to hear the game on both. |
 
@@ -124,7 +125,7 @@ open. Its tabs (switch with <kbd>L1</kbd> / <kbd>R1</kbd>):
 
 | Tab | Rows |
 |---|---|
-| **Voice** | Mic volume, Call volume, Headset volume, Input, Output |
+| **Voice** | Mic volume, Call volume, Headset volume, Chat audio to headphones, Input, Output |
 | **Go Live** | Stream quality |
 | **Overlay** | Overlay button, Record combo, Button hold time, Speaker card, Card position, Badge position |
 | **Alerts** | DMs and mentions, Server messages, Alerts while gaming, Quiet hours |

@@ -332,6 +332,9 @@ msgstr "{0} adını aşağıdaki adla değiştir"
 msgid "Channels"
 msgstr "Kanallar"
 
+msgid "Chat audio to headphones"
+msgstr "Sohbet sesi kulaklıkta"
+
 msgid "Check"
 msgstr "Denetle"
 
@@ -820,6 +823,9 @@ msgstr "Kulaklık ses düzeyi"
 
 msgid "Headsets"
 msgstr "Kulaklıklar"
+
+msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
+msgstr "Oyun sesi TV'de kalırken arkadaşlarının sesini oyun kumandana takılı kulaklıktan duy. Bunun çalışması için PS5'in Ses ayarlarında Kulaklığa Çıkış Ver seçeneğini Sohbet Sesi olarak ayarla. Ayrıca kaplama yüklü olmalı ve Dcord'un Çıkış ayarı TV / Oyun kumandası olmalı. Kulaklığı çıkarırsan arkadaşlarının sesi TV'ye geçer. Tekrar takınca ses kulaklığa döner. Arkadaşlarının sesi TV'de kalsın istiyorsan bu seçeneği kapat."
 
 msgid "Hide"
 msgstr "Gizle"
@@ -2810,6 +2816,10 @@ msgstr "Kart stili"
 msgctxt "overlay"
 msgid "Chat"
 msgstr "Sohbet"
+
+msgctxt "overlay"
+msgid "Chat audio to headphones"
+msgstr "Sohbet sesi kulaklıkta"
 
 msgctxt "overlay"
 msgid "Chats"

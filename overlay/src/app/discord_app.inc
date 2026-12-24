@@ -59,7 +59,8 @@
 //   state  c in a call, j joining, - none, x the core quit (nothing opens)
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
-//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity
+//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity,
+//             18 is Bitrate (panel only), 19 is Chat audio to headphones, 20 is Theme (app only)
 //             extra slots ignored; missing slots keep defaults
 //   headsets  on~connected addr~addr^name;...
 //   people id~avatar~name~flag,...  (talking first; flag t talking, m muted, d deafened, -)
@@ -153,7 +154,7 @@ constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconn
 constexpr int kBluetooth=SETTING_BLUETOOTH; // Bluetooth on or off (the adapter)
 constexpr int kPillCorner=11,kCardCorner=12;
 constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=SETTING_COMBO;
-constexpr int kCardStyle=16,kCardOpacity=17,kTheme=19;
+constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19,kTheme=20;
 // The numbers above and in the list must mean the same setting, and each number only one.
 static_assert([]{
     for(int slot=0;slot<kSettingCount;slot++){
@@ -163,7 +164,8 @@ static_assert([]{
 constexpr bool slot_is(int slot,const char* key){return std::string_view(kSettings[std::size_t(slot)].key)==key;}
 static_assert(slot_is(kPillCorner,"overlay_pill_corner")&&slot_is(kCardCorner,"overlay_card_corner")&&
               slot_is(kHeadsetVolume,"headset_volume")&&slot_is(kOpenMode,"overlay_open")&&slot_is(kOpenCombo,"overlay_combo")&&
-              slot_is(kCardStyle,"overlay_card_style")&&slot_is(kCardOpacity,"overlay_card_opacity")&&slot_is(kTheme,"theme"));
+              slot_is(kCardStyle,"overlay_card_style")&&slot_is(kCardOpacity,"overlay_card_opacity")&&
+              slot_is(kChatAudio,"voice_chat_audio")&&slot_is(kTheme,"theme"));
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
 constexpr int kSettingRows=6,kOptions=6,kSliders=3;

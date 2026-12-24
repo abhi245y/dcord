@@ -1444,7 +1444,7 @@ static void settings_model(void)
         "golive_quality", "mic_gain", "call_volume", "overlay_glance", "overlay_pos", "overlay_hold", "notify_dm",
         "notify_server", "notify_system", "quiet_hours", "bt_handsfree", "overlay_pill_corner", "overlay_card_corner",
         "headset_volume", "overlay_open", "overlay_combo", "overlay_card_style", "overlay_card_opacity",
-        "golive_bitrate", "theme"};
+        "golive_bitrate", "voice_chat_audio", "theme"};
     assert(SETTINGS_SLOTS >= sizeof slots / sizeof *slots);
     size_t line = 0;
     int panel = 0;
