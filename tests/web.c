@@ -9,6 +9,12 @@
 #define health_json web_health_json
 #define http_request web_http_request
 #define gateway_set_status web_gateway_set_status
+#define chat_token web_chat_token
+#include <unistd.h>
+int web_usleep(useconds_t us);
+#define usleep web_usleep
+static int status_save_ms = 25000;
+#define STATUS_SAVE_MS status_save_ms
 #define vau_routes web_routes
 #define vau_start_error web_vau_start_error
 #define usb_headset_devices web_usb_devices
@@ -41,6 +47,8 @@
 #undef health_json
 #undef http_request
 #undef gateway_set_status
+#undef chat_token
+#undef usleep
 #undef vau_routes
 #undef vau_start_error
 #undef usb_headset_devices
@@ -1685,9 +1693,19 @@ static struct {
     pthread_cond_t cv;
     char status[16];
     int gets, patches, limited, get_status, patch_status;
+    int newer_at_wait;   // somebody picks another one while we wait for Discord's limit
     int switch_at;       // the account changes during this request
     int hold, held;      // the first read waits: a second pick comes meanwhile
 } account = {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
+
+int web_usleep(useconds_t us)
+{
+    if (account.newer_at_wait) {
+        account.newer_at_wait = 0;
+        status_picks++;
+    }
+    return usleep(us);
+}
 
 static http_response account_discord(const char *method, const char *path, const char *json, const char *token)
 {
@@ -1740,10 +1758,19 @@ static http_response account_discord(const char *method, const char *path, const
     return r;
 }
 
+static _Atomic int tokens; // how often somebody read whose account it is
+unsigned chat_token(char *out, size_t cap);
+unsigned web_chat_token(char *out, size_t cap)
+{
+    const unsigned session = chat_token(out, cap);
+    tokens++;
+    return session;
+}
+
 static void account_is(const char *status)
 {
     snprintf(account.status, sizeof account.status, "%s", status);
-    account.gets = account.patches = account.limited = account.get_status = account.patch_status = account.switch_at = 0;
+    account.gets = account.patches = account.limited = account.newer_at_wait = account.get_status = account.patch_status = account.switch_at = 0;
     account.hold = account.held = 0;
     own_status[0] = 0;
     own_sets = 0;
@@ -1785,6 +1812,19 @@ static void status_api(void)
     account.limited = 1;
     assert(picked("dnd", "202 Accepted") && !strcmp(account.status, "dnd") && own_sets == 1);
 
+    account_is("online"); // and meanwhile another one is picked: this one is not sent again
+    account.limited = account.newer_at_wait = 1;
+    assert(picked("dnd", "202 Accepted") && account.gets + account.patches == 0 && own_sets == 0);
+
+    account_is("online"); // the time is up before the first request: nothing was changed
+    status_save_ms = 0;
+    assert(picked("dnd", "Couldn't save your status.") && account.gets + account.patches == 0 && own_sets == 0);
+    account_is("online"); // or while we waited for Discord's limit, which takes 60 ms here
+    account.limited = 1;
+    status_save_ms = 30;
+    assert(picked("dnd", "Couldn't save your status.") && account.gets + account.patches == 0 && own_sets == 0);
+    status_save_ms = 25000;
+
     account_is("online"); // not saved: our session must not say so either
     account.patch_status = 403;
     assert(picked("invisible", "409 Conflict") && own_sets == 0);
@@ -1815,7 +1855,7 @@ static void status_api(void)
         account.hold = 1;
         char first[1024] = "idle", second[1024] = "invisible";
         pthread_t a, b;
-        const unsigned picks = status_picks;
+        const int reads = tokens;
         assert(!own_sets);
         assert(pthread_create(&a, NULL, pick_status, first) == 0);
         pthread_mutex_lock(&account.mu);
@@ -1823,9 +1863,8 @@ static void status_api(void)
             pthread_cond_wait(&account.cv, &account.mu);
         pthread_mutex_unlock(&account.mu);
         assert(pthread_create(&b, NULL, pick_status, second) == 0);
-        while (status_picks != picks + 2)
+        while (tokens != reads + 2) // both have read whose pick it is, the second one waits
             usleep(1000);
-        usleep(20000); // it has read whose pick it is, and waits
         if (!next) {
             chat_reset();
             chat_set_token("second");

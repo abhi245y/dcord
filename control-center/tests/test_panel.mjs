@@ -646,6 +646,16 @@ screen().picker.onItemSelect({ nativeEvent: { position: null } }); assert.equal(
   fake.held = []; fake.refuse = no; press("status"); screen().picker.onItemSelect({ nativeEvent: { position: was === 3 ? 0 : 3 } }); assert.notEqual(state.status, was);
   screen().picker?.onClose({}); ui.open = false; const late = fake.held; fake.held = null; late.forEach((f) => f()); fake.refuse = null;
   pullAt(119, "3|-4|oo|0||0||"); assert.equal(state.status, was, "nor with the menu closed");
+  // The first of two picks fails after the second one started: the second stays, and no word about the first.
+  const choose = (n) => { press("status"); screen().picker.onItemSelect({ nativeEvent: { position: n } }); screen().picker?.onClose({}); };
+  const unsure = "Couldn't confirm your status. Check it in Discord on another device.";
+  ui.open = true; fake.held = []; fake.refuse = no; choose(3); const older = fake.held; fake.held = []; fake.refuse = null; choose(2); const newer = fake.held;
+  fake.held = null; older.forEach((f) => f()); assert.ok(!screen().text.includes(no)); assert.equal(state.status, 2);
+  pullAt(119.1, "3|-5|oo|0||0||"); assert.equal(state.status, 2, "held for the newer pick");
+  newer.forEach((f) => f()); pullAt(119.2, "3|-4|od|0||0||"); assert.equal(state.status, 2);
+  // Discord takes long: the menu still loads, and a wait that ran out does not say "try again".
+  fake.held = []; choose(0); fake.held = null; fake.last = ""; sync(); assert.ok(fake.last, "the menu goes on");
+  runTimers(10000); assert.ok(!screen().text.includes(unsure)); runTimers(90000); assert.ok(screen().text.includes(unsure)); pullAt(119.3, "3|-5|oo|0||0||");
 }
 
 // Another language: its words come with the list of settings, asked for again when it changes.

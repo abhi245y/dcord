@@ -364,7 +364,7 @@
     return "";
   }
   // One GET at a time. An answer from before or during a change here is dropped, and asked again.
-  var asking = false, more = false, posting = 0, era = 0;
+  var asking = false, more = false, posting = 0, era = 0, picks = 0;
   function sync() {
     if (!ui.open || core.up === false) return; // nobody is looking, or nobody answers
     markRead();
@@ -384,21 +384,22 @@
     });
   }
   function act(path, body, done) {
-    var visit = nav.visit;
+    // A status is saved at Discord, which can take a while: the menu goes on meanwhile.
+    var visit = nav.visit, pick = path === "/api/status" ? ++picks : 0;
     state.error = "";
-    posting++;
-    era++;
+    if (!pick) { posting++; era++; }
     api("POST", path, body, function (status, d, text) {
-      var ok = status >= 200 && status < 300;
-      posting--;
-      if (!ok && path === "/api/status") statusAt = 0; // the menu may be closed: its icon shows it too
-      if (!ok && ui.open) {
-        if (visit === nav.visit) state.error = status === 409 || status === 400 ? tr(text) : tr("Dcord did not answer. Try again.");
+      var ok = status >= 200 && status < 300, replaced = pick && pick !== picks; // a newer pick speaks for itself
+      if (!pick) posting--;
+      if (!ok && pick && !replaced) statusAt = 0; // the menu may be closed: its icon shows it too
+      if (!ok && !replaced && ui.open) {
+        if (visit === nav.visit) state.error = status === 409 || status === 400 ? tr(text)
+          : pick ? tr("Couldn't confirm your status. Check it in Discord on another device.") : tr("Dcord did not answer. Try again.");
         log("post " + path + " " + status);
       }
       if (done) done(ok);
       sync();
-    });
+    }, false, pick ? 90000 : 0);
   }
   // Held Left or Right changes a level many times a second: send only where it stops.
   function save(id, path, body) {
