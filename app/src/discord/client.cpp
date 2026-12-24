@@ -826,6 +826,16 @@ std::string readable(const std::string &content, const json &m, std::vector<Emoj
     return out;
 }
 
+// Puts a text of ours in the message, in the language shown now. with: its {0}, or what follows it.
+static void say_notice(Message &m, const char *text, const std::string &with = {})
+{
+    m.content = Tf(text, {with});
+    if (std::strstr(text, "{0}") == nullptr)
+        m.content += with;
+    m.notice = text;
+    m.notice_with = with;
+}
+
 Message message_from(const json &m, const std::string &me_id)
 {
     Message out;
@@ -836,19 +846,19 @@ Message message_from(const json &m, const std::string &me_id)
     // Messages without text of their own: say what they are.
     const int type = clamp_num(num(m, "type", 0.0), 0);
     if (type == 7)
-        out.content = T("joined the server. \xF0\x9F\x91\x8B");
+        say_notice(out, TN("joined the server. \xF0\x9F\x91\x8B"));
     else if (type == 6)
-        out.content = T("pinned a message.");
+        say_notice(out, TN("pinned a message."));
     else if (type >= 8 && type <= 11)
-        out.content = T("boosted the server.");
+        say_notice(out, TN("boosted the server."));
     else if (type == 3)
-        out.content = T("started a call. \xF0\x9F\x93\x9E");
+        say_notice(out, TN("started a call. \xF0\x9F\x93\x9E"));
     else if (type == 1 || type == 2)
-        out.content = type == 1 ? T("added someone to the group.") : T("left the group.");
+        say_notice(out, type == 1 ? TN("added someone to the group.") : TN("left the group."));
     else if (type == 4 || type == 5)
-        out.content = T("changed the name or icon.");
+        say_notice(out, TN("changed the name or icon."));
     else if (type == 18)
-        out.content = T("started a thread.");
+        say_notice(out, TN("started a thread."));
     if (m.contains("sticker_items") && m["sticker_items"].is_array())
         for (const json &st : m["sticker_items"])
             if (st.is_object() && !text(st, "id").empty())
@@ -857,7 +867,7 @@ Message message_from(const json &m, const std::string &me_id)
     if (out.content.empty() && m.contains("embeds") && m["embeds"].is_array() && !m["embeds"].empty())
     {
         const std::string title = text(m["embeds"][0], "title");
-        out.content = title.empty() ? std::string(T("[Embed]")) : Tf("[Embed: {0}]", {title});
+        say_notice(out, title.empty() ? TN("[Embed]") : TN("[Embed: {0}]"), title);
     }
     // A forwarded message carries its text in a snapshot of the original.
     if (out.content.empty() && m.contains("message_snapshots") && m["message_snapshots"].is_array() &&
@@ -865,11 +875,11 @@ Message message_from(const json &m, const std::string &me_id)
     {
         const json &original = m["message_snapshots"][0]["message"];
         const std::string text_of = readable(text(original, "content"), original);
-        out.content = T("\xE2\x86\xAA Forwarded") + (text_of.empty() ? std::string() : ": " + text_of);
+        say_notice(out, TN("\xE2\x86\xAA Forwarded"), text_of.empty() ? std::string() : ": " + text_of);
     }
     if (out.content.empty() && out.attachments.empty() && out.stickers.empty() &&
         !(m.contains("attachments") && !m["attachments"].empty()))
-        out.content = type != 0 ? T("[Discord notice]") : T("[A message this app cannot show yet]");
+        say_notice(out, type != 0 ? TN("[Discord notice]") : TN("[A message this app cannot show yet]"));
     if (m.contains("author") && m["author"].is_object())
     {
         out.author_id = text(m["author"], "id");
@@ -2035,6 +2045,14 @@ void Client::poll_state()
 
 void refresh_mentions(Snapshot &s);
 
+void Client::show_language(int choice)
+{
+    const int before = hui::i18n::language();
+    hui::i18n::set_choice(choice);
+    if (hui::i18n::language() != before)
+        chat_language_ = -1; // also when it changes back before the next poll: an event may have come in between
+}
+
 void Client::poll_chat()
 {
     chat_dirty_ = false; // before asking: an event during the request asks again
@@ -2052,6 +2070,7 @@ void Client::poll_chat()
     // copy that is cheap because message lists are shared. Only this thread
     // changes the account part; submit() may add pending messages meanwhile.
     Snapshot next;
+    bool relabel = false;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         // Another account than the one on screen (a console user switch the state polls
@@ -2075,7 +2094,8 @@ void Client::poll_chat()
         }
         next = snapshot_;
         chat_version_ = clamp_num<long long>(num(tree, "version", -1.0), -1);
-        if (language != chat_language_)
+        relabel = language != chat_language_;
+        if (relabel)
             last_mentions_ms_ = 0; // their "@you in #…" is translated as built, too
         chat_language_ = language;
     }
@@ -2083,13 +2103,17 @@ void Client::poll_chat()
     refresh_mentions(next);
     std::lock_guard<std::mutex> lock(mutex_);
     // What the events thread changed meanwhile is newer than the copy: carry it over.
-    // ponytail: labels in loaded messages ("[Embed]", "left the group.") keep the language they came in
-    // until the chat loads again; keep the message type and translate at draw if that matters.
     next.messages = std::move(snapshot_.messages);
     next.notices = std::move(snapshot_.notices);
     next.history_start = std::move(snapshot_.history_start);
     next.load_failed = std::move(snapshot_.load_failed);
     replace_snapshot(std::move(next));
+    if (relabel) // "left the group.", "[Embed]"... in the chats already loaded
+        for (auto &[channel, list] : snapshot_.messages)
+            if (std::any_of(list->begin(), list->end(), [](const Message &m) { return m.notice != nullptr; }))
+                for (Message &m : edit_messages(snapshot_, channel))
+                    if (m.notice != nullptr)
+                        say_notice(m, m.notice, std::string(m.notice_with));
     for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
         if (std::any_of(list->begin(), list->end(),
                         [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
@@ -2278,7 +2302,7 @@ void Client::poll_voice()
             prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
             prefs.has_language = p.contains("language"); // a core from before the setting still runs a call
             prefs.language = clamp_num(num(p, "language", 0.0), 0, 0, int(LANGUAGE_COUNT)) % LANGUAGE_COUNT; // unknown: 0
-            hui::i18n::set_choice(prefs.language);
+            show_language(prefs.language);
         }
         snapshot_.overlay_state =
             v.contains("overlay") && v["overlay"].is_object() ? text(v["overlay"], "state") : std::string();
@@ -2475,6 +2499,7 @@ bool Client::poll_events()
                 {
                     m.emojis.clear();
                     m.content = readable(text(ev, "content"), ev, &m.emojis);
+                    m.notice = nullptr;
                     m.edited = true;
                 }
         }
@@ -2929,7 +2954,7 @@ void Client::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_); // shown at once, not at the next poll
             if (request.content != "golive_h265")
                 snapshot_.prefs.set(request.content, request.value);
-            hui::i18n::set_choice(snapshot_.prefs.language);
+            show_language(snapshot_.prefs.language);
             publish();
         }
         const Reply reply = http(port_, "POST", "/api/prefs", json{{request.content, request.value}}.dump());

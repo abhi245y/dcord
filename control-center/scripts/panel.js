@@ -112,9 +112,9 @@
     return fill(t && typeof t === "object" && t[form] || (n === 1 ? one : many), [n]);
   }
 
-  // Names the core makes up where Discord has none, and its answers that no other list here has.
-  var MADE_UP = [TN("You"), TN("Group"), TN("Group call"), TN("Direct message"), TN("Room ended")];
-  function ours(q, name) { return !q.guild && MADE_UP.indexOf(name) >= 0 ? tr(name) : name; }
+  // Words of the core that no other list here has. Without a server, the server's name is one of them.
+  TN("You"); TN("Group"); TN("Group call"); TN("Voice room"); TN("Direct message"); TN("Room ended");
+  function serverOf(q) { return q.guild ? q.server : tr(q.server || ""); }
 
   // ---- Model: the call, its people, the rooms and the chats come from the core ----
   var W = 682, W_VOICE = 701, W_CHAT = 1177;
@@ -303,7 +303,7 @@
     state.roomsTotal = d.rooms_total;
     state.roomsLive = d.rooms_live;
     if (d.rooms) state.rooms = d.rooms.map(function (q) {
-      return { id: q.channel, guild: q.guild, name: ours(q, q.name), server: ours(q, q.server), names: q.names.split(", ").map(function (n) { return n === "You" ? tr(n) : n; }).join(", "), count: q.count, owned: q.owned, icon: (d.icons || {})[q.guild || q.channel] || "", faces: q.faces || [] };
+      return { id: q.channel, guild: q.guild, name: q.unnamed ? tr(q.name) : q.name, server: serverOf(q), names: q.you ? tr("You") + q.names.slice(3) : q.names, count: q.count, owned: q.owned, icon: (d.icons || {})[q.guild || q.channel] || "", faces: q.faces || [] };
     });
     state.waiting = d.waiting || 0;
     if (d.chats) { state.chats = d.chats; state.chatsAt = Date.now(); }
@@ -1362,7 +1362,7 @@
 
   function mark(q) { return q.mentions ? pill(q.mentions, "#d83c3e") : q.unread ? V({ width: 14, height: 14, borderRadius: 7, backgroundColor: "#818df3" }) : null; }
   function chatRow(q, keys, last) {
-    var inServer = nav.view === "channels", name = (q.guild ? "#" : "") + q.name, sub = inServer ? null : ours(q, q.server) || tr("Direct message");
+    var inServer = nav.view === "channels", name = (q.guild ? "#" : "") + q.name, sub = inServer ? null : serverOf(q) || tr("Direct message");
     return listRow("chat-" + q.id, name + (sub ? ", " + sub : "") + (q.unread || q.mentions ? ", " + tr("Unread") : ""), inServer ? P("hash", 36) : roomIcon(q, 56), inServer ? q.name : name,
       sub || (q.can_send ? null : tr("Read only")), mark(q), keys, last);
   }
@@ -1436,7 +1436,7 @@
         : tap("older", tr("Show older messages"), { height: FEED_ROW, alignItems: "center", justifyContent: "center" }, w.keys, T(tr(c.loading ? "Loading\u2026" : "Show older messages"), 26, { color: DIM }));
     });
     var wrong = c.box.error || c.error;
-    var says = wrong ? T(wrong, 23, { color: "#ff9292" }) : c.server ? T(ours(c, c.server), 23, { color: DIM }) : null;
+    var says = wrong ? T(wrong, 23, { color: "#ff9292" }) : c.server ? T(serverOf(c), 23, { color: DIM }) : null;
     return [header((c.guild ? "#" : "") + c.name, says, true, 0, undefined, roomIcon(c, 52)),
       h(RN.View, { key: "feed", style: { height: FEED_ROWS * FEED_ROW + 9, paddingTop: 9, paddingHorizontal: 14, justifyContent: "flex-end" } },
         rows.length ? feed : T(tr(c.newest === null ? c.error ? "" : "Loading messages\u2026" : "No messages yet."), 26, { color: DIM, marginLeft: 23, marginBottom: 20 })),

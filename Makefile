@@ -311,6 +311,10 @@ controller-audio-test:
 
 # The app's translations (T()), linked into host tests that build app sources.
 I18N_TEST_SRC = app/src/core/i18n.cpp app/src/core/i18n_tables.cpp
+I18N_TEST_HEADERS = app/src/core/i18n.hpp app/src/core/i18n_tables.hpp src/languages.h src/plain_letters.h
+# The other tests that show translated text; their rules are below.
+$(addprefix $(HOST_BUILD)/,$(addsuffix -test,client-core-launch client-num client-session ime-reset golive-setup \
+	audio-settings call-audio app-overlay-prompt chat-actions)): $(I18N_TEST_HEADERS)
 
 # The language lookup, and that no text is untranslated or stale.
 test: i18n-test
@@ -319,7 +323,7 @@ i18n-test: $(HOST_BUILD)/i18n-test
 	./$(HOST_BUILD)/i18n-test
 .PHONY: i18n-test
 
-$(HOST_BUILD)/i18n-test: tests/i18n.cpp $(I18N_TEST_SRC) app/src/core/i18n.hpp app/src/core/i18n_tables.hpp src/languages.h src/plain_letters.h
+$(HOST_BUILD)/i18n-test: tests/i18n.cpp $(I18N_TEST_SRC) $(I18N_TEST_HEADERS)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_SAN_FLAGS) -std=c++20 -Wall -Wextra -Werror -g -Iapp/src -o $@ $< $(I18N_TEST_SRC) $(HOST_LDFLAGS)
 
@@ -485,7 +489,7 @@ $(HOST_BUILD)/controller-holds-test: tests/controller_holds.c src/controller_voi
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Werror -o $@ $< -lpthread $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
+$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/languages.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(CJSON) -o $@ tests/controller_prefs.c src/prefs.c src/voice_people.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS) -Wl,--wrap=fsync,--wrap=open
 

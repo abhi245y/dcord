@@ -532,8 +532,9 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
                 preview += " · " + Tn("{0} person", "{0} people", n);
             }
         }
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, preview, 23.0f, r.x + r.w - x - 22.0f - badge_w),
-                 x, r.y + 92.0f, 23.0f, live ? kText : Color::rgb(0xc9cdd6));
+        const float room = r.x + r.w - x - 22.0f - badge_w;
+        const float size = live ? fit_size(ink_.fonts.regular, preview, 23.0f, room) : 23.0f;
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, preview, size, room), x, r.y + 92.0f, size, live ? kText : Color::rgb(0xc9cdd6));
     }
 }
 

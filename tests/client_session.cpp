@@ -541,6 +541,28 @@ int main()
     assert(client.snapshot_.console_user == -1 && client.snapshot_.console_generation == 0);
     poll("ready", ",\"session\":1,\"console_user\":17.5,\"console_generation\":4.5");
     assert(client.snapshot_.console_user == -1 && client.snapshot_.console_generation == 0);
+    {
+        // Another language: what the app says in loaded chats follows, what people wrote does not.
+        discord::Client words(ntohs(address.sin_port));
+        words.snapshot_.me.id = "1";
+        hui::i18n::set_choice(LANGUAGE_ENGLISH);
+        words.chat_language_ = hui::i18n::language();
+        std::vector<discord::Message> &loaded = discord::edit_messages(words.snapshot_, "5");
+        loaded.push_back(discord::message_from(nlohmann::json::parse(R"({"id":"7","channel_id":"5","type":2})"), "1"));
+        loaded.push_back(discord::message_from(nlohmann::json::parse(R"({"id":"8","channel_id":"5","content":"left the group."})"), "1"));
+        assert(loaded[0].content == "left the group.");
+        hui::i18n::set_choice(LANGUAGE_FIRST_TRANSLATED);
+        exchange(R"({"me":{"id":"1"},"version":1})", 200, [&] { words.poll_chat(); });
+        const std::vector<discord::Message> &now = *words.snapshot_.messages["5"];
+        assert(now[0].content == T("left the group.") && now[0].content != "left the group." && now[1].content == "left the group.");
+        // There and back before the next poll: a text may have come in the other language.
+        words.show_language(LANGUAGE_ENGLISH);
+        discord::edit_messages(words.snapshot_, "5").push_back(discord::message_from(nlohmann::json::parse(R"({"id":"9","channel_id":"5","type":2})"), "1"));
+        words.show_language(LANGUAGE_FIRST_TRANSLATED);
+        exchange(R"({"me":{"id":"1"},"version":1})", 200, [&] { words.poll_chat(); });
+        assert(words.snapshot_.messages["5"]->back().content == T("left the group."));
+        hui::i18n::set_choice(LANGUAGE_ENGLISH);
+    }
     poll("ready", ",\"session\":1"); // older cores cannot select a user-bound resource
     assert(client.snapshot_.console_user == -1 && client.snapshot_.console_generation == 0);
     client.snapshot_.me.id = "same-user";

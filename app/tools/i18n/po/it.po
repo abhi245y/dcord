@@ -555,7 +555,7 @@ msgid "Dcord's own Bluetooth, through a USB Bluetooth adapter plugged into the P
 msgstr "Il Bluetooth di Dcord, tramite un adattatore USB Bluetooth collegato alla PS5. Il Bluetooth integrato della PS5 non può trasportare l'audio delle cuffie per le app."
 
 msgid "Deafen"
-msgstr "Disattiva audio"
+msgstr "Spegni audio"
 
 msgid "Deafened"
 msgstr "Audio disattivato"
@@ -1077,7 +1077,7 @@ msgid "Much sharper than H.264 at Discord's bitrates. Viewers need the Discord d
 msgstr "Molto più nitido di H.264 ai bitrate di Discord. Chi guarda ha bisogno dell'app desktop di Discord o di un telefono o browser che riproduce H.265. Gli altri vedono una diretta che non si carica mai. Disattivalo se non riescono a guardare."
 
 msgid "Mute"
-msgstr "Silenzia"
+msgstr "Spegni mic"
 
 msgid "Mute TV when using a headset"
 msgstr "Silenzia TV con le cuffie"
@@ -1248,7 +1248,7 @@ msgid "On this message"
 msgstr "In questo messaggio"
 
 msgid "One more step to finish the update"
-msgstr "Ancora un passo per completare l'aggiornamento"
+msgstr "Ancora un passo per aggiornare"
 
 msgid "Online"
 msgstr "Online"
@@ -2064,7 +2064,7 @@ msgid "Unavailable: the server lost its boost"
 msgstr "Non disponibile: il server ha perso il potenziamento"
 
 msgid "Undeafen"
-msgstr "Riattiva audio"
+msgstr "Attiva audio"
 
 msgid "Unknown"
 msgstr "Sconosciuto"
@@ -2073,7 +2073,7 @@ msgid "Unknown setting or value out of range."
 msgstr "Impostazione sconosciuta o valore fuori intervallo."
 
 msgid "Unmute"
-msgstr "Riattiva microfono"
+msgstr "Accendi mic"
 
 msgid "Unofficial client  ·  sign in directly with Discord"
 msgstr "Client non ufficiale  ·  accedi direttamente con Discord"

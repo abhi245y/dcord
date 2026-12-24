@@ -693,7 +693,7 @@ int main(void)
     snprintf(names.call.name, sizeof names.call.name, "രാത്രി");
     snprintf(names.call.people[0].person.id, sizeof names.call.people[0].person.id, "5");
     snprintf(names.call.people[0].person.name, sizeof names.call.people[0].person.name, "അഭി");
-    const char *const in_room[] = {"Mira, You, You, അഭി", "അഭി", "Mira, You, Theo"};
+    const char *const in_room[] = {"You, Mira, You, അഭി", "അഭി", "You, Theo"};
     for (int i = 0; i < 3; i++) {
         chat_room *r = names.rooms + i;
         snprintf(r->guild, sizeof r->guild, "1");
@@ -702,6 +702,7 @@ int main(void)
         snprintf(r->name, sizeof r->name, "%s", i ? "Room" : "മുറി");
         snprintf(r->names, sizeof r->names, "%s", in_room[i]);
         r->count = i ? 3 : 5;
+        r->you = i == 0;
     }
     assert(overlay_chat_feed(error_feed, sizeof error_feed, &names, 0) > 0);
     char keys[6][TEXT_PICTURE_KEY], want[200];
@@ -713,7 +714,7 @@ int main(void)
     snprintf(want, sizeof want, "\nR\t1\t10\t5\t\x1f%s\t\x1f%s\tYou, \x1f%s\n", keys[2], keys[3], keys[4]);
     assert(strstr(error_feed, want));
     snprintf(want, sizeof want, "\nR\t1\t11\t3\tServer\tRoom\t\x1f%s\n", keys[5]);
-    assert(strstr(error_feed, want) && strstr(error_feed, "\tRoom\tMira, You, Theo\n"));
+    assert(strstr(error_feed, want) && strstr(error_feed, "\tRoom\t You, Theo\n"));
     const overlay_headset no_headset = {0};
     overlay_person two[2] = {{.id = "5", .name = "അഭി", .flag = 't'}, {.id = "6", .name = "Mi|ra", .flag = '-'}};
     overlay_line(error_feed, sizeof error_feed, 'c', 'o', 1, "", 0, "മുറി", "1:00", "", "", &no_headset, two, 2, "");

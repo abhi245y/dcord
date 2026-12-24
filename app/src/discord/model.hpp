@@ -199,6 +199,8 @@ struct Message
     std::string author_name; // as sent, for authors not in the friends list
     std::string author_avatar_url; // likewise: their picture, or Discord's default
     std::string content;
+    const char *notice = nullptr; // content is this text of ours, translated, with
+    std::string notice_with;      // this in it
     std::int64_t time_ms = 0;
     bool mentions_me = false;
     bool edited = false;

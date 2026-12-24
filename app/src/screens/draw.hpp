@@ -34,6 +34,9 @@ struct Ink
 // The coral outline around the focused element; strength 0..1 fades it.
 void focus_outline(DrawList &list, const Rect &r, float radius, float strength);
 
+// The first letter of a name, for where there is no picture.
+std::string initial(const std::string &name);
+
 // A round avatar: the user's art (placeholder scene) with their initial, a
 // green ring while they are in voice, and a status badge at the lower right
 // (speaking bars, playing, idle, online dot).

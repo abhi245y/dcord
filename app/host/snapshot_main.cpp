@@ -305,8 +305,8 @@ int main(int argc, char **argv)
                     y = 60.0f, x += 950.0f;
             }
             renderer.begin();
-            hui::gfx::BackdropSpec plain;
-            renderer.backdrop(plain);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
             shaper.upload(renderer.batch());
             renderer.draw(list);
             renderer.present(target, width, height, 1920.0f, 1080.0f);
@@ -401,11 +401,9 @@ int main(int argc, char **argv)
         hui::gfx::box_log = &boxes;
         shell.compose(renderer);
         hui::gfx::box_log = nullptr;
-        if (FILE *file = std::fopen((output + "/" + name + ".boxes").c_str(), "w"))
-        {
-            std::fwrite(boxes.data(), 1, boxes.size(), file);
-            std::fclose(file);
-        }
+        FILE *const file = std::fopen((output + "/" + name + ".boxes").c_str(), "w");
+        const bool wrote = file && std::fwrite(boxes.data(), 1, boxes.size(), file) == boxes.size();
+        ok = file && std::fclose(file) == 0 && wrote && ok;
         shaper.upload(renderer.batch());
         if (std::getenv("HUI_BOXES_ONLY") != nullptr) // for tools/check-text-boxes.py: no pictures
             return;
@@ -846,7 +844,8 @@ int main(int argc, char **argv)
                 for (int press = 0; press < 3; ++press) step(hui::Direction::left);
                 snapshot = before_golive;
             }
-            if (tour.capture() == "01-Dcord-voice-audio" || tour.capture() == "01-Dcord-dm-actions")
+            if (tour.capture() == "01-Dcord-voice-audio" || tour.capture() == "01-Dcord-dm-actions" ||
+                tour.capture() == "01-Dcord-chat-channels-dock")
             {
                 const auto before = snapshot;
                 const bool chat = tour.capture() == "01-Dcord-dm-actions";
@@ -858,6 +857,7 @@ int main(int argc, char **argv)
                     shell.update(input, kDt);
                 };
                 const auto confirm = hui::action_bit(hui::Action::confirm);
+                snapshot.voice.muted = snapshot.voice.deafened = true;
                 if (chat) // the message as mine: Delete, asked once more
                 {
                     for (auto &[channel, list] : snapshot.messages)
@@ -868,7 +868,6 @@ int main(int argc, char **argv)
                 }
                 else
                 {
-                    snapshot.voice.muted = snapshot.voice.deafened = true;
                     snapshot.voice.broadcast = "live";
                     snapshot.bt.name = "WH-1000XM5 Wireless Noise Cancelling";
                     snapshot.prefs.speaker = snapshot.prefs.microphone = 3;

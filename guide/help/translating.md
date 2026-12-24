@@ -44,7 +44,7 @@ For now, the texts of the interface (the menus) only work in languages written i
 
 ## Check that texts fit
 
-This draws the app's screens on a Linux PC and lists texts that overlap, leave their box or leave the screen. Run `make libs` once before the first time.
+This draws the app's screens on a Linux PC and lists texts that overlap, leave their box or leave the screen. Run `make -C app libs` once before the first time.
 
 ```sh
 HUI_LANGUAGE=4 bash app/tools/host-snapshots.sh app/build/snapshots/4 all

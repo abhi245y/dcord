@@ -1279,12 +1279,20 @@ int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *
             cJSON_ArrayForEach(v, cJSON_GetObjectItem(r->channel, "recipient_ids"))
                 if (cJSON_IsString(v) && strcmp(v->valuestring, me))
                     room_name(row->name, sizeof row->name, display_name(v->valuestring), 30);
-        if (!row->name[0]) strcpy(row->name, r->guild ? "Voice room" : "Group call");
-        cJSON_ArrayForEach(v, r->seats) {
-            const char *id = str(v, "user_id");
-            if (row->count++ < 3)
-                room_name(row->names, sizeof row->names, id && !strcmp(id, me) ? "You" : display_name(id), 30);
+        if (!row->name[0]) {
+            row->unnamed = 1;
+            strcpy(row->name, r->guild ? "Voice room" : "Group call");
         }
+        // The first three; you before the others.
+        cJSON_ArrayForEach(v, r->seats)
+            if (row->count++ < 3 && str(v, "user_id") && !strcmp(str(v, "user_id"), me)) {
+                row->you = 1;
+                room_name(row->names, sizeof row->names, "You", 30);
+            }
+        int seat = 0;
+        cJSON_ArrayForEach(v, r->seats)
+            if (seat++ < 3 && !(str(v, "user_id") && !strcmp(str(v, "user_id"), me)))
+                room_name(row->names, sizeof row->names, display_name(str(v, "user_id")), 30);
         // CALL_CREATE may precede the caller's voice state. Zero is reserved for Other.
         if (!r->guild && !row->count) row->count = 1;
     }

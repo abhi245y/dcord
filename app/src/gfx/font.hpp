@@ -96,10 +96,11 @@ class Font
     {
         fallbacks_.clear();
     }
-    // Shapes and draws what neither this face nor its fallbacks have.
+    // Shapes and draws what neither this face nor its fallbacks have. Again after it got another face.
     void set_shaper(Shaper *shaper)
     {
         shaper_ = shaper;
+        wrapped_.clear();
     }
 
     std::uint16_t atlas_width() const

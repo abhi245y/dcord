@@ -22,6 +22,13 @@ static void styled_letters()
     // Real scripts, emoji, plain and broken text stay as they are.
     for (const char *same : {"Größe Привет Żółć 日本語 العربية", "🅰🅱🎮👨‍👩‍👧", "", "a\xf0\x9d", "\x9d\xe1z", "\xf8\x9d\x90\x80", "\xe0\x89\xa2"})
         assert(plain(same) == same);
+    // A name of nothing but decorations is still a name.
+    assert(plain("𓆩𓆪") == "𓆩𓆪");
+    char wings[] = "𓆩𓆪";
+    plain_letters(wings, wings, sizeof wings);
+    assert(!std::strcmp(wings, "𓆩𓆪"));
+    plain_letters("𓆩𓆪", wings, 7);
+    assert(!std::strcmp(wings, "𓆩"));
     // Cut between letters, and in place.
     char small[4] = "";
     plain_letters("𝗟𝗦𝗠𝗘", small, sizeof small);

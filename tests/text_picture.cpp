@@ -105,6 +105,22 @@ int main(int argc, char **argv)
     // The menu's: two lines of a long one, the second cut by an ellipsis; the picture ends with the text.
     const text_box menu = {1045, 43, 24, 0};
     assert(text_picture_wrap(longest.c_str(), &menu, kFolder, lines, 2, 1) == 2);
+    // Short lines that end early still say that more follows.
+    assert(text_picture_wrap("ക\nഖ\nഗ\nഘ", &menu, kFolder, lines, 2, 1) == 2 && !std::strcmp(lines[1], "ഖ ഗ\xe2\x80\xa6"));
+    assert(text_picture_wrap("ക\nഖ", &menu, kFolder, lines, 2, 1) == 2 && !std::strcmp(lines[1], "ഖ"));
+    // At the end of the buffer too, the last letter stays whole.
+    std::string narrow;
+    while (narrow.size() < 3000)
+        narrow += "\u0d15\u200b";
+    for (const char *start : {"", "a", "ab"})
+    {
+        assert(text_picture_wrap((start + narrow).c_str(), &menu, kFolder, lines, 1, 1) == 1);
+        std::size_t end = std::strlen(lines[0]);
+        assert(end <= TEXT_PICTURE_BYTES && !std::strcmp(lines[0] + end - 3, "\xe2\x80\xa6"));
+        const unsigned char *last_letter = reinterpret_cast<const unsigned char *>(lines[0]) + end - 6;
+        assert((*last_letter & 0xf0) == 0xe0 || last_letter[2] < 0x80);
+    }
+    text_picture_wrap(longest.c_str(), &menu, kFolder, lines, 2, 1);
     const char *const samples[] = {"രാത്രി", "ערב", lines[0], lines[1]};
     for (const char *text : samples)
     {

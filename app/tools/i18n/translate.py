@@ -40,7 +40,11 @@ def ask(command, language, items, known):
               **({"where": ctx} if ctx else {})} for (ctx, one), many in items]
     prompt = PROMPT % {"name": language[1], "code": language[0], "rule": language[4],
                        "known": json.dumps(known, ensure_ascii=False), "texts": json.dumps(asked, ensure_ascii=False)}
-    run = subprocess.run(shlex.split(command) + [prompt], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    try:
+        run = subprocess.run(shlex.split(command) + [prompt], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900)
+    except subprocess.TimeoutExpired:
+        print("%s: no answer in 15 minutes for %d texts" % (language[0], len(items)))
+        return {}
     found = re.search(r"\[.*\]", run.stdout, re.S)
     try:
         try:

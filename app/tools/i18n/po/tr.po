@@ -555,7 +555,7 @@ msgid "Dcord's own Bluetooth, through a USB Bluetooth adapter plugged into the P
 msgstr "PS5'e takılı bir USB Bluetooth adaptörü üzerinden Dcord'un kendi Bluetooth'u. PS5'in yerleşik Bluetooth'u uygulamalar için kulaklık sesi taşıyamaz."
 
 msgid "Deafen"
-msgstr "Sağırlaştır"
+msgstr "Sesi kapat"
 
 msgid "Deafened"
 msgstr "Sağırlaştırıldı"
@@ -1077,7 +1077,7 @@ msgid "Much sharper than H.264 at Discord's bitrates. Viewers need the Discord d
 msgstr "Discord'un bit hızlarında H.264'ten çok daha net. İzleyicilerin Discord masaüstü uygulamasına ya da H.265 oynatabilen bir telefona veya tarayıcıya ihtiyacı var. Diğerleri hiç yüklenmeyen bir yayın görür. İzleyemiyorlarsa kapat."
 
 msgid "Mute"
-msgstr "Sustur"
+msgstr "Mik kapat"
 
 msgid "Mute TV when using a headset"
 msgstr "Kulaklık kullanırken TV'yi sustur"
@@ -2064,7 +2064,7 @@ msgid "Unavailable: the server lost its boost"
 msgstr "Kullanılamıyor: sunucu takviyesini kaybetti"
 
 msgid "Undeafen"
-msgstr "Sağırlaştırmayı kaldır"
+msgstr "Sesi aç"
 
 msgid "Unknown"
 msgstr "Bilinmiyor"
@@ -2073,7 +2073,7 @@ msgid "Unknown setting or value out of range."
 msgstr "Bilinmeyen ayar veya aralık dışı değer."
 
 msgid "Unmute"
-msgstr "Susturmayı kaldır"
+msgstr "Mik aç"
 
 msgid "Unofficial client  ·  sign in directly with Discord"
 msgstr "Resmi olmayan istemci  ·  doğrudan Discord ile giriş yap"
