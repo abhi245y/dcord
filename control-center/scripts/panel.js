@@ -1613,7 +1613,9 @@
     if (fields.length < 4) return; // cut short: as a missed read
     var status = "oidn".indexOf(fields[2].charAt(1) || "-");
     var now = [status < 0 || fresh("status") ? state.status : status, state.connected, state.muted, state.deaf, state.live, state.joining];
-    if (!ui.open) { // the open menu has fuller answers of its own
+    // The open menu has fuller answers of its own. A core that stopped leaves its last line behind:
+    // its call counts again only once the line changes.
+    if (!ui.open && (core.up !== false || (core.line !== null && line !== core.line))) {
       now[1] = /[cj]/.test(fields[1].charAt(0));
       now[2] = fields[2].charAt(0) === "m";
       now[3] = fields[2].charAt(0) === "d";

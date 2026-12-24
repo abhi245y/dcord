@@ -620,6 +620,15 @@ pullAt(113, "3|j5|oo|0|||Room|"); assert.equal(icon(), "dock-mic.png", "joining"
 pullAt(113.5, "3|c5|oo|0|||Room|"); assert.equal(spoken(), "Online, Connected");
 assert.equal(pullAt(114, "3|c3|do|0|18:42|2|Room|"), "live"); assert.equal(icon(), "dock-deaf.png");
 pullAt(116, "3|-4|oo|0||0||"); assert.equal(icon(), "dock.png");
+// A core that dies in a call leaves its last line behind: no call comes back from it, not after a pause either.
+for (const me of ["o", "m", "d"]) {
+  const dead = "3|c5|" + me + "o|0|18:42|2|Room|", gone = (t, why) => { pullAt(t, dead); assert.equal(icon() + " " + spoken(), "dock.png Offline", me + " " + why); };
+  pullAt(116.1, "3|c4|oo|0||0||"); assert.equal(pullAt(116.2, dead), "live");
+  for (const t of [120, 124]) assert.equal(pullAt(t, dead), "live"); // not over the 10 s yet
+  gone(128, "timed out"); gone(130, "the same line again"); gone(160, "first line after a pause"); gone(162, "second line after a pause");
+  assert.equal(pullAt(164, "3|c6|mo|0||0|Room|"), "online", "back at once"); assert.equal(icon(), "dock-muted.png");
+  now = 1e6 + 116000; pullAt(116, "3|-4|oo|0||0||"); pullAt(116.05, "3|-5|oo|0||0||");
+}
 
 // A late event of an earlier list leaves the next one alone.
 nav.view = "set-Go Live"; press("pref-golive_quality"); const old = screen().picker; back({}); back({}); nav.view = "settings"; press("status");
