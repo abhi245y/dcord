@@ -187,6 +187,12 @@ int main(int argc,char** argv){
         std::snprintf(name,sizeof name,"card-%s-%s",styles[style],opacity?"none":"100");
         feed(four,"",settings);snap(name);
     }
+    for(int place=4;place<8;place++)for(int style=0;style<3;style++){
+        char settings[80],name[40];
+        std::snprintf(settings,sizeof settings,"0.5.5.2.0.3.1.1.1.0.0.1.%d.10.0.0.%d.0",place,style);
+        std::snprintf(name,sizeof name,"card-place-%d-%s",place,styles[style]);
+        feed(four,"18:42",settings);snap(name);
+    }
     feed("11~11_ab~Mira~t","18:42");snap("card-live");
     const char* two="11~11_ab~Mira~t,12~~Kenji~t";
     for(int corner=0;corner<4;corner++){
@@ -320,6 +326,7 @@ int main(int argc,char** argv){
         tab=1;st.set[0]=2;render(b);snap("settings-golive-1080p");
         tab=2;st.set[kOpenCombo]=kL3|kR3;st.set[kCardCorner]=st.set[kPillCorner]=3;
         render(b);snap("settings-overlay-combo");
+        row=4;expanded=true;option=6;render(b);snap("settings-card-position");expanded=false;row=0;
         st=saved;tab=0;render(b);
     }
     on_pad(kTriangle,0,0,b);snap("settings-help-microphone");on_pad(kCircle,0,0,b);
