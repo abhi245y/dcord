@@ -52,11 +52,12 @@ How to pair: [Headsets](../guides/headsets.md).
 
 See [Go Live](../guides/go-live.md).
 
-## Overlay
+## Overlay and menus
 
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
-| **Overlay** | On, Off | On | Shows your call on top of games: who is talking, the overlay menu, and TV / Controller audio while you play. Turning it on reloads the home screen once. The row shows whether it is loaded. |
+| **Overlay** | On, Off | On | Loads the overlay: the speaker card, the live badge, TV / Controller call audio in games, and the overlay menu. Turning it on reloads the home screen once. The row shows whether it is loaded. |
+| **Overlay menu** | On, Off | Off for new users, On if you updated | The panel over the game for your call, chat, mentions, rooms and settings. When it is off, the overlay button goes to the game, while the speaker card, live badge and call audio still work. **Overlay button** and **Button hold time** are then hidden. This switch is also in the Control Center menu's Settings, under Overlay. |
 | **Overlay button** | Hold Options, Custom buttons | Hold Options | How you open the overlay menu in a game: hold Options, or a combo of 2 or more buttons. Record a combo in the overlay: **Settings → Overlay → Record combo**. |
 | **Button hold time** | 0.3–1.5 s | 0.6 s | How long to hold the overlay button before the menu opens. Longer avoids opening it by accident. |
 | **Speaker card** | Off, While someone talks, Always | While someone talks | A small card showing who is talking while the overlay menu is closed. |
@@ -66,7 +67,7 @@ See [Go Live](../guides/go-live.md).
 | **Live badge position** | Top left, Top right, Bottom left, Bottom right | Top right | Where the live badge sits while you stream. |
 | **Load when Dcord starts** | On, Off | Off | If the overlay isn't loaded when Dcord starts, the home screen reloads once to load it. |
 | **Reload overlay** | Button | | Reloads the home screen to load the overlay again. Use it if the overlay stops responding. A running game keeps running. |
-| **Control Center menu** | On, Off | On | Adds a Dcord icon to the PS5 Control Center. It opens a menu for your call, rooms, messages, streaming and settings without leaving your game. |
+| **Control Center menu** | On, Off | On | Adds a Dcord icon to the PS5 Control Center. It opens a menu for your call, rooms, messages, streaming and settings without leaving your game. It works by itself, also with **Overlay** off. |
 
 See [The overlay](../guides/overlay.md).
 
@@ -117,6 +118,8 @@ The list has three groups: **Dcord**, **Solid** and **Colour blends**. The light
 |---|---|
 | **Version** | The installed version. Include it in bug reports. |
 | **Updates** | Checks Dcord's releases on GitHub. An update downloads in the background and installs when you restart Dcord. See [Updating](../start/updating.md). |
+| **What's new** | Shows the What's new page again. See [First start](../start/first-start.md#after-an-update). |
+| **Getting started** | Opens the [Getting started](../start/first-start.md#getting-started) page again. |
 | **Previous version** | Puts back the version you had before the last update. Shown until the next update. |
 | **License**, **Source**, **Emoji** | AGPL-3.0; the source on GitHub; emoji artwork by Twemoji under CC-BY 4.0. |
 

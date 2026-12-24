@@ -44,6 +44,10 @@ with sync_playwright() as p:
     def chk(n,*ok):
         pg.wait_for_timeout(350); f=foc(); good=f in ['dcord-'+x for x in ok]; say('FOCUS',n,f,'OK' if good else 'BAD',ok=good)
     chk('open','voice','rooms'); shot('home')
+    for name in ('dock','dock-selected'): # the badge has to lie over the bubble's top right corner
+        pg.evaluate(f"dock({str(name!='dock').lower()})"); pg.wait_for_timeout(150); pg.screenshot(path=f'{OUT}/{name}.png',clip=dict(x=0,y=0,width=400,height=400))
+        at=pg.evaluate("(()=>{const r=i=>document.querySelector(i).getBoundingClientRect(),i=r('#dock-icon'),b=r('[data-id=dcord-status]');return [(b.x+b.width/2-i.x)/i.width*48,(b.y+b.height/2-i.y)/i.width*48,b.width/i.width*48]})()")
+        say(name,'badge at',at,ok=all(abs(a-w)<.1 for a,w in zip(at,(37.5,13.5,17)))); pg.evaluate("dockRoot.unmount();document.getElementById('dock').remove()")
     go('voice'); shot('voice'); pg.focus('[data-id=dcord-2]'); press('ArrowRight'); press('ArrowRight'); go('3'); shot('voice2')
     pg.focus('[data-id=dcord-4]'); press('ArrowDown'); chk('people list moves','5'); press('ArrowDown'); chk('last person','6'); shot('voice3')
     go('chat'); chk('messages','chat-20'); shot('chats'); go('friends'); chk('friends','friend-2'); shot('friends'); press('Escape'); chk('friends back','friends')

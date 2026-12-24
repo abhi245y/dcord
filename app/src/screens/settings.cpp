@@ -45,6 +45,8 @@ enum class Act
     sign_out,
     quit,
     system_check,
+    news,
+    start,
     update, // Check for updates, or open the update dialog
     restore, // the previous version back (asks first)
     pref, // a console-side setting (Row::key, discord::Prefs)
@@ -181,7 +183,7 @@ constexpr Section kSections[] = {
     {TN("Voice"), TN("Your microphone and the call's sound.")},
     {TN("Headsets"), TN("USB and Bluetooth headsets for games and calls.")},
     {TN("Go Live"), TN("Streaming your game to the call.")},
-    {TN("Overlay"), TN("Your call over your games, without leaving them.")},
+    {TN("Overlay and menus"), TN("Your call over your games, without leaving them.")},
     {TN("Notifications"), TN("What shows a banner while you are elsewhere.")},
     {TN("Sounds and controls"), TN("How the app sounds and moves.")},
     {TN("Privacy"), TN("What is kept on the console and who can see it.")},
@@ -340,9 +342,16 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             oui::combo_text(s.prefs.overlay_combo, names, sizeof names);
             open.value = names;
         }
-        return {
-            on, open,
-            choice_row(T("Button hold time"), "", "overlay_hold", kHold, s.prefs.overlay_hold),
+        std::vector<Row> rows{on};
+        if (s.prefs.overlay && s.prefs.has_overlay_menu) // the menu is part of the overlay
+            rows.push_back(toggle_row(T("Overlay menu"), "", "overlay_menu", s.prefs.overlay_menu));
+        if (s.prefs.overlay && s.prefs.overlay_menu) // without the menu there is nothing to open
+        {
+            rows.push_back(open);
+            rows.push_back(choice_row(T("Button hold time"), "", "overlay_hold", kHold, s.prefs.overlay_hold));
+        }
+        for (Row &row : std::vector<Row>{
+            toggle_row(T("Control Center menu"), "", "control_center", s.prefs.control_center),
             choice_row(T("Speaker card"), "", "overlay_glance", kGlance, s.prefs.overlay_glance),
             choice_row(T("Card style"), "", "overlay_card_style", kCardStyle, s.prefs.overlay_card_style),
             choice_row(T("Background opacity"), "", "overlay_card_opacity", kCardOpacity, s.prefs.overlay_card_opacity),
@@ -350,8 +359,9 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row(T("Live badge position"), "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
             toggle_row(T("Load when Dcord starts"), "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
             reload,
-            toggle_row(T("Control Center menu"), "", "control_center", s.prefs.control_center),
-        };
+        })
+            rows.push_back(std::move(row));
+        return rows;
     }
     case 5:
         return {
@@ -412,6 +422,12 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             rows.push_back({Kind::button, T("Updates"), desc, open ? T("Open") : T("Check"), 0, false, false, Act::update});
         }
         rows.push_back({Kind::button, T("System check"), "", T("Open"), 0, false, false, Act::system_check});
+        // An older core, kept for a call, knows neither the pages nor their settings.
+        if (s.prefs_loaded && s.prefs.has_overlay_menu)
+        {
+            rows.push_back({Kind::button, T("What's new"), "", T("Open"), 0, false, false, Act::news});
+            rows.push_back({Kind::button, T("Getting started"), "", T("Open"), 0, false, false, Act::start});
+        }
         if (!u.previous.empty() && u.state == "none")
             rows.push_back({Kind::button, T("Previous version"), Tf("Roll back to {0}", {u.previous}), T("Roll back"), 0, false,
                             false, Act::restore});
@@ -437,6 +453,8 @@ const char *row_help_id(const Row &row)
     case Act::overlay_reload: return "reload_overlay";
     case Act::update: return "updates";
     case Act::system_check: return "system_check";
+    case Act::news: return "whats_new";
+    case Act::start: return "getting_started";
     case Act::setup: return "golive_pairing"; // Act::pair draws its own help
     case Act::restore: return "previous_version";
     case Act::ui_volume: return "ui_volume";
@@ -555,6 +573,8 @@ float help_paragraph(DrawList &list, const hui::ui::FontRef &font, const std::st
     return y;
 }
 
+} // namespace
+
 void section_icon(DrawList &list, int section, float cx, float cy, Color c)
 {
     switch (section)
@@ -600,8 +620,6 @@ void section_icon(DrawList &list, int section, float cx, float cy, Color c)
         break;
     }
 }
-
-} // namespace
 
 void toggle(DrawList &list, float right, float cy, bool on)
 {
@@ -654,9 +672,29 @@ SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink), version_(app_version
     }
 }
 
+std::optional<std::string> setting_value(const discord::Snapshot &s, int section, const char *id)
+{
+    for (const Row &row : rows_for(section, s, {}, {}))
+        if (row.kind != Kind::info && row.help_id && !std::strcmp(row.help_id, id) && focusable(row))
+            return row.kind == Kind::toggle ? std::string(row.on ? T("On") : T("Off")) : row.value;
+    return std::nullopt;
+}
+
+void SettingsScreen::open_at(int section, const char *id, bool linked)
+{
+    open();
+    section_ = section;
+    wanted_ = id;
+    in_rows_ = true;
+    linked_ = linked;
+}
+
 void SettingsScreen::open()
 {
     setup_ = system_check_ = update_dialog_ = false;
+    pages_ = Pages::none;
+    wanted_.clear();
+    linked_ = false;
     section_ = 0;
     row_ = 0;
     in_rows_ = false;
@@ -1191,11 +1229,18 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
         return true;
     }
 
+    if (!wanted_.empty())
+    {
+        for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+            if (rows[i].help_id && wanted_ == rows[i].help_id && focusable(rows[i]))
+                row_ = i;
+        wanted_.clear();
+    }
     if (row_ < 0 || row_ >= static_cast<int>(rows.size()) || !focusable(rows[row_]))
         row_ = first_row();
     if (row_ < 0) return true;
     const Row &row = rows[row_];
-    const std::string key = row.key ? row.key : "";
+    const std::string key = row.help_id ? row.help_id : ""; // the key, or a name for a row without one
     const bool swapped = section_ == shown_section_ && row_ == shown_row_ && key != shown_key_;
     shown_section_ = section_;
     shown_row_ = row_;
@@ -1204,8 +1249,10 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
     const bool is_slider = row.kind == Kind::slider || row.kind == Kind::choice;
     if (input.is_pressed(Action::back) || (input.nav == Direction::left && !is_slider))
     {
-        in_rows_ = false;
         feedback.play(hui::audio::Cue::back);
+        if (linked_ && input.is_pressed(Action::back))
+            return false;
+        in_rows_ = linked_ = false;
         return true;
     }
     if (input.nav == Direction::up || input.nav == Direction::down)
@@ -1269,6 +1316,8 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
                 feedback.play(hui::audio::Cue::modal_open);
             }
             break;
+        case Act::news: pages_ = Pages::news; break;
+        case Act::start: pages_ = Pages::start; break;
         case Act::system_check:
             system_check_ = true;
             feedback.play(hui::audio::Cue::select);

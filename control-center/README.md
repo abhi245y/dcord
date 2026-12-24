@@ -25,7 +25,7 @@ Instead, this payload uses the other RNPS extension mechanism `nexHEN` uses for 
 
 Logs: `/data/dcord/logs/menu-loader.log` and `/data/dcord/logs/menu-worker.log` (with the `[dcord]` lines from inside Control Center). The loader takes one load per system UI process, so a new build needs a home screen reload first.
 
-The dock icon shows a slashed mic when muted, a slashed headset when deafened, and your Discord status: online, idle, do not disturb, invisible or streaming. It shows offline while Dcord is not running.
+The dock icon is a white speech bubble that shows your call state: a smiling face when you are not in a call, a microphone when you are in one, a crossed-out microphone when muted, and a crossed-out headset when deafened. A round badge at the top right shows your Discord status (Online, Idle, Do Not Disturb or Offline), and a red badge with a broadcast symbol takes its place while you stream in a call. Offline is also used for Invisible and while Dcord is not running.
 
 Dcord hides itself in Control Center's Customize screen, so it is not saved to the console's settings. Tested on FW 13.00 only.
 

@@ -22,7 +22,7 @@ the controller's speaker, so there is no echo.
 !!! note "In a game, the overlay carries this audio"
     With **TV / Controller**, the call keeps playing in games through the
     [overlay](overlay.md). If the PS5 shows **Overlay not loaded** during a call, use
-    **Settings → Overlay → Reload overlay**. Until then, call audio works only with the app on
+    **Settings → Overlay and menus → Reload overlay**. Until then, call audio works only with the app on
     screen. The volume is the PS5's own.
 
 ### Chat audio to headphones

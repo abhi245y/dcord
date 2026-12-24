@@ -61,7 +61,8 @@
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
 //   settings  kSettings values, dot-separated; slots 16 and 17 are card style and opacity (not in this menu),
-//             18 is Bitrate (panel only), 19 is Chat audio to headphones, 20 is Theme (app only)
+//             18 is Bitrate (panel only), 19 is Chat audio to headphones, 20 is Theme (app only),
+//             21 is Overlay menu: 0 keeps this menu shut, the card, the badge and the call audio stay
 //             extra slots ignored; missing slots keep defaults
 //   headsets  on~connected addr~addr^name;...
 //   people id~avatar~name~flag,...  (talking first; flag t talking, m muted, d deafened, -)
@@ -158,7 +159,7 @@ constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconn
 constexpr int kBluetooth=SETTING_BLUETOOTH; // Bluetooth on or off (the adapter)
 constexpr int kPillCorner=11,kCardCorner=12;
 constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=SETTING_COMBO;
-constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19,kTheme=20;
+constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19,kTheme=20,kMenu=21;
 // The numbers above and in the list must mean the same setting, and each number only one.
 static_assert([]{
     for(int slot=0;slot<kSettingCount;slot++){
@@ -169,7 +170,7 @@ constexpr bool slot_is(int slot,const char* key){return std::string_view(kSettin
 static_assert(slot_is(kPillCorner,"overlay_pill_corner")&&slot_is(kCardCorner,"overlay_card_corner")&&
               slot_is(kHeadsetVolume,"headset_volume")&&slot_is(kOpenMode,"overlay_open")&&slot_is(kOpenCombo,"overlay_combo")&&
               slot_is(kCardStyle,"overlay_card_style")&&slot_is(kCardOpacity,"overlay_card_opacity")&&
-              slot_is(kChatAudio,"voice_chat_audio")&&slot_is(kTheme,"theme"));
+              slot_is(kChatAudio,"voice_chat_audio")&&slot_is(kTheme,"theme")&&slot_is(kMenu,"overlay_menu"));
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
 constexpr int kSettingRows=6,kOptions=8,kAudioOptions=6,kSliders=3;
@@ -617,8 +618,9 @@ bool parse(const char* line,State& s){
             s.set[i]=parsed<set.min?set.min:parsed>set.max?set.max:parsed;
         }
     }
-    int spoken=0;char rest='.'; // after the settings; an older core sends none: English
-    language=std::sscanf(v,"%d%c",&spoken,&rest)>=1&&rest=='.'&&spoken>LANGUAGE_AUTOMATIC&&spoken<LANGUAGE_COUNT?spoken:LANGUAGE_ENGLISH;
+    int spoken=0;char rest='.'; // the L marks it, whatever the number of settings; an older core sends none: English
+    const char* tongue=std::strchr(values,'L');
+    language=tongue&&std::sscanf(tongue+1,"%d%c",&spoken,&rest)>=1&&rest=='.'&&spoken>LANGUAGE_AUTOMATIC&&spoken<LANGUAGE_COUNT?spoken:LANGUAGE_ENGLISH;
     char bt[400];field(&p,bt,sizeof bt);
     const char* q=bt;
     field(&q,f,sizeof f,'~');s.bt_on=f[0]=='1'||f[0]=='2';s.airpods=f[0]=='2';
@@ -2491,6 +2493,8 @@ void send_audio(Builder& b){
     if(send_command(b,command)&&final_step)audio_pick.active=false;
     audio_pick.next=frame_now+30;
 }
+// The buttons that open the menu; none while it is switched off, so the game keeps them all.
+void listen(Builder& b){b.set_open(st.set[kMenu]?st.set[kOpenMode]:-1,std::uint32_t(st.set[kOpenCombo]));}
 
 void apply(int s,int v,Builder& b){
     const Setting& set=kSettings[s];
@@ -2501,7 +2505,7 @@ void apply(int s,int v,Builder& b){
     char command[48];std::snprintf(command,sizeof command,"set %s %d",set.key,v);
     send_command(b,command);
     if(s==5)b.set_hold((v+3)*100);
-    if(s==kOpenMode||s==kOpenCombo)b.set_open(st.set[kOpenMode],std::uint32_t(st.set[kOpenCombo]));
+    if(s==kOpenMode||s==kOpenCombo)listen(b);
 }
 
 // Typing. ponytail: no caret blink, no key repeat.
@@ -2759,7 +2763,8 @@ void on_gesture(Gesture gesture,Builder& b){
         open=false;
     }else{
         if(recording||record_release)return;
-        if(!open&&st.state=='x')return; // the core is gone: nothing to show or do
+        // The core is gone: nothing to show or do. Or the menu was switched off after the press.
+        if(!open&&(st.state=='x'||!st.set[kMenu]))return;
         open=!open;
     }
     close_reader(b);close_picker();if(pend_auto){clear_pending_chat();latest_pending=false;}
@@ -3016,7 +3021,8 @@ void on_text(const char* line,Builder& b){
     }
     if(row>=rows_in(kTabs[tab])){row=rows_in(kTabs[tab])-1;expanded=false;}
     if(st.set[5]!=hold)b.set_hold((st.set[5]+3)*100);
-    b.set_open(st.set[kOpenMode],std::uint32_t(st.set[kOpenCombo]));
+    listen(b);
+    if(open&&!st.set[kMenu])on_gesture(Gesture::ForcedClose,b); // switched off in the app or the Control Center
     if(st.state!='c'&&st.state!='j'){person_sel=control=-1;person_top=chat.count=0;}
     if(st.state=='x')go_inert(b);
     if(st.state!='c'&&st.state!='j'&&!kb_channel[0])kb=false; // the draft stays

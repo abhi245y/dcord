@@ -17,6 +17,9 @@ the offer away.
 
 Restarting ends a call or Go Live.
 
+After the update, Dcord shows a system check, then Home, and **What's new** only when there is
+something new to see. See [First start](first-start.md#after-an-update).
+
 ## Which releases you are offered
 
 - On a pre-release (alpha or beta), you are offered newer pre-releases and stable releases.

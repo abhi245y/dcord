@@ -367,6 +367,14 @@ void apply_sample(Snapshot &s, const Request &r)
         s.health.running = true;
         return;
     }
+    if (r.kind == Request::Kind::welcome_seen)
+    {
+        if (r.value & 1)
+            s.welcome.clear();
+        if (r.value & 2)
+            s.welcome_check = false;
+        return;
+    }
     if (r.kind == Request::Kind::set_pref)
     {
         s.prefs.set(r.content, r.value);

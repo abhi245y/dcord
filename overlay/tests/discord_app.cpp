@@ -2234,13 +2234,26 @@ int main(){
         reset();used=0;assert(build(b));
     }
 
+    // The menu switched off: it closes at once and no button opens it; the card keeps talking.
+    {
+        using namespace oui::app;
+        const auto say=[&](const char* menu){char line[256];std::snprintf(line,sizeof line,
+            "3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0.0%s|1~~|11~11_ab~Mira~t",menu);on_text(line,b);};
+        say(".1");assert(configured_mask==0x100);
+        if(!open)on_gesture(oui::Gesture::Chord,b);
+        assert(open&&!w(card)->visible);
+        say(".0");assert(!open&&configured_mask==0&&w(card)->visible&&!w(dock)->visible);
+        on_gesture(oui::Gesture::Chord,b);assert(!open); // a press from just before
+        say("");assert(configured_mask==0x100); // an older core
+    }
+
     // Languages: the value after the settings. An older core sends none, a newer one may send one
     // this build does not have: both English.
     {
         using namespace oui::app;
         const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
         const auto say=[&](const char* tail){char line[256];std::snprintf(line,sizeof line,wire,tail);on_text(line,b);};
-        for(const char* tail:{"",".0",".1",".99",".-3",".x",".2junk"}){say(tail);assert(language==LANGUAGE_ENGLISH);}
+        for(const char* tail:{"",".L0",".L1",".L99",".L-3",".Lx",".L2junk",".3"}){say(tail);assert(language==LANGUAGE_ENGLISH);}
         assert(!std::strcmp(tr("no such text"),"no such text"));
         if(!open)on_gesture(oui::Gesture::Chord,b);
         int too_long=0; // all of them listed, then one failure
@@ -2252,14 +2265,15 @@ int main(){
             if(one->visible&&one->size<=13.01f&&help_width(one->text,one->size)>one->r.w+0.5f){
                 std::fprintf(stderr,"language %d: shorten '%s'\n",language,one->text);++too_long;}};
         // English keeps its designed sizes (checked above); the estimate is wider than the real font.
-        say(".2.7");assert(language==2); // a newer core may add values after it
+        say(".1.7.L2");assert(language==2&&st.set[kMenu]==1); // a newer core has more settings, an older one fewer
+        say(".L3.7");assert(language==3&&st.set[kMenu]==1);
         assert(std::strcmp(audio_label({1,0,0,"TV / Controller"},0),"TV / Controller"));
         assert(!std::strcmp(audio_label({3,1,2,"Headset"},0),"Headset")); // a device keeps its name
         assert(!std::strcmp(automatic_route("Automatic (TV / Controller)"),tr("TV / Controller")));
         assert(std::strstr(audio_label({0,0,0,"Automatic (TV / Controller)"},0),tr("TV / Controller")));
         assert(!std::strcmp(automatic_route("Automatic (DAC (2))"),"DAC (2)")&&!automatic_route("Automatic"));
         for(int now=LANGUAGE_FIRST_TRANSLATED;now<LANGUAGE_COUNT;now++){
-            char tail[8];std::snprintf(tail,sizeof tail,".%d",now);say(tail);assert(language==now);
+            char tail[8];std::snprintf(tail,sizeof tail,".L%d",now);say(tail);assert(language==now);
             settings=true;settings_help=false;expanded=false;recording=false;
             for(tab=0;tab<kTabCount;tab++){
                 row=0;render(b);

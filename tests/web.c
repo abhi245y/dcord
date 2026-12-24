@@ -595,8 +595,15 @@ static void relay_api(const char *key)
     char directory[] = "/tmp/web-relay-prefs-XXXXXX";
     assert(mkdtemp(directory));
     prefs_load(directory, 1);
-    char *text = voice_json();
+    char *text = voice_json(); // between two users: the settings are here, who they belong to is not
     cJSON *json = cJSON_Parse(text); free(text);
+    assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "prefs_loaded")) && !cJSON_HasObjectItem(json, "welcome"));
+    cJSON_Delete(json);
+    welcome_load(directory, 1, 1, "0.8.4");
+    text = voice_json();
+    json = cJSON_Parse(text); free(text);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(json, "welcome")), "upgrade") && cJSON_IsTrue(cJSON_GetObjectItem(json, "welcome_check")) &&
+           cJSON_GetNumberValue(cJSON_GetObjectItem(json, "welcome_user")) == 1);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "prefs_loaded")));
     cJSON *overlay = cJSON_GetObjectItemCaseSensitive(json, "overlay");
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(overlay, "relay")));
@@ -1444,7 +1451,7 @@ static void settings_model(void)
         "golive_quality", "mic_gain", "call_volume", "overlay_glance", "overlay_pos", "overlay_hold", "notify_dm",
         "notify_server", "notify_system", "quiet_hours", "bt_handsfree", "overlay_pill_corner", "overlay_card_corner",
         "headset_volume", "overlay_open", "overlay_combo", "overlay_card_style", "overlay_card_opacity",
-        "golive_bitrate", "voice_chat_audio", "theme"};
+        "golive_bitrate", "voice_chat_audio", "theme", "overlay_menu"};
     assert(SETTINGS_SLOTS >= sizeof slots / sizeof *slots);
     size_t line = 0;
     int panel = 0;
@@ -1735,6 +1742,34 @@ static void menu_api(const char *key)
     chat_reset();
 }
 
+// The welcome's answers: only a finished page, only for the console user who saw it.
+static void welcome_api(void)
+{
+    char dir[] = "/tmp/web-welcome-XXXXXX", path[80];
+    assert(mkdtemp(dir));
+    prefs_load(dir, 1);
+    welcome_load(dir, 1, 0, "0.8.4");
+    int check;
+    int32_t who;
+    const char *const refused[] = {"", "{}", "{\"pages\":true}", "{\"user\":1}", "{\"user\":2,\"pages\":true}",
+                                   "{\"user\":1,\"pages\":1}", "{\"user\":\"1\",\"check\":true}"};
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; i++) {
+        cJSON_Delete(menu_reply(api_welcome, refused[i]));
+        assert(!strcmp(welcome_state(&who, &check), "new") && check);
+    }
+    cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":false,\"check\":true}"));
+    assert(!strcmp(welcome_state(&who, &check), "new") && !check);
+    cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":true}"));
+    assert(!strcmp(welcome_state(&who, &check), "") && !check);
+    prefs_load(dir, -1);
+    welcome_load(dir, -1, 0, "0.8.4");
+    for (int i = 0; i < 2; i++) {
+        snprintf(path, sizeof path, "%s/%s-00000001", dir, i ? "prefs" : "welcome");
+        assert(unlink(path) == 0);
+    }
+    assert(rmdir(dir) == 0);
+}
+
 int main(void)
 {
     // Replies may land on a socketpair end the test already closed (R20-11); the core ignores SIGPIPE too.
@@ -1745,6 +1780,7 @@ int main(void)
     remoteplay_dummy_api();
     usb_prefs_api();
     h265_prefs_api();
+    welcome_api();
     assert(is_id("1165665327712063540") && !is_id("") && !is_id("12a") && !is_id("1/../2"));
     assert(!is_id("123456789012345678901234")); // 24 digits: longer than any snowflake
 

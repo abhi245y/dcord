@@ -160,6 +160,10 @@
     nav.stack = nav.stack.filter(function (at) { return there(at[0]); });
     if (!there(nav.view) || nav.picker && !SETTINGS[nav.picker]) goHome();
   }
+  // A page's rows: without the overlay menu there is no button to choose.
+  function rowsOf(view) {
+    return PAGES[view].rows.filter(function (id) { return !/^pref-overlay_(open|hold)$/.test(id) || !SETTINGS["pref-overlay_menu"] || valueOf("pref-overlay_menu"); });
+  }
   function valueOf(id) {
     var v = id === "status" ? state.status : state.prefs[id];
     return typeof v === "number" ? v : SETTINGS[id].min;
@@ -813,7 +817,7 @@
         var item = LISTS[nav.view] && roomItems().filter(function (q) { return q.id === id; })[0];
         if (item && item.chat) return openChat(item.chat);
         if (item && item.friend) return openFriend(item.friend);
-        if (PAGES[id]) return openView(id, PAGES[id].rows[0]);
+        if (PAGES[id]) return openView(id, rowsOf(id)[0]);
         if (SETTINGS[id] && SETTINGS[id].type === "choice") return openPicker(id);
         if (SETTINGS[id] && SETTINGS[id].type === "toggle") return choose(id, valueOf(id) ? 0 : 1);
     }
@@ -862,7 +866,7 @@
   function menuSize() {
     if (ui.broken) return {};
     var c = state.connected;
-    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: settingsHeight(PAGES[nav.view].rows) };
+    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: settingsHeight(rowsOf(nav.view)) };
     switch (nav.view) {
       case "voice": return { menuWidth: W_VOICE, menuHeight: 582 + 70 * Math.max(1, Math.min(PEOPLE_ROWS, state.people.length)) };
       case "rooms": case "server": case "chats": case "friends": case "guilds": case "channels":
@@ -1346,7 +1350,7 @@
   }
 
   function settingsPage() {
-    var page = PAGES[nav.view], rows = page.rows;
+    var page = PAGES[nav.view], rows = rowsOf(nav.view);
     return [header(tr(page.title), null, true),
       pad(windowed(rows, settingRows(rows), function (id) { return id; }).map(function (w) { return settingRow(w.item, w.at === rows.length - 1, w.keys); })), help()];
   }
@@ -1573,10 +1577,7 @@
   }
 
   // Sony's ControlButton badges have no mic, headset or red style, so the icon itself changes.
-  function dockState() {
-    if (!state.connected) return [];
-    return state.deaf ? ["deaf"] : state.muted ? ["muted"] : [];
-  }
+  function dockState() { return !state.connected ? "" : state.deaf ? "deaf" : state.muted ? "muted" : "mic"; }
 
   // Discord's status badge. Streaming wins while live, as on Discord; Invisible looks offline.
   var STATUS = ["online", "idle", "dnd", "offline"];
@@ -1615,15 +1616,18 @@
     var fields = line.split("|");
     if (fields.length < 4) return; // cut short: as a missed read
     var status = "oidn".indexOf(fields[2].charAt(1) || "-");
-    var now = [status < 0 || fresh("status") ? state.status : status, state.connected, state.muted, state.deaf, state.live];
-    if (!ui.open) { // the open menu has fuller answers of its own
+    var now = [status < 0 || fresh("status") ? state.status : status, state.connected, state.muted, state.deaf, state.live, state.joining];
+    // The open menu has fuller answers of its own. A core that stopped leaves its last line behind:
+    // its call counts again only once the line changes.
+    if (!ui.open && (core.up !== false || (core.line !== null && line !== core.line))) {
       now[1] = /[cj]/.test(fields[1].charAt(0));
       now[2] = fields[2].charAt(0) === "m";
       now[3] = fields[2].charAt(0) === "d";
       now[4] = now[1] && !!fields[4];
+      now[5] = fields[1].charAt(0) === "j";
     }
-    if (now.join() !== [state.status, state.connected, state.muted, state.deaf, state.live].join()) {
-      state.status = now[0]; state.connected = now[1]; state.muted = now[2]; state.deaf = now[3]; state.live = now[4];
+    if (now.join() !== [state.status, state.connected, state.muted, state.deaf, state.live, state.joining].join()) {
+      state.status = now[0]; state.connected = now[1]; state.muted = now[2]; state.deaf = now[3]; state.live = now[4]; state.joining = now[5];
       emit();
     }
     var first = core.line === null;
@@ -1642,17 +1646,19 @@
   }
 
   function badge() { return core.up === false ? "offline" : state.connected && state.live ? "live" : STATUS[state.status]; }
-  // Live is a pill with the broadcast mark, the others are Discord's round badges.
-  function statusMark(size, style) {
-    return badge() === "live" ? P("status-live", size, mix({ width: size * 22 / 15 }, style)) : P("status-" + badge(), size, style);
-  }
+  function statusMark(size, style) { return P("status-" + badge(), size, style); }
 
   // Sony tints the icon dark while selected. The status badge is its own view on top, like
-  // Sony's badges, so it keeps its colour. Offsets are inside ControlButton's 64x64 icon box.
+  // Sony's badges, so it keeps its colour. It lies over the corner of the speech bubble, counted from
+  // the middle of the button, where Sony also centres the 48x48 icon. Not with 50%: the view around
+  // the 56 wide button is squeezed to 48. The dark disc fills the holes of Do Not Disturb and Offline,
+  // which would vanish on white.
   function dockIcon(props) {
+    var middle = ((props.style || {}).width || 56) / 2;
     return h(React.Fragment, {}, h(RN.Button, props),
-      h(RN.View, { renderFrontOfFocus: true, testID: "dcord-status", style: badge() === "live" ? { position: "absolute", left: 35, top: 9, width: 22, height: 15 } : { position: "absolute", left: 39, top: 9.5, width: 16, height: 16 } },
-        statusMark(badge() === "live" ? 15 : 16)));
+      h(RN.View, { renderFrontOfFocus: true, testID: "dcord-status", style: { position: "absolute", left: middle + 5, top: middle - 19, width: 17, height: 17 } },
+        /dnd|offline/.test(badge()) ? h(RN.View, { style: { position: "absolute", left: 1.5, top: 1.5, width: 14, height: 14, borderRadius: 7, backgroundColor: "#0b0e10" } }) : null,
+        statusMark(17)));
   }
 
   function DcordControl() {
@@ -1682,9 +1688,9 @@
 
     return h(ControlButton, mix({
       label: "Dcord",
-      icon: { uri: ASSETS + ["dock"].concat(dockState(), badge() === "live" ? "live" : []).join("-") + ".png" },
+      icon: { uri: ASSETS + "dock" + (dockState() && "-" + dockState()) + ".png" },
       getIcon: RN && RN.Button ? dockIcon : undefined,
-      additionalAccessibilityLabel: [core.up === false ? tr("Offline") : state.connected && state.live ? tr("Streaming") : valueText("status")].concat(dockState().map(function (q) { return tr(q === "deaf" ? "Deafened" : q === "muted" ? "Muted" : q); })).join(", "),
+      additionalAccessibilityLabel: [core.up === false ? tr("Offline") : state.connected && state.live ? tr("Streaming") : valueText("status")].concat(state.connected ? tr(state.deaf ? "Deafened" : state.muted ? "Muted" : state.joining ? "Connecting" : "Connected") : []).join(", "),
       visible: true,
       getMenu: getMenu
     }, menuSize()));

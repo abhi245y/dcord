@@ -86,6 +86,9 @@ static const struct SettingHelp kSettingHelp[] = {
     {"overlay", "Overlay",
      "Shows your call on top of games: who is talking, the overlay menu, and TV / Controller audio "
      "while you play. Turning it on reloads the home screen once."},
+    {"overlay_menu", "Overlay menu",
+     "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay "
+     "button goes to the game. Speaker card, Live badge and call audio still work."},
     {"overlay_open", "Overlay button",
      "How you open the overlay menu in a game: hold Options, or a combo of 2 or more buttons. "
      "Record a combo in the overlay: Settings, Overlay, Record button combo."},
@@ -165,6 +168,8 @@ static const struct SettingHelp kSettingHelp[] = {
      "Shows whether Dcord, your connection and Go Live are ready. Check again repeats the checks. If "
      "Go Live's encoder isn't known to work, it is tested too: leave any call first. The test takes a "
      "few seconds and streams nothing."},
+    {"whats_new", "What's new", "Show the page about what's new again."},
+    {"getting_started", "Getting started", "Open the Getting started page again."},
     {"previous_version", "Previous version",
      "Puts back the version you had before the last update. Available until the next update."},
     {"license", "License", "Dcord is free software under the AGPL 3.0."},

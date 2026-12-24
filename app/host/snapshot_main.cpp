@@ -688,6 +688,67 @@ int main(int argc, char **argv)
         snapshot.status_message = "Waiting for the Dcord core. Send its payload to elfldr (port 9021).";
         settle();
         render("00-waiting-core");
+        // A new install, from the first page to Home.
+        const auto press = [&](hui::Action action) { step(hui::Direction::none, hui::action_bit(action)); };
+        snapshot = ready;
+        ++snapshot.account; // another PS5 user than the one above
+        snapshot.prefs_loaded = true;
+        snapshot.welcome = "new";
+        snapshot.welcome_user = 1;
+        snapshot.welcome_check = true;
+        snapshot.prefs.overlay_menu = false;
+        snapshot.connection = discord::Connection::signing_in;
+        settle();
+        render("00-welcome-1-hello");
+        press(hui::Action::confirm);
+        render("00-welcome-2-check");
+        press(hui::Action::back);
+        press(hui::Action::confirm); // Circle went back to the first page
+        press(hui::Action::confirm);
+        render("00-welcome-3-sign-in");
+        assert(!snapshot.welcome_check);
+        snapshot.connection = discord::Connection::ready;
+        settle();
+        for (int i = 0; i < 5; ++i)
+            step(hui::Direction::right);
+        render("00-welcome-4-theme");
+        press(hui::Action::back); // Skip
+        render("00-welcome-5-menus");
+        step(hui::Direction::up);
+        step(hui::Direction::right);
+        press(hui::Action::confirm);
+        assert(snapshot.prefs.overlay_menu);
+        render("00-welcome-5-menus-both");
+        step(hui::Direction::down);
+        press(hui::Action::confirm);
+        assert(snapshot.welcome.empty());
+        render("00-welcome-6-start");
+        step(hui::Direction::up); // Chat audio to headphones: its setting, and back
+        press(hui::Action::confirm);
+        render("00-welcome-6-start-setting");
+        press(hui::Action::back);
+        render("00-welcome-6-start-card");
+        step(hui::Direction::down);
+        press(hui::Action::confirm);
+        // An update: the check over the signed-in app, then what is new.
+        snapshot = ready;
+        snapshot.account += 2;
+        snapshot.prefs_loaded = true;
+        snapshot.welcome = "upgrade";
+        snapshot.welcome_user = 2;
+        snapshot.welcome_check = true;
+        settle();
+        render("00-update-1-check");
+        press(hui::Action::confirm);
+        render("00-update-2-news");
+        step(hui::Direction::down);
+        press(hui::Action::confirm);
+        render("00-update-3-menus");
+        press(hui::Action::confirm); // Done: back to the list
+        press(hui::Action::back);
+        assert(snapshot.welcome.empty() && !snapshot.welcome_check);
+        snapshot = ready;
+        settle();
         snapshot = ready;
         snapshot.reinstall_needed = true;
         settle();

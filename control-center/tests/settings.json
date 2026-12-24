@@ -115,6 +115,17 @@
   "rows": [
    {
     "labels": [
+     "Off",
+     "On"
+    ],
+    "key": "overlay_menu",
+    "title": "Overlay menu",
+    "help": "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work.",
+    "type": "toggle",
+    "min": 0
+   },
+   {
+    "labels": [
      "Hold Options",
      "Custom buttons"
     ],

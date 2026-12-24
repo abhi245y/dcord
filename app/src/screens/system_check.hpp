@@ -29,7 +29,8 @@ class SystemCheck
     // setup: Go Live needs Remote Play, so offer its guide beside Continue.
     Action update(const discord::Health &health, const hui::InputFrame &input, float dt,
                   hui::ui::Feedback &feedback, bool setup = false);
-    void draw(const discord::Health &health, DrawList &list, bool manual = false, bool setup = false) const;
+    // circle: what Circle does here.
+    void draw(const discord::Health &health, DrawList &list, const char *circle = T("Quit"), bool setup = false) const;
 
   private:
     const Ink &ink_;
