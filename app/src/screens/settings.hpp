@@ -85,6 +85,7 @@ class SettingsScreen
     void draw(const discord::Snapshot &snapshot, const hui::Settings &app_settings, DrawList &list) const;
     // Shell-owned screens leave section and row focus intact.
     bool take_setup() { return std::exchange(setup_, false); }
+    void drop_question() { confirm_ = Confirm::none; }
     bool take_system_check() { return std::exchange(system_check_, false); }
     // Id of the theme to wear this frame (ThemePicker::worn).
     int theme(int saved, bool here, float dt) { return themes_.worn(saved, here, dt); }

@@ -336,8 +336,22 @@ class DiscordApp final : public app::Concept
         home_.enter();
     }
 
-    void update(const hui::InputFrame &input, float dt, app::Feedback &feedback) override
+    void update(const hui::InputFrame &raw, float dt, app::Feedback &feedback) override
     {
+        hui::InputFrame input = raw;
+        const bool away = context_.snapshot.in_background;
+        arrival_ = was_away_ && !away ? kArrivalSeconds : std::max(0.0f, arrival_ - dt);
+        was_away_ = away;
+        if (away)
+        {
+            quitting_ = false; // a question left open could be answered by the way back in
+            settings_.drop_question();
+        }
+        // The Go Live user's setup screen may need Cross to go back, wherever the PS5 says it is.
+        const bool still_held = ignored_ && raw.is_held(Action::confirm) && !raw.is_pressed(Action::confirm);
+        ignored_ = false;
+        if (still_held || arrival_ > 0.0f || (away && !context_.snapshot.voice.rp_dummy.in_front))
+            ignore_confirm(input);
         toasts_.style.reduced_motion = context_.settings.reduced_motion;
         update_screen(input, dt, feedback);
         wear_theme(dt);
@@ -359,7 +373,23 @@ class DiscordApp final : public app::Concept
         toasts_.style.theme = style::widget_theme();
     }
 
-    void update_screen(const hui::InputFrame &input, float dt, app::Feedback &feedback)
+    // A page that has just appeared ignores confirm for a moment: the press may have been meant for
+    // the PS5's icon or the page before.
+    void hold_confirm(hui::InputFrame &input)
+    {
+        arrival_ = kArrivalSeconds;
+        ignore_confirm(input);
+    }
+
+    // Ignored until it is let go: held on, it would still repeat a key.
+    void ignore_confirm(hui::InputFrame &input)
+    {
+        ignored_ |= input.is_held(Action::confirm);
+        input.pressed &= ~action_bit(Action::confirm);
+        input.held &= ~action_bit(Action::confirm);
+    }
+
+    void update_screen(hui::InputFrame &input, float dt, app::Feedback &feedback)
     {
         time_ += dt;
         if (account_ != context_.snapshot.account)
@@ -443,7 +473,11 @@ class DiscordApp final : public app::Concept
         // there may be left over from startup, since a finished run is not repeated without a
         // press. "Reconnecting" alone is no proof: a core that answered once can drop before ready.
         if (snapshot.connection == discord::Connection::ready)
+        {
+            if (!reached_ready_) // Home appears now
+                hold_confirm(input);
             reached_ready_ = true;
+        }
         else if (snapshot.connection != discord::Connection::reconnecting)
             reached_ready_ = false;
         const bool show_health = health_required_ ||
@@ -984,6 +1018,12 @@ class DiscordApp final : public app::Concept
     std::string cued_ring_;          // the ring whose chime has played
     bool from_server_ = false; // the open chat came from a server's page
     bool reached_ready_ = false; // Discord was ready since the last sign-in or first connect
+    // Confirm is ignored this long after Dcord comes back from the PS5 home screen, and after Home
+    // first appears: a second press on the PS5's icon would otherwise answer or join something.
+    static constexpr float kArrivalSeconds = 0.5f;
+    float arrival_ = 0.0f;
+    bool was_away_ = false;
+    bool ignored_ = false; // the confirm held now was ignored
     bool quitting_ = false;    // the Quit question is up (Circle on Home)
     bool reinstall_quitting_ = false;
     bool overlay_prompt_ = false; // "Load the in-game overlay?" is up

@@ -5,6 +5,7 @@
 #include "../app/src/screens/update.cpp"
 #include "ui/components/overlay.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -25,6 +26,8 @@ int g_server_drawn = 0, g_chat_drawn = 0, g_settings_drawn = 0;
 std::optional<screens::HomeOpen> g_home_next_open;
 std::optional<discord::Request::Kind> g_settings_request;
 bool g_settings_system_check = false, g_settings_setup = false;
+std::uint32_t g_home_held = 0; // buttons down as Home last saw them
+bool g_settings_ask = false, g_settings_asking = false; // a question in Settings
 int g_settings_opens = 0, g_incoming_drawn = 0;
 std::vector<std::string> g_hints;
 int g_toast_pushes = 0;
@@ -149,8 +152,9 @@ void draw_incoming(DrawList &, const Ink &, const discord::Snapshot &, const dis
 std::string room_title(const discord::Snapshot &, const std::string &channel) { return channel; }
 
 void Home::enter() {}
-void Home::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &)
+void Home::update(const discord::Snapshot &, const hui::InputFrame &input, float, hui::ui::Feedback &)
 {
+    g_home_held = input.held;
     if (g_home_next_open)
     {
         open_ = std::move(g_home_next_open);
@@ -204,6 +208,8 @@ void ThemePreview::draw(const PreviewView &, DrawList &) const { (void)ink_; } /
 bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &,
                             std::vector<discord::Request> &requests, hui::Settings &, bool &)
 {
+    if (std::exchange(g_settings_ask, false)) confirm_ = Confirm::quit;
+    g_settings_asking = confirm_ != Confirm::none;
     setup_ = std::exchange(g_settings_setup, false);
     system_check_ = std::exchange(g_settings_system_check, false);
     if (g_settings_request)
@@ -255,6 +261,11 @@ int main()
         auto app = registry[0](context);
         app->enter();
         return app;
+    };
+    // Past the moment after Home first appeared, when confirm is ignored.
+    auto settle = [&](hui::app::Concept &app) {
+        app.update({}, 0.016f, feedback);
+        app.update({}, 1.0f, feedback);
     };
     auto draw_app = [&](const hui::app::Concept &app) {
         g_confirm_titles.clear();
@@ -557,7 +568,7 @@ int main()
         app->update(hui::InputFrame{}, 0.016f, feedback);
         ++snapshot.account;
         snapshot.connection = discord::Connection::signing_in;
-        app->update(hui::InputFrame{}, 0.016f, feedback);
+        app->update(hui::InputFrame{}, 1.0f, feedback);
         draw_app(*app);
         assert(!has_text("System check") && g_sign_in_drawn == 1);
 
@@ -1016,6 +1027,7 @@ int main()
             assert(has_text("Set up Remote Play"));
             submitted.clear();
             snapshot.voice.rp_dummy.loaded = true;
+            app->update({}, 1.0f, feedback); // confirm is ignored just after Home appeared
             app->update(right, 0.016f, feedback);
             app->update(confirm, 0.016f, feedback);
             draw_app(*app);
@@ -1255,6 +1267,7 @@ int main()
     for (int path = 0; path < 3; ++path)
     {
         auto app = make_app();
+        settle(*app);
         submitted.clear();
         g_toast_pushes = 0;
         hui::InputFrame confirm, back, menu;
@@ -1298,6 +1311,7 @@ int main()
     // R10-12: Update card must stay hidden while overlay prompt owns input; input and drawing agree.
     {
         auto app = make_app();
+        settle(*app);
         submitted.clear();
         g_voice_opened.clear();
         snapshot.update = {};
@@ -1332,6 +1346,7 @@ int main()
     // R10-13 (part 1): Voice join completes while overlay prompt is open without leaking prompt input.
     {
         auto app = make_app();
+        settle(*app);
         submitted.clear();
         g_voice_opened.clear();
         snapshot.update = {};
@@ -1365,6 +1380,7 @@ int main()
     // dismissing the prompt with Back does not simultaneously dismiss the timeout error card.
     {
         auto app = make_app();
+        settle(*app);
         submitted.clear();
         g_voice_opened.clear();
         snapshot.update = {};
@@ -1393,6 +1409,110 @@ int main()
         draw_app(*app);
         assert(g_confirm_titles.empty());
         assert(g_busy_titles.size() == 1 && g_busy_titles[0] == "Couldn't join raid");
+    }
+
+    // A second press on the PS5's icon lands in Dcord just after it comes back.
+    {
+        const auto kConfirm = hui::action_bit(hui::Action::confirm), kBack = hui::action_bit(hui::Action::back);
+        hui::InputFrame confirm, back;
+        confirm.pressed = kConfirm;
+        back.pressed = kBack;
+        snapshot.voice = {};
+        snapshot.update = {};
+        snapshot.prefs.overlay = false; // no overlay prompt over the questions here
+        const auto question = [&](const hui::app::Concept &app) {
+            draw_app(app);
+            return std::count(g_confirm_titles.begin(), g_confirm_titles.end(), "Quit Dcord?") == 1;
+        };
+
+        // The first Home after a start: confirm does nothing for a moment, other buttons work at once.
+        snapshot.connection = discord::Connection::signing_in;
+        auto app = make_app();
+        app->update({}, 1.0f, feedback);
+        snapshot.connection = discord::Connection::ready;
+        submitted.clear();
+        discord::Call ring;
+        ring.channel_id = "ring";
+        ring.ringing = {snapshot.me.id};
+        snapshot.calls = {ring};
+        app->update(confirm, 0.016f, feedback); // on the very frame Home appears: no answer to the call
+        assert(submitted.empty());
+        snapshot.calls.clear();
+        app->update(back, 0.016f, feedback);
+        assert(question(*app));
+        app->update(confirm, 0.4f, feedback);
+        assert(submitted.empty() && question(*app));
+        app->update({}, 0.2f, feedback);
+        app->update(confirm, 0.016f, feedback);
+        assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::quit);
+
+        // Leaving for the PS5 home screen closes the question; confirm works again shortly after the return.
+        submitted.clear();
+        app->update(back, 0.016f, feedback);
+        assert(question(*app));
+        snapshot.in_background = true;
+        app->update({}, 0.016f, feedback);
+        assert(!question(*app));
+        snapshot.calls = {ring};
+        app->update(confirm, 5.0f, feedback); // the press arrives before the PS5 says Dcord is in front
+        assert(submitted.empty());
+        snapshot.calls.clear();
+        snapshot.in_background = false;
+        app->update(back, 0.016f, feedback);
+        assert(question(*app));
+        app->update(confirm, 0.4f, feedback);
+        assert(submitted.empty() && question(*app));
+        app->update({}, 0.2f, feedback);
+        app->update(confirm, 0.016f, feedback);
+        assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::quit);
+
+        // Held on, the ignored press stays up for the screens until it is let go: held, it repeats a key.
+        app = make_app();
+        settle(*app);
+        snapshot.in_background = true;
+        app->update({}, 0.016f, feedback);
+        snapshot.in_background = false;
+        app->update({}, 0.016f, feedback);
+        hui::InputFrame hold = confirm;
+        hold.held = kConfirm | kBack;
+        app->update(hold, 0.016f, feedback);
+        assert(g_home_held == kBack);
+        hold.pressed = 0;
+        app->update(hold, 1.0f, feedback);
+        app->update(hold, 1.0f, feedback);
+        assert(g_home_held == kBack);
+        app->update({}, 0.016f, feedback);
+        hold.pressed = kConfirm;
+        app->update(hold, 0.016f, feedback); // a new press counts, and so does holding it
+        assert(g_home_held == hold.held);
+        hold.pressed = 0;
+        app->update(hold, 0.016f, feedback);
+        assert(g_home_held == hold.held);
+
+        // A question in Settings closes as well.
+        hui::InputFrame menu;
+        menu.pressed = hui::action_bit(hui::Action::menu);
+        app = make_app();
+        settle(*app);
+        app->update(menu, 0.016f, feedback);
+        g_settings_ask = true;
+        app->update({}, 0.016f, feedback);
+        assert(g_settings_asking);
+        snapshot.in_background = true;
+        app->update({}, 0.016f, feedback);
+        assert(!g_settings_asking);
+        snapshot.in_background = false;
+        app = make_app();
+        settle(*app);
+
+        // A reconnect is no new Home: confirm is not held back.
+        submitted.clear();
+        snapshot.connection = discord::Connection::reconnecting;
+        app->update({}, 1.0f, feedback);
+        snapshot.connection = discord::Connection::ready;
+        app->update(back, 0.016f, feedback);
+        app->update(confirm, 0.016f, feedback);
+        assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::quit);
     }
 
     std::puts("App: system checks, health warnings, overlay prompt, join completion/timeout, and quit toast passed");
