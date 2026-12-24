@@ -22,6 +22,7 @@
 #include "screens/golive_setup.hpp"
 #include "screens/style.hpp"
 #include "screens/settings.hpp"
+#include "screens/theme_preview.hpp"
 #include "screens/update.hpp"
 #include "screens/voice.hpp"
 #include "ui/components/toast.hpp"
@@ -165,9 +166,13 @@ constexpr app::TourStep kTour[] = {
     {0.4f, 0, Direction::down}, // Appearance
     {0.6f, 0, Direction::none, "settings-appearance"},
     {0.4f, 0, Direction::right},
-    {0.4f, action_bit(Action::confirm)},
     {0.6f, 0, Direction::none, "settings-theme"},
-    {0.4f, action_bit(Action::back)},
+    {0.4f, 0, Direction::up}, // the preview: Server, then on to the channel
+    {0.4f, 0, Direction::right},
+    {0.6f, 0, Direction::none, "settings-theme-server"},
+    {0.4f, 0, Direction::right},
+    {0.4f, 0, Direction::right},
+    {0.6f, 0, Direction::none, "settings-theme-dm"},
     {0.4f, action_bit(Action::back)},
 
     {0.4f, 0, Direction::down}, // About
@@ -316,7 +321,7 @@ class DiscordApp final : public app::Concept
   public:
     explicit DiscordApp(app::Context &context)
         : context_(context), ink_{context.fonts, context.art}, home_(ink_), server_(ink_), chat_(ink_), voice_(ink_),
-          settings_(ink_), update_(ink_), system_check_(ink_), setup_(ink_)
+          settings_(ink_), preview_(ink_), update_(ink_), system_check_(ink_), setup_(ink_)
     {
     }
 
@@ -335,6 +340,7 @@ class DiscordApp final : public app::Concept
         toasts_.style.reduced_motion = context_.settings.reduced_motion;
         update_screen(input, dt, feedback);
         wear_theme(dt);
+        preview_.update(route_ == Route::settings ? settings_.preview() : std::nullopt, dt);
         toasts_.update(dt, feedback);
     }
 
@@ -367,6 +373,7 @@ class DiscordApp final : public app::Concept
                 return; // retry next frame, before accepting any new-account input
             account_ = context_.snapshot.account;
             save_warning_shown_ = false;
+            settings_.forget_theme();
             route_ = voice_from_ = settings_from_ = Route::home;
             joining_.clear();
             join_error_.clear();
@@ -876,7 +883,11 @@ class DiscordApp final : public app::Concept
         else if (route_ == Route::voice)
             voice_.draw(context_.snapshot, frame.scene);
         else if (route_ == Route::settings)
+        {
             settings_.draw(context_.snapshot, context_.settings, frame.scene);
+            if (const auto view = settings_.preview())
+                preview_.draw(*view, frame.scene);
+        }
         else if (account_ == context_.snapshot.account) // a pending reset keeps the old account's chat off screen
             chat_.draw(context_.snapshot, frame.scene);
         frame.scene.pop_opacity();
@@ -932,6 +943,7 @@ class DiscordApp final : public app::Concept
     Chat chat_;
     VoiceRoom voice_;
     SettingsScreen settings_;
+    ThemePreview preview_;
     UpdateDialog update_;
     SystemCheck system_check_;
     GoLiveSetup setup_;

@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Themes**: 38 colour themes under **Appearance** in Settings, for the app and the overlay.
+- **Themes**: 38 colour themes under **Appearance** in Settings, for the app and the overlay. Choosing a theme has its own page, with a live preview of five screens.
   Each has its own stock pictures for servers, voice rooms and people without a picture.
 
 ### Changed

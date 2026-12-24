@@ -1,4 +1,5 @@
-// ps5-discord - The theme picker: swatches in a side panel, tried on live as focus moves.
+// ps5-discord - The theme page: the app's own screens above, a strip of themes below. A theme
+// is tried on as focus reaches it; Cross keeps it, Circle goes back to the saved one.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #pragma once
@@ -8,8 +9,21 @@
 #include "discord/model.hpp"
 #include "screens/draw.hpp"
 
+#include <array>
+
 namespace screens
 {
+
+// The screens of the preview, in order; ThemePreview draws them.
+inline constexpr std::array<const char *, 5> kPreviewPages{"Home", "Server page", "Text channel", "Direct message", "Voice channel"};
+
+// Where the preview goes this frame: page 0 fills frame when page is 0, the others lie beside it.
+struct PreviewView
+{
+    Rect clip, frame;
+    float page = 0.0f;
+    bool focused = false;
+};
 
 class ThemePicker
 {
@@ -20,17 +34,23 @@ class ThemePicker
     // True when Cross accepted the focused theme (chosen() is its id).
     bool update(const hui::InputFrame &input, float dt, bool reduced_motion, hui::ui::Feedback &feedback);
     int chosen() const;
-    // The theme to wear now: the focused one while the panel is up, the accepted one until
+    // The theme to wear now: the focused one while the page is up, the accepted one until
     // the snapshot has it, else the saved one. here: the settings are the screen in front.
     int worn(int saved, bool here, float dt);
     void draw(DrawList &list, const Ink &ink, int saved) const;
+    PreviewView view() const;
+    // The same page at a glance, inside the Appearance section before it is entered.
+    static void draw_glance(DrawList &list, const Rect &panel, int saved);
+    static PreviewView glance(const Rect &panel);
 
   private:
     bool open_ = false;
+    bool above_ = false;  // focus is on the preview, not the strip
     int at_ = 0;          // position in the picker's order
+    int page_ = 0;        // the screen in the middle of the preview
     int pending_ = -1;    // accepted, not in the snapshot yet
     float waited_ = 0.0f; // since it was accepted
-    hui::tween::Spring scroll_;
+    hui::tween::Spring scroll_, slide_;
 };
 
 } // namespace screens

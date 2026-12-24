@@ -98,7 +98,7 @@ See [Notifications](../guides/notifications.md).
 
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
-| **Theme** | 38 themes | Dcord | The colours of the app, of the overlay in games, and of the controller's light bar while Dcord is in front. A theme shows as soon as you highlight it: <kbd>Cross</kbd> keeps it, <kbd>Circle</kbd> goes back. Each theme has its own stock pictures for servers, voice rooms and people without a picture. Real avatars, icons and banners from Discord and the live badge don't change. Saved per PS5 user; your Discord account and other devices are not affected. |
+| **Theme** | 38 themes | Dcord | Colours the app, in-game overlay and, while Dcord is in front, the controller light bar. **Appearance** opens a full page, with a live preview of five screens above the themes. Themes show when highlighted; <kbd>Cross</kbd> keeps, <kbd>Circle</kbd> goes back. Each has stock pictures for servers, voice rooms and people without one. Real Discord avatars, icons, banners and the live badge don't change. Saved per PS5 user; your Discord account and other devices aren't affected. |
 
 See [what every theme looks like](../themes/index.md).
 

@@ -265,8 +265,10 @@ std::vector<float> list_tops(const std::vector<const discord::Channel *> &all)
 
 Chat::Chat(const Ink &ink) : ink_(ink), keys_(ink), picker_(ink)
 {
+    // Once: the size is every chat's, and the theme preview makes more of them later.
+    static bool read = false;
     std::string saved;
-    if (hui::save::read_file(kTextSizePath, &saved, 8))
+    if (!std::exchange(read, true) && hui::save::read_file(kTextSizePath, &saved, 8))
         apply_text_level(std::atoi(saved.c_str()));
 }
 

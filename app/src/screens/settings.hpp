@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -85,6 +86,10 @@ class SettingsScreen
     bool take_system_check() { return std::exchange(system_check_, false); }
     // Id of the theme to wear this frame (ThemePicker::worn).
     int theme(int saved, bool here, float dt) { return themes_.worn(saved, here, dt); }
+    // Where the preview of the theme goes, if it shows: the app draws it over this screen.
+    std::optional<PreviewView> preview() const;
+    // Another account: a theme tried on or just kept was not its choice.
+    void forget_theme() { themes_ = {}; }
     bool take_update_dialog() { return std::exchange(update_dialog_, false); }
 
   private:

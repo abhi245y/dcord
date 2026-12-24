@@ -1,6 +1,20 @@
 # Themes
 
-A theme changes the colours of the app, of the overlay in games, and of the controller's light bar while Dcord is in front. It also has its own stock pictures for servers, voice rooms and people that have no picture of their own. To choose one, go to **Settings**, **Appearance**, **Theme**. The screenshots on this page use made-up people and servers.
+A theme changes the colours of the app, of the overlay in games, and of the controller's light bar while Dcord is in front. It also has its own stock pictures for servers, voice rooms and people that have no picture of their own. The screenshots on this page use made-up people and servers.
+
+## Change the theme
+
+1. Go to **Settings**, then **Appearance**, and press <kbd>Cross</kbd>.
+2. Press <kbd>Left</kbd> or <kbd>Right</kbd> to move through the themes.
+3. Press <kbd>Up</kbd> to go to the preview, then use <kbd>Left</kbd> or <kbd>Right</kbd> to see other screens.
+4. Press <kbd>Down</kbd> to return to the themes.
+5. Press <kbd>Cross</kbd> to keep the highlighted theme.
+
+![Matinee, a dark red theme: a large Home screen preview with made-up people, above a row of themes with Matinee highlighted.](../screenshots/themes/theme-page.webp)
+
+You can press <kbd>L1</kbd> or <kbd>R1</kbd> to jump between theme groups, or <kbd>Circle</kbd> to leave and go back to the theme you had. Your theme is saved for this PS5 user only and doesn't change your Discord account.
+
+![Theme page in the light Sandstone theme. The server page preview is highlighted after the user moved up to it.](../screenshots/themes/theme-page-preview.webp)
 
 ![All 38 themes](../screenshots/themes/all.webp)
 

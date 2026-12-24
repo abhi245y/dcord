@@ -193,6 +193,12 @@ void VoiceRoom::draw(const discord::Snapshot &, DrawList &) const { ++g_voice_dr
 int ThemePicker::worn(int saved, bool, float) { return saved; }
 SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink) {}
 void SettingsScreen::open() { ++g_settings_opens; }
+std::optional<PreviewView> SettingsScreen::preview() const { return std::nullopt; }
+struct ThemePreview::Stage {};
+ThemePreview::ThemePreview(const Ink &ink) : ink_(ink) {}
+ThemePreview::~ThemePreview() = default;
+void ThemePreview::update(const std::optional<PreviewView> &, float) {}
+void ThemePreview::draw(const PreviewView &, DrawList &) const {}
 bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &,
                             std::vector<discord::Request> &requests, hui::Settings &, bool &)
 {

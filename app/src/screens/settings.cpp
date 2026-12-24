@@ -54,7 +54,6 @@ enum class Act
     sfx_volume,
     motion,
     swap,
-    theme, // the theme picker
 };
 
 enum class Kind
@@ -181,10 +180,11 @@ constexpr Section kSections[] = {
     {"Notifications", "What shows a banner while you are elsewhere."},
     {"Sounds and controls", "How the app sounds and moves."},
     {"Privacy", "What is kept on the console and who can see it."},
-    {"Appearance", "The colours of the app and the overlay."},
+    {"Appearance", "Choose a colour theme for Dcord."},
     {"About", "This build and where it comes from."},
 };
 constexpr int kSectionCount = sizeof kSections / sizeof *kSections;
+constexpr int kAppearance = 8;
 
 std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::Settings &app, const std::string &version)
 {
@@ -377,7 +377,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
              "Your sign-in is encrypted to this console, and nothing on your network can reach the app.", ""},
         };
     case 8:
-        return {{Kind::value, "Theme", "", theme_by_id(s.prefs.theme)->name, 0, false, false, Act::theme}};
+        return {}; // the theme page instead (ThemePicker)
     default: {
         const discord::Update &u = s.update;
         // An older core has no update object: no row.
@@ -431,7 +431,6 @@ const char *row_help_id(const Row &row)
     case Act::sfx_volume: return "sfx_volume";
     case Act::motion: return "reduced_motion";
     case Act::swap: return "swap_confirm";
-    case Act::theme: return "theme";
     default: break;
     }
     if (row.title == "Account") return "account";
@@ -667,6 +666,16 @@ void SettingsScreen::open()
     themes_.close();
     sections_scroll_.scroll_to(0.0f, 0.0f, true);
     rows_scroll_.scroll_to(0.0f, 0.0f, true);
+}
+
+std::optional<PreviewView> SettingsScreen::preview() const
+{
+    if (themes_.is_open())
+        return themes_.view();
+    if (section_ != kAppearance)
+        return std::nullopt;
+    const auto at = settings_layout(false);
+    return ThemePicker::glance({at.panel_x, kPanelY, at.panel_width, kPanelH});
 }
 
 void SettingsScreen::start_pin()
@@ -1146,6 +1155,12 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
         }
         if (input.nav == Direction::right || input.is_pressed(Action::confirm))
         {
+            if (section_ == kAppearance)
+            {
+                themes_.open(s.prefs.theme);
+                feedback.play(hui::audio::Cue::open);
+                return true;
+            }
             const int r = first_row();
             if (r >= 0)
             {
@@ -1266,10 +1281,6 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
             confirm_ = Confirm::overlay_reload;
             feedback.play(hui::audio::Cue::modal_open);
             break;
-        case Act::theme:
-            themes_.open(s.prefs.theme);
-            feedback.play(hui::audio::Cue::modal_open);
-            break;
         case Act::usb_devices: {
             usb_open_ = true;
             usb_at_ = 0;
@@ -1344,6 +1355,11 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
 
 void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, DrawList &list) const
 {
+    if (themes_.is_open())
+    {
+        themes_.draw(list, ink_, s.prefs.theme);
+        return;
+    }
     paint_page(list);
     ui::text(list, ink_.fonts.display, "Settings", kMargin, kTitleBaseline, kTitleSize, kText);
 
@@ -1374,6 +1390,8 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
     ui::text(list, ink_.fonts.display, kSections[section_].name, panel.x + 40.0f, kPanelY + 76.0f, 50.0f, kText);
     ui::text(list, ink_.fonts.regular, kSections[section_].about, panel.x + 42.0f, kPanelY + 122.0f, 26.0f, kDim);
 
+    if (section_ == kAppearance)
+        ThemePicker::draw_glance(list, panel, s.prefs.theme);
     const std::vector<Row> rows = rows_for(section_, s, app, version_);
     rows_scroll_.begin(canvas);
     for (int i = 0; i < static_cast<int>(rows.size()); ++i)
@@ -1504,8 +1522,6 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         draw_bt(s, list, app.reduced_motion ? 0.0f : time_);
     if (usb_open_)
         draw_usb(s, list);
-    if (themes_.is_open())
-        themes_.draw(list, ink_, s.prefs.theme);
     if (confirm_ == Confirm::sign_out)
         confirm_card(list, ink_, "Sign out?",
                      "Discord ends this console's session and the app forgets it. A call or Go Live stops. To "
