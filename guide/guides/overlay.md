@@ -50,6 +50,8 @@ With the menu closed, a small **speaker card** shows who is talking.
 - **Speaker card position**: Put the card in any corner or at the middle of any side. The default is top right. At the top and bottom middle it shows only avatars, in one row.
 - **Live badge position**: any corner (default top right).
 
+![Card settings and positions in the Control Center](../screenshots/control-center/card-position.webp)
+
 All are in **Settings → Overlay and menus**, and in the overlay's own Settings.
 
 ## Overlay settings in a game
