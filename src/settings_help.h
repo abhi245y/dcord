@@ -103,6 +103,9 @@ static const struct SettingHelp kSettingHelp[] = {
     {"reload_overlay", "Reload overlay",
      "Reloads the home screen to load the overlay again. Use it if the overlay stops responding. "
      "A running game keeps running."},
+    {"control_center", "Control Center menu",
+     "Adds a Dcord icon to Control Center for your call, rooms, messages, streaming and settings. "
+     "It appears about 15 seconds after Dcord starts. It works even when Overlay is off."},
     {"record_combo", "Record button combo",
      "Hold 2 or more buttons together for 2 seconds to make them the overlay button. Holding "
      "Circle alone cancels."},

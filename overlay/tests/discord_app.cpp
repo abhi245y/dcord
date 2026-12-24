@@ -923,8 +923,8 @@ int main(){
     assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.65535|0~~|",s));
     assert(s.set[5]==12&&s.set[kHeadsetVolume]==10&&s.set[kOpenMode]==1&&s.set[kOpenCombo]==65535);
     assert(s.set[kCardStyle]==0&&s.set[kCardOpacity]==0&&s.set[kChatAudio]==0);
-    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.1|0~~|",s)&&s.set[kChatAudio]==1);
-    assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.1048575.2.4.0.99|1~~|11~~Mira~t",s));
+    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.7.1|0~~|",s)&&s.set[18]==7&&s.set[kChatAudio]==1); // 18: Bitrate
+    assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.1048575.2.4.0.0.99|1~~|11~~Mira~t",s));
     assert(s.set[kOpenCombo]==1048575&&s.set[kCardStyle]==2&&s.set[kCardOpacity]==4&&!s.set[kChatAudio]&&s.bt_on&&s.count==1);
     char combo_names[256];oui::combo_text(0x4c0,combo_names,sizeof combo_names);
     assert(!std::strcmp(combo_names,"Circle + Cross + L1"));

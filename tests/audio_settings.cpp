@@ -1063,7 +1063,11 @@ int main()
                                   "overlay_card_corner", "overlay_pill_corner", "overlay_load_on_start"};
     s.prefs.set("overlay_glance",0);
     auto overlay_rows=screens::rows_for(4,s,app,"test");
-    assert(overlay_rows.size()==10 && !std::strcmp(overlay_rows.back().help_id,"reload_overlay"));
+    assert(overlay_rows.size()==11 && !std::strcmp(overlay_rows[9].help_id,"reload_overlay"));
+    assert(!std::strcmp(overlay_rows[10].key,"control_center") && overlay_rows[10].on && overlay_rows[10].help_id);
+    s.prefs.set("control_center",0);
+    assert(!screens::rows_for(4,s,app,"test")[10].on);
+    s.prefs.set("control_center",1);
     for(unsigned i=0;i<9;++i) assert(!std::strcmp(overlay_rows[i].key,overlay_keys[i]));
     assert(overlay_rows[4].value=="Full" && overlay_rows[4].count==3 && screens::focusable(overlay_rows[4]));
     assert(overlay_rows[5].value=="100%" && overlay_rows[5].count==5 && screens::focusable(overlay_rows[5]));
@@ -1073,7 +1077,7 @@ int main()
     overlay_rows=screens::rows_for(4,s,app,"test");
     assert(overlay_rows[4].value=="Avatar only" && overlay_rows[5].value=="None");
     s.prefs.overlay=false;
-    assert(screens::rows_for(4,s,app,"test").size()==10);
+    assert(screens::rows_for(4,s,app,"test").size()==11);
     s.prefs.overlay=true;
     s.bt.state="ready";s.bt.enabled=true;s.bt.on=false;
     auto headsets=screens::rows_for(2,s,app,"test");

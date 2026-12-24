@@ -231,11 +231,12 @@ void lifecycle_gateway_switch(int on)
     lifecycle_step = 2;
     switching = on;
 }
-void lifecycle_chat_token(char *out, size_t cap)
+unsigned lifecycle_chat_token(char *out, size_t cap)
 {
     assert(lifecycle_step == 0);
     snprintf(out, cap, "%s", logout_token);
     lifecycle_step = 1;
+    return 0;
 }
 http_response lifecycle_http_request(const char *method, const char *path, const char *json, const char *token)
 {

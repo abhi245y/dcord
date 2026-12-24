@@ -2,6 +2,7 @@
 #include "overlay_buttons.hpp"
 #include "../core/hook_diagnostics.hpp"
 #include "../../../src/settings_help_lookup.h"
+#include "../../../src/settings_model.h"
 // The Discord call overlay, laid out from the approved mockups (docs/overlay-plan.md,
 // .impeccable/mocks/overlay/a-dock.png and c-glance.png; their 1672 px measures x 1.148).
 // LIVE pill and trimmed card: tmp/mockups/live-pill-demo.html, at 1920x1080:
@@ -56,7 +57,7 @@
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
 //   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity,
-//             18 is Chat audio to headphones
+//             18 is Bitrate (panel only), 19 is Chat audio to headphones
 //             extra slots ignored; missing slots keep defaults
 //   headsets  on~connected addr~addr^name;...
 //   people id~avatar~name~flag,...  (talking first; flag t talking, m muted, d deafened, -)
@@ -66,6 +67,7 @@
 //          legacy vid.pid prefixes remain readable
 // The worker is built without the C++ library: plain buffers only.
 
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -114,71 +116,58 @@ constexpr CardLayout kCards[]={
     {"glance_a",72,16,56,10,52,0,0},
 };
 
-// The mini settings, in the core line's order (src/overlay.c compose). Values index names
-// (or, with no names, show value*scale with a unit).
-struct Setting { const char* title; const char* key; int min,max; const char* const* names; int scale; const char* unit; };
-constexpr const char* kQualities[]={"720p \xc2\xb7 30 fps","720p \xc2\xb7 60 fps","1080p \xc2\xb7 30 fps","1080p \xc2\xb7 60 fps"};
-constexpr const char* kCardModes[]={"Off","When talking","Always"};
-constexpr const char* kCorners[]={"Top left","Top right","Bottom left","Bottom right"};
-constexpr const char* kPlaces[]={"Top right","Top left","Bottom right","Bottom left","Middle right","Middle left"};
-constexpr const char* kOpenModes[]={"Hold Options","Custom buttons"};
-constexpr const char* kOnOff[]={"Off","On"};
-constexpr const char* kServer[]={"Off","Follow server","All messages"};
-constexpr const char* kQuiet[]={"Off","22:00 \xe2\x80\x93 07:00","23:00 \xe2\x80\x93 08:00","00:00 \xe2\x80\x93 08:00","21:00 \xe2\x80\x93 06:00"};
-// Low latency: hands-free in calls (less delay, phone-quality sound).
-constexpr const char* kCallModes[]={"High quality","Low latency"};
-// parked: no Go Live method row; restore only with core backend/prefs gates.
-// Wire slots remain unchanged (src/overlay.c keys).
-constexpr Setting kSettings[]={
-    {"Stream quality","golive_quality",0,3,kQualities,0,nullptr},
-    {"Mic volume","mic_gain",0,10,nullptr,20,"%"},
-    {"Call volume","call_volume",0,10,nullptr,20,"%"},
-    {"Speaker card","overlay_glance",0,2,kCardModes,0,nullptr},
-    {"Position","overlay_pos",0,5,kPlaces,0,nullptr}, // legacy wire slot; no longer shown
-    {"Button hold time","overlay_hold",0,12,nullptr,0,"s"}, // 0.3 s + tenths
-    {"DMs and mentions","notify_dm",0,1,kOnOff,0,nullptr},
-    {"Server messages","notify_server",0,2,kServer,0,nullptr},
-    {"Alerts while gaming","notify_system",0,1,kOnOff,0,nullptr},
-    {"Quiet hours","quiet_hours",0,4,kQuiet,0,nullptr},
-    {"Call quality","bt_handsfree",0,1,kCallModes,0,nullptr},
-    {"Badge position","overlay_pill_corner",0,3,kCorners,0,nullptr},
-    {"Card position","overlay_card_corner",0,3,kCorners,0,nullptr},
-    {"Headset volume","headset_volume",0,10,nullptr,10,"%"},
-    {"Overlay button","overlay_open",0,1,kOpenModes,0,nullptr},
-    {"Custom buttons","overlay_combo",0,1048575,nullptr,0,""},
-    {"Card style","overlay_card_style",0,2,nullptr,0,""},
-    {"Background opacity","overlay_card_opacity",0,4,nullptr,0,""},
-    {"Chat audio to headphones","voice_chat_audio",0,1,kOnOff,0,nullptr},
-};
-constexpr int kSettingCount=int(sizeof kSettings/sizeof *kSettings);
-constexpr int kInput=-3,kOutput=-4; // dynamic call devices, sharing the choice widgets
+// The mini settings (src/settings_model.h), by slot: the order the core sends them in.
+constexpr int kSettingCount=SETTINGS_SLOTS;
+constexpr auto kSettings=[]{
+    std::array<setting_def,kSettingCount> by_slot{};
+    for(const setting_def& d:kSettingDefs)if(d.slot>=0)by_slot[std::size_t(d.slot)]=d;
+    return by_slot;}();
+using Setting=setting_def;
+constexpr auto kSettingDefaults=[]{
+    std::array<int,kSettingCount> values{};
+    for(int i=0;i<kSettingCount;i++)values[std::size_t(i)]=kSettings[std::size_t(i)].def;
+    return values;}();
+constexpr int kInput=SETTING_INPUT,kOutput=SETTING_OUTPUT; // dynamic call devices, sharing the choice widgets
 constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconnect
-constexpr int kBluetooth=-2; // Bluetooth on or off (the adapter)
+constexpr int kBluetooth=SETTING_BLUETOOTH; // Bluetooth on or off (the adapter)
 constexpr int kPillCorner=11,kCardCorner=12;
-constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=-5;
-constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=18;
+constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=SETTING_COMBO;
+constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19;
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
-struct Tab { const char* name; float w; int rows[6]; int count; };
-constexpr Tab kTabs[]={
-    {"Voice",70,{1,2,kHeadsetVolume,kChatAudio,kInput,kOutput},6},
-    {"Go Live",88,{0},1},
-    {"Overlay",96,{kOpenMode,kSetButtons,5,3,kCardCorner,kPillCorner},6},
-    // Keep the short Alerts title so all five tabs and L1/R1 fit the strip.
-    {"Alerts",82,{6,7,8,9},4},
-    {"Headset",102,{kCallMode},1},
-};
-constexpr int kTabCount=int(sizeof kTabs/sizeof *kTabs),kSettingRows=6,kOptions=6,kSliders=3;
+constexpr int kSettingRows=6,kOptions=6,kSliders=3;
+struct Tab { const char* name; float w; int rows[kSettingRows]; int count; };
+constexpr auto kTabs=[]{
+    // One tab a group, its rows in the list's order. The names are short so all fit the strip.
+    constexpr float widths[]={70,88,96,82,102};
+    static_assert(sizeof widths/sizeof *widths==SETTING_GROUPS);
+    std::array<Tab,SETTING_GROUPS> tabs{};
+    for(int g=0;g<SETTING_GROUPS;g++)tabs[std::size_t(g)]={kSettingGroups[g],widths[g],{},0};
+    for(const setting_def& d:kSettingDefs)if(d.where&SETTING_OVERLAY){
+        Tab& t=tabs[std::size_t(d.group)];
+        t.rows[t.count++]=d.slot;}
+    return tabs;}();
+constexpr int kTabCount=SETTING_GROUPS;
+static_assert([]{for(const setting_def& d:kSettings)if(!d.key||d.max<=d.min)return false;return true;}(),"a slot is missing or used twice, or a setting has no range");
+static_assert([]{for(const Tab& t:kTabs)if(!t.count)return false;return true;}(),"a tab without rows");
+// Too few names for the range is an error here too: it reads past their end.
+static_assert([]{for(const setting_def& d:kSettingDefs)if(d.type==SETTING_CHOICE&&!(d.names&&d.names[d.max-d.min]))return false;return true;}(),"a choice without names");
+static_assert([]{for(const setting_def& d:kSettingDefs)if((d.where&SETTING_OVERLAY)&&d.type==SETTING_CHOICE&&d.max-d.min>=kOptions)return false;return true;}(),"more choices than kOptions");
+static_assert([]{for(int g=0;g<SETTING_GROUPS;g++){int n=0;for(const setting_def& d:kSettingDefs)n+=d.group==g&&(d.where&SETTING_OVERLAY)&&d.type==SETTING_SLIDER;if(n>kSliders)return false;}return true;}(),"more sliders in a tab than kSliders");
 constexpr float kTabGap=4,kTabY=150,kItemY=214,kItemH=62,kItemStep=70,kOptionH=48;
 enum class Kind{choice,toggle,slider,stepper,action};
+const setting_def& row_def(int s){
+    for(const setting_def& d:kSettingDefs)if(d.slot==s)return d;
+    static constexpr setting_def none{};return none;}
 Kind kind_of(int s){
     if(s==kSetButtons)return Kind::action;
     if(s==kBluetooth)return Kind::toggle;
     if(s==kHeadset||s==kInput||s==kOutput)return Kind::choice;
-    const Setting& set=kSettings[s];
-    if(set.names==kOnOff)return Kind::toggle;
-    if(set.names)return Kind::choice;
-    return set.unit[0]=='s'?Kind::stepper:Kind::slider;
+    switch(kSettings[s].type){
+        case SETTING_TOGGLE:return Kind::toggle;
+        case SETTING_CHOICE:return Kind::choice;
+        case SETTING_STEPPER:return Kind::stepper;
+        default:return Kind::slider;}
 }
 
 struct Person { char id[24]; char avatar[64]; char name[64]; char flag; };
@@ -222,7 +211,7 @@ struct State {
     bool glance=false;
     char live[16]="", call[64]="", timer[16]="", quality[32]="";
     int viewers=0;
-    int set[kSettingCount]={0,5,5,1,0,3,1,1,1,0,0,1,1,10,0,0,0,0,0};
+    std::array<int,kSettingCount> set=kSettingDefaults;
     bool bt_on=false,airpods=false; // airpods: Call mode applies (others are hands-free in calls)
     char connected[18]="";
     char dev_addr[4][18]={}, dev_name[4][40]={};
@@ -767,7 +756,7 @@ int choices(int s,const char* out[kOptions],int& current){
         if(st.connected[0]&&n<kOptions)out[n++]="Disconnect";
         return n;}
     const Setting& set=kSettings[s];
-    for(int v=set.min;v<=set.max&&n<kOptions;v++)out[n++]=set.names[v];
+    for(int v=set.min;v<=set.max&&n<kOptions;v++)out[n++]=set.names[v-set.min];
     current=st.set[s]-set.min;
     return n;
 }
@@ -794,11 +783,10 @@ void value_text(int s,char* out,std::size_t cap){
         int d=-1;for(int i=0;i<st.devices;i++)if(!std::strcmp(st.dev_addr[i],st.connected))d=i;
         std::snprintf(out,cap,"%s",!st.bt_on?"Bluetooth off":!st.devices?"None paired":d<0?"Not connected":st.dev_name[d]);
         return;}
-    const Setting& set=kSettings[s];const int v=st.set[s];
-    if(s==0&&st.live[0])std::snprintf(out,cap,"Live now");
-    else if(set.names)std::snprintf(out,cap,"%s",set.names[v<set.min?set.min:v>set.max?set.max:v]);
-    else if(set.unit[0]=='s')std::snprintf(out,cap,"\xe2\x80\xb9  %d.%d s  \xe2\x80\xba",(v+3)/10,(v+3)%10);
-    else std::snprintf(out,cap,"%d%s",v*set.scale,set.unit);
+    if(s==0&&st.live[0]){std::snprintf(out,cap,"Live now");return;}
+    char value[64];setting_text(&kSettings[s],st.set[s],value,sizeof value);
+    const bool arrows=kind_of(s)==Kind::stepper;
+    std::snprintf(out,cap,"%s%s%s",arrows?"\xe2\x80\xb9  ":"",value,arrows?"  \xe2\x80\xba":"");
 }
 
 bool can_open(int s){ // a row whose choices open
@@ -837,12 +825,9 @@ int combo_lines(char (&lines)[8][64]){
     return line;
 }
 const char* setting_help_id(int s){
-    if(s==kInput)return "input";
-    if(s==kOutput)return "output";
-    if(s==kSetButtons)return "record_combo";
     if(s==kHeadset)return "bt_device";
     if(s==kBluetooth)return "bluetooth";
-    return s>=0&&s<kSettingCount?kSettings[s].key:nullptr;
+    return s<kSettingCount?row_def(s).key:nullptr;
 }
 const SettingHelp* selected_help(){return setting_help_entry(setting_help_id(setting_at(kTabs[tab],row)));}
 
@@ -951,7 +936,7 @@ void render_settings(Builder& b){
         char text[512];
         if(used){
             b.set_rect(set_bg[i],{kRowX,y,kRowW,kItemH});
-            const char* name=s==kInput?"Input":s==kOutput?"Output":s==kHeadset?"Bluetooth headset":s==kBluetooth?"Bluetooth":s==kSetButtons?"Record combo":kSettings[s].title;
+            const char* name=row_def(s).title;
             // Short labels lend their spare space to values (especially audio routes).
             const Kind kind=kind_of(s);
             const float name_w=kind==Kind::slider?220:kind==Kind::toggle?kRowW-126:help_width(name,22)+8;
