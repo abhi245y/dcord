@@ -2171,14 +2171,25 @@ int main(){
                 const auto same=[](const oui::Color& x,const oui::Color& y){return x.r==y.r&&x.g==y.g&&x.b==y.b&&x.a==y.a;};
                 assert(!std::strcmp(a.path,c.path)&&a.visible==c.visible&&same(a.tint,c.tint)&&same(a.ink,c.ink));
                 if(!a.label||!a.visible||a.ink.a!=1)continue;
-                bool known=same(a.ink,color_of(kPlain));
-                for(int role=0;!known&&role<THEME_ROLES;role++)known=same(a.ink,color_of(Ink(role)));
+                bool known=same(a.ink,text_color(kPlain));
+                for(int role=0;!known&&role<THEME_ROLES;role++)known=same(a.ink,text_color(Ink(role)));
                 assert(known);
             }
         }
+        // Through the engine's linear() a theme's text is its checked colour again.
+        for(int id:{1,29,34}){
+            theme=id;
+            for(int role=0;role<THEME_ROLES;role++){
+                const auto linear=[](float v){return v<=0.04045f?v/12.92f:std::pow((v+0.055f)/1.055f,2.4f);};
+                const oui::Color want=color_of(Ink(role)),got=text_color(Ink(role));
+                assert(std::fabs(linear(got.r)-want.r)<0.001f&&std::fabs(linear(got.g)-want.g)<0.001f&&std::fabs(linear(got.b)-want.b)<0.001f);
+            }
+        }
+        theme=0;assert(text_color(kDim).g==color_of(kDim).g); // the default look stays
         view(1,0,29);assert(!std::strcmp(w(row_bg[0])->path,"build/test-art/t29/row.png")); // painted
         assert(!std::strcmp(w(tile_icon[0])->path,"build/test-art/mic.png")||ends(w(tile_icon[0])->path,"mic_off.png")); // the same in every theme
         view(1,29,0);assert(!std::strcmp(w(row_bg[0])->path,"build/test-art/row.png"));
+        {const auto& ink=w(timer)->ink;const auto dim=color_of(kDim);assert(ink.r==dim.r&&ink.g==dim.g&&ink.b==dim.b);} // and its text plain again
         on_text("3|x|o|0||0||||||",b);assert(theme==0);
         view(1,0,29);on_text("3|x|o|0||0||||||",b);assert(theme==29); // no settings in the last line
         reset();used=0;assert(build(b));
