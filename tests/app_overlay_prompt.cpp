@@ -199,7 +199,7 @@ struct ThemePreview::Stage {};
 ThemePreview::ThemePreview(const Ink &ink) : ink_(ink) {}
 ThemePreview::~ThemePreview() = default;
 void ThemePreview::update(const std::optional<PreviewView> &, float) {}
-void ThemePreview::draw(const PreviewView &, DrawList &) const {}
+void ThemePreview::draw(const PreviewView &, DrawList &) const { (void)ink_; } // clang: an unused private field
 bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &,
                             std::vector<discord::Request> &requests, hui::Settings &, bool &)
 {
