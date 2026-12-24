@@ -437,7 +437,7 @@ void Welcome::draw_hello(DrawList &list) const
     const char *title = T("Welcome to Dcord");
     ui::text(list, ink_.fonts.display, title, x, 400.0f, fit_size(ink_.fonts.display, title, 84.0f, w), kText);
     const float y = ui::paragraph(list, ink_.fonts.regular, T("Join Discord calls, chat and stream your game on PS5."), x,
-                                  474.0f, 34.0f, w, 46.0f, kTextBody, 3);
+                                  474.0f, 31.0f, w, 44.0f, kTextBody, 3);
     button(list, ink_, {x, y + 20.0f, 420.0f, 84.0f}, T("Get started"), true);
     const float small = ui::paragraph(list, ink_.fonts.regular, T("Dcord uses your PS5's language. You can change it in Settings."),
                                       x, 880.0f, 24.0f, w, 34.0f, kDim, 2);

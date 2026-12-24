@@ -66,7 +66,7 @@ msgid "A paired headset is coming on."
 msgstr "Ein gekoppeltes Headset wird gerade aktiviert."
 
 msgid "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work."
-msgstr "Ein Fenster über deinem Spiel für Anruf, Chat, Erwähnungen, Räume und Einstellungen. Ist es aus, geht die Overlay-Taste ans Spiel. Sprecherkarte, Live-Anzeige und Anrufton funktionieren weiterhin."
+msgstr "Ein Fenster über deinem Spiel für Anruf, Chat, Erwähnungen, Räume und Einstellungen. Ist es aus, geht die Overlay-Taste ans Spiel. Sprecherkarte, Live-Anzeige und Anruf-Audio funktionieren weiterhin."
 
 msgid "A small card showing who is talking while the overlay menu is closed. While someone talks hides it when everyone is quiet."
 msgstr "Eine kleine Karte, die bei geschlossenem Overlay-Menü anzeigt, wer spricht. Mit Wenn jemand spricht wird sie ausgeblendet, wenn alle still sind."
@@ -270,13 +270,13 @@ msgid "Call"
 msgstr "Anrufen"
 
 msgid "Call audio"
-msgstr "Anrufton"
+msgstr "Anruf-Audio"
 
 msgid "Call audio in games is unavailable. Reload the overlay in Settings."
-msgstr "Der Anrufton im Spiel ist nicht verfügbar. Lade das Overlay in den Einstellungen neu."
+msgstr "Das Anruf-Audio im Spiel ist nicht verfügbar. Lade das Overlay in den Einstellungen neu."
 
 msgid "Call audio in games needs the overlay. Load it in Settings > Overlay and menus."
-msgstr "Anrufton in Spielen braucht das Overlay. Lade es unter Einstellungen > Overlay und Menüs."
+msgstr "Anruf-Audio in Spielen braucht das Overlay. Lade es unter Einstellungen > Overlay und Menüs."
 
 msgid "Call volume"
 msgstr "Anruflautstärke"
@@ -1041,7 +1041,7 @@ msgid "Live rooms"
 msgstr "Live-Räume"
 
 msgid "Live · call audio on the controller"
-msgstr "Live · Anrufton über den Controller"
+msgstr "Live · Anruf-Audio über den Controller"
 
 msgid "Live · controller mic, speaker and game input"
 msgstr "Live · Controller-Mikrofon, Lautsprecher und Spieleingabe"
@@ -1065,7 +1065,7 @@ msgid "Loaded and ready"
 msgstr "Geladen und bereit"
 
 msgid "Loaded. Call audio in games is unavailable."
-msgstr "Geladen. Der Anrufton im Spiel ist nicht verfügbar."
+msgstr "Geladen. Das Anruf-Audio im Spiel ist nicht verfügbar."
 
 msgid "Loading Discord's stickers…"
 msgstr "Discord-Sticker werden geladen…"
@@ -1389,7 +1389,7 @@ msgid "Overlay not loaded"
 msgstr "Overlay nicht geladen"
 
 msgid "Overlay not loaded. Call audio switched to your headset."
-msgstr "Overlay nicht geladen. Der Anrufton wurde auf dein Headset umgeschaltet."
+msgstr "Overlay nicht geladen. Das Anruf-Audio wurde auf dein Headset umgeschaltet."
 
 msgid "Overlay not loaded. Load it to hear calls in games."
 msgstr "Overlay nicht geladen. Lade es, um Anrufe im Spiel zu hören."
@@ -1878,7 +1878,7 @@ msgid "Speaker card"
 msgstr "Sprecherkarte"
 
 msgid "Speaker card and call audio work without menus."
-msgstr "Sprecherkarte und Anrufton funktionieren auch ohne Menüs."
+msgstr "Sprecherkarte und Anruf-Audio funktionieren auch ohne Menüs."
 
 msgid "Speaker card position"
 msgstr "Position der Sprecherkarte"
@@ -2043,7 +2043,7 @@ msgid "The capture helper stopped responding."
 msgstr "Der Aufnahmehelfer reagiert nicht mehr."
 
 msgid "The console can't tell how your controller is connected. If USB call audio used it since it was plugged in, unplug and replug it first, or the PS button may end the stream."
-msgstr "Die Konsole kann nicht erkennen, wie dein Controller verbunden ist. Wenn USB-Anrufton ihn seit dem Einstecken genutzt hat, zieh ihn zuerst ab und steck ihn neu ein, sonst beendet die PS-Taste eventuell den Stream."
+msgstr "Die Konsole kann nicht erkennen, wie dein Controller verbunden ist. Wenn USB-Anruf-Audio ihn seit dem Einstecken genutzt hat, zieh ihn zuerst ab und steck ihn neu ein, sonst beendet die PS-Taste eventuell den Stream."
 
 msgid "The console did not answer."
 msgstr "Die Konsole hat nicht geantwortet."
@@ -2142,7 +2142,7 @@ msgid "This voice server offers no encryption mode this build supports."
 msgstr "Dieser Sprachserver bietet keinen Verschlüsselungsmodus, den dieser Build unterstützt."
 
 msgid "To capture your mic and send call audio to the TV or controller while the app is paused or a game is running, the app loads the in-game overlay. The home screen restarts."
-msgstr "Um dein Mikrofon aufzunehmen und den Anrufton an Fernseher oder Controller zu senden, während die App pausiert ist oder ein Spiel läuft, lädt die App das Overlay für Spiele. Der Startbildschirm wird neu gestartet."
+msgstr "Um dein Mikrofon aufzunehmen und das Anruf-Audio an Fernseher oder Controller zu senden, während die App pausiert ist oder ein Spiel läuft, lädt die App das Overlay für Spiele. Der Startbildschirm wird neu gestartet."
 
 msgid "Toggle"
 msgstr "Umschalten"
@@ -2190,7 +2190,7 @@ msgid "USB audio is off; devices stay listed."
 msgstr "USB-Audio ist aus; Geräte bleiben aufgelistet."
 
 msgid "USB call audio has used your controller since it was last plugged in. Unplug its USB cable and plug it back in first, or the PS button may ask who is using it and end the stream."
-msgstr "USB-Anrufton hat deinen Controller seit dem letzten Einstecken genutzt. Zieh zuerst das USB-Kabel ab und steck es wieder ein, sonst fragt die PS-Taste eventuell, wer ihn nutzt, und beendet den Stream."
+msgstr "USB-Anruf-Audio hat deinen Controller seit dem letzten Einstecken genutzt. Zieh zuerst das USB-Kabel ab und steck es wieder ein, sonst fragt die PS-Taste eventuell, wer ihn nutzt, und beendet den Stream."
 
 msgid "USB controller"
 msgstr "USB-Controller"
