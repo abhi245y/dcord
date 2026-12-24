@@ -820,7 +820,7 @@ static void normal_run(int quality, unsigned selector, unsigned flag, unsigned b
     bc_profile(&pw, &ph, &pfps);
     assert((unsigned)pw == w && (unsigned)ph == h && (unsigned)pfps == fps);
     ga_go = 1;
-    WAIT(count_videos() >= 13 && count_opus() >= (ga_disc_at < 0 ? 50u : 49u), 5000);
+    WAIT(count_videos() >= 13 && count_opus() >= (ga_disc_at < 0 ? 25u : 24u), 5000);
     usleep(150000);
     pthread_mutex_lock(&seen_mu);
     // The headers first as an access unit of their own (stream.c keeps them for the IDRs), then
@@ -833,21 +833,21 @@ static void normal_run(int quality, unsigned selector, unsigned flag, unsigned b
         assert(videos[i].checksum == checksum(sample + offsets[i], sizes[i]));
         assert(!memcmp(videos[i].first, "\0\0\0\1", 4));
     }
-    // Sound: half a second is exactly 50 frames of 10 ms, each a stereo Opus frame.
-    // 24000 frames are exactly 50 frames of 10 ms; a flagged cut drops the half frame waiting
-    // (10 records of 1024 = 10240 frames: 21 whole frames, 160 left over, thrown away) so the rest
-    // starts a clean frame: 13760 frames more = 28 whole, never 50 spliced across the cut.
-    assert(n_opus == (ga_disc_at < 0 ? 50u : 49u));
+    // Sound: 24000 frames are exactly 25 packets of 20 ms, each stereo Opus; a flagged cut drops the
+    // part of a packet waiting (10 records of 1024 = 10240 frames: 10 whole packets, 640 left over,
+    // thrown away) so the rest starts a clean packet: 13760 frames more = 14 whole, never one
+    // spliced across the cut.
+    assert(n_opus == (ga_disc_at < 0 ? 25u : 24u));
     assert(ga_stale_seen == 100);
     int err;
     OpusDecoder *dec = opus_decoder_create(48000, 2, &err);
     double energy = 0;
     for (unsigned i = 0; i < n_opus; i++) {
         assert(opus_packet_get_nb_channels(opus_frames[i]) == 2);
-        assert(opus_packet_get_samples_per_frame(opus_frames[i], 48000) == 480);
-        int16_t out[960];
-        assert(opus_decode(dec, opus_frames[i], (opus_int32)opus_len[i], out, 480, 0) == 480);
-        for (int s = 0; s < 960; s++)
+        assert(opus_packet_get_samples_per_frame(opus_frames[i], 48000) == 960);
+        int16_t out[960 * 2];
+        assert(opus_decode(dec, opus_frames[i], (opus_int32)opus_len[i], out, 960, 0) == 960);
+        for (int s = 0; s < 960 * 2; s++)
             energy += (double)out[s] * out[s];
     }
     opus_decoder_destroy(dec);
