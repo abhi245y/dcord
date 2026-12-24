@@ -1980,11 +1980,6 @@ float live_open(){
 }
 void place_live(Builder& b){
     const int place=st.set[kBadgePlace];
-    if(place!=live_place){
-        live_place=place;
-        if(!art(b,live_plate,place?"live_notch_bottom":"live_notch_top"))live_place=-1; // the other edge's: ask again
-        live_lit=art(b,live_light,place?"live_light_bottom":"live_light_top");
-    }
     const float measured=b.text_width(live_word); // a word's label is laid out a frame or two later
     if(measured>0&&measured<400)live_word_w=measured;
     const float notch=kNotchWord+live_word_w+kNotchPad,wide=notch+2*kNotchSide;
@@ -2013,7 +2008,15 @@ void render(Builder& b){
     const bool live=st.state!='x'&&st.live[0],live_on=live&&!open;
     if(live&&!live_was){live_from=frame_now;live_new=true;live_place=-1;}
     live_was=live;
-    if(live_on){b.set_text(live_word,tr("You're live"));place_live(b);}
+    if(live_on){
+        const int place=st.set[kBadgePlace];
+        if(place!=live_place){ // not in place_live: a missing picture is asked for with the next news, not every frame
+            live_place=place;
+            if(!art(b,live_plate,place?"live_notch_bottom":"live_notch_top"))live_place=-1; // the other edge's: ask again
+            live_lit=art(b,live_light,place?"live_light_bottom":"live_light_top");
+        }
+        b.set_text(live_word,tr("You're live"));place_live(b);
+    }
     for(void* w:{live_plate,live_light,live_disc,live_waves,live_word})show(b,w,live_on);
 
     // C: "Always" lists the call (talkers first, as the core sends them).

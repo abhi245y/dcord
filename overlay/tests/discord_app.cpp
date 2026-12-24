@@ -41,7 +41,8 @@ bool set_visible(void*,void* w,bool on){if(w)static_cast<Widget*>(w)->visible=on
 bool set_color(void*,void*,const oui::Color*){return true;}
 bool image_fails=false;
 const char* missing=""; // a picture that cannot load
-bool set_image(void*,void* w,const char* p){if(image_fails||(missing[0]&&std::strstr(p,missing)))return false;std::snprintf(static_cast<Widget*>(w)->path,160,"%s",p);return true;}
+int refused=0; // how often it was asked for
+bool set_image(void*,void* w,const char* p){if(missing[0]&&std::strstr(p,missing)){++refused;return false;}if(image_fails)return false;std::snprintf(static_cast<Widget*>(w)->path,160,"%s",p);return true;}
 bool set_tint(void*,void* w,const oui::Color* c){static_cast<Widget*>(w)->tint=*c;return true;}
 bool set_style(void*,void* w,float size,int weight,const oui::Color* c,int align){
     auto& item=*static_cast<Widget*>(w);item.size=size;item.weight=weight;item.ink=*c;item.align=align;return true;}
@@ -1102,6 +1103,12 @@ int main(){
     assert(ends(w(live_plate)->path,"live_notch_top.png")&&ends(w(live_light)->path,"live_light_top.png"));
     live_feed(0,0,1,1,"","",0);live_feed(0,0,1,1,"","0:01",0);
     tick_to(kLiveHold+kLiveGrow);assert(w(live_plate)->r.y==1080-kBarH&&w(live_word)->ink.a==0);
+    // A notch that cannot load is asked for once with each news, never by the frames that move it.
+    live_feed(0,0,1,1,"","",0);
+    missing="live_notch";refused=0;live_feed(0,0,1,1,"","0:01",0);
+    tick_to(kLiveHold+kLiveGrow+10);assert(refused==1);
+    live_feed(0,0,1,1,"","0:09",0);assert(refused==2);
+    missing="";live_feed(0,0,1,1,"","0:10",0);live_feed(0,0,1,1,"","",0);
     // A scene built while live gets its first feed before its first frame: the notch still grows from the edge.
     // Every language has the words.
     reset();used=0;
