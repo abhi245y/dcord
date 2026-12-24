@@ -53,7 +53,7 @@ inline int art_for(const std::string &id, int count)
 inline ArtIndex next_picture(ArtIndex want, const std::vector<ArtIndex> &before, int apart, ArtIndex server = -1)
 {
     const auto n = std::min<std::ptrdiff_t>(apart, static_cast<std::ptrdiff_t>(before.size()));
-    // Ends: apart is below the number of pictures to choose from.
+    // Ends: the last `apart` never have all the pictures there are to choose from.
     while ((server >= 0 && in_band(want, server)) || std::find(before.end() - n, before.end(), want) != before.end())
         want = (want + 1) % kSceneArt;
     return want;
@@ -64,12 +64,23 @@ inline ArtIndex next_picture(ArtIndex want, const std::vector<ArtIndex> &before,
 // would be on the screen twice.
 inline void share_pictures(Snapshot &s)
 {
-    constexpr int kInSight = 9; // cards of the server list on the screen: three rows of three
+    // Cards of the server list on the screen: three a row, and parts of four rows while it scrolls.
+    constexpr std::size_t kInSight = 12;
     const auto want = [&](const std::string &id) { return art_for(s.me.id + id, kSceneArt); };
-    std::vector<ArtIndex> list;
-    for (Guild &guild : s.guilds)
+    for (std::size_t i = 0; i < s.guilds.size(); ++i)
     {
-        list.push_back(guild.art = next_picture(want(guild.id), list, kInSight - 1));
+        Guild &guild = s.guilds[i];
+        std::vector<ArtIndex> near;
+        for (std::size_t k = i - std::min(i, kInSight - 1); k < i; ++k)
+        {
+            near.push_back(s.guilds[k].art);
+            // Without an icon both show one of the default theme's kAvatarArt small pictures, where 12
+            // is 0 again. At most 11 + 4 of the 16 are taken this way, so one is always free.
+            if (guild.icon_url.empty() && s.guilds[k].icon_url.empty())
+                for (int same = near.back() % kAvatarArt; same < kSceneArt; same += kAvatarArt)
+                    near.push_back(same);
+        }
+        guild.art = next_picture(want(guild.id), near, static_cast<int>(near.size()));
         std::vector<ArtIndex> page;
         for (Room &room : guild.rooms)
             page.push_back(room.art = next_picture(want(room.id), page, kSceneArt / 2 - 1, guild.art));
