@@ -303,10 +303,14 @@ bool prop_get_float(void* klass,void* obj,const char* name,float& out){
 // stack, and a set flag turned every colour white.
 struct UiColor {float r,g,b,a;bool hdr;char pad[3];};
 static_assert(sizeof(UiColor)==20);
-// The app's colours are sRGB (as on any screen); PUI blends in linear light, so dark ones
+// For panels: the app's colours are sRGB (as on any screen); PUI blends those in linear light, so dark ones
 // came out light (#22252c showed as a pale grey-blue on 13.00). Alpha stays as it is.
 float linear(float v){return v<=0.04045f?v/12.92f:std::pow((v+0.055f)/1.055f,2.4f);}
 UiColor ui_color(const oui::Color& c){return UiColor{linear(c.r),linear(c.g),linear(c.b),c.a,false,{}};}
+// Pictures and text are drawn as stored, not through linear(): a linear grey 0.235 came out near
+// black and coral turned red on 13.00, and a clock's digits were darker than its icon
+// (#a08284 and #dfc1bf, both #cbaaa6 here, 2026-12-24).
+UiColor stored(const oui::Color& c){return UiColor{c.r,c.g,c.b,c.a,false,{}};}
 // Our colours, not the system skin's (Widget.FollowSkin*).
 void no_skin(void* klass,void* widget){
     int no=0;
@@ -773,9 +777,7 @@ bool engine_set_tint(void*,void* widget,const oui::Color* c){
     hook_diag::Scope diagnostic(hook_diag::set_tint);
     void* object=slot_object(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(widget)));
     if(!object||!c||!class_image)return false;
-    // Not linear(): PUI draws pictures as stored, so the tint multiplies those values directly
-    // (a linear grey 0.235 came out near black on 13.00, coral turned red).
-    UiColor tint{c->r,c->g,c->b,c->a,false,{}};
+    UiColor tint=stored(*c);
     return prop_set(class_image,object,"FilterColor",&tint);}
 bool engine_set_text_style(void*,void* widget,float size,int weight,const oui::Color* c,int align){
     hook_diag::Scope diagnostic(hook_diag::set_text_style);
@@ -783,7 +785,7 @@ bool engine_set_text_style(void*,void* widget,float size,int weight,const oui::C
     if(!label||!c)return false;
     hook_diag::stage(hook_diag::set_text_style,2); // font / managed properties
     style_label(label,size/0.62f,weight);
-    UiColor ink=ui_color(*c);
+    UiColor ink=stored(*c);
     (void)prop_set(class_label,label,"TextColor",&ink);
     int trim=3;
     (void)prop_set_int(class_label,label,"HorizontalAlignment",align);

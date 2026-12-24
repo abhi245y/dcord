@@ -406,14 +406,6 @@ Color color_of(Ink ink){
     const std::uint32_t c=ink<0?0xffffffu:theme_by_id(theme)->role[ink];
     return {float(c>>16&255)/255,float(c>>8&255)/255,float(c&255)/255,1};
 }
-// The engine makes a text's colour linear (worker.cpp ui_color), but the PS5 draws it as stored:
-// clock and digits of one role came out #dfc1bf and #a08284. Undone here, so a theme's text has the
-// colour tools/themes.py checked. The default theme keeps the look it always had.
-Color text_color(Ink ink){
-    Color c=color_of(ink);
-    if(theme)for(float* v:{&c.r,&c.g,&c.b})*v=*v<=0.0031308f?*v*12.92f:1.055f*std::pow(*v,1/2.4f)-0.055f;
-    return c;
-}
 
 bool is_file(const char* p){
     struct stat st{};
@@ -462,7 +454,7 @@ void tint(Builder& b,void* w,const Color& fixed){b.set_tint(w,fixed);} // the sa
 void text_style(Builder& b,void* w,float size,int weight,Ink ink,int align=0){
     if(!w)return;
     Worn& wear=worn_by(w);wear.inked=true;wear.ink=ink;wear.size=size;wear.weight=weight;wear.align=align;
-    b.set_text_style(w,size,weight,text_color(ink),align);
+    b.set_text_style(w,size,weight,color_of(ink),align);
 }
 void wear_theme(Builder& b,int id){
     if(id==theme)return;
@@ -471,7 +463,7 @@ void wear_theme(Builder& b,int id){
         if(!wear.w)break;
         if(wear.art[0]){char p[160];path(p,sizeof p,kArt,wear.art);b.set_image(wear.w,p);}
         if(wear.tinted)b.set_tint(wear.w,color_of(wear.tint));
-        if(wear.inked)b.set_text_style(wear.w,wear.size,wear.weight,text_color(wear.ink),wear.align);
+        if(wear.inked)b.set_text_style(wear.w,wear.size,wear.weight,color_of(wear.ink),wear.align);
     }
 }
 // A person's picture; the empty face until the core has fetched it.

@@ -61,6 +61,7 @@ static std::map<void*,std::string> accessor_name;
 static std::string pending_prop;
 static std::vector<std::pair<std::string,void*>> property_sets;
 static std::map<std::pair<void*,std::string>,float> property_floats;
+static std::map<std::string,UiColor> color_sets; // the last one of each property
 static std::uint32_t pad_buttons_next=0;
 static std::uint32_t pad_down_next=0x22;
 static unsigned char fake_appended=0;
@@ -172,6 +173,7 @@ static void* runtime(void* m,void* obj,void** args,void** exception){
     if(accessor_kind.count(m)&&accessor_kind[m]=='s'){
         const std::string which=accessor_name.count(m)?accessor_name[m]:"";
         if((which=="X"||which=="Y")&&args&&args[0])property_floats[{obj,which}]=*static_cast<float*>(args[0]);
+        if((which=="TextColor"||which=="FilterColor")&&args&&args[0])color_sets[which]=*static_cast<UiColor*>(args[0]);
         record_set(obj);return nullptr;}
     assert(!"unexpected runtime invoke");return nullptr;}
 static std::uint32_t gc_new(void* obj,int pinned){
@@ -1049,6 +1051,14 @@ int main(){
         scene_root_handle=gc_new(ptr(c_scene_widget),1);
         const oui::Rect r{0,0,64,64};
         void* img=engine_add_image(nullptr,&r,"");assert(img);
+        // A colour reaches the PS5 as the theme has it, on text and on pictures.
+        void* words=engine_add_label(nullptr,nullptr,&r,"hello");assert(words);
+        const oui::Color half{0.5f,0.25f,0.75f,1};color_sets.clear();
+        assert(engine_set_text_style(nullptr,words,19,3,&half,0)&&engine_set_tint(nullptr,img,&half));
+        for(const char* which:{"TextColor","FilterColor"}){
+            assert(color_sets.count(which));const UiColor& c=color_sets[which];
+            assert(c.r==half.r&&c.g==half.g&&c.b==half.b&&c.a==half.a&&!c.hdr);
+        }
         char img_path[300];
         assert(std::snprintf(img_path,sizeof img_path,"%s/late.png",test_ipc_dir)<int(sizeof img_path));
         (void)unlink(img_path);

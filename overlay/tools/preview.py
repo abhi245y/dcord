@@ -87,8 +87,7 @@ def render(txt):
             screen.alpha_composite(panel, (box[0], box[1]))
         elif kind == "l" and text:
             font = ImageFont.truetype(BOLD if weight in (1, 3) else REGULAR, max(8, int(size)))
-            r, g, b, a = map(float, ink.split(","))  # as the console draws it: worker.cpp ui_color
-            col = tuple(int(round(v * 255)) for v in [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)] + [a])
+            col = tuple(int(round(v * 255)) for v in map(float, ink.split(",")))
             if col[3] == 0:  # inkless labels only measure text (the console draws nothing)
                 continue
             lines = [console_line(text, size, box[2])]
