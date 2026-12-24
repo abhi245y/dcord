@@ -1477,7 +1477,11 @@ class DiscordApp final : public app::Concept
     void open_settings(app::Feedback &feedback)
     {
         settings_.open();
-        if (route_ != Route::settings && !(about_page_ && route_ == Route::home))
+        // A call opened from Settings leads back there: then Settings keeps its own way back, or Circle
+        // would go round between the two.
+        if (route_ == Route::voice && voice_from_ == Route::settings)
+            about_page_ = false;
+        else if (route_ != Route::settings && !(about_page_ && route_ == Route::home))
         {
             settings_from_ = route_;
             about_page_ = false; // ponytail: one way back is kept; the page under this screen then closes to Home
@@ -1491,9 +1495,13 @@ class DiscordApp final : public app::Concept
     {
         voice_.open(channel);
         if (route_ != Route::voice)
-            voice_from_ = manual_system_ && !version_check_ && route_ == Route::system_check ? Route::settings
-                          : version_check_                                                     ? Route::home
-                                                                                               : route_;
+        {
+            const Route from = manual_system_ && !version_check_ && route_ == Route::system_check ? Route::settings
+                               : version_check_                                                     ? Route::home
+                                                                                                    : route_;
+            if (from != Route::settings || settings_from_ != Route::voice) // Settings was opened from the call
+                voice_from_ = from;
+        }
         route_ = Route::voice;
         fade_.snap(0.0f);
     }
