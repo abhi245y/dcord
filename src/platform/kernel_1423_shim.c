@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Temporary PS5 14.23 (__kernel_init) shim for ps5-payload-dev/sdk v0.50.
+// Temporary PS5 14.23, 14.40 and 14.42 (__kernel_init) shim for ps5-payload-dev/sdk v0.50.
 //
-// SDK v0.50's crt1.o handles 14.00/14.10/14.20/14.22 and returns -ENOSYS for 14.23
-// (0x14230000), even though 14.23 shares the same kernel data offsets. Wrapping
+// SDK v0.50's crt1.o handles 14.00/14.10/14.20/14.22 and returns -ENOSYS for the later
+// ones, even though they share the same kernel data offsets: the SDK's main branch (dfcd88c,
+// 2026-12-17) lists 14.23, 14.40 and 14.42 in the same case as 14.22. Wrapping
 // __kernel_init and __crt_syscall lets __kernel_init take its own 0x14220000 branch
 // (initializing every exported global and crt1.o static) while leaving
-// kernel_get_fw_version() returning the true 0x1423xxxx value afterward.
-// Remove this file and the -Wl,--wrap flags once ps5-payload-dev/sdk adds 0x14230000.
+// kernel_get_fw_version() returning the true value afterward.
+// Remove this file and the -Wl,--wrap flags once an SDK release after v0.50 has them.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -37,7 +38,7 @@ long __wrap___crt_syscall(long num, long a1, long a2, long a3, long a4, long a5,
         if (info) {
             uint16_t fw_hi = 0;
             memcpy(&fw_hi, info + 0x16, sizeof fw_hi);
-            if (fw_hi == 0x1423u) {
+            if (fw_hi == 0x1423u || fw_hi == 0x1440u || fw_hi == 0x1442u) {
                 const uint8_t *alias = fw_1422_alias;
                 memcpy((void *)(uintptr_t)a3, &alias, sizeof alias);
             }

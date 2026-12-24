@@ -684,6 +684,9 @@ int main()
         cross();
         step(Direction::right); // microphone gain slider, proving row focus was not entered early
         assert(requests.size() == 1 && requests[0].content == "mic_gain");
+        for (int i = 0; i < 4; ++i) step(Direction::down); // Chat audio to headphones
+        cross();
+        assert(requests.size() == 1 && requests[0].content == "voice_chat_audio" && requests[0].value == 1);
         back();
         step(Direction::down); // Headsets
         step(Direction::down); // Go Live
@@ -1061,12 +1064,17 @@ int main()
     assert(focused.section_width == 96 && focused.row_width > preview.row_width);
     auto voice_rows = screens::rows_for(1, s, app, "test");
     const char *voice[] = {"Microphone volume", "Microphone sensitivity", "Call volume", "Headset volume",
-                          "Game sound during calls", "Mute TV when using a headset"};
-    assert(voice_rows.size()==6);
+                          "Chat audio to headphones", "Game sound during calls", "Mute TV when using a headset"};
+    assert(voice_rows.size()==7);
     for (unsigned i=0;i<voice_rows.size();++i) {
         assert(voice_rows[i].title==voice[i] && voice_rows[i].desc.empty());
         assert(voice_rows[i].help_id==voice_rows[i].key);
     }
+    assert(voice_rows[4].kind == screens::Kind::toggle && !voice_rows[4].on && // off by default
+           !std::strcmp(voice_rows[4].key, "voice_chat_audio"));
+    s.prefs.set("voice_chat_audio", 1);
+    assert(screens::rows_for(1, s, app, "test")[4].on);
+    s.prefs.set("voice_chat_audio", 0);
     assert(screens::focusable(screens::rows_for(7,s,app,"test")[1])); // info rows have help too.
     s.prefs.overlay_open=1;s.prefs.overlay_combo=0;
     assert(screens::rows_for(4,s,app,"test")[1].value=="Not set");
