@@ -8,7 +8,7 @@
 #include <unistd.h>
 int main(void) {
     const char request[9] = {0}; // command ACTION=0, then ARG_INT=0 ACTION_RESTART_SHELLUI=0
-    char reply[256];
+    unsigned status = 0; // the answer starts with it: 4 bytes, 0 is accepted
     struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(9030)};
     to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -19,8 +19,11 @@ int main(void) {
         return 1;
     }
     shutdown(fd, SHUT_WR);
-    ssize_t n = recv(fd, reply, sizeof reply, 0);
-    printf("reload: %zd bytes, status %d\n", n, n >= 4 ? reply[3] : -1);
+    const int whole = recv(fd, &status, sizeof status, MSG_WAITALL) == sizeof status;
+    if (whole)
+        printf("reload: status %u\n", ntohl(status));
+    else
+        printf("reload: no whole answer\n");
     close(fd);
-    return n > 0 ? 0 : 1; // no answer is not a reload
+    return whole && status == 0 ? 0 : 1; // no answer, or a refusal, is not a reload
 }
