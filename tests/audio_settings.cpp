@@ -1,6 +1,8 @@
 #include <cstring>
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Exercise shipped Settings input, row/picker builders, and dropdowns without a renderer or PS5 SDK.
+#include "../src/languages.h"
+#include "core/i18n.hpp"
 #include "../app/src/screens/settings.cpp"
 #include "../app/src/discord/audio_devices.hpp"
 #include "../app/src/discord/audio_health.hpp"
@@ -36,6 +38,10 @@ std::string Font::fit(std::string_view text, float, float, float) const
 {
     return std::string(text);
 }
+float Font::measure(std::string_view text, float size, float) const
+{
+    return static_cast<float>(text.size()) * size * 0.5f;
+}
 } // namespace hui::gfx
 
 namespace hui::ui
@@ -55,6 +61,7 @@ namespace screens
 void focus_outline(DrawList &, const Rect &, float, float) { ++g_focus_outlines; }
 void spinner(DrawList &, float, float, float, float) {}
 std::string fit(const hui::ui::FontRef &, const std::string &text, float, float) { return text; }
+float fit_size(const hui::ui::FontRef &, const std::string &, float size, float) { return size; }
 hui::ui::GlyphStyle hint_glyphs() { return {}; }
 
 struct SettingsTestAccess
@@ -81,6 +88,30 @@ struct SettingsTestAccess
 
 int main()
 {
+    // Ids and messages the code compares stay English in every language; only what is drawn changes.
+    for (int language = LANGUAGE_ENGLISH; language < LANGUAGE_COUNT; ++language)
+    {
+        hui::i18n::set_choice(language);
+        discord::Snapshot s;
+        hui::Settings app;
+        for (const char *id : {"app", "controller", "remote_play"})
+        {
+            s.voice.speaker.effective = id;
+            assert(discord::audio_device_active(s, false) == T("TV / Controller"));
+        }
+        s.bt.state = "idle";
+        s.bt.enabled = true;
+        s.bt.on = false;
+        s.bt.message = "The adapter did not start; retrying.";
+        bool shown = false;
+        for (const auto &row : screens::rows_for(2, s, app, "test"))
+            shown |= row.desc == T(s.bt.message);
+        assert(shown);
+        for (int section = 0; section < 9; ++section) // each row still finds its help
+            for (const auto &row : screens::rows_for(section, s, app, "test"))
+                assert(!row.title.empty());
+    }
+    hui::i18n::set_choice(LANGUAGE_ENGLISH);
     {
         discord::Snapshot s;
         hui::Settings app;

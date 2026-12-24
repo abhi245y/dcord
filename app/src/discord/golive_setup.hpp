@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include "core/i18n.hpp"
 #include "discord/model.hpp"
 #include <string_view>
 
@@ -55,7 +56,7 @@ inline SetupPage setup_page(const Snapshot &s)
 }
 
 enum class SetupStep { create, activate, restart, pair, none };
-inline constexpr const char *kSetupSteps[] = {"Create user", "Activate", "Restart PS5", "Pair"};
+inline constexpr const char *kSetupSteps[] = {TN("Create user"), TN("Activate"), TN("Restart PS5"), TN("Pair")};
 
 inline SetupStep setup_step(SetupPage page)
 {
@@ -73,16 +74,16 @@ inline SetupStep setup_step(SetupPage page)
 
 inline const char *setup_value(SetupPage page)
 {
-    if (page == SetupPage::checking) return "Checking…";
-    if (page == SetupPage::ready) return "Ready";
+    if (page == SetupPage::checking) return TN("Checking…");
+    if (page == SetupPage::ready) return TN("Ready");
     return kSetupSteps[static_cast<int>(setup_step(page))];
 }
 
 inline const char *setup_lock(const Voice &v)
 {
     if (v.broadcast == "starting" || v.broadcast == "live" || v.rp_dummy.active)
-        return "Stop streaming and leave the call.";
-    if (v.active()) return "Leave the call to continue.";
+        return TN("Stop streaming and leave the call.");
+    if (v.active()) return TN("Leave the call to continue.");
     return nullptr;
 }
 } // namespace discord

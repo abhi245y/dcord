@@ -25,6 +25,7 @@ nav = [
     "guides/overlay.md",
     "guides/control-center.md",
     "guides/go-live.md",
+    "guides/language.md",
     "guides/notifications.md",
     "guides/users-and-accounts.md",
     "guides/running-and-quitting.md",
@@ -34,6 +35,7 @@ nav = [
     "help/troubleshooting.md",
     "help/faq.md",
     "help/logs-and-bugs.md",
+    "help/translating.md",
   ] },
   { "Releases" = "https://github.com/abhi245y/dcord/releases" },
 ]

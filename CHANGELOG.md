@@ -8,10 +8,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Languages**: Dcord's menus, in-game overlay and Control Center menu can now be shown in
+  English, Spanish, French, German, Italian, Brazilian Portuguese, Polish, Russian and Turkish.
+  It follows the PS5's language by default, or uses English if that language is not one of
+  these. Chat messages are not translated, and PS5 notifications from Dcord stay in English
+  for now.
+- **More scripts in chat and names**: messages in scripts the PS5 font lacks, such as Malayalam,
+  Hindi, Tamil, Urdu, Hebrew, Georgian and Amharic, now show as text instead of empty boxes in
+  the overlay's chat and mentions and in the Control Center menu. Names in these scripts now do
+  too in the overlay's call title, Call and Rooms tabs, call switch question and speaker card.
+  In the app, right-to-left messages start at the right side.
 - **Control Center menu**: A new Dcord icon in the PS5 Control Center opens a menu for your
   call, rooms, messages, streaming and settings without leaving your game. It is on by default.
 - **Menu logs**: The menu writes `menu-loader.log` and `menu-worker.log`, which are next to the
   overlay's logs.
+
+Thanks to [tepaseointenso](https://github.com/tepaseointenso) (Eric Trasancos Palmeiro) for
+the Spanish translation and for building the way texts are looked up (#108).
 
 ## [0.8.2-alpha.1] - 2026-12-06
 

@@ -42,6 +42,8 @@
 #include "usb_headset.h"
 #include "build_config.h"
 #include "headset.h"
+#include "languages.h"
+#include "menu_words.inc"
 #include "game_audio.h"
 #include "overlay.h"
 #include "rp_activate.h"
@@ -1059,6 +1061,35 @@ static void menu_add_page(cJSON *o, const char *query)
     }
 }
 
+// POST /api/menu/text {"me", "texts": [{"text", "size", "bold", "color", "width", "lines"}]}: texts the
+// console's font lacks, as pictures. {"texts": [[{"file", "width"}...] or null]}, in the same order.
+static void api_menu_text(int c, const char *body)
+{
+    const unsigned account = overlay_text_account();
+    cJSON *in = cJSON_Parse(body ? body : ""), *one, *out = cJSON_CreateObject(), *all = cJSON_AddArrayToObject(out, "texts");
+    int n = 0;
+    // Asked for by the account before: the request was on its way during a sign-out.
+    char me[32] = "";
+    chat_me_id(me, sizeof me);
+    const char *from = cJSON_GetStringValue(cJSON_GetObjectItem(in, "me"));
+    const int stale = !from || strcmp(from, me) != 0;
+    cJSON_ArrayForEach(one, cJSON_GetObjectItem(in, "texts"))
+    {
+        const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(one, "text"));
+        const int64_t size = json_int(one, "size", 0), color = json_int(one, "color", -1),
+                      width = json_int(one, "width", 0), lines = json_int(one, "lines", 0);
+        cJSON *made = NULL;
+        // The menu asks for 16 at a time: at most 320 pictures, fewer than overlay.c keeps.
+        if (++n <= 16 && !stale && text && text[0] && size >= 10 && size <= 40 && color >= 0 && color <= 0xffffff && width >= size &&
+            width <= 1400 && lines >= 1 && lines <= MENU_TEXT_LINES)
+            made = overlay_text_pictures(account, text, (int)size, cJSON_IsTrue(cJSON_GetObjectItem(one, "bold")), (int)color, (int)width, (int)lines);
+        cJSON_AddItemToArray(all, made ? made : cJSON_CreateNull());
+    }
+    cJSON_Delete(in);
+    reply_json(c, cJSON_PrintUnformatted(out));
+    cJSON_Delete(out);
+}
+
 // GET /api/menu/messages?channel=&guild=&before=: thirty messages, the oldest first, as plain
 // text. status: Discord's answer. The overlay's Chat tab does not follow, unlike /api/messages.
 #define MENU_MESSAGES 30
@@ -1196,6 +1227,8 @@ static char *menu_json(int with_rooms, int with_settings, const char *query)
         cJSON_AddStringToObject(r, "server", rooms[i].server);
         cJSON_AddStringToObject(r, "name", rooms[i].name);
         cJSON_AddStringToObject(r, "names", rooms[i].names);
+        cJSON_AddBoolToObject(r, "you", rooms[i].you);
+        cJSON_AddBoolToObject(r, "unnamed", rooms[i].unnamed);
         cJSON_AddNumberToObject(r, "count", rooms[i].count);
         cJSON_AddBoolToObject(r, "owned", rooms[i].owned);
         cJSON *faces = cJSON_AddArrayToObject(r, "faces"); // the first three, without you
@@ -1212,8 +1245,13 @@ static char *menu_json(int with_rooms, int with_settings, const char *query)
     free(rooms);
     free(people);
     cJSON_AddItemToObject(o, "prefs", prefs_json());
-    if (with_settings)
+    const int language = console_language();
+    cJSON_AddNumberToObject(o, "language", language); // the menu asks for the words again when it changes
+    if (with_settings) {
         cJSON_AddItemToObject(o, "settings", menu_settings_json());
+        if (language >= LANGUAGE_FIRST_TRANSLATED)
+            cJSON_AddItemToObject(o, "words", cJSON_CreateRaw(kMenuWords[language - LANGUAGE_FIRST_TRANSLATED]));
+    }
     menu_add_page(o, query);
     s = session == chat_session() ? cJSON_PrintUnformatted(o) : NULL; // half of one account, half of the next
     cJSON_Delete(o);
@@ -1698,6 +1736,8 @@ static void handle(int c, int local)
         reply_json(c, menu_json(strcmp(rooms, "1") == 0, strcmp(list, "1") == 0, query));
     } else if (get && strcmp(path, "/api/menu/messages") == 0) {
         api_menu_messages(c, query);
+    } else if (post && strcmp(path, "/api/menu/text") == 0) {
+        api_menu_text(c, body);
     } else if (post && strcmp(path, "/api/menu/join") == 0) {
         api_menu_join(c, body);
     } else if (get && strcmp(path, "/api/voice") == 0) {

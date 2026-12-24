@@ -20,6 +20,7 @@
 
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -57,7 +58,7 @@ constexpr float kRecentY = 860.0f;
 constexpr float kRecentW = (kRowWidth - 3 * kGap) / 4.0f;
 constexpr float kRecentH = 124.0f;
 
-const char *const kTabNames[] = {"All", "Friends", "Servers", "Mentions"};
+const char *const kTabNames[] = {TN("All"), TN("Friends"), TN("Servers"), TN("Mentions")};
 
 // Friends in the order the row shows them: talking, in voice, playing, online, idle.
 std::vector<const discord::User *> ordered_friends(const discord::Snapshot &s)
@@ -129,13 +130,13 @@ Rect Home::item_rect(const discord::Snapshot &s, int zone, int index) const
     switch (zone)
     {
     case kChips: {
-        const float title_w = ink_.fonts.display.measure("Home", kTitleSize);
+        const float title_w = ink_.fonts.display.measure(T("Home"), kTitleSize);
         float x = kMargin + title_w + 40.0f + 6.0f;
         for (int i = 0; i < index; ++i)
         {
-            x += ink_.fonts.semibold.measure(kTabNames[i], 25.0f) + 52.0f + 4.0f; // Mentions is last
+            x += ink_.fonts.semibold.measure(T(kTabNames[i]), 25.0f) + 52.0f + 4.0f; // Mentions is last
         }
-        float w = ink_.fonts.semibold.measure(kTabNames[index], 25.0f) + 52.0f;
+        float w = ink_.fonts.semibold.measure(T(kTabNames[index]), 25.0f) + 52.0f;
         if (index == static_cast<int>(HomeTab::mentions) && s.mention_count > 0)
             w += count_badge_width(ink_, s.mention_count) + 2.0f;
         return {x, kHeaderY + 6.0f, w, kHeaderH - 12.0f};
@@ -338,7 +339,7 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
 
 void Home::draw_header(const discord::Snapshot &s, DrawList &list) const
 {
-    ui::text(list, ink_.fonts.display, "Home", kMargin, kTitleBaseline, kTitleSize, kText);
+    ui::text(list, ink_.fonts.display, T("Home"), kMargin, kTitleBaseline, kTitleSize, kText);
 
     // Tab chips in one pill.
     const Rect first = item_rect(s, kChips, 0);
@@ -352,26 +353,29 @@ void Home::draw_header(const discord::Snapshot &s, DrawList &list) const
         if (on)
             list.rounded_rect(r, r.h * 0.5f, kRaisedHigh);
         const float tx = r.x + 26.0f;
-        const float tw = ui::text(list, ink_.fonts.semibold, kTabNames[i], tx, r.cy() + 9.0f, 25.0f, on ? kText : kDim);
+        const float tw = ui::text(list, ink_.fonts.semibold, T(kTabNames[i]), tx, r.cy() + 9.0f, 25.0f, on ? kText : kDim);
         if (i == static_cast<int>(HomeTab::mentions) && s.mention_count > 0)
             count_badge(list, ink_, s.mention_count, tx + tw + 12.0f + count_badge_width(ink_, s.mention_count), r.cy());
     }
 
-    const float voice_w = voice_pill(list, ink_, s.voice, kHeaderY, kHeaderH);
-    float right = 1920.0f - kMargin - voice_w - (voice_w > 0.0f ? 16.0f : 0.0f);
-    const float overlay_w = overlay_pill(list, ink_, s, right, kHeaderY, kHeaderH);
+    // Long tab names leave less for these: each keeps a round mark's width for the ones after it.
+    const float start = last.x + last.w + 6.0f + 24.0f, mark = kHeaderH + 16.0f;
+    float right = kRight;
+    const float voice_w = voice_pill(list, ink_, s.voice, kHeaderY, kHeaderH, right - start - 2.0f * mark);
+    right -= voice_w + (voice_w > 0.0f ? 16.0f : 0.0f);
+    const float overlay_w = overlay_pill(list, ink_, s, right, kHeaderY, kHeaderH, right - start - mark);
     right -= overlay_w + (overlay_w > 0.0f ? 16.0f : 0.0f);
-    headset_badge(list, ink_, s.bt, right, kHeaderY, kHeaderH, badge_open_, time_);
+    headset_badge(list, ink_, s.bt, right, kHeaderY, kHeaderH, badge_open_, time_, right - start);
 }
 
 void Home::draw_friends(const discord::Snapshot &s, DrawList &list) const
 {
     const std::vector<const discord::User *> people = ordered_friends(s);
-    row_label(list, ink_, kFriendsLabel, "Friends online", std::to_string(s.friends_online));
+    row_label(list, ink_, kFriendsLabel, T("Friends online"), std::to_string(s.friends_online));
     if (people.empty())
     {
         ui::text(list, ink_.fonts.regular,
-                 s.friends.empty() ? "Friends you add on Discord show up here." : "None of your friends are online.",
+                 s.friends.empty() ? T("Friends you add on Discord show up here.") : T("None of your friends are online."),
                  kMargin, kAvatarCy + 10.0f, kBodySize, kDim);
         return;
     }
@@ -405,11 +409,11 @@ void Home::draw_friends(const discord::Snapshot &s, DrawList &list) const
 
 void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
 {
-    row_label(list, ink_, kRoomsLabel, "Live rooms", std::to_string(s.live_rooms.size()));
+    row_label(list, ink_, kRoomsLabel, T("Live rooms"), std::to_string(s.live_rooms.size()));
     if (s.live_rooms.empty())
     {
-        empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, "No one is in voice right now",
-                   "Rooms with people in them show up here.");
+        empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, T("No one is in voice right now"),
+                   T("Rooms with people in them show up here."));
         return;
     }
     for (int i = 0; i < static_cast<int>(s.live_rooms.size()); ++i)
@@ -433,10 +437,10 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         const std::string &title = group ? room.name : room.guild_name;
         ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, title, 34.0f, r.w - 140.0f),
                  r.x + 112.0f, r.y + 62.0f, 34.0f, kText);
-        std::string sub = group ? (joined ? "You're in this call" : "Group call") : room.name;
+        std::string sub = group ? (joined ? T("You're in this call") : T("Group call")) : room.name;
         if (room.member_count > 0)
-            sub += " · " + std::to_string(room.member_count) +
-                   (group ? (room.member_count == 1 ? " person" : " people") : " talking");
+            sub += " · " + (group ? Tn("{0} person", "{0} people", room.member_count)
+                                  : Tn("{0} talking", "{0} talking", room.member_count));
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, sub, 24.0f, r.w - 140.0f), r.x + 112.0f,
                  r.y + 98.0f, 24.0f, Color::rgb(0xd8dbe2));
         // Who is in it.
@@ -469,7 +473,7 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         {
             const Rect join{r.x + r.w - 178.0f, ay - 30.0f, 150.0f, 60.0f};
             list.rounded_rect(join, 30.0f, kCoral);
-            ui::text(list, ink_.fonts.semibold, joined ? "Open" : "Join", join.cx(), join.cy() + 10.0f, 27.0f,
+            ui::text(list, ink_.fonts.semibold, joined ? T("Open") : T("Join"), join.cx(), join.cy() + 10.0f, 27.0f,
                      kOnCoral, gfx::Align::center);
         }
     }
@@ -477,8 +481,8 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
 
 void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
 {
-    row_label(list, ink_, kRecentLabel, "Recent conversations",
-          s.unread_total > 0 ? std::to_string(s.unread_total) + " unread" : std::string(), true);
+    row_label(list, ink_, kRecentLabel, T("Recent conversations"),
+          s.unread_total > 0 ? Tn("{0} unread", "{0} unread", s.unread_total) : std::string(), true);
     for (int i = 0; i < static_cast<int>(s.recent.size()); ++i)
     {
         const Rect r = item_rect(s, kRecent, i);
@@ -520,16 +524,17 @@ void Home::draw_recent(const discord::Snapshot &s, DrawList &list) const
         {
             list.circle(x + 6.0f, r.y + 84.0f, 6.0f, kOnline);
             x += 22.0f;
-            preview = joined ? "You're in the call" : "In call";
+            preview = joined ? T("You're in the call") : T("In call");
             const auto seats = s.seats.find(c.channel_id);
             if (!joined && seats != s.seats.end() && !seats->second.empty())
             {
                 const auto n = seats->second.size();
-                preview += " · " + std::to_string(n) + (n == 1 ? " person" : " people");
+                preview += " · " + Tn("{0} person", "{0} people", n);
             }
         }
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, preview, 23.0f, r.x + r.w - x - 22.0f - badge_w),
-                 x, r.y + 92.0f, 23.0f, live ? kText : Color::rgb(0xc9cdd6));
+        const float room = r.x + r.w - x - 22.0f - badge_w;
+        const float size = live ? fit_size(ink_.fonts.regular, preview, 23.0f, room) : 23.0f;
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, preview, size, room), x, r.y + 92.0f, size, live ? kText : Color::rgb(0xc9cdd6));
     }
 }
 
@@ -560,14 +565,14 @@ void Home::draw(const discord::Snapshot &s, DrawList &list) const
     focus_outline(list, f, radius, 1.0f);
 
     ui::Hint hints[5] = {
-        {ui::Button::cross, "Select"},
-        {ui::Button::circle, "Quit"},
-        {ui::Button::l1, "Tabs", ui::Button::r1},
-        {ui::Button::options, "Settings"},
+        {ui::Button::cross, T("Select")},
+        {ui::Button::circle, T("Quit")},
+        {ui::Button::l1, T("Tabs"), ui::Button::r1},
+        {ui::Button::options, T("Settings")},
     };
     int count = 4;
     if (s.voice.active())
-        hints[count++] = {ui::Button::square, "Voice"};
+        hints[count++] = {ui::Button::square, T("Voice")};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;

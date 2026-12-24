@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "screens/pair_pin.hpp"
+#include "core/i18n.hpp"
 #include "screens/style.hpp"
 #include <algorithm>
 
@@ -81,9 +82,9 @@ bool PairPin::update(const hui::InputFrame &input, ui::Feedback &feedback, const
 void PairPin::draw(const Ink &ink, DrawList &list, Rect card, bool sent) const
 {
     const float left = card.x + 58.0f;
-    ui::text(list, ink.fonts.regular, "1. Open Settings > System > Remote Play > Link Device.", left,
+    ui::text(list, ink.fonts.regular, T("1. Open Settings > System > Remote Play > Link Device."), left,
              card.y + 150.0f, 26.0f, kDim);
-    ui::text(list, ink.fonts.regular, "2. Enter the 8-digit number. Use Up and Down to change a digit.", left,
+    ui::text(list, ink.fonts.regular, T("2. Enter the 8-digit number. Use Up and Down to change a digit."), left,
              card.y + 190.0f, 26.0f, kDim);
     constexpr float kBox = 84.0f, kGap = 20.0f;
     const float x0 = card.cx() - (8 * kBox + 7 * kGap + 24.0f) * 0.5f;

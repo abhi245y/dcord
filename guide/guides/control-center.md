@@ -78,11 +78,11 @@ The icon disappears after a few seconds. Turn the switch on again to bring it ba
 - The Rooms page lists up to 300 rooms, with rooms that have people in them first. Use the app
   or the overlay to see the rest.
 - You cannot use reactions in the menu.
-- Some names show empty boxes because the PS5 font does not have fancy letters.
+- Names and messages in scripts such as Malayalam, Hindi or Hebrew are drawn by Dcord and
+  can be read. Some decorative letters and symbols in names can still show as empty boxes.
 - So far, the menu has only been tested on firmware 13.00.
 - The menu was tested with nexHEN v1.10 on firmware 13.00. Both icons work whether you load
   nexHEN before or after the menu. Other versions of nexHEN have not been tested.
-- Hindi, Malayalam and Hebrew text shows as boxes in the menu.
 
 ## If the icon isn't there
 

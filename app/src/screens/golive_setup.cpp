@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "screens/golive_setup.hpp"
 
+#include "core/i18n.hpp"
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
 
@@ -18,9 +19,9 @@ namespace ui = hui::ui;
 constexpr struct
 {
     const char *add, *offline, *restart, *remote, *enable, *switch_user;
-} menus = {"PS > Profile > Switch User > Add User", "Get Started > Skip and Play Offline",
-           "PS > Power > Restart PS5", "Settings > System > Remote Play", "Enable Remote Play",
-           "PS > Profile > Switch User"};
+} menus = {TN("PS > Profile > Switch User > Add User"), TN("Get Started > Skip and Play Offline"),
+           TN("PS > Power > Restart PS5"), TN("Settings > System > Remote Play"), TN("Enable Remote Play"),
+           TN("PS > Profile > Switch User")};
 
 constexpr float left = 624.0f, width = 1192.0f;
 
@@ -31,13 +32,13 @@ struct Buttons
 
 Buttons buttons(Page page, bool confirm)
 {
-    if (confirm) return {"Cancel", "Activate"};
+    if (confirm) return {T("Cancel"), T("Activate")};
     switch (page)
     {
-    case Page::activate: return {"Activate"};
-    case Page::failed: return {"Try again"};
-    case Page::pair: return {"Pair"};
-    case Page::pair_failed: return {"Try again", "Enter PIN"};
+    case Page::activate: return {T("Activate")};
+    case Page::failed: return {T("Try again")};
+    case Page::pair: return {T("Pair")};
+    case Page::pair_failed: return {T("Try again"), T("Enter PIN")};
     default: return {};
     }
 }
@@ -66,7 +67,7 @@ void rail(DrawList &list, const Ink &ink, Step step, bool restart)
                      current ? kGround : kDim, Align::center);
         }
         ui::text(list, current ? ink.fonts.semibold : ink.fonts.regular,
-                 discord::kSetupSteps[static_cast<int>(row)], box.x + 94, y + 10, 30, current ? kText : kDim);
+                 T(discord::kSetupSteps[static_cast<int>(row)]), box.x + 94, y + 10, 30, current ? kText : kDim);
     }
 }
 } // namespace
@@ -183,29 +184,35 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
 {
     const auto &fonts = ink_.fonts;
     list.rounded_rect({0, 0, 1920, 1080}, 0, kGround);
-    ui::text(list, fonts.display, "Set up Remote Play", 104, 112, 66, kText);
+    ui::text(list, fonts.display, T("Set up Remote Play"), 104, 112, 66, kText);
     // Why this is needed, on every page.
-    ui::text(list, fonts.regular,
-             s.voice.encoder_failed
-                 ? "Go Live can't use this PS5's encoder, so it streams through Remote Play as a second local user."
-             : s.voice.encoder == "refused" && s.prefs.golive_method == 0
-                 ? "The encoder didn't work, so Go Live can stream through Remote Play as a second local user."
-             : s.prefs.golive_method == 1
-                 ? "Go Live is set to Remote Play, which streams as a second local user."
-                 : "Go Live can stream through Remote Play as a second local user.",
-             104, 164, 30, kDim);
+    const char *why =
+        s.voice.encoder_failed
+            ? T("Go Live can't use this PS5's encoder, so it streams through Remote Play as a second local user.")
+        : s.voice.encoder == "refused" && s.prefs.golive_method == 0
+            ? T("The encoder didn't work, so Go Live can stream through Remote Play as a second local user.")
+        : s.prefs.golive_method == 1
+            ? T("Go Live is set to Remote Play, which streams as a second local user.")
+            : T("Go Live can stream through Remote Play as a second local user.");
+    ui::text(list, fonts.regular, why, 104, 164, fit_size(fonts.regular, why, 30, left + width - 104), kDim);
     rail(list, ink_, discord::setup_step(page_), show_restart_);
     float y = 354;
     int number = 0;
-    const auto heading = [&](std::string_view title) {
-        ui::text(list, fonts.display, title, left, 292, 48, kText);
+    const auto heading = [&](const char *title) {
+        ui::text(list, fonts.display, title, left, 292, fit_size(fonts.display, title, 48, width), kText);
     };
-    const auto action = [&](std::string_view text, std::string_view label = "", std::string_view end = ".") {
+    // One numbered step; label, in bold, takes the place of the text's {0}.
+    const auto action = [&](std::string_view text, const std::string &label = {}) {
+        const std::size_t at = label.empty() ? std::string_view::npos : text.find("{0}");
+        const std::string before(text.substr(0, at)), bold = at == std::string_view::npos ? std::string() : T(label),
+            after = (at == std::string_view::npos ? std::string() : std::string(text.substr(at + 3))) + ".";
+        const float wide = fonts.regular.measure(before, 30) + fonts.semibold.measure(bold, 30) + fonts.regular.measure(after, 30);
+        const float size = 30 * std::min(1.0f, (width - 46) / wide);
         ui::text(list, fonts.semibold, std::to_string(++number) + ".", left, y, 30, kDim);
         float x = left + 46;
-        x += ui::text(list, fonts.regular, text, x, y, 30, kText);
-        if (!label.empty()) x += ui::text(list, fonts.semibold, label, x, y, 30, kText);
-        ui::text(list, fonts.regular, end, x, y, 30, kText);
+        x += ui::text(list, fonts.regular, before, x, y, size, kText);
+        x += ui::text(list, fonts.semibold, bold, x, y, size, kText);
+        ui::text(list, fonts.regular, after, x, y, size, kText);
         y += 44;
     };
     const auto username = [&] {
@@ -216,102 +223,102 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     std::string note;
     if (confirm_)
     {
-        heading("Activate dcord-live-dummy?");
-        note = "Dcord will activate this user on this PS5 only. After the restart, Dcord also turns on "
-               "Remote Play for this user. Your own account isn't touched. No PSN sign-in.";
+        heading(T("Activate dcord-live-dummy?"));
+        note = T("Dcord will activate this user on this PS5 only. After the restart, Dcord also turns on "
+               "Remote Play for this user. Your own account isn't touched. No PSN sign-in.");
     }
     else if (entering_pin_)
     {
         const Rect card{left, 208, width, 520};
         list.rounded_rect(card, kCardRadius, kRaised);
-        ui::text(list, fonts.display, "Enter PIN", left + 58, 300, 48, kText);
+        ui::text(list, fonts.display, T("Enter PIN"), left + 58, 300, 48, kText);
         pin_.draw(ink_, list, card, false);
     }
     else switch (page_)
     {
-    case Page::checking: heading("Checking your PS5…"); break;
+    case Page::checking: heading(T("Checking your PS5…")); break;
     case Page::restore_failed:
-        heading("Account settings couldn't be restored");
-        action("Stop setup and get help");
+        heading(T("Account settings couldn't be restored"));
+        action(T("Stop setup and get help"));
         break;
     case Page::activating:
-        heading("Activating…");
-        note = "Keep your PS5 on and don't change users.";
+        heading(T("Activating…"));
+        note = T("Keep your PS5 on and don't change users.");
         break;
     case Page::failed:
-        heading("Activation failed");
-        note = s.activation == discord::Activation::failed ? "Dcord restored the previous settings." : s.activation_error;
+        heading(T("Activation failed"));
+        note = s.activation == discord::Activation::failed ? std::string(T("Dcord restored the previous settings.")) : T(s.activation_error);
         break;
     case Page::wrong_name:
-        heading("Fix the username");
-        action("Change ", discord::similar_user(s.voice), " to the name below.");
+        heading(T("Fix the username"));
+        action(T("Change {0} to the name below"), std::string(discord::similar_user(s.voice)));
         username();
-        note = "Use lowercase letters.";
+        note = T("Use lowercase letters.");
         break;
     case Page::create:
-        heading("Create a local user");
-        action("Open ", menus.add);
-        action("Choose ", menus.offline);
-        action("Enter the name below");
+        heading(T("Create a local user"));
+        action(T("Open {0}"), menus.add);
+        action(T("Choose {0}"), menus.offline);
+        action(T("Enter the name below"));
         username();
-        action("Switch back to your account and reopen Dcord");
+        action(T("Switch back to your account and reopen Dcord"));
         break;
     case Page::return_to_activate:
-        heading("Switch back to your account");
-        action("Open Dcord");
-        action("Choose ", "Settings > Go Live > Set up Remote Play");
+        heading(T("Switch back to your account"));
+        action(T("Open Dcord"));
+        action(T("Choose {0}"), TN("Settings > Go Live > Set up Remote Play"));
         break;
     case Page::activate:
-        heading("Activate this user");
+        heading(T("Activate this user"));
         username();
-        note = "Your PS5 needs a restart afterwards.";
+        note = T("Your PS5 needs a restart afterwards.");
         break;
     case Page::restart:
-        heading("Restart your PS5");
-        action("Save your game");
-        action("Choose ", menus.restart);
-        action("Load the jailbreak again and reopen Dcord");
-        note = "Rest mode isn't enough.";
+        heading(T("Restart your PS5"));
+        action(T("Save your game"));
+        action(T("Choose {0}"), menus.restart);
+        action(T("Load the jailbreak again and reopen Dcord"));
+        note = T("Rest mode isn't enough.");
         break;
     case Page::remote_play:
         if (enabling_)
         {
-            heading("Turning on Remote Play…");
+            heading(T("Turning on Remote Play…"));
             break;
         }
-        heading("Turn on Remote Play");
-        action("Open ", menus.remote);
-        action("Choose ", menus.enable);
-        action("Select the user below");
+        heading(T("Turn on Remote Play"));
+        action(T("Open {0}"), menus.remote);
+        action(T("Choose {0}"), menus.enable);
+        action(T("Select the user below"));
         username();
-        note = "Setup continues automatically when Remote Play is on.";
+        note = T("Setup continues automatically when Remote Play is on.");
         break;
     case Page::switch_user:
-        heading("Switch users");
-        action("Choose ", menus.switch_user);
-        action("Select the user below");
-        action("Open Dcord");
+        heading(T("Switch users"));
+        action(T("Choose {0}"), menus.switch_user);
+        action(T("Select the user below"));
+        action(T("Open Dcord"));
         username();
         break;
     case Page::pair:
-        heading("Pair this PS5");
-        note = "Dcord gets the PIN for you.";
+        heading(T("Pair this PS5"));
+        note = T("Dcord gets the PIN for you.");
         break;
-    case Page::pairing: heading("Pairing…"); break;
+    case Page::pairing: heading(T("Pairing…")); break;
     case Page::pair_failed:
-        heading("Pairing failed");
-        note = s.voice.pair_error;
+        heading(T("Pairing failed"));
+        note = T(s.voice.pair_error);
         break;
     case Page::switch_back:
-        heading("Switch back to your account");
-        action("Choose ", menus.switch_user);
-        action("Select your account");
+        heading(T("Switch back to your account"));
+        action(T("Choose {0}"), menus.switch_user);
+        action(T("Select your account"));
         break;
     case Page::ready: return;
     }
 
     const char *lock = discord::setup_lock(s.voice);
-    if (lock) note = lock;
+    if (lock) note = T(lock);
     if (!note.empty())
         ui::paragraph(list, fonts.regular, note, left, y + 24, 30, width, 44, confirm_ ? kText : kDim);
     const Buttons b = buttons(page_, confirm_);
@@ -321,14 +328,15 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
         const Rect button{left + 320 * i, 932, 300, 66};
         const bool on = !lock && i == focus_;
         list.rounded_rect(button, 33, on ? kCoral : kRaisedHigh);
-        ui::text(list, fonts.semibold, labels[i], button.cx(), button.cy() + 9, 26,
+        ui::text(list, fonts.semibold, labels[i], button.cx(), button.cy() + 9,
+                 fit_size(fonts.semibold, labels[i], 26, button.w - 40),
                  lock ? kFaint : on ? kOnCoral : kText, Align::center);
         if (on) focus_outline(list, button, 33, 1);
     }
     if (page_ == Page::activating) return;
     const bool close = s.voice.rp_dummy.in_front && !entering_pin_ && !confirm_;
-    const ui::Hint hints[] = {{ui::Button::cross, entering_pin_ ? "Pair" : "Select"},
-                              {ui::Button::circle, close ? "Close" : "Back"}};
+    const ui::Hint hints[] = {{ui::Button::cross, entering_pin_ ? T("Pair") : T("Select")},
+                              {ui::Button::circle, close ? T("Close") : T("Back")}};
     ui::HintLayout layout;
     layout.size = 34;
     layout.text_size = 23;

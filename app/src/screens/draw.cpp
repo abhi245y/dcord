@@ -15,6 +15,7 @@
 
 #include "discord/emoji.hpp"
 #include "screens/style.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -47,14 +48,17 @@ std::uint32_t texture(const std::vector<std::uint32_t> &set, discord::ArtIndex a
     return set[static_cast<std::size_t>(((art % n) + n) % n)];
 }
 
+} // namespace
+
 std::string initial(const std::string &name)
 {
-    // ponytail: first byte only; a non-ASCII first letter shows as its lead byte's glyph until
-    // names go through the shaper (gfx::Shaper) like message text.
-    return name.empty() ? std::string("?") : std::string(1, static_cast<char>(std::toupper(name[0])));
+    if (name.empty())
+        return "?";
+    std::size_t end = 1;
+    while (end < name.size() && (static_cast<unsigned char>(name[end]) & 0xc0) == 0x80)
+        ++end;
+    return hui::ui::upper(name.substr(0, end));
 }
-
-} // namespace
 
 void chevron(DrawList &list, float x, float cy, Color c)
 {
@@ -230,35 +234,47 @@ float count_badge(DrawList &list, const Ink &ink, int count, float right, float 
 std::string ago(std::int64_t now_ms, std::int64_t then_ms)
 {
     const std::int64_t minutes = std::max<std::int64_t>(0, (now_ms - then_ms) / 60000);
-    char out[24];
+    char out[48];
     if (minutes < 1)
-        return "now";
+        return T("now");
     if (minutes < 60)
-        std::snprintf(out, sizeof out, "%lldm ago", static_cast<long long>(minutes));
+        std::snprintf(out, sizeof out, T("%lldm ago"), static_cast<long long>(minutes));
     else if (minutes < 24 * 60)
-        std::snprintf(out, sizeof out, "%lldh ago", static_cast<long long>(minutes / 60));
+        std::snprintf(out, sizeof out, T("%lldh ago"), static_cast<long long>(minutes / 60));
     else
-        std::snprintf(out, sizeof out, "%lldd ago", static_cast<long long>(minutes / (24 * 60)));
+        std::snprintf(out, sizeof out, T("%lldd ago"), static_cast<long long>(minutes / (24 * 60)));
     return out;
 }
 
 std::string status_line(const discord::User &u)
 {
     if (!u.voice_room.empty())
-        return "In voice";
+        return T("In voice");
     if (!u.activity.empty())
         return u.activity;
     switch (u.presence)
     {
     case discord::Presence::idle:
-        return "Away";
+        return T("Away");
     case discord::Presence::dnd:
-        return "Do not disturb";
+        return T("Do not disturb");
     case discord::Presence::offline:
-        return "Offline";
+        return T("Offline");
     default:
-        return "Online";
+        return T("Online");
     }
+}
+
+float fit_size(const hui::ui::FontRef &font, const std::string &text, float size, float max_width)
+{
+    const float wide = font.measure(text, size);
+    if (wide <= max_width)
+        return size;
+    size = std::max(size * 0.7f, size * 0.98f * max_width / wide); // widths do not shrink evenly: fit() would still cut it
+#ifdef HUI_BOX_LOG
+    gfx::log_unfit('S', size, text);
+#endif
+    return size;
 }
 
 // Cuts text to max_width with an ellipsis.
@@ -271,7 +287,17 @@ std::string fit(const hui::ui::FontRef &font, const std::string &text, float siz
                       std::to_string(static_cast<int>(size * 4)) + '|' + std::to_string(static_cast<int>(max_width)) +
                       '|' + text;
     if (const auto found = memo.find(key); found != memo.end())
+    {
+#ifdef HUI_BOX_LOG
+        if (found->second != text)
+            gfx::log_unfit('C', size, text);
+#endif
         return found->second;
+    }
+#ifdef HUI_BOX_LOG
+    if (font.measure(text, size) > max_width)
+        gfx::log_unfit('C', size, text);
+#endif
     if (memo.size() > 4096) // ponytail: dropped wholesale; an LRU if it churns
         memo.clear();
     std::string out;
@@ -318,21 +344,21 @@ void mic_off(DrawList &list, float cx, float cy, float s, Color c)
 // "Joining Raid Night…", "In Raid Night · 12", "Voice lost": what the voice pill and dock say.
 std::string voice_status(const discord::Voice &voice)
 {
-    const std::string room = voice.room_name.empty() ? std::string("voice") : voice.room_name;
+    const std::string room = voice.room_name.empty() ? std::string(T("voice")) : voice.room_name;
     switch (voice.state)
     {
     case discord::VoiceState::joining:
-        return "Joining " + room + "…";
+        return Tf("Joining {0}…", {room});
     case discord::VoiceState::connecting:
-        return "Connecting…";
+        return T("Connecting…");
     case discord::VoiceState::securing:
-        return "Securing…";
+        return T("Securing…");
     case discord::VoiceState::connected:
         if (voice.guild_id.empty()) // a DM call
-            return "Call with " + room;
-        return "In " + room + " · " + std::to_string(voice.member_count);
+            return Tf("Call with {0}", {room});
+        return Tf("In {0}", {room}) + " · " + std::to_string(voice.member_count);
     case discord::VoiceState::error:
-        return "Voice lost";
+        return T("Voice lost");
     case discord::VoiceState::idle:
         break;
     }
@@ -347,12 +373,14 @@ Color voice_dot(const discord::Voice &voice)
     return voice.state == discord::VoiceState::connected ? kCoral : kDim;
 }
 
-float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, float y, float h)
+float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, float y, float h, float room)
 {
     if (!voice.active())
         return 0.0f;
     const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
-    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f) + (muted ? " · muted" : "");
+    const std::string tail = muted ? std::string(" · ") + T("muted") : std::string();
+    const float status_w = std::min(400.0f, room - (muted ? 120.0f : 84.0f) - ink.fonts.regular.measure(tail, 24.0f));
+    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, status_w) + tail;
     const float right = 1920.0f - style::kMargin;
     const float tw = ink.fonts.regular.measure(text, 24.0f);
     const float w = tw + (muted ? 120.0f : 84.0f);
@@ -376,33 +404,38 @@ void headphones(DrawList &list, float cx, float cy, Color c)
     list.rounded_rect({cx + 9.0f, cy, 10.0f, 17.0f}, 4.0f, c);
 }
 
-float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h)
+float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h, float room)
 {
     if (!s.prefs.overlay || s.overlay_state != "stopped")
         return 0.0f;
-    const char *text = "Overlay not loaded";
-    const float w = ink.fonts.regular.measure(text, 22.0f) + 64.0f;
+    const char *text = T("Overlay not loaded");
+    const float full = ink.fonts.regular.measure(text, 22.0f) + 64.0f;
+    const bool short_of_room = full > room; // the icon alone
+    const float w = short_of_room ? h : full;
     const Rect pill{right - w, y, w, h};
     list.rounded_rect(pill, h * 0.5f, kRaised);
     // Two layers, as Settings' Overlay icon, dim: off.
-    const float cx = pill.x + 32.0f, cy = pill.cy();
+    const float cx = pill.x + (short_of_room ? h * 0.5f : 32.0f), cy = pill.cy();
     list.rounded_rect({cx - 11.0f, cy - 3.0f, 18.0f, 14.0f}, 4.0f, kDim);
     list.rounded_rect({cx - 5.0f, cy - 11.0f, 18.0f, 14.0f}, 4.0f, kRaised);
     list.rounded_rect({cx - 3.0f, cy - 9.0f, 14.0f, 10.0f}, 3.0f, kDim);
-    hui::ui::text(list, ink.fonts.regular, text, pill.x + 52.0f, cy + 8.0f, 22.0f, kDim);
+    if (!short_of_room)
+        hui::ui::text(list, ink.fonts.regular, text, pill.x + 52.0f, cy + 8.0f, 22.0f, kDim);
     return w;
 }
 
 void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt, float right, float y, float h,
-                   float open, float t)
+                   float open, float t, float room)
 {
     bool paired = false;
     for (const discord::Bluetooth::Device &d : bt.devices)
         paired = paired || d.paired;
     if (!paired)
         return;
-    const char *text = "Connecting headset…";
+    const char *text = T("Connecting headset…");
     const float full = h + 30.0f + ink.fonts.regular.measure(text, 24.0f);
+    if (full > room) // stays round; the arc says it is connecting
+        open = 0.0f;
     const float w = h + (full - h) * open;
     const Rect pill{right - w, y, w, h};
     const float cx = pill.x + h * 0.5f, cy = pill.cy();
@@ -417,16 +450,18 @@ void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt,
     if (fade > 0.0f)
     {
         list.push_opacity(fade);
+        list.push_clip({pill.x, pill.y, pill.w - 12.0f, pill.h}); // still widening
         hui::ui::text(list, ink.fonts.regular, text, pill.x + h + 6.0f, cy + 9.0f, 24.0f, kText);
+        list.pop_clip();
         list.pop_opacity();
     }
 }
 
-void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, float y, float h, float right)
+float voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, float y, float h, float right)
 {
     const discord::Voice &voice = s.voice;
     if (!voice.active())
-        return;
+        return 0.0f;
     const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f);
     const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
     const auto seats = s.seats.find(voice.channel_id);
@@ -465,6 +500,7 @@ void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, floa
                       21.0f, kDim);
     if (muted)
         mic_off(list, right - 38.0f, dock.cy(), 30.0f, kDim);
+    return w;
 }
 
 std::string compact(int n)
@@ -609,28 +645,19 @@ float draw_marked(DrawList &list, const Ink &ink, const hui::ui::FontRef &font, 
                   float baseline, float size, Color color, const std::vector<discord::Emoji> &emojis,
                   std::size_t &next)
 {
-    // Text runs between the marks; each emoji is its picture in the slot the mark takes.
+    // The marks are blank; each emoji is its picture in the slot its mark takes.
     namespace ui = hui::ui;
     const float slot = font.measure(discord::kEmojiMark, size);
     const float pic = slot * 0.96f; // in its slot, so emoji side by side do not touch
-    float cx = x;
-    std::size_t from = 0;
-    while (true)
+    const float width = ui::text(list, font, line, x, baseline, size, color);
+    for (const float at : font.font->positions(line, 0x2003, size)) // discord::kEmojiMark
     {
-        const std::size_t at = line.find(discord::kEmojiMark, from);
-        const std::string run = line.substr(from, at == std::string::npos ? std::string::npos : at - from);
-        if (!run.empty())
-            cx += ui::text(list, font, run, cx, baseline, size, color);
-        if (at == std::string::npos)
-            break;
-        const Rect box{cx + (slot - pic) * 0.5f, baseline - size * 0.82f - (pic - size) * 0.5f, pic, pic};
+        const Rect box{x + at + (slot - pic) * 0.5f, baseline - size * 0.82f - (pic - size) * 0.5f, pic, pic};
         if (next < emojis.size())
             emoji_picture(list, ink, emojis[next].name, emojis[next].id, box);
         ++next;
-        cx += slot;
-        from = at + 3;
     }
-    return cx - x;
+    return width;
 }
 
 void sticker_picture(DrawList &list, const Ink &ink, const discord::Sticker &sticker, const Rect &r)
@@ -670,7 +697,7 @@ void confirm_card(DrawList &list, const Ink &ink, const std::string &title, cons
     const Rect card = notice ? Rect{400.0f, 230.0f, 1120.0f, 620.0f} : Rect{560.0f, 340.0f, 800.0f, 400.0f};
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, style::kRaised);
-    const float title_size = notice ? 44.0f : 50.0f;
+    const float title_size = fit_size(ink.fonts.display, title, notice ? 44.0f : 50.0f, card.w - 112.0f);
     ui::text(list, ink.fonts.display, fit(ink.fonts.display, title, title_size, card.w - 112.0f),
              card.x + 56.0f, card.y + 92.0f, title_size, style::kText);
     ui::paragraph(list, ink.fonts.regular, text, card.x + 58.0f, card.y + 150.0f, 26.0f, card.w - 116.0f, 36.0f,

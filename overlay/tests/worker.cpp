@@ -33,7 +33,7 @@ enum :unsigned {c_application=3,c_layer=4,c_scene=5,c_widget=30,c_panel=31,c_lab
     c_gamepad=35,c_eventmgr=36,c_image=37,c_asset=38,c_root_scene_obj=31,c_scene_widget=32,c_runtime_root=70,
     m_update=6,m_find_scene=7,m_root_widget=8,m_append=40,m_find_widget=41,m_detach=42,
     m_font_ctor=43,m_color_ctor=44,m_getdata=45,m_onshare=46,m_root_scene=48,m_remove_scene=49,m_add_scene=50,
-    m_asset_ctor=51,
+    m_asset_ctor=51,m_asset_dispose=52,
     t_void=9,t_class=10,t_value=47};
 struct MethodDef{unsigned id,cls;const char* name;int params;bool stat;int ret;};
 static const MethodDef table[]={
@@ -53,6 +53,7 @@ static std::map<void*,unsigned> object_class;
 static std::map<void*,std::string> string_of;
 static std::map<std::string,void*> string_ptr;
 static std::map<std::uint32_t,void*> handles;
+static std::vector<void*> disposed;
 static std::uint32_t next_handle=0,next_object=0,prop_counter=0;
 static std::map<void*,std::pair<void*,void*>> prop_accessors; // property -> (getter method, setter method)
 static std::map<void*,char> accessor_kind;
@@ -156,6 +157,7 @@ static void* runtime(void* m,void* obj,void** args,void** exception){
             for(std::size_t i=0;i<v.size();)if(v[i]==obj)v.erase(v.begin()+i);else ++i;}
         object_name.erase(obj);return nullptr;}
     if(id==m_font_ctor||id==m_color_ctor||id==m_asset_ctor){++ctor_calls;assert(obj);return nullptr;}
+    if(id==m_asset_dispose){assert(obj&&!args);disposed.push_back(obj);return nullptr;}
     if(id==m_add_scene){assert(obj&&args&&args[0]);
         if(scenario==15){*exception=ptr(99);return nullptr;}
         ++add_scene_calls;fake_appended=1;return nullptr;}
@@ -1055,6 +1057,12 @@ int main(){
         FILE* f=std::fopen(img_path,"wb");assert(f);std::fputc(1,f);assert(std::fclose(f)==0);
         assert(engine_set_image(nullptr,img,img_path));
         assert(!std::strcmp(slot_of(img)->path,img_path));
+        method_asset_dispose=ptr(m_asset_dispose);disposed.clear();
+        void* first=handles[slot_of(img)->asset];
+        assert(engine_set_image(nullptr,img,img_path)&&disposed.empty()); // the same one stays
+        assert(!engine_set_image(nullptr,img,"/nowhere.png")&&disposed.empty()); // still shown
+        assert(engine_set_image(nullptr,img,"")&&disposed.size()==1&&disposed[0]==first&&!slot_of(img)->asset);
+        method_asset_dispose=nullptr;
         assert(unlink(img_path)==0);
         release_scene_handles();
     }

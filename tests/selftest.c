@@ -1701,7 +1701,7 @@ static void test_rooms(void)
     d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":\"12047\"}");
     chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
     assert(chat_room_page("12047", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && !offset);
-    assert(live == 1025 && page[0].ours && !strcmp(page[0].names, "You"));
+    assert(live == 1025 && page[0].ours && page[0].you && !page[0].unnamed && !strcmp(page[0].names, "You"));
     d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":null}");
     chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
     assert(chat_room_page("", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && offset == 2040);
@@ -1901,6 +1901,24 @@ static void test_overlay_feed(void)
     c.ntargets = c.target_total = 0;
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
     assert(strstr(feed, "\nP\t0\t0\t1\n"));c.targets_loaded = 0;
+    // A time is written as the feed is: today's by the clock, older ones by age.
+    {
+        const time_t sent = 1700000000;
+        struct tm tm;
+        char want[24];
+        c.msgs[0].at = sent;
+        localtime_r(&sent, &tm);
+        overlay_clock(want, sizeof want, &tm);
+        overlay_chat_feed(feed, sizeof feed, &c, sent + 86399);
+        assert(strstr(feed, want));
+        c.clock24 = 1;
+        strftime(want, sizeof want, "\t%H:%M\t", &tm);
+        overlay_chat_feed(feed, sizeof feed, &c, sent + 86399);
+        assert(strstr(feed, want));
+        overlay_chat_feed(feed, sizeof feed, &c, sent + 3 * 86400);
+        assert(strstr(feed, "\t3d\t") && !strstr(feed, want));
+        c.clock24 = 0;
+    }
     // Text is cut between characters, never inside one.
     snprintf(om.text, sizeof om.text, "abc"); // then two-byte characters: the 120th byte is inside one
     for (int i = 0; i < 70; i++)

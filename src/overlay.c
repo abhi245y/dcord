@@ -35,6 +35,9 @@
 #include "http.h"
 #include "log.h"
 #include "notify.h"
+#include "plain_letters.h"
+#include "text_picture.h"
+#include "languages.h"
 #include "png_circle.h"
 #include "voice.h"
 #include "voice_audio.h"
@@ -65,6 +68,9 @@ typedef struct {
 // and control characters become spaces.
 static int put(char *out, int cap, int at, const char *src, int n)
 {
+    char plain[256]; // the console has no font for styled letters
+    plain_letters(src, plain, sizeof plain);
+    src = plain;
     int len = (int)strlen(src);
     if (len > n)
         len = n;
@@ -91,6 +97,27 @@ static int sep(char *out, int cap, int at, char c)
     return at;
 }
 
+// Whether the picture of a text the console has no letters for is ready (picture_ready). NULL: text only.
+static int (*_Atomic text_picture)(const char *text, int style, const char *key);
+
+static void plain_text(const char *src, char *out, size_t cap)
+{
+    plain_letters(src, out, cap);
+    for (char *c = out; *c; c++)
+        if ((unsigned char)*c < 0x20 || *c == 0x7f)
+            *c = ' ';
+}
+
+// The name of a person's text's picture at out[at]; at itself when it stays text.
+static int put_picture(char *out, int cap, int at, const char *src, int style)
+{
+    char plain[TEXT_PICTURE_BYTES + 1], key[TEXT_PICTURE_KEY];
+    plain_text(src, plain, sizeof plain);
+    if (text_picture && at + TEXT_PICTURE_KEY < cap && text_picture_key(plain, style, key) && text_picture(plain, style, key))
+        at += snprintf(out + at, (size_t)(cap - at), "%c%s", TEXT_PICTURE_MARK, key);
+    return at;
+}
+
 int overlay_glance_enabled(int mode, int talking)
 {
     return mode == 2 || (mode == 1 && talking);
@@ -113,10 +140,11 @@ int overlay_line(char *line, int cap, char state, char me, int glance, const cha
     char header[640];
     char *out = header;
     cap = sizeof header;
-    int at = snprintf(out, (size_t)cap, "3|%c|%c|%d|", state, me, glance ? 1 : 0);
+    int n, at = snprintf(out, (size_t)cap, "3|%c|%c|%d|", state, me, glance ? 1 : 0);
     at = put(out, cap, at, live, 16);
     at += snprintf(out + at, (size_t)(cap - at), "|%d|", viewers);
-    at = put(out, cap, at, call, 63);
+    n = put_picture(out, cap, at, call, TEXT_CALL);
+    at = n > at ? n : put(out, cap, at, call, 63);
     at = sep(out, cap, at, '|');
     at = put(out, cap, at, timer, 12);
     at = sep(out, cap, at, '|');
@@ -148,11 +176,14 @@ int overlay_line(char *line, int cap, char state, char me, int glance, const cha
             if ((p->flag == 't') != (pass == 0))
                 continue;
             char one[160];
-            int n = put(one, (int)sizeof one, 0, p->id, 23);
+            n = put(one, (int)sizeof one, 0, p->id, 23);
             n = sep(one, (int)sizeof one, n, '~');
             n = put(one, (int)sizeof one, n, p->avatar, 63);
             n = sep(one, (int)sizeof one, n, '~');
-            n = put(one, (int)sizeof one, n, p->name, 32);
+            const int name = n;
+            n = put_picture(one, (int)sizeof one, n, p->name, TEXT_CARD);
+            if (n == name)
+                n = put(one, (int)sizeof one, n, p->name, 32);
             n = sep(one, (int)sizeof one, n, '~');
             n = sep(one, (int)sizeof one, n, p->flag);
             if (at + !first + n >= cap)
@@ -388,6 +419,9 @@ uint64_t overlay_read_outbox(const char *path, char *text, size_t cap, char *cha
 // newline separate the feed's fields and records) become spaces.
 static int put_text(char *out, int cap, int at, const char *src, int n)
 {
+    char plain[8192]; // the longest mention (R20-16)
+    plain_letters(src, plain, sizeof plain);
+    src = plain;
     int len = (int)strlen(src);
     if (len > n)
         len = n;
@@ -412,6 +446,55 @@ static int tab_put(char *out, int cap, int at, const char *src, int n)
     return put_text(out, cap, at, src, n);
 }
 
+// The names of the pictures of a whole text's lines (reader_ready). 0: not ready yet; -1: text only.
+enum { READER_LINES = 128 };
+static int (*_Atomic reader_pictures)(const char *text, const char *key, char *out, int cap);
+
+// A person's text for one of the overlay's labels: its picture's name, or put_text.
+static int put_label(char *out, int cap, int at, const char *src, int n, int style)
+{
+    const int end = put_picture(out, cap, at, src, style);
+    return end > at ? end : put_text(out, cap, at, src, n);
+}
+
+// A tab, then put_label.
+static int tab_label(char *out, int cap, int at, const char *src, int n, int style)
+{
+    if (at + 1 >= cap)
+        return at;
+    out[at++] = '\t';
+    return put_label(out, cap, at, src, n, style);
+}
+
+// A room's people: as they are, or "You, " when you are one and a picture of the others, with how
+// many more there are. The overlay translates "You", so it is never in a picture.
+static int put_people(char *out, int cap, int at, const chat_room *r)
+{
+    char others[128] = TEXT_PICTURE_LTR;
+    const int start = (int)strlen(others);
+    int n = start, you = 0;
+    // Left-to-right marks: the names keep their order in any script, and the count ends the list.
+    for (const char *p = r->names; *p;) {
+        const char *end = strstr(p, ", ");
+        const int len = end ? (int)(end - p) : (int)strlen(p);
+        if (!you && r->you)
+            you = 1;
+        else if (n < (int)sizeof others)
+            n += snprintf(others + n, sizeof others - (size_t)n, "%s%.*s", n > start ? TEXT_PICTURE_LTR ", " : "", len, p);
+        p += len + (end ? 2 : 0);
+    }
+    if (r->count > 3 && n < (int)sizeof others)
+        snprintf(others + n, sizeof others - (size_t)n, TEXT_PICTURE_LTR " +%d", r->count - 3);
+    const int from = you ? put_text(out, cap, at, "You, ", 5) : at;
+    const int end = put_picture(out, cap, from, others, TEXT_PEOPLE);
+    if (end > from)
+        return end;
+    // Somebody else called "You": the overlay translates only the bare word.
+    if (!r->you && !strncmp(r->names, "You", 3) && (!r->names[3] || r->names[3] == ','))
+        at = put_text(out, cap, at, " ", 1);
+    return put_text(out, cap, at, r->names, 95);
+}
+
 // Feed thread, under chat_mu. Resetting the account drops the result, not its counter.
 void overlay_join_result(overlay_chat *c, const char *channel, const char *error)
 {
@@ -419,6 +502,20 @@ void overlay_join_result(overlay_chat *c, const char *channel, const char *error
     c->join_seq = ++seq;
     snprintf(c->join_channel, sizeof c->join_channel, "%s", channel);
     snprintf(c->room_error, sizeof c->room_error, "%s", error ? error : "");
+}
+
+// A bare clock time reads as today's: a message older than a day shows its age instead.
+static void msg_time(char *out, size_t cap, const overlay_msg *m, time_t now, int clock24)
+{
+    struct tm tm;
+    if (!m->at || !localtime_r(&m->at, &tm))
+        snprintf(out, cap, "%s", m->time);
+    else if (now - m->at >= 86400)
+        overlay_age(out, cap, (long)(now - m->at));
+    else if (clock24)
+        strftime(out, cap, "%H:%M", &tm);
+    else
+        overlay_clock(out, cap, &tm);
 }
 
 // The feed with the messages from skip on and the first nmen mentions; -1 when it does not fit in cap.
@@ -456,8 +553,8 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = snprintf(one, sizeof one, "C\t%d\t", count);
         n = put_text(one, sizeof one, n, c->call.channel, 23);
         n += snprintf(one + n, sizeof one - (size_t)n, "\t%llu", (unsigned long long)c->call.since_ms);
-        if (c->call.server[0] || c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.server, 63);
-        if (c->call.name[0]) n = tab_put(one, sizeof one, n, c->call.name, 63);
+        if (c->call.server[0] || c->call.name[0]) n = tab_label(one, sizeof one, n, c->call.server, 63, TEXT_SERVER);
+        if (c->call.name[0]) n = tab_label(one, sizeof one, n, c->call.name, 63, TEXT_ROOM);
         APPEND_LINE();
         for (int i = 0; i < count; i++) {
             const overlay_member *m = c->call.people + i;
@@ -465,7 +562,7 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
             n = snprintf(one, sizeof one, "U\t");
             n = put_text(one, sizeof one, n, p->id, 23);
             n = tab_put(one, sizeof one, n, p->avatar, 63);
-            n = tab_put(one, sizeof one, n, p->name, 63);
+            n = tab_label(one, sizeof one, n, p->name, 63, TEXT_PERSON);
             n += snprintf(one + n, sizeof one - (size_t)n, "\t%c\t%d\t%d\t%d",
                           p->flag == 'm' || p->flag == 'd' ? p->flag : '-', m->volume, m->muted, m->self);
             APPEND_LINE();
@@ -479,9 +576,10 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         for (int i = 0; i < c->nrooms && i < OVERLAY_ROOMS; i++) {
             const chat_room *r = c->rooms + i;
             n = snprintf(one, sizeof one, "R\t%s\t%s\t%d", r->guild, r->chan, r->count);
-            n = tab_put(one, sizeof one, n, r->server, 63);
-            n = tab_put(one, sizeof one, n, r->name, 63);
-            n = tab_put(one, sizeof one, n, r->names, 95);
+            n = tab_label(one, sizeof one, n, r->server, 63, TEXT_SERVER);
+            n = tab_label(one, sizeof one, n, r->name, 63, TEXT_ROOM);
+            one[n++] = '\t';
+            n = put_people(one, sizeof one, n, r);
             APPEND_LINE();
         }
     }
@@ -495,10 +593,13 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = snprintf(one, sizeof one, "M\t");
         n = put_text(one, sizeof one, n, m->id, 23);
         n = tab_put(one, sizeof one, n, m->avatar, 63);
-        n = tab_put(one, sizeof one, n, m->name, 32);
-        n = tab_put(one, sizeof one, n, m->time, 11);
+        one[n++] = '\t';
+        n = put_label(one, sizeof one, n, m->name, 32, TEXT_CHAT_NAME);
+        char when[sizeof m->time];
+        msg_time(when, sizeof when, m, now, c->clock24);
+        n = tab_put(one, sizeof one, n, when, 11);
         n += snprintf(one + n, sizeof one - (size_t)n, "\t%d\t", m->mine ? 1 : 0);
-        n = put_text(one, sizeof one, n, m->text, 120);
+        n = put_label(one, sizeof one, n, m->text, 120, m->mine ? TEXT_CHAT_MINE : TEXT_CHAT);
         APPEND_LINE();
     }
     // If the full reader overlaps a Rooms page, keep even the last mention
@@ -513,9 +614,11 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = tab_put(one, sizeof one, n, m->chan, 23);
         n = tab_put(one, sizeof one, n, m->place, compact ? 36 : 76);
         n = tab_put(one, sizeof one, n, m->avatar, compact ? 0 : 63);
-        n = tab_put(one, sizeof one, n, m->name, 32);
+        one[n++] = '\t';
+        n = put_label(one, sizeof one, n, m->name, 32, TEXT_MENTION_NAME);
         n = tab_put(one, sizeof one, n, age, 7);
-        n = tab_put(one, sizeof one, n, m->text, compact ? 56 : 120);
+        one[n++] = '\t';
+        n = put_label(one, sizeof one, n, m->text, compact ? 56 : 120, TEXT_MENTION);
         APPEND_LINE();
     }
     // R20-17: page metadata plus at most four complete destination records.
@@ -539,7 +642,13 @@ static int chat_build(char *out, int cap, const overlay_chat *c, int skip, int n
         n = snprintf(one, sizeof one, "B\t");
         n = put_text(one, sizeof one, n, m->id, 23);
         n = tab_put(one, sizeof one, n, "", 0);
-        n = put_text(one, sizeof one, n, m->text, sizeof m->text - 1);
+        char plain[sizeof m->text], key[TEXT_PICTURE_KEY];
+        plain_text(m->text, plain, sizeof plain);
+        const int pictures = reader_pictures && text_picture_key(plain, TEXT_READER, key)
+                                 ? reader_pictures(plain, key, one + n, (int)sizeof one - n) : -1;
+        if (!pictures)
+            break; // the overlay says "Loading text" meanwhile
+        n = pictures > 0 ? n + pictures : put_text(one, sizeof one, n, m->text, sizeof m->text - 1);
         APPEND_LINE();
         break;
     }
@@ -872,9 +981,71 @@ static void idle_write_start(const char *dir)
     }
     pthread_mutex_unlock(&feed_mu);
 }
+static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
+
+// The pictures there are. Under avatar_mu. The one that was out of the feed longest makes way.
+static struct {
+    char key[TEXT_PICTURE_KEY];
+    int width;
+    uint64_t used;
+} kept[512];
+static uint64_t kept_clock;
+static unsigned text_account; // counts sign-outs: a text of the account before is not kept
+// Of the feed being built: text_account when it began, and whether the running overlay is an older one,
+// which may not know pictures. Then its texts are sent as they are.
+static unsigned feed_account;
+static int feed_plain;
+
+// Its width, or 0: there is none.
+static int picture_kept(const char *key)
+{
+    for (int i = 0; i < (int)(sizeof kept / sizeof *kept); i++)
+        if (strcmp(kept[i].key, key) == 0) {
+            kept[i].used = ++kept_clock;
+            return kept[i].width;
+        }
+    return 0;
+}
+
+// The mention that is open in the overlay, line by line. Under avatar_mu.
+static struct {
+    char key[TEXT_PICTURE_KEY], text[sizeof((overlay_mention *)0)->text];
+    char lines[READER_LINES * TEXT_PICTURE_KEY + 1]; // a mark and a key for each
+    int state; // 0 to draw, 1 ready, -1 failed
+} reader_page;
+
+static int reader_ready(const char *text, const char *key, char *out, int cap)
+{
+    int n = 0;
+    pthread_mutex_lock(&avatar_mu);
+    if (feed_plain || feed_account != text_account) {
+        n = feed_plain ? -1 : 0;
+        pthread_mutex_unlock(&avatar_mu);
+        return n;
+    }
+    if (strcmp(reader_page.key, key) != 0) {
+        snprintf(reader_page.key, sizeof reader_page.key, "%s", key);
+        snprintf(reader_page.text, sizeof reader_page.text, "%s", text);
+        reader_page.state = 0;
+    }
+    for (const char *line = reader_page.lines; reader_page.state > 0 && *line; line += TEXT_PICTURE_KEY) {
+        char one[TEXT_PICTURE_KEY];
+        snprintf(one, sizeof one, "%s", line + 1);
+        if (!picture_kept(one))
+            reader_page.state = 0;
+    }
+    if (reader_page.state > 0)
+        n = snprintf(out, (size_t)cap, "%s", reader_page.lines);
+    if (reader_page.state < 0 || n >= cap)
+        n = -1;
+    pthread_mutex_unlock(&avatar_mu);
+    return n;
+}
 #endif
 
 #ifdef __PROSPERO__
+static int not_shown; // times the overlay could not show a picture that is there; from the third on it gets texts
+
 static int speaking(cJSON *ids, const char *id)
 {
     cJSON *v;
@@ -915,7 +1086,6 @@ static int to_memory(void *user, const void *data, size_t len)
 }
 
 // Pictures that could not be fetched wait a minute. Under avatar_mu.
-static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
 enum { FAILED = 512 }; // more than a minute of failed downloads
 static char failed[FAILED][64];
 static time_t failed_at[FAILED];
@@ -925,6 +1095,14 @@ static int cooling(const char *key)
         if (strcmp(failed[f], key) == 0 && time(NULL) - failed_at[f] < 60)
             return 1;
     return 0;
+}
+
+static void picture_failed(const char *key)
+{
+    static int next;
+    snprintf(failed[next], sizeof failed[next], "%s", key);
+    failed_at[next] = time(NULL);
+    next = (next + 1) % FAILED;
 }
 
 // One missing avatar per call (a download is a fraction of a second): fetched, cut round and
@@ -961,11 +1139,8 @@ static int fetch_avatars(const chat_person *people, int count, const char *kind)
         free(b.data);
         if (!ok) {
             remove(tmp);
-            static int next;
             pthread_mutex_lock(&avatar_mu);
-            snprintf(failed[next], sizeof failed[next], "%s", key);
-            failed_at[next] = time(NULL);
-            next = (next + 1) % FAILED;
+            picture_failed(key);
             pthread_mutex_unlock(&avatar_mu);
             LOG("overlay: picture %s/%s not fetched", kind, key);
         }
@@ -1007,14 +1182,201 @@ static int launch_assets_ready(void)
     return 1;
 }
 
+// Texts to draw for the feed, for avatar_thread. Under avatar_mu. What does not fit is asked for again.
+static struct {
+    char key[TEXT_PICTURE_KEY], text[TEXT_PICTURE_BYTES + 1];
+    int style;
+} texts[32];
+static int text_count;
+
+static int picture_ready(const char *text, int style, const char *key)
+{
+    pthread_mutex_lock(&avatar_mu);
+    if (feed_plain || feed_account != text_account) {
+        pthread_mutex_unlock(&avatar_mu);
+        return 0;
+    }
+    const int ready = picture_kept(key);
+    int i = 0;
+    while (i < text_count && strcmp(texts[i].key, key) != 0)
+        i++;
+    if (!ready && i == text_count && i < (int)(sizeof texts / sizeof *texts) && !cooling(key)) {
+        snprintf(texts[i].key, sizeof texts[i].key, "%s", key);
+        snprintf(texts[i].text, sizeof texts[i].text, "%s", text);
+        texts[i].style = style;
+        text_count++;
+    }
+    pthread_mutex_unlock(&avatar_mu);
+    return ready;
+}
+
+// trim: as wide as the text. account: text_account when the text was taken. Returns the width, or 0.
+static int make_picture(const char *text, const struct text_box *box, int rgb, int trim, const char *key, unsigned account)
+{
+    char path[160], tmp[176];
+    snprintf(path, sizeof path, OVERLAY_DIR "/tx/%s.png", key);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *out = fopen(tmp, "wb");
+    int width = box->w;
+    int ok = out && text_picture_draw(text, box, rgb, app_asset("fonts"), out, trim ? &width : NULL) == 0;
+    if (out)
+        ok = fclose(out) == 0 && ok;
+    pthread_mutex_lock(&avatar_mu);
+    if (account != text_account) {
+        remove(tmp);
+        pthread_mutex_unlock(&avatar_mu);
+        return 0;
+    }
+    if (ok) {
+        int oldest = 0;
+        for (int i = 1; i < (int)(sizeof kept / sizeof *kept); i++)
+            if (kept[i].used < kept[oldest].used)
+                oldest = i;
+        if (kept[oldest].key[0]) {
+            char old[160];
+            snprintf(old, sizeof old, OVERLAY_DIR "/tx/%s.png", kept[oldest].key);
+            remove(old);
+            kept[oldest].key[0] = 0;
+        }
+        ok = rename(tmp, path) == 0;
+        if (ok) {
+            snprintf(kept[oldest].key, sizeof kept[oldest].key, "%s", key);
+            kept[oldest].width = width;
+            kept[oldest].used = ++kept_clock;
+        }
+    }
+    if (!ok) {
+        remove(tmp);
+        picture_failed(key);
+        LOG("overlay: a text picture could not be made");
+    }
+    pthread_mutex_unlock(&avatar_mu);
+    return ok ? width : 0;
+}
+
+unsigned overlay_text_account(void)
+{
+    pthread_mutex_lock(&avatar_mu);
+    const unsigned account = text_account;
+    pthread_mutex_unlock(&avatar_mu);
+    return account;
+}
+
+cJSON *overlay_text_pictures(unsigned account, const char *text, int size, int bold, int rgb, int width, int lines)
+{
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; // two requests for one text
+    static char line[MENU_TEXT_LINES][TEXT_PICTURE_BYTES + 1];
+    const struct text_box box = {(short)width, (short)(size * 9 / 5), (short)size, (short)bold};
+    char look[48], key[TEXT_PICTURE_KEY];
+    snprintf(look, sizeof look, "menu %d %d %d %d ", size, bold, rgb, width);
+    const uint64_t seed = text_picture_hash(14695981039346656037ull, look, sizeof look);
+    cJSON *out = cJSON_CreateArray();
+    pthread_mutex_lock(&mu);
+    const int count = text_picture_wrap(text, &box, app_asset("fonts"), line, lines, 1);
+    int ok = count > 0;
+    for (int i = 0; ok && i < count; i++) {
+        snprintf(key, sizeof key, "%016llx", (unsigned long long)text_picture_hash(seed, line[i], (size_t)-1));
+        pthread_mutex_lock(&avatar_mu);
+        int w = picture_kept(key);
+        const int skip = !w && cooling(key);
+        pthread_mutex_unlock(&avatar_mu);
+        if (!w && !skip)
+            w = make_picture(line[i], &box, rgb, 1, key, account);
+        cJSON *one = cJSON_CreateObject();
+        cJSON_AddStringToObject(one, "file", key);
+        cJSON_AddNumberToObject(one, "width", w);
+        cJSON_AddItemToArray(out, one);
+        ok = w > 0;
+    }
+    pthread_mutex_unlock(&mu);
+    if (!ok) {
+        cJSON_Delete(out);
+        out = NULL;
+    }
+    return out;
+}
+
+static void draw_reader(void)
+{
+    static char text[sizeof reader_page.text], lines[READER_LINES][TEXT_PICTURE_BYTES + 1], all[sizeof reader_page.lines];
+    char page[TEXT_PICTURE_KEY], key[TEXT_PICTURE_KEY];
+    pthread_mutex_lock(&avatar_mu);
+    const int wanted = reader_page.key[0] && !reader_page.state;
+    const unsigned account = text_account;
+    memcpy(text, reader_page.text, sizeof text);
+    memcpy(page, reader_page.key, sizeof page);
+    pthread_mutex_unlock(&avatar_mu);
+    if (!wanted)
+        return;
+    const int count = text_picture_wrap(text, &kTextBoxes[TEXT_READER], app_asset("fonts"), lines, READER_LINES, 0);
+    int ok = count > 0, n = 0;
+    for (int i = 0; ok && i < count && !feed_quitting; i++) {
+        text_picture_key(lines[i], TEXT_READER, key);
+        pthread_mutex_lock(&avatar_mu);
+        const int there = picture_kept(key);
+        pthread_mutex_unlock(&avatar_mu);
+        ok = there || make_picture(lines[i], &kTextBoxes[TEXT_READER], 0xffffff, 0, key, account);
+        n += snprintf(all + n, sizeof all - (size_t)n, "%c%s", TEXT_PICTURE_MARK, key);
+    }
+    pthread_mutex_lock(&avatar_mu);
+    if (strcmp(reader_page.key, page) == 0) { // still the open one
+        memcpy(reader_page.lines, all, sizeof all);
+        reader_page.state = ok ? 1 : -1;
+    }
+    pthread_mutex_unlock(&avatar_mu);
+}
+
+static void draw_texts(void)
+{
+    for (;;) {
+        char text[TEXT_PICTURE_BYTES + 1], key[TEXT_PICTURE_KEY];
+        int style = 0;
+        pthread_mutex_lock(&avatar_mu);
+        const int left = text_count;
+        const unsigned account = text_account;
+        if (left) {
+            memcpy(text, texts[0].text, sizeof text);
+            memcpy(key, texts[0].key, sizeof key);
+            style = texts[0].style;
+        }
+        pthread_mutex_unlock(&avatar_mu);
+        if (!left || feed_quitting)
+            break;
+        make_picture(text, &kTextBoxes[style], 0xffffff, 0, key, account);
+        pthread_mutex_lock(&avatar_mu);
+        if (text_count > 0 && strcmp(texts[0].key, key) == 0) // else the account changed meanwhile
+            memmove(texts, texts + 1, (size_t)--text_count * sizeof *texts);
+        pthread_mutex_unlock(&avatar_mu);
+    }
+    draw_reader();
+}
+
+// Pictures of an earlier run: nothing counts them.
+static void clear_texts(void)
+{
+    DIR *dir = opendir(OVERLAY_DIR "/tx");
+    for (struct dirent *e; dir && (e = readdir(dir));) {
+        char path[320];
+        if (e->d_name[0] != '.' && snprintf(path, sizeof path, OVERLAY_DIR "/tx/%s", e->d_name) < (int)sizeof path)
+            remove(path);
+    }
+    if (dir)
+        closedir(dir);
+}
+
 static void *avatar_thread(void *arg)
 {
     (void)arg;
     static chat_person people[OVERLAY_PEOPLE], extra[EXTRA_PEOPLE];
     mkdir(OVERLAY_DIR, 0755); // the menu can ask before the feed has made them
     mkdir(OVERLAY_DIR "/av", 0755);
+    mkdir(OVERLAY_DIR "/tx", 0755);
+    clear_texts();
+    text_picture = picture_ready;
+    reader_pictures = reader_ready;
     while (!feed_wait_ms(0)) {
         sync_runtime_assets();
+        draw_texts();
         pthread_mutex_lock(&avatar_mu);
         const int count = avatar_count, more = extra_count;
         memcpy(people, avatar_want, sizeof people);
@@ -1094,6 +1456,11 @@ static int outdated(void);
 
 static void compose(char *line, int cap, time_t *live_since)
 {
+    const int older = outdated();
+    pthread_mutex_lock(&avatar_mu);
+    feed_account = text_account;
+    feed_plain = older || not_shown >= 3;
+    pthread_mutex_unlock(&avatar_mu);
     char *text = voice_state_json();
     cJSON *v = text ? cJSON_Parse(text) : NULL;
     free(text);
@@ -1173,6 +1540,8 @@ static void compose(char *line, int cap, time_t *live_since)
     int n = 0;
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
         n += snprintf(settings + n, sizeof settings - (size_t)n, "%s%d", i ? "." : "", prefs_get(keys[i]));
+    // Last, the language to show: always a real one, so the overlay needs no system call.
+    snprintf(settings + n, sizeof settings - (size_t)n, ".%d", console_language());
     overlay_headset bt = {0};
     cJSON *hs = hs_state_json();
     bt.on = cJSON_IsTrue(cJSON_GetObjectItem(hs, "on"));
@@ -1204,7 +1573,7 @@ static void compose(char *line, int cap, time_t *live_since)
         prefs_get("usb_in_vid"), prefs_get("usb_in_pid"), speaker.effective, microphone.effective);
     cJSON_Delete(hs);
     overlay_line(line, cap - 2, state, me, glance, live, live[0] ? stream_viewers() : 0, call, timer, quality, settings,
-                 &bt, shown, count, outdated() ? "" : audio);
+                 &bt, shown, count, older ? "" : audio);
     overlay_own_status(line, cap, chat_own_status());
     // The beat: a digit after the state ("3|c7|...") that changes every second, so the line is
     // rewritten while the core lives; the overlay goes inert when it stops (crash, kill).
@@ -1359,6 +1728,12 @@ void overlay_account_reset(void)
     pthread_mutex_lock(&avatar_mu);
     avatar_count = wanted_count = 0;
     extra_count = 0;
+    // The text pictures are parts of the old account's messages.
+    text_account++;
+    text_count = 0;
+    memset(&reader_page, 0, sizeof reader_page);
+    memset(kept, 0, sizeof kept);
+    clear_texts();
     pthread_mutex_unlock(&avatar_mu);
 #endif
 }
@@ -1371,11 +1746,8 @@ static void to_msg(const chat_msg *m, overlay_msg *out)
     snprintf(out->author, sizeof out->author, "%s", m->author);
     snprintf(out->ahash, sizeof out->ahash, "%s", m->avatar);
     snprintf(out->name, sizeof out->name, "%s", m->name);
-    snprintf(out->text, sizeof out->text, "%.*s", (int)sizeof out->text - 1, m->text);
-    struct tm tm;
-    time_t at = m->at;
-    localtime_r(&at, &tm);
-    overlay_clock(out->time, sizeof out->time, &tm);
+    plain_letters(m->text, out->text, sizeof out->text);
+    out->at = m->at;
     out->mine = m->mine;
 }
 
@@ -2278,6 +2650,7 @@ static void chat_tick(char call_state)
     chat_place p;
     int more = 0;
     snap.kind = '-';
+    snap.clock24 = console_language() != LANGUAGE_ENGLISH;
     if (snap.chan[0]) {
         const int known = chat_place_of(snap.chan, &p);
         snap.kind = known && p.dm ? 'd' : 'c';
@@ -2427,6 +2800,16 @@ static void run_command(const char *what)
         r = known ? prefs_set(key, value) : -1;
         if (known && r == 0 && strcmp(key, "golive_quality") == 0)
             why = "from the next Go Live";
+    } else if (strncmp(what, "plain ", 6) == 0) {
+        // A picture the overlay could not show. Dropped here since: it is drawn again. Still kept:
+        // pictures may not work on this console, and then the overlay gets the texts.
+        // ponytail: until the core restarts; ask again after an overlay update if that ever matters.
+        pthread_mutex_lock(&avatar_mu);
+        r = picture_kept(what + 6) > 0;
+        not_shown += r;
+        if (not_shown >= 3)
+            why = "texts instead of pictures from now on";
+        pthread_mutex_unlock(&avatar_mu);
     } else if (strncmp(what, "bt connect ", 11) == 0)
         r = hs_connect(what + 11);
     else if (strcmp(what, "bt disconnect") == 0)
@@ -2605,8 +2988,9 @@ static void menu_tick(const overlay_lifecycle *lc)
     if (!wait && prefs_get("overlay") == 1)
         wait = running() ? !lc->auto_reloaded && now - lc->started < 60000 && outdated() : now - lc->started < 60000;
     static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_installed, menu_gone, menu_give_up};
-    // ponytail: a menu from before an app update stays until the home screen restarts; it takes
-    // any core's answers. Reload it here once that stops being true.
+    // ponytail: a menu from before an app update stays until the home screen restarts. One that does
+    // not send "me" with /api/menu/text gets no text pictures until then; no release had such a menu.
+    // Reload it here once a released menu can't take a newer core's answers.
     menu_lifecycle_step(&m, now, on, menu_running(), wait, &ops);
 }
 
@@ -2731,6 +3115,20 @@ void overlay_account_reset(void)
 void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap)
 {
     snprintf(out, cap, "%s/%s_%s", kind, id, hash); // for the tests: what would be fetched
+}
+
+unsigned overlay_text_account(void) { return 0; }
+
+cJSON *overlay_text_pictures(unsigned account, const char *text, int size, int bold, int rgb, int width, int lines)
+{
+    (void)account;
+    cJSON *out = cJSON_CreateArray(), *one = cJSON_CreateObject(); // for the tests: what would be drawn
+    char look[96];
+    snprintf(look, sizeof look, "%s/%d/%d/%06x/%d", text, size, bold, rgb, lines);
+    cJSON_AddStringToObject(one, "file", look);
+    cJSON_AddNumberToObject(one, "width", width);
+    cJSON_AddItemToArray(out, one);
+    return out;
 }
 
 const char *overlay_state(void)

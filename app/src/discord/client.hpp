@@ -121,6 +121,7 @@ class Client
     void update_health(); // worker scheduling and queued reruns
 
     void poll_chat();
+    void show_language(int choice);
     void poll_voice();
     bool poll_events(); // false: the core did not answer
     void poll_mentions();
@@ -166,6 +167,7 @@ class Client
     // The tree's version the snapshot was built from (/api/chat?v=, 304 while it holds); -1
     // whenever the snapshot's account part was dropped, so the next poll gets it whole.
     std::atomic<long long> chat_version_{-1};
+    std::atomic<int> chat_language_{0}; // the language the held tree's labels are in
     std::int64_t last_mentions_ms_ = 0;
     std::int64_t last_voice_ms_ = 0; // a voice command zeroes it: the state comes back at once
     std::uint64_t notice_seq_ = 0; // Notice::seq, under mutex_

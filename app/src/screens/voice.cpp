@@ -21,6 +21,7 @@
 #include "discord/audio_devices.hpp"
 #include "discord/golive_health.hpp"
 #include "ui/glyphs.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -84,7 +85,7 @@ discord::User person_for(const discord::Snapshot &s, const std::string &id)
         return *u;
     discord::User u;
     u.id = id;
-    u.name = "Someone";
+    u.name = T("Someone");
     return u;
 }
 
@@ -141,17 +142,17 @@ std::string connection_text(const discord::Voice &v)
     switch (v.state)
     {
     case discord::VoiceState::idle:
-        return "Not connected";
+        return T("Not connected");
     case discord::VoiceState::joining:
-        return "Joining…";
+        return T("Joining…");
     case discord::VoiceState::connecting:
-        return "Connecting…";
+        return T("Connecting…");
     case discord::VoiceState::securing:
-        return "Securing…";
+        return T("Securing…");
     case discord::VoiceState::connected:
-        return v.ping_ms > 0 ? "Connected · " + std::to_string(v.ping_ms) + " ms" : std::string("Connected");
+        return v.ping_ms > 0 ? std::string(T("Connected")) + " · " + std::to_string(v.ping_ms) + " ms" : std::string(T("Connected"));
     case discord::VoiceState::error:
-        return "Connection lost";
+        return T("Connection lost");
     }
     return {};
 }
@@ -220,11 +221,11 @@ void draw_face(DrawList &list, const Ink &ink, const Face &f, float cx, float cy
     }
     ui::text(list, ink.fonts.semibold, fit(ink.fonts.semibold, f.user.name, 28.0f, kCellW - 30.0f), cx,
              cy + kFaceR + 46.0f, 28.0f, kText, gfx::Align::center);
-    const char *status = f.ringing ? "Ringing…"
-                         : speaking ? "Speaking"
-                         : f.deaf   ? "Deafened"
-                         : f.muted  ? "Muted"
-                                    : "In voice";
+    const char *status = f.ringing ? T("Ringing…")
+                         : speaking ? T("Speaking")
+                         : f.deaf   ? T("Deafened")
+                         : f.muted  ? T("Muted")
+                                    : T("In voice");
     ui::text(list, ink.fonts.regular, status, cx, cy + kFaceR + 78.0f, 23.0f, kDim, gfx::Align::center);
     if (f.ringing)
         list.pop_opacity();
@@ -248,7 +249,7 @@ std::string room_title(const discord::Snapshot &s, const std::string &channel)
                 return u->name;
     if (const discord::Call *call = call_in(s, channel); call && !call->peer_id.empty())
         return person_for(s, call->peer_id).name;
-    return "Voice";
+    return T("Voice");
 }
 
 int VoiceRoom::find_audio_focus(const std::vector<discord::AudioDeviceChoice> &devices) const
@@ -319,7 +320,7 @@ bool VoiceRoom::update_faces(const discord::Snapshot &s, const hui::InputFrame &
     std::erase_if(edits_, [&](const auto &item) {
         if (item.second.seq == s.person_failed && item.first == s.person_failed_id &&
             channel_ == s.voice.channel_id && find(item.first) >= 0)
-            toasts_.push(ui::StatusKind::danger, "Couldn't save audio settings");
+            toasts_.push(ui::StatusKind::danger, T("Couldn't save audio settings"));
         return item.second.seq <= s.person_reply;
     });
     const bool changed = channel_ != s.voice.channel_id || s.voice.state != discord::VoiceState::connected;
@@ -769,12 +770,13 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     const std::string calling = calling_who(s, channel);
     const bool here = v.active() && v.channel_id == channel;
     if (!calling.empty())
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, "Calling " + calling + "…", 28.0f, 1200.0f),
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, Tf("Calling {0}…", {calling}), 28.0f, 1200.0f),
                  kMargin, 150.0f, 28.0f, kDim);
     else if (here)
     {
         list.circle(kMargin + 9.0f, 140.0f, 9.0f, kCoral);
-        const std::string line = std::to_string(v.member_count) + (dm ? " in call" : " in voice") +
+        const std::string line = (dm ? Tn("{0} in call", "{0} in call", v.member_count)
+                                     : Tn("{0} in voice", "{0} in voice", v.member_count)) +
                                  (v.state == discord::VoiceState::connected ? " · " + elapsed_text(s.now_ms - v.since_ms)
                                                                               : std::string());
         ui::text(list, ink_.fonts.regular, line, kMargin + 28.0f, 150.0f, 28.0f, kDim);
@@ -782,12 +784,12 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         {
             // The meter sits after the line: "Mic" then the bar.
             const float x = kMargin + 28.0f + ink_.fonts.regular.measure(line, 28.0f) + 40.0f;
-            ui::text(list, ink_.fonts.regular, "Mic", x, 150.0f, 24.0f, kDim);
-            mic_meter(list, x + 66.0f, 143.0f, 200.0f, discord::mic_display_level(v.mic_level, s.prefs.mic_gain), muted);
+            ui::text(list, ink_.fonts.regular, T("Mic"), x, 150.0f, 24.0f, kDim);
+            mic_meter(list, x + std::max(66.0f, ink_.fonts.regular.measure(T("Mic"), 24.0f) + 16.0f), 143.0f, 200.0f, discord::mic_display_level(v.mic_level, s.prefs.mic_gain), muted);
         }
     }
     else
-        ui::text(list, ink_.fonts.regular, "Not in voice", kMargin, 150.0f, 28.0f, kDim);
+        ui::text(list, ink_.fonts.regular, T("Not in voice"), kMargin, 150.0f, 28.0f, kDim);
     if (here && v.state == discord::VoiceState::error)
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, v.error, 26.0f, 1300.0f), kMargin, 196.0f, 26.0f,
                  kDnd);
@@ -796,13 +798,13 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         // Go Live: what it is doing, or why it stopped.
         const bool failed = v.broadcast == "error";
         const std::string line = v.broadcast == "live" && !v.broadcast_notice.empty()
-                                     ? "Live · " + v.broadcast_notice
+                                     ? std::string(T("Live")) + " · " + T(v.broadcast_notice)
                                  : v.broadcast == "live" && v.effective_owner == "remote_play"
-                                     ? "Live · controller mic, speaker and game input"
+                                     ? T("Live · controller mic, speaker and game input")
                                  : v.broadcast == "live" && v.effective_owner == "controller"
-                                     ? "Live · call audio on the controller"
-                                 : v.broadcast == "live"     ? "Live"
-                                 : v.broadcast == "starting" ? "Going live…"
+                                     ? T("Live · call audio on the controller")
+                                 : v.broadcast == "live"     ? T("Live")
+                                 : v.broadcast == "starting" ? T("Going live…")
                                                              : v.broadcast_error;
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 26.0f, 1300.0f), kMargin, 196.0f, 26.0f,
                  failed ? kDnd : kDim);
@@ -811,16 +813,16 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     {
         // Where the call's audio is.
         const bool missing = v.controller == "missing";
-        const std::string line = v.controller == "on" ? "Audio on the controller"
-                                 : missing ? "Plug the controller in by USB to use its mic and speaker"
-                                           : "Audio on the TV · in a game it moves to a USB controller";
+        const std::string line = v.controller == "on" ? T("Audio on the controller")
+                                 : missing ? T("Plug the controller in by USB to use its mic and speaker")
+                                           : T("Audio on the TV · in a game it moves to a USB controller");
         const bool failed = missing;
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 26.0f, 1300.0f), kMargin, 196.0f, 26.0f,
                  failed ? kDnd : kDim);
     }
 
     // The connection, always in the top right.
-    const std::string link = here ? connection_text(v) : std::string("Not connected");
+    const std::string link = here ? connection_text(v) : std::string(T("Not connected"));
     const float right = 1920.0f - kMargin;
     const float pw = ink_.fonts.regular.measure(link, 24.0f) + 84.0f;
     const Rect pill{right - pw, 46.0f, pw, 64.0f};
@@ -848,7 +850,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     }
     if (total > kMaxCells)
     {
-        const std::string range = std::to_string(start + 1) + "–" + std::to_string(end) + " of " + std::to_string(total);
+        const std::string range = Tf("{0} of {1}", {std::to_string(start + 1) + "–" + std::to_string(end), std::to_string(total)});
         ui::text(list, ink_.fonts.regular, range, right, 196.0f, 23.0f, kDim, gfx::Align::right);
     }
 
@@ -894,12 +896,13 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             hang_up(list, x, kCtrlY, 52.0f, kText);
             break;
         }
-        const char *label = c == kMute ? (muted ? "Unmute" : "Mute")
-                            : c == kDeafen ? (v.deafened ? "Undeafen" : "Deafen")
-                            : c == kAudio ? "Audio"
-                            : c == kShare ? (v.broadcast == "live" || v.broadcast == "starting" ? "Stop live" : "Go Live")
-                                          : "Leave";
-        ui::text(list, ink_.fonts.semibold, label, x, kCtrlY + kCtrlR + 50.0f, 26.0f, kText, gfx::Align::center);
+        const char *label = c == kMute ? (muted ? T("Unmute") : T("Mute"))
+                            : c == kDeafen ? (v.deafened ? T("Undeafen") : T("Deafen"))
+                            : c == kAudio ? T("Audio")
+                            : c == kShare ? (v.broadcast == "live" || v.broadcast == "starting" ? T("Stop live") : T("Go Live"))
+                                          : T("Leave");
+        ui::text(list, ink_.fonts.semibold, label, x, kCtrlY + kCtrlR + 50.0f,
+                 fit_size(ink_.fonts.semibold, label, 26.0f, kCtrlX[1] - kCtrlX[0] - 20.0f), kText, gfx::Align::center);
         list.pop_opacity();
         if (!target && focus_ == c)
             focus_outline(list, {x - kCtrlR - 6.0f, kCtrlY - kCtrlR - 6.0f, 2 * kCtrlR + 12.0f, 2 * kCtrlR + 12.0f},
@@ -911,18 +914,18 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     int hint_count = 0;
     if (person)
     {
-        hints[hint_count++] = face_.panel == 0 ? ui::Hint{ui::Button::dpad, "Adjust"}
-                                                : ui::Hint{ui::Button::cross, "Toggle"};
-        hints[hint_count++] = {ui::Button::circle, "Back"};
+        hints[hint_count++] = face_.panel == 0 ? ui::Hint{ui::Button::dpad, T("Adjust")}
+                                                : ui::Hint{ui::Button::cross, T("Toggle")};
+        hints[hint_count++] = {ui::Button::circle, T("Back")};
     }
     else
     {
         if (target || (!audio_open_ && std::any_of(people.begin(), people.end(), selectable)))
-            hints[hint_count++] = {ui::Button::dpad, target ? "Move" : "People"};
-        hints[hint_count++] = {ui::Button::cross, target ? "Volume" : "Select"};
-        hints[hint_count++] = {ui::Button::circle, target ? "Controls" : "Back"};
-        hints[hint_count++] = {ui::Button::square, "Mute"};
-        hints[hint_count++] = {ui::Button::triangle, "Deafen"};
+            hints[hint_count++] = {ui::Button::dpad, target ? T("Move") : T("People")};
+        hints[hint_count++] = {ui::Button::cross, target ? T("Volume") : T("Select")};
+        hints[hint_count++] = {ui::Button::circle, target ? T("Controls") : T("Back")};
+        hints[hint_count++] = {ui::Button::square, muted ? T("Unmute") : T("Mute")};
+        hints[hint_count++] = {ui::Button::triangle, v.deafened ? T("Undeafen") : T("Deafen")};
     }
     ui::HintLayout layout;
     layout.size = 34.0f;
@@ -946,7 +949,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         list.shadow(panel, 20.0f, 40.0f, Color::rgb(0, 0.5f));
         list.rounded_rect(panel, 20.0f, kRaised);
         const std::string title = person ? fit(ink_.fonts.semibold, target->user.name, 30.0f, 564.0f)
-                                  : audio_list_ ? (input_device ? "Input device" : "Output device") : "Audio";
+                                  : audio_list_ ? (input_device ? T("Input device") : T("Output device")) : T("Audio");
         ui::text(list, ink_.fonts.semibold, title, panel.x + 28.0f, panel.y + 48.0f, 30.0f, kText);
         for (int i = 0; i < count; ++i)
         {
@@ -957,8 +960,9 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             if (person)
             {
                 const auto audio = playback(s, face_.id);
-                ui::text(list, ink_.fonts.regular, i == 0 ? "Volume" : "Mute for me", r.x + 16.0f,
-                         r.cy() + 9.0f, 25.0f, kText);
+                const char *label = i == 0 ? T("Volume") : T("Mute for me");
+                ui::text(list, ink_.fonts.regular, label, r.x + 16.0f, r.cy() + 9.0f,
+                         i == 0 ? fit_size(ink_.fonts.regular, label, 25.0f, r.w - 480.0f) : 25.0f, kText);
                 if (i == 0)
                     slider(list, ink_, r.x + r.w - 16.0f, r.cy(), audio.volume / 10.0f, 10, 20);
                 else
@@ -974,10 +978,11 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             }
             else
             {
-                ui::text(list, ink_.fonts.regular, i == 0 ? "Input device" : "Output device", r.x + 16.0f,
-                         r.cy() + 9.0f, 26.0f, kText);
+                const float label_w = ui::text(list, ink_.fonts.regular, i == 0 ? T("Input device") : T("Output device"),
+                                               r.x + 16.0f, r.cy() + 9.0f, 26.0f, kText);
                 ui::text(list, ink_.fonts.regular,
-                         fit(ink_.fonts.regular, discord::audio_device_shown(s, i == 0), 24.0f, 300.0f),
+                         fit(ink_.fonts.regular, discord::audio_device_shown(s, i == 0), 24.0f,
+                             r.w - 16.0f - label_w - 24.0f - 38.0f),
                          r.x + r.w - 38.0f, r.cy() + 9.0f, 24.0f, kDim, gfx::Align::right);
                 chevron(list, r.x + r.w - 22.0f, r.cy(), kDim);
             }
@@ -986,17 +991,17 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
     }
 
     if (relay_wait_ || relay_pending_ || (relay_notice_ <= 0.0f && s.overlay_pick.result == "pending"))
-        ui::text(list, ink_.fonts.regular, "Loading the overlay…", right, 150.0f, 24.0f, kDim, gfx::Align::right);
+        ui::text(list, ink_.fonts.regular, T("Loading the overlay…"), right, 150.0f, 24.0f, kDim, gfx::Align::right);
     else if (relay_notice_ > 0.0f)
         ui::text(list, ink_.fonts.regular,
-                 relay_uncertain_ ? "Couldn’t confirm the request. Check the selected source."
+                 relay_uncertain_ ? T("Couldn’t confirm the request. Check the selected source.")
                  : relay_error_ && !s.relay_pick_error.empty() ? s.relay_pick_error
-                                                                : "The overlay didn’t load. Check the selected source.",
+                                                                : T("The overlay didn’t load. Check the selected source."),
                  right, 150.0f, 24.0f, kDnd, gfx::Align::right);
     if (relay_prompt_)
-        confirm_card(list, ink_, "Overlay needs to be loaded",
-                     "To capture your mic and send call audio to the TV or controller while the app is paused or a game is running, "
-                     "the app loads the in-game overlay. The home screen restarts.", "Load overlay", "Dismiss");
+        confirm_card(list, ink_, T("Overlay needs to be loaded"),
+                     T("To capture your mic and send call audio to the TV or controller while the app is paused or a game is running, "
+                       "the app loads the in-game overlay. The home screen restarts."), T("Load overlay"), T("Dismiss"));
 
     if (need_pair_ && v.active() && discord::golive_remote_play_wanted(s) &&
         !discord::golive_remote_play_ready(s))
@@ -1005,26 +1010,26 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
         const Rect card{510.0f, 300.0f, 900.0f, 440.0f};
         list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
         list.rounded_rect(card, 28.0f, kRaised);
-        ui::text(list, ink_.fonts.display, "Set up Remote Play", card.x + 56.0f, card.y + 92.0f, 48.0f, kText);
+        ui::text(list, ink_.fonts.display, T("Set up Remote Play"), card.x + 56.0f, card.y + 92.0f, 48.0f, kText);
         ui::paragraph(list, ink_.fonts.regular,
-                      v.encoder_failed ? "Go Live can’t use this PS5’s encoder." : "Leave the call to finish setup.",
+                      v.encoder_failed ? T("Go Live can’t use this PS5’s encoder.") : T("Leave the call to finish setup."),
                       card.x + 58.0f, card.y + 150.0f, 26.0f, card.w - 116.0f, 38.0f, kDim, 6, gfx::Align::left);
-        const ui::Hint pair_hints[] = {{ui::Button::cross, "Open guide"},
-                                      {ui::Button::triangle, v.encoder_failed ? "Try anyway" : "Use the encoder"},
-                                      {ui::Button::circle, "Close"}};
+        const ui::Hint pair_hints[] = {{ui::Button::cross, T("Open guide")},
+                                      {ui::Button::triangle, v.encoder_failed ? T("Try anyway") : T("Use the encoder")},
+                                      {ui::Button::circle, T("Close")}};
         ui::HintLayout l = layout;
         l.cy = card.y + card.h - 44.0f;
         ui::draw_hints(list, ink_.fonts, hint_glyphs(), pair_hints, 3, card.x + card.w - 48.0f, true, l);
     }
     if (need_replug_ && v.backend == "remote_play") // Includes the controller-audio worker's handback.
-        confirm_card(list, ink_, "Replug your controller",
+        confirm_card(list, ink_, T("Replug your controller"),
                      v.replug == "unknown"
-                         ? "The console can't tell how your controller is connected. If USB call audio used it since it "
-                           "was plugged in, unplug and replug it first, or the PS button may end the stream."
-                         : "USB call audio has used your controller since it was last plugged in. Unplug its USB cable "
+                         ? T("The console can't tell how your controller is connected. If USB call audio used it since it "
+                           "was plugged in, unplug and replug it first, or the PS button may end the stream.")
+                         : T("USB call audio has used your controller since it was last plugged in. Unplug its USB cable "
                            "and plug it back in first, or the PS button may ask who is using it and end the "
-                           "stream.",
-                     "Go Live");
+                           "stream."),
+                     T("Go Live"));
     ui::Canvas canvas{list, ink_.fonts};
     toasts_.draw(canvas);
 }
@@ -1051,12 +1056,12 @@ void draw_incoming(DrawList &list, const Ink &ink, const discord::Snapshot &s, c
         face.voice_room.clear();
         avatar(list, ink, face, cx, cy, 94.0f, false);
     }
-    ui::text(list, ink.fonts.semibold, "Incoming call", cx, card.y + 292.0f, 26.0f, kCoral, gfx::Align::center);
+    ui::text(list, ink.fonts.semibold, T("Incoming call"), cx, card.y + 292.0f, 26.0f, kCoral, gfx::Align::center);
     ui::text(list, ink.fonts.display, fit(ink.fonts.display, title, 52.0f, card.w - 80.0f), cx, card.y + 364.0f,
              52.0f, kText, gfx::Align::center);
-    ui::text(list, ink.fonts.regular, group ? "Group voice call" : "Direct voice call", cx, card.y + 410.0f,
+    ui::text(list, ink.fonts.regular, group ? T("Group voice call") : T("Direct voice call"), cx, card.y + 410.0f,
              25.0f, kDim, gfx::Align::center);
-    const ui::Hint hints[] = {{ui::Button::cross, "Answer"}, {ui::Button::circle, "Decline"}};
+    const ui::Hint hints[] = {{ui::Button::cross, T("Answer")}, {ui::Button::circle, T("Decline")}};
     ui::HintLayout layout;
     layout.size = 32.0f;
     layout.text_size = 22.0f;

@@ -95,6 +95,27 @@
     }
   }
 
+  // ---- Words: written here in English; the core sends them in the language it shows ----
+  // app/tools/i18n/gen.py collects every tr, Tn and Tf below. Texts are only translated where they
+  // are drawn: ids, sections and comparisons stay English.
+  var language = 0, words = {}; // languages.h; { English: text, or its plural forms }
+  function tr(text) { var t = words[text]; return typeof t === "string" ? t : text; }
+  function TN(text) { return text; } // marks a text that is translated later
+  function fill(text, values) { return text.replace(/\{(\d)\}/g, function (all, i) { return values[i]; }); }
+  function Tf(text) { return fill(tr(text), Array.prototype.slice.call(arguments, 1)); }
+  // one or many: with {0} for the number.
+  function Tn(one, many, n) {
+    var t = words[one], slavic = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2, form = n === 1 ? 0 : 1;
+    if (language === 3 || language === 6 || language === 9) form = n > 1 ? 1 : 0;
+    else if (language === 7) form = n === 1 ? 0 : slavic;
+    else if (language === 8) form = n % 10 === 1 && n % 100 !== 11 ? 0 : slavic;
+    return fill(t && typeof t === "object" && t[form] || (n === 1 ? one : many), [n]);
+  }
+
+  // Words of the core that no other list here has. Without a server, the server's name is one of them.
+  TN("You"); TN("Group"); TN("Group call"); TN("Voice room"); TN("Direct message"); TN("Room ended");
+  function serverOf(q) { return q.guild ? q.server : tr(q.server || ""); }
+
   // ---- Model: the call, its people, the rooms and the chats come from the core ----
   var W = 682, W_VOICE = 701, W_CHAT = 1177;
 
@@ -102,7 +123,7 @@
     for (var i = 0; i < state.rooms.length; i++) if (state.rooms[i].id === id) return state.rooms[i];
     return null;
   }
-  function here() { return { id: state.room, name: state.name || "Voice call", server: state.server_name, guild: state.guild, icon: state.icon }; }
+  function here() { return { id: state.room, name: state.name || tr("Voice call"), server: state.server_name, guild: state.guild, icon: state.icon }; }
   function inRoom(r) { return state.connected && state.room === r.id; }
   function isLive(r) { return r.count > 0 || inRoom(r); }
 
@@ -110,7 +131,7 @@
   // core. A setting added there gets its row here by its type, with no code of its own.
   // "pref-" + key -> { title, help, type: toggle, choice or slider, min, labels }; labels: each value's text.
   var SETTINGS = {
-    status: { title: "Status", type: "choice", min: 0, labels: ["Online", "Idle", "Do Not Disturb", "Invisible"], help: "How other people see you on Discord." }
+    status: { title: "Status", type: "choice", min: 0, labels: ["Online", "Idle", "Do Not Disturb", "Invisible"], help: "How other people see you on Discord." } // gen.py: menu
   };
   // A group is a page, or for a single setting a row on the Settings page.
   var PAGES = {}, SINGLES = [], learned = false;
@@ -145,7 +166,7 @@
   // The value texts to choose from. A 720p stream sends at most 10 Mbit/s: broadcast.c bitrate_for.
   function labelsOf(id) {
     var all = SETTINGS[id].labels;
-    return id === "pref-golive_bitrate" && valueOf("pref-golive_quality") < 2 ? all.slice(0, 10) : all;
+    return (id === "pref-golive_bitrate" && valueOf("pref-golive_quality") < 2 ? all.slice(0, 10) : all).map(tr);
   }
   function valueText(id) { var all = labelsOf(id); return all[Math.min(valueOf(id) - SETTINGS[id].min, all.length - 1)] || ""; }
 
@@ -250,6 +271,8 @@
         state.rooms = [];
         state.channels = [];
         state.channelsOf = "";
+        drawings = {}; // the core deleted them, and draws nothing more of theirs
+        asks = [];
         goHome();
       }
       if (me && account && me !== account) boxes = {}; // drafts come back only to who wrote them
@@ -268,7 +291,7 @@
     state.guild = state.connected ? c.guild || "" : "";
     state.icon = state.connected ? c.icon || "" : "";
     state.name = c.name;
-    state.server_name = c.server || (state.connected ? "Direct call" : "");
+    state.server_name = c.server ? state.guild ? c.server : tr(c.server) : state.connected ? tr("Direct call") : "";
     state.joinedAt = c.since_ms || 0;
     var old = {};
     state.people.forEach(function (q) { old[q.id] = q; });
@@ -280,7 +303,7 @@
     state.roomsTotal = d.rooms_total;
     state.roomsLive = d.rooms_live;
     if (d.rooms) state.rooms = d.rooms.map(function (q) {
-      return { id: q.channel, guild: q.guild, name: q.name, server: q.server, names: q.names, count: q.count, owned: q.owned, icon: (d.icons || {})[q.guild || q.channel] || "", faces: q.faces || [] };
+      return { id: q.channel, guild: q.guild, name: q.unnamed ? tr(q.name) : q.name, server: serverOf(q), names: q.you ? tr("You") + q.names.slice(3) : q.names, count: q.count, owned: q.owned, icon: (d.icons || {})[q.guild || q.channel] || "", faces: q.faces || [] };
     });
     state.waiting = d.waiting || 0;
     if (d.chats) { state.chats = d.chats; state.chatsAt = Date.now(); }
@@ -295,9 +318,14 @@
       if (chat.stale && Date.now() >= chat.next) loadChat();
     }
     for (var id in p) if (!fresh("pref-" + id)) state.prefs["pref-" + id] = p[id];
-    if (Array.isArray(d.settings)) { learned = true; learn(d.settings); }
+    if (Array.isArray(d.settings)) {
+      learned = true;
+      language = d.language;
+      words = d.words || {};
+      learn(d.settings);
+    } else if (d.language !== language) { learned = false; more = true; } // the words come with the settings
     if (join.room && c.state === "error") joinFailed(c.error);
-    else if (had && c.state === "error") state.error = c.error || "The call ended."; // also a join that failed while connecting
+    else if (had && c.state === "error") state.error = tr(c.error || "The call ended."); // also a join that failed while connecting
     else if (join.room && state.room === join.room.id) joined();
     if (!state.connected && !(join.room && nav.view === "switch")) leaveCallPages(); // between two calls there may be none
   }
@@ -356,7 +384,7 @@
       posting--;
       if (!ok && ui.open) {
         if (path === "/api/status") statusAt = 0;
-        if (visit === nav.visit) state.error = status === 409 || status === 400 ? text : "Dcord did not answer. Try again.";
+        if (visit === nav.visit) state.error = status === 409 || status === 400 ? tr(text) : tr("Dcord did not answer. Try again.");
         log("post " + path + " " + status);
       }
       if (done) done(ok);
@@ -416,7 +444,7 @@
     var here = join.visit === nav.visit;
     join.room = null;
     if (here && nav.view === "switch") goBack();
-    if (here) state.error = why || "Could not join.";
+    if (here) state.error = tr(why || "Could not join.");
     emit();
   }
   // Circle in a call you just joined leads home, never to a stale Join or Switch page.
@@ -454,13 +482,13 @@
     function add(section) { return function (q) { items.push({ id: "room-" + q.id, section: section, room: q }); }; }
     if (nav.view === "server") {
       var s = serverById(nav.server), all = s ? s.rooms : [];
-      all.filter(isLive).forEach(add("Live now"));
-      all.filter(function (q) { return !isLive(q); }).forEach(add("Voice channels"));
+      all.filter(isLive).forEach(add(TN("Live now")));
+      all.filter(function (q) { return !isLive(q); }).forEach(add(TN("Voice channels")));
       return items;
     }
-    state.rooms.filter(function (q) { return q.guild && isLive(q); }).forEach(add("Live now"));
-    state.rooms.filter(function (q) { return !q.guild; }).forEach(add("Group calls"));
-    servers().forEach(function (q) { items.push({ id: "server-" + q.id, section: "Servers", server: q }); });
+    state.rooms.filter(function (q) { return q.guild && isLive(q); }).forEach(add(TN("Live now")));
+    state.rooms.filter(function (q) { return !q.guild; }).forEach(add(TN("Group calls")));
+    servers().forEach(function (q) { items.push({ id: "server-" + q.id, section: TN("Servers"), server: q }); });
     return items;
   }
   function firstRoom() {
@@ -510,17 +538,17 @@
   function chatItems() {
     var items = [], c = state.chats;
     function add(kind, prefix, section) {
-      return function (q) { var item = { id: prefix + q.id, section: section || q.category || "Text channels" }; item[kind] = q; items.push(item); };
+      return function (q) { var item = { id: prefix + q.id, section: section || q.category || TN("Text channels") }; item[kind] = q; items.push(item); };
     }
     if (nav.view === "channels") {
       if (state.channelsOf === nav.guild) state.channels.forEach(add("chat", "chat-"));
     } else if (c && nav.view === "friends") {
-      c.friends.forEach(function (q) { add("friend", "friend-", q.status === "offline" ? "Offline" : "Online")(q); });
+      c.friends.forEach(function (q) { add("friend", "friend-", q.status === "offline" ? TN("Offline") : TN("Online"))(q); });
     } else if (c) {
       if (nav.view === "guilds") c.servers.forEach(function (q) { items.push({ id: "guild-" + q.id, section: "", guild: q }); });
       else {
         items.push({ id: "friends", section: "" }, { id: "guilds", section: "" });
-        c.recent.forEach(add("chat", "chat-", "Recent"));
+        c.recent.forEach(add("chat", "chat-", TN("Recent")));
       }
     }
     return items;
@@ -559,7 +587,7 @@
       if (visit !== nav.visit) return;
       nav.opening = -1;
       if (status === 200 && d && d.status === 200 && d.body && d.body.id) return openChat({ id: d.body.id, name: f.name, icon: f.icon });
-      state.error = "Could not open this chat.";
+      state.error = tr("Could not open this chat.");
       emit();
     }, false, SLOW);
     emit();
@@ -582,7 +610,7 @@
       if (c !== chat) return;
       if (status !== 200) {
         c.closed = status === 403 || status === 404; // no more until it is opened again
-        c.error = c.closed ? "You can't read this chat." : "Could not load messages.";
+        c.error = tr(c.closed ? "You can't read this chat." : "Could not load messages.");
         c.next = now + (status === 429 ? 15000 : 10000);
         return emit();
       }
@@ -655,8 +683,8 @@
         }
         return emit();
       }
-      var why = !status ? "No answer. It may have been sent: check before you send it again." : status === 403 ? "You can't send messages here."
-        : status === 429 ? "Too many messages. Wait a moment." : "Not sent. Try again.";
+      var why = tr(!status ? "No answer. It may have been sent: check before you send it again." : status === 403 ? "You can't send messages here."
+        : status === 429 ? "Too many messages. Wait a moment." : "Not sent. Try again.");
       box.error = why; // there until the next try
       if (ui.open && from === meNow && !(open && inChat())) state.error = c.name + ": " + why;
       log("send " + http + " " + status);
@@ -666,9 +694,11 @@
   }
 
   function clock(at) {
-    var d = new Date(at * 1000), now = new Date(), hh = d.getHours(), mm = d.getMinutes();
-    var day = d.toDateString() === now.toDateString() ? "" : ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()] + " " + d.getDate() + ", ";
-    return at ? day + (hh % 12 || 12) + ":" + (mm < 10 ? "0" : "") + mm + (hh < 12 ? " AM" : " PM") : "";
+    if (!at) return "";
+    var d = new Date(at * 1000), now = new Date(), hh = d.getHours(), mm = (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
+    var today = d.toDateString() === now.toDateString(), day = d.getDate(), month = d.getMonth() + 1;
+    if (language > 1) return (today ? "" : language === 4 || language > 6 ? day + "." + (month < 10 ? "0" : "") + month + (language === 4 ? ". " : " ") : day + "/" + month + " ") + (hh < 10 ? "0" : "") + hh + ":" + mm;
+    return (today ? "" : ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1] + " " + day + ", ") + (hh % 12 || 12) + ":" + mm + (hh < 12 ? " AM" : " PM");
   }
 
   function adjust(id, delta) {
@@ -819,11 +849,13 @@
     });
   }
 
-  // Room under the rows for the longest help text on the page, about 40 characters a line on the PS5.
-  function settingsHeight(ids) {
-    var lines = ids.reduce(function (most, id) { return SETTINGS[id] ? Math.max(most, Math.ceil(SETTINGS[id].help.length / 40)) : most; }, 1);
-    return Math.min(810, 149 + Math.min(SETTING_ROWS, ids.length) * 82 + lines * 34);
+  // Room under the rows for the longest help text on the page, about 40 characters a line on the
+  // PS5 (long words and Cyrillic take more). Rows make way for it.
+  function helpHeight(ids) {
+    return 34 * ids.reduce(function (most, id) { return SETTINGS[id] ? Math.max(most, Math.ceil(tr(SETTINGS[id].help).length / (language > 1 ? 36 : 40))) : most; }, 1);
   }
+  function settingRows(ids) { return Math.min(SETTING_ROWS, Math.floor((810 - 149 - helpHeight(ids)) / 82)); }
+  function settingsHeight(ids) { return 149 + Math.min(settingRows(ids), ids.length) * 82 + helpHeight(ids); }
   function menuSize() {
     if (ui.broken) return {};
     var c = state.connected;
@@ -894,7 +926,76 @@
     var kids = Array.prototype.slice.call(arguments, 1);
     return h.apply(null, [RN.View, { style: style }].concat(kids));
   }
-  function T(text, size, style) {
+  // Scripts the PS5's font lacks: text_no_font in src/text_picture.h.
+  var NO_FONT = /[\u0530-\u05ff\u066e-\u0dff\u0e80-\u10ff\u1200-\u1cff\u2c00-\u2dff\ua000-\uabff]/;
+  // The core draws those texts, a picture for each line. By what was asked for. It keeps 512
+  // pictures, the overlay's too: the texts not shown for longest are asked for again.
+  var drawings = {}, asks = [], turn = 0;
+  function ask(a) { if (asks.push(a) === 1) setTimeout(askDrawings, 0); }
+  function askDrawings() {
+    var all = asks, set = drawings, ids = Object.keys(drawings).sort(function (a, b) { return drawings[b].seen - drawings[a].seen; }), kept = 0;
+    asks = [];
+    ids.forEach(function (id) {
+      kept += (drawings[id].lines || [0]).length;
+      if (kept > 250 && (drawings[id].lines || drawings[id].failed)) delete drawings[id];
+    });
+    while (all.length) (function (some) {
+      api("POST", "/api/menu/text", { me: meNow, texts: some.map(function (a) { return a.ask; }) }, function (http, d) {
+        if (set !== drawings) return; // another account, or closed since
+        some.forEach(function (a, i) {
+          a.lines = http === 200 && d && d.texts && d.texts[i] || null;
+          a.failed = !a.lines && (http === 200 || !!a.again);
+          a.loaded = {};
+          if (!a.lines && !a.failed) { a.again = true; ask(a); } // no answer: once more
+        });
+        emit();
+      }, false, SLOW);
+    })(all.splice(0, handful(all)));
+  }
+  function handful(all) { // the core takes 16 KB at once
+    for (var n = 0, size = 0; n < all.length && n < 16; n++) {
+      size += all[n].ask.text.length * 3 + 100;
+      if (n && size > 9000) break;
+    }
+    return n;
+  }
+  // n lines at most, each no wider than width.
+  function drawn(text, size, style, n, width) {
+    style = mix({}, style);
+    text = text.slice(0, n * 200).replace(/[\ud800-\udbff]$/, "");
+    var px = font(size), color = style.color || WHITE, bold = style.fontWeight === "bold", tall = Math.floor(px * 9 / 5);
+    var id = [px, color, bold, n, width, text].join("|"), a = drawings[id];
+    if (!a) {
+      a = drawings[id] = { ask: { text: text, size: px, bold: bold, color: parseInt(color.slice(1, 7), 16), width: width, lines: n } };
+      ask(a);
+    }
+    a.seen = ++turn;
+    if (a.failed) return null;
+    delete style.color; delete style.fontWeight;
+    // The pictures are higher than a line is: low letters reach into the next one.
+    var pitch = Math.round(px * 1.35), shown = a.lines;
+    return h(RN.View, { accessibilityLabel: text, style: mix({ height: tall + pitch * ((a.lines || [0]).length - 1), marginBottom: pitch - tall, overflow: "hidden", flexShrink: 1 }, style) },
+      (a.lines || []).map(function (line, i) {
+        return h(RN.Image, { key: i, source: { uri: "/user/data/dcord/overlay/tx/" + line.file + ".png" }, style: { width: line.width, height: tall, marginBottom: pitch - tall },
+          onLoad: function () { // all there: if the core removes them later, that is a new time
+            if (a.lines !== shown) return;
+            a.loaded[i] = true; // by line: two equal messages share these pictures
+            if (Object.keys(a.loaded).length === shown.length) a.again = false;
+          },
+          onError: function () { // the core removed it: drawn again, once
+            if (a.lines !== shown || drawings[id] !== a) return;
+            a.lines = null;
+            a.failed = a.again;
+            a.again = true;
+            if (!a.failed) ask(a);
+            emit();
+          } });
+      }));
+  }
+  // room: about how wide the place for a name is; its picture ends there with dots.
+  function T(text, size, style, room) {
+    var picture = NO_FONT.test(text) && drawn(text, size || 30, style, 1, room || 600);
+    if (picture) return picture;
     return h(RN.Text, { style: mix({ color: WHITE, fontSize: font(size || 30) }, style), numberOfLines: 1 }, text);
   }
   function P(name, size, style) {
@@ -969,7 +1070,7 @@
       var t = setInterval(function () { tick[1](function (n) { return n + 1; }); }, 1000);
       return function () { clearInterval(t); };
     }, []);
-    if (!state.joinedAt || state.joining) return T("Connecting", 23, { color: DIM });
+    if (!state.joinedAt || state.joining) return T(tr("Connecting"), 23, { color: DIM });
     var s = Math.max(0, Math.floor((Date.now() - state.joinedAt) / 1000));
     return T(Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60), 25, { color: "#e1e5ed" });
   }
@@ -999,15 +1100,15 @@
 
 
   function status() {
-    var text = core.up === false ? "Offline" : !state.connected ? valueText("status") : state.joining ? "Connecting" : state.live ? "Live" : state.deaf ? "Deafened" : state.muted ? "Muted" : "Connected";
+    var text = core.up !== false && !state.connected ? valueText("status") : tr(core.up === false ? "Offline" : state.joining ? "Connecting" : state.live ? "Live" : state.deaf ? "Deafened" : state.muted ? "Muted" : "Connected");
     return V(ROW, statusMark(18, { marginRight: 13 }),
       T(text, 25, { color: "#e1e5ed" }));
   }
 
   function header(title, after, back, height, margin, art) {
     return V(mix(ROW, { height: height || 85, marginHorizontal: margin === undefined ? 29 : margin, borderBottomWidth: 1, borderColor: "#ffffff27" }),
-      back ? tap("back", "Back", { width: 48, height: 48, marginLeft: -8, marginRight: 8, alignItems: "center", justifyContent: "center" }, null, P("back", 34)) : null,
-      art ? V({ marginRight: 16 }, art) : P("dcord", 58, { marginRight: 16 }), V({ flex: 1 }, T(title, 31)), after ? V({ marginLeft: 16 }, after) : null);
+      back ? tap("back", tr("Back"), { width: 48, height: 48, marginLeft: -8, marginRight: 8, alignItems: "center", justifyContent: "center" }, null, P("back", 34)) : null,
+      art ? V({ marginRight: 16 }, art) : P("dcord", 58, { marginRight: 16 }), V({ flex: 1 }, T(title, 31, null, inChat() ? after ? 380 : 800 : after ? 300 : 440)), after ? V({ marginLeft: 16 }, after) : null);
   }
 
   function row(id, glyph, text, after, extra, height, last) {
@@ -1023,7 +1124,7 @@
   function identity(height, r) {
     r = r || here();
     return V(mix(ROW, { height: height || 108, paddingHorizontal: 30 }), roomIcon(r, 72),
-      V({ marginLeft: 22, flex: 1 }, T(r.name, 32), T(r.server, 23, { color: DIM })));
+      V({ marginLeft: 22, flex: 1 }, T(r.name, 32, null, 500), T(r.server, 23, { color: DIM }, 500)));
   }
 
   function note(text) {
@@ -1034,26 +1135,26 @@
     return h.apply(null, [RN.View, { style: { paddingHorizontal: 14, paddingTop: 9 } }].concat(Array.prototype.slice.call(arguments)));
   }
 
-  function micRow() { return [micOff() ? "muted" : "mic", micOff() ? "Unmute" : "Mute"]; }
+  function micRow() { return [micOff() ? "muted" : "mic", tr(micOff() ? "Unmute" : "Mute")]; }
 
   function pill(n, color) {
     return V({ minWidth: 44, height: 38, borderRadius: 19, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: color || "#5062cd" }, T(n > 99 ? "99+" : String(n), 24));
   }
 
   function home() {
-    if (core.up === false) return [header("Dcord", status()), note("Dcord is not running. Open the Dcord app to start it."), pad(primary("again", "Check Again"))];
+    if (core.up === false) return [header("Dcord", status()), note(tr("Dcord is not running. Open the Dcord app to start it.")), pad(primary("again", tr("Check Again")))];
     var badge = state.waiting ? pill(state.waiting) : null;
     var top;
-    var rooms = row("rooms", "rooms", "Rooms", T(state.loaded ? state.roomsLive + " live" : "", 23, { color: DIM }), state.connected ? toMute("up") : null, 84);
+    var rooms = row("rooms", "rooms", tr("Rooms"), T(state.loaded ? Tf("{0} live", state.roomsLive) : "", 23, { color: DIM }), state.connected ? toMute("up") : null, 84);
     if (state.connected) {
       var call = here();
       top = [tap("voice", call.name + ", " + call.server, mix(ROW, { height: 122, paddingHorizontal: 20 }), toMute("down"),
-        roomIcon(call, 82), V({ marginLeft: 27, marginRight: 16, flex: 1 }, T(call.name, 30), T(call.server, 23, { color: DIM })), faces(state.people, 4, 62, state.people.length)),
+        roomIcon(call, 82), V({ marginLeft: 27, marginRight: 16, flex: 1 }, T(call.name, 30, null, 220), T(call.server, 23, { color: DIM }, 220)), faces(state.people, 4, 62, state.people.length)),
         h(RN.View, { key: "actions" }, callTiles()),
         rooms];
     } else top = [rooms];
     return [header("Dcord", status()),
-      pad(top, row("chat", "chat", "Messages", badge, null, 84), row("settings", "settings", "Settings", null, null, 84, true)), state.error ? note(state.error) : null];
+      pad(top, row("chat", "chat", tr("Messages"), badge, null, 84), row("settings", "settings", tr("Settings"), null, null, 84, true)), state.error ? note(state.error) : null];
   }
 
   function tile(id, glyph, text, on, red) {
@@ -1066,9 +1167,9 @@
   function callTiles() {
     return V({ flexDirection: "row", paddingVertical: 6 },
       tile("mic", micRow()[0], micRow()[1], micOff()),
-      tile("ears", state.deaf ? "deaf" : "headset", state.deaf ? "Undeafen" : "Deafen", state.deaf),
-      tile("live", "live", state.live ? "Stop" : "Go Live", state.live),
-      tile("leave", "leave", "Leave", false, true));
+      tile("ears", state.deaf ? "deaf" : "headset", tr(state.deaf ? "Undeafen" : "Deafen"), state.deaf),
+      tile("live", "live", tr(state.live ? "Stop" : "Go Live"), state.live),
+      tile("leave", "leave", tr("Leave"), false, true));
   }
 
   function track(value, dim, max) {
@@ -1081,9 +1182,9 @@
   function percent(value) { return T(value + "%", 26, { width: 84, textAlign: "right" }); }
 
   function personRow(p, keys, first) {
-    return tap(p.id, p.name + " volume " + p.volume + "%, " + (p.muted ? "muted" : "on"), mix(ROW, { height: 70, paddingLeft: 20, paddingRight: 14 }),
+    return tap(p.id, p.name + ", " + tr("Volume") + " " + p.volume + "%" + (p.muted ? ", " + tr("Muted") : ""), mix(ROW, { height: 70, paddingLeft: 20, paddingRight: 14 }),
       mix(slideKeys(function (d) { adjust(p.id, d); }, first), keys),
-      avatar(p, 56), V(mix(ROW, { width: 132, marginLeft: 16 }), T(p.name, 26, { flexShrink: 1 }), p.micOff ? P("muted", 24, { marginLeft: 8 }) : null),
+      avatar(p, 56), V(mix(ROW, { width: 132, marginLeft: 16 }), T(p.name, 26, { flexShrink: 1 }, p.micOff ? 100 : 132), p.micOff ? P("muted", 24, { marginLeft: 8 }) : null),
       track(p.volume, p.muted), percent(p.volume), P(p.muted ? "speaker-off" : "speaker", 32, { marginLeft: 22 }));
   }
 
@@ -1092,43 +1193,43 @@
     if (!set) return null; // the list has not arrived yet
     return tap(id, text + " " + valueText(id), mix(ROW, width ? { height: 82, paddingHorizontal: 20 } : { height: 70, paddingLeft: 16, paddingRight: 14 }),
       mix(slideKeys(function (d) { adjust(id, d); }, !width && id === "pref-call_volume" && !state.people.length), { onPress: function () {} }, keys),
-      glyph ? P(glyph, 32, { marginRight: 16 }) : null, T(text, width ? 30 : 26, { width: width || 158 }), track(valueOf(id) - set.min, false, set.labels.length - 1), T(valueText(id), 26, { width: 84, textAlign: "right" }));
+      glyph ? P(glyph, 32, { marginRight: 16 }) : null, T(text, width ? 30 : 26, { width: width || (language > 1 ? 224 : 158) }), track(valueOf(id) - set.min, false, set.labels.length - 1), T(valueText(id), 26, { width: 84, textAlign: "right" }));
   }
 
   function voice() {
     var people = windowed(state.people, PEOPLE_ROWS, function (p) { return p.id; }).map(function (w) { return personRow(w.item, w.keys, w.at === 0); });
-    if (!people.length) people = V({ height: 70, justifyContent: "center", paddingHorizontal: 20 }, T("Nobody else is here yet", 26, { color: DIM }));
+    if (!people.length) people = V({ height: 70, justifyContent: "center", paddingHorizontal: 20 }, T(tr("Nobody else is here yet"), 26, { color: DIM }));
     return [
-      header("Voice Chat", state.error ? T(state.error, 23, { color: "#ff9292" }) : V(ROW, talking() ? h(Wave, {}) : null, V({ width: 10 }), h(Duration, {})), true, 72),
+      header(tr("Voice Chat"), state.error ? T(state.error, 23, { color: "#ff9292" }) : V(ROW, talking() ? h(Wave, {}) : null, V({ width: 10 }), h(Duration, {})), true, 72),
       identity(94),
       V({ paddingHorizontal: 15 }, callTiles()),
       hr({ marginHorizontal: 14, marginTop: 12 }),
       V({ paddingHorizontal: 14, paddingVertical: 6 }, people),
       hr({ marginHorizontal: 14 }),
-      pad(levelRow("pref-call_volume", "speaker", "Call Volume"), levelRow("pref-mic_gain", "mic", "Mic Volume"),
-        row("chat", "chat", "Messages", P("next", 34), null, 82, true))
+      pad(levelRow("pref-call_volume", "speaker", tr("Call Volume")), levelRow("pref-mic_gain", "mic", tr("Mic Volume")),
+        row("chat", "chat", tr("Messages"), P("next", 34), null, 82, true))
     ];
   }
 
   function listRow(id, label, icon, title, sub, after, keys, last) {
     return tap(id, label, mix(ROW, { height: 96, paddingHorizontal: 20 }), keys,
       V({ width: 56, marginRight: 20, alignItems: "center" }, icon),
-      V({ flex: 1 }, T(title, 30), typeof sub === "string" ? T(sub, 23, { color: DIM }) : sub),
+      V({ flex: 1 }, T(title, 30, null, after ? 360 : 530), typeof sub === "string" ? T(sub, 23, { color: DIM }, after ? 360 : 530) : sub),
       after ? V({ marginLeft: 16 }, after) : null,
       last ? null : hr({ position: "absolute", left: 96, right: 16, bottom: 0 }));
   }
   function roomRow(q, keys, last) {
-    var mine = inRoom(q), who = q.names || (mine ? "You" : "Empty");
+    var mine = inRoom(q), who = q.names || tr(mine ? "You" : "Empty");
     if (nav.view === "rooms" && q.guild) who = q.server + "  \u00b7  " + who;
     return listRow("room-" + q.id, q.name + ", " + who, !q.guild ? q.icon ? picture(q.icon, 56) : P("headset", 36) : nav.view === "rooms" ? roomIcon(q, 56) : P(mine ? "rooms-green" : "rooms", 36), q.name,
-      mine ? V(ROW, T("In call", 23, { color: GREEN, marginRight: 9 }), V({ flex: 1 }, T("\u00b7  " + who, 23, { color: DIM }))) : who,
+      mine ? V(ROW, T(tr("In call"), 23, { color: GREEN, marginRight: 9 }), V({ flex: 1 }, T("\u00b7  " + who, 23, { color: DIM }, 260))) : who,
       isLive(q) ? faces(q.faces, 3, 40, q.count - (mine ? 1 : 0)) : null, keys, last);
   }
   function serverRow(q, keys, last) {
     var mine = state.connected && state.guild === q.id, n = q.rooms.length;
-    var sub = n + (n === 1 ? " voice channel" : " voice channels");
-    return listRow("server-" + q.id, q.name + ", " + sub + (q.live ? ", " + q.live + " live" : ""), roomIcon({ icon: q.icon, name: q.name }, 56), q.name, sub,
-      V(ROW, mine || q.live ? T(mine ? "In call" : q.live + " live", 23, { color: GREEN, marginRight: 14 }) : null, P("next", 34)), keys, last);
+    var sub = Tn("{0} voice channel", "{0} voice channels", n), on = Tf("{0} live", q.live);
+    return listRow("server-" + q.id, q.name + ", " + sub + (q.live ? ", " + on : ""), roomIcon({ icon: q.icon, name: q.name }, 56), q.name, sub,
+      V(ROW, mine || q.live ? T(mine ? tr("In call") : on, 23, { color: GREEN, marginRight: 14 }) : null, P("next", 34)), keys, last);
   }
 
   function roomList(title, art) {
@@ -1136,7 +1237,7 @@
     list.forEach(function (w, i) {
       var q = w.item, last = i === list.length - 1;
       if (q.section && q.section !== was) out.push(h(RN.View, { key: q.section, style: { height: 48, justifyContent: "flex-end", paddingHorizontal: 20, paddingBottom: 6 } },
-        T(q.section, 23, { color: q.section === "Live now" ? GREEN : DIM })));
+        T(q.chat && q.chat.category ? q.section : tr(q.section), 23, { color: q.section === "Live now" ? GREEN : DIM })));
       was = q.section;
       out.push((q.server ? serverRow : q.room ? roomRow : q.chat ? chatRow : q.friend ? friendRow : q.guild ? guildRow : q.id === "friends" ? friendsRow : guildsRow)(q.server || q.room || q.chat || q.friend || q.guild, w.keys, last));
     });
@@ -1144,22 +1245,22 @@
     var order = list.map(function (w) { return w.item.section + w.item.id; }).join();
     if (order !== nav.order) nav.refocus = true;
     nav.order = order;
-    if (!list.length) out = note(empty());
-    return [header(title, join.room || nav.opening === nav.visit ? T(join.room ? "Joining\u2026" : "Opening\u2026", 23, { color: DIM }) : state.error ? T(state.error, 23, { color: "#ff9292" }) : null, true, 0, undefined, art), pad(out)];
+    if (!list.length) out = note(tr(empty()));
+    return [header(title, join.room || nav.opening === nav.visit ? T(tr(join.room ? "Joining\u2026" : "Opening\u2026"), 23, { color: DIM }) : state.error ? T(state.error, 23, { color: "#ff9292" }) : null, true, 0, undefined, art), pad(out)];
   }
   function empty() {
     switch (nav.view) {
-      case "chats": return state.chats ? "No chats yet." : "Loading messages\u2026";
-      case "friends": return state.chats ? "No friends yet." : "Loading friends\u2026";
-      case "guilds": return state.chats ? "No servers yet." : "Loading servers\u2026";
-      case "channels": return state.channelsOf === nav.guild ? "No text channels." : "Loading channels\u2026";
+      case "chats": return state.chats ? TN("No chats yet.") : TN("Loading messages\u2026");
+      case "friends": return state.chats ? TN("No friends yet.") : TN("Loading friends\u2026");
+      case "guilds": return state.chats ? TN("No servers yet.") : TN("Loading servers\u2026");
+      case "channels": return state.channelsOf === nav.guild ? TN("No text channels.") : TN("Loading channels\u2026");
     }
-    return state.ready ? "No voice channels to join." : "Loading rooms\u2026";
+    return state.ready ? TN("No voice channels to join.") : TN("Loading rooms\u2026");
   }
-  function rooms() { return roomList("Rooms"); }
+  function rooms() { return roomList(tr("Rooms")); }
   function server() {
     var s = serverById(nav.server);
-    return roomList(s ? s.name : "Server", s && roomIcon({ icon: s.icon, name: s.name }, 52));
+    return roomList(s ? s.name : tr("Server"), s && roomIcon({ icon: s.icon, name: s.name }, 52));
   }
 
   // Square jumps to the next section of the list, and from the last one to the top.
@@ -1178,13 +1279,13 @@
   function settingRow(id, last, keys) {
     var set = SETTINGS[id];
     if (!set) return null;
-    if (set.type === "slider") return levelRow(id, null, set.title, 236, keys);
-    var on = valueOf(id) !== 0, text = fixedWhileLive(id) ? "Live now" : valueText(id);
+    if (set.type === "slider") return levelRow(id, null, tr(set.title), language > 1 ? 264 : 236, keys);
+    var on = valueOf(id) !== 0, text = fixedWhileLive(id) ? tr("Live now") : valueText(id), title = tr(set.title);
     if (set.type === "toggle") {
-      return row(id, null, set.title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: on ? "flex-end" : "flex-start", backgroundColor: on ? "#6571d5" : "#ffffff40" },
-        V({ width: 26, height: 26, borderRadius: 13, backgroundColor: "#ffffff" })), mix({ accessibilityLabel: set.title + (on ? " on" : " off") }, keys), 82, last);
+      return row(id, null, title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: on ? "flex-end" : "flex-start", backgroundColor: on ? "#6571d5" : "#ffffff40" },
+        V({ width: 26, height: 26, borderRadius: 13, backgroundColor: "#ffffff" })), mix({ accessibilityLabel: title + ", " + tr(on ? "On" : "Off") }, keys), 82, last);
     }
-    return row(id, null, set.title, T(text, 23, { color: DIM }), mix({ accessibilityLabel: set.title + ", " + text }, keys), 82, last);
+    return row(id, null, title, T(text, 23, { color: DIM }), mix({ accessibilityLabel: title + ", " + text }, keys), 82, last);
   }
 
   // Sony's own list, set up the way its DropdownPS does it: over the row's value, with a
@@ -1223,72 +1324,72 @@
     });
   }
 
-  function help() { return state.error ? note(state.error) : SETTINGS[nav.cursor] ? note(SETTINGS[nav.cursor].help) : null; }
+  function help() { return state.error ? note(state.error) : SETTINGS[nav.cursor] ? note(tr(SETTINGS[nav.cursor].help)) : null; }
 
   function settingIds() { return Object.keys(PAGES).concat(SINGLES, "status"); }
   function settings() {
     var ids = settingIds();
-    return [header("Settings", null, true), pad(windowed(ids, SETTING_ROWS, function (id) { return id; }).map(function (w) {
+    return [header(tr("Settings"), null, true), pad(windowed(ids, settingRows(ids), function (id) { return id; }).map(function (w) {
       var id = w.item, page = PAGES[id], last = w.at === ids.length - 1;
-      return page ? row(id, page.glyph, page.title, P("next", 34), w.keys, 82, last) : settingRow(id, last, w.keys);
+      return page ? row(id, page.glyph, tr(page.title), P("next", 34), w.keys, 82, last) : settingRow(id, last, w.keys);
     })), help()];
   }
 
   function settingsPage() {
     var page = PAGES[nav.view], rows = page.rows;
-    return [header(page.title, null, true),
-      pad(windowed(rows, SETTING_ROWS, function (id) { return id; }).map(function (w) { return settingRow(w.item, w.at === rows.length - 1, w.keys); })), help()];
+    return [header(tr(page.title), null, true),
+      pad(windowed(rows, settingRows(rows), function (id) { return id; }).map(function (w) { return settingRow(w.item, w.at === rows.length - 1, w.keys); })), help()];
   }
 
   function live() {
-    if (!state.connected) return [header("Go Live", null, true), note("Join a room to share your game."), pad(primary("rooms", "Browse Rooms"))];
-    return [header("Go Live", status(), true), identity(),
-      pad(settingRow("pref-golive_quality"), settingRow("pref-golive_bitrate", true), primary("broadcast", "Start Streaming")),
-      note(state.prefs["pref-golive_quality"] ? "Higher quality may need Discord Nitro." : "Share your game with everyone in " + here().name + ".")];
+    if (!state.connected) return [header(tr("Go Live"), null, true), note(tr("Join a room to share your game.")), pad(primary("rooms", tr("Browse Rooms")))];
+    return [header(tr("Go Live"), status(), true), identity(),
+      pad(settingRow("pref-golive_quality"), settingRow("pref-golive_bitrate", true), primary("broadcast", tr("Start Streaming"))),
+      note(state.prefs["pref-golive_quality"] ? tr("Higher quality may need Discord Nitro.") : Tf("Share your game with everyone in {0}.", here().name))];
   }
 
   function leave() {
-    return [header("Leave Voice Chat", null, true), identity(),
-      note(state.live ? "Leaving also ends your stream." : "You can join again from Rooms."),
-      pad(primary("cancel", "Stay"), primary("exit", "Leave", true))];
+    return [header(tr("Leave Voice Chat"), null, true), identity(),
+      note(tr(state.live ? "Leaving also ends your stream." : "You can join again from Rooms.")),
+      pad(primary("cancel", tr("Stay")), primary("exit", tr("Leave"), true))];
   }
 
   function switchCall() {
-    return [header("Switch calls?", null, true), identity(0, state.target),
-      note("You will leave " + here().name + (state.live ? " and your stream will end." : ".")),
-      pad(primary("cancel", "Stay"), primary("switch", "Switch"))];
+    return [header(tr("Switch calls?"), null, true), identity(0, state.target),
+      note(state.live ? Tf("You will leave {0} and your stream will end.", here().name) : Tf("You will leave {0}.", here().name)),
+      pad(primary("cancel", tr("Stay")), primary("switch", tr("Switch")))];
   }
 
   function mark(q) { return q.mentions ? pill(q.mentions, "#d83c3e") : q.unread ? V({ width: 14, height: 14, borderRadius: 7, backgroundColor: "#818df3" }) : null; }
   function chatRow(q, keys, last) {
-    var inServer = nav.view === "channels", name = (q.guild ? "#" : "") + q.name, sub = inServer ? null : q.server || "Direct message";
-    return listRow("chat-" + q.id, name + (sub ? ", " + sub : "") + (q.unread || q.mentions ? ", unread" : ""), inServer ? P("hash", 36) : roomIcon(q, 56), inServer ? q.name : name,
-      sub || (q.can_send ? null : "Read only"), mark(q), keys, last);
+    var inServer = nav.view === "channels", name = (q.guild ? "#" : "") + q.name, sub = inServer ? null : serverOf(q) || tr("Direct message");
+    return listRow("chat-" + q.id, name + (sub ? ", " + sub : "") + (q.unread || q.mentions ? ", " + tr("Unread") : ""), inServer ? P("hash", 36) : roomIcon(q, 56), inServer ? q.name : name,
+      sub || (q.can_send ? null : tr("Read only")), mark(q), keys, last);
   }
-  var SEEN = { online: "Online", idle: "Idle", dnd: "Do Not Disturb", offline: "Offline" };
+  var SEEN = { online: TN("Online"), idle: TN("Idle"), dnd: TN("Do Not Disturb"), offline: TN("Offline") };
   function friendRow(q, keys, last) {
-    var sub = q.game ? "Playing " + q.game : SEEN[q.status] || "Online";
+    var sub = q.game ? Tf("Playing {0}", q.game) : tr(SEEN[q.status] || "Online");
     return listRow("friend-" + q.id, q.name + ", " + sub, V({ width: 56, height: 56 }, roomIcon(q, 56), P("status-" + (SEEN[q.status] ? q.status : "online"), 18, { position: "absolute", right: 0, bottom: 0 })), q.name, sub, null, keys, last);
   }
   function friendsRow(q, keys, last) {
-    var list = state.chats.friends, on = list.filter(function (f) { return f.status !== "offline"; });
-    return listRow("friends", "Friends, " + on.length + " online", P("chat", 36), "Friends", on.length + " online", V(ROW, faces(on.map(function (f) { return { name: f.name, avatar: f.icon }; }), 3, 40, on.length), P("next", 34, { marginLeft: 14 })), keys, last);
+    var list = state.chats.friends, on = list.filter(function (f) { return f.status !== "offline"; }), sub = Tf("{0} online", on.length);
+    return listRow("friends", tr("Friends") + ", " + sub, P("chat", 36), tr("Friends"), sub, V(ROW, faces(on.map(function (f) { return { name: f.name, avatar: f.icon }; }), 3, 40, on.length), P("next", 34, { marginLeft: 14 })), keys, last);
   }
   function guildsRow(q, keys, last) {
     var list = state.chats.servers, mentions = 0, unread = false;
     list.forEach(function (s) { mentions += s.mentions; unread = unread || s.unread; });
-    return listRow("guilds", "Servers, " + list.length, P("hash", 36), "Servers", list.length + (list.length === 1 ? " server" : " servers"), V(ROW, mark({ mentions: mentions, unread: unread }), P("next", 34, { marginLeft: 14 })), keys, last);
+    return listRow("guilds", tr("Servers") + ", " + list.length, P("hash", 36), tr("Servers"), Tn("{0} server", "{0} servers", list.length), V(ROW, mark({ mentions: mentions, unread: unread }), P("next", 34, { marginLeft: 14 })), keys, last);
   }
   function guildRow(q, keys, last) {
-    return listRow("guild-" + q.id, q.name + (q.unread || q.mentions ? ", unread" : ""), roomIcon(q, 56), q.name, q.channels + (q.channels === 1 ? " channel" : " channels"),
+    return listRow("guild-" + q.id, q.name + (q.unread || q.mentions ? ", " + tr("Unread") : ""), roomIcon(q, 56), q.name, Tn("{0} channel", "{0} channels", q.channels),
       V(ROW, mark(q), P("next", 34, { marginLeft: 14 })), keys, last);
   }
-  function chats() { return roomList("Messages"); }
-  function friends() { return roomList("Friends"); }
-  function guilds() { return roomList("Servers"); }
+  function chats() { return roomList(tr("Messages")); }
+  function friends() { return roomList(tr("Friends")); }
+  function guilds() { return roomList(tr("Servers")); }
   function channels() {
     var s = state.chats && state.chats.servers.filter(function (q) { return q.id === nav.guild; })[0];
-    return roomList(s ? s.name : "Server", s && roomIcon(s, 52));
+    return roomList(s ? s.name : tr("Server"), s && roomIcon(s, 52));
   }
 
   // Bound to one chat: what is typed or sent here never goes to another.
@@ -1301,8 +1402,8 @@
       ref: function (node) { refs.compose = node; },
       onFocus: function () { focused = nav.cursor = "compose"; },
       style: { flex: 1, height: 56, fontSize: font(26), color: WHITE },
-      placeholder: "Message " + (c.guild ? "#" : "") + c.name,
-      accessibilityLabel: "Message",
+      placeholder: Tf("Message {0}", (c.guild ? "#" : "") + c.name),
+      accessibilityLabel: tr("Message"),
       defaultValue: c.box.text,
       maxLength: 2000,
       onChangeText: function (text) { if (text !== c.box.text) { c.box.text = text; c.box.typed++; } },
@@ -1310,17 +1411,19 @@
     }));
   }
 
-  function lines(text, n, size) {
+  function lines(text, n, size, width) {
+    var picture = NO_FONT.test(text) && drawn(text, size, null, n, width);
+    if (picture) return picture;
     return h(RN.Text, { style: { color: WHITE, fontSize: font(size) }, numberOfLines: n }, text);
   }
   function messageRow(m, keys) {
     return tap(rowOf(m), m.name + ": " + m.text, { flexDirection: "row", height: FEED_ROW, paddingHorizontal: 14, paddingTop: 4, backgroundColor: m.mention ? "#faa61a22" : "transparent" }, keys,
       V({ marginTop: 5, marginRight: 20 }, avatar({ name: m.name, avatar: m.icon }, 56)),
-      V({ flex: 1 }, V(ROW, T(m.name, 24, { color: m.self ? "#6de6b0" : "#acb2ff", fontWeight: "bold" }), T(clock(m.at), 22, { color: DIM, marginLeft: 14 })), lines(m.text.replace(/\s*\n\s*/g, " "), 2, 24)));
+      V({ flex: 1 }, V(ROW, T(m.name, 24, { color: m.self ? "#6de6b0" : "#acb2ff", fontWeight: "bold" }), T(clock(m.at), 22, { color: DIM, marginLeft: 14 })), lines(m.text.replace(/\s*\n\s*/g, " "), 2, 24, W_CHAT - 132)));
   }
   function chatPage() {
     var c = chat;
-    if (!c) return [header("Messages", null, true)];
+    if (!c) return [header(tr("Messages"), null, true)];
     var rows = (c.more && !c.closed ? [null] : []).concat(c.list);
     var list = windowed(rows, FEED_ROWS, function (m) { return m ? rowOf(m) : "older"; });
     c.shown = nav.top + FEED_ROWS >= rows.length ? c.unread : "";
@@ -1330,23 +1433,23 @@
     nav.order = order;
     var feed = list.map(function (w) {
       return w.item ? messageRow(w.item, w.keys)
-        : tap("older", "Show older messages", { height: FEED_ROW, alignItems: "center", justifyContent: "center" }, w.keys, T(c.loading ? "Loading\u2026" : "Show older messages", 26, { color: DIM }));
+        : tap("older", tr("Show older messages"), { height: FEED_ROW, alignItems: "center", justifyContent: "center" }, w.keys, T(tr(c.loading ? "Loading\u2026" : "Show older messages"), 26, { color: DIM }));
     });
     var wrong = c.box.error || c.error;
-    var says = wrong ? T(wrong, 23, { color: "#ff9292" }) : c.server ? T(c.server, 23, { color: DIM }) : null;
+    var says = wrong ? T(wrong, 23, { color: "#ff9292" }) : c.server ? T(serverOf(c), 23, { color: DIM }) : null;
     return [header((c.guild ? "#" : "") + c.name, says, true, 0, undefined, roomIcon(c, 52)),
       h(RN.View, { key: "feed", style: { height: FEED_ROWS * FEED_ROW + 9, paddingTop: 9, paddingHorizontal: 14, justifyContent: "flex-end" } },
-        rows.length ? feed : T(c.newest === null ? c.error ? "" : "Loading messages\u2026" : "No messages yet.", 26, { color: DIM, marginLeft: 23, marginBottom: 20 })),
+        rows.length ? feed : T(tr(c.newest === null ? c.error ? "" : "Loading messages\u2026" : "No messages yet."), 26, { color: DIM, marginLeft: 23, marginBottom: 20 })),
       c.canSend ? h(RN.View, { key: "write", style: { paddingHorizontal: 28, paddingTop: 10 } },
         V(ROW, h(Composer, { key: c.id + ":" + c.box.rev, chat: c }),
-          tap("send", "Send", mix(ROW, { height: 74, marginLeft: 14, paddingHorizontal: 24, backgroundColor: BLURPLE }), null, c.box.sending ? T("Sending\u2026", 26) : P("send", 34))))
-        : h(RN.View, { key: "write" }, note("You can't send messages in this channel."))];
+          tap("send", tr("Send"), mix(ROW, { height: 74, marginLeft: 14, paddingHorizontal: 24, backgroundColor: BLURPLE }), null, c.box.sending ? T(tr("Sending\u2026"), 26) : P("send", 34))))
+        : h(RN.View, { key: "write" }, note(tr("You can't send messages in this channel.")))];
   }
   // ponytail: one page of text; a message longer than that is cut off.
   function message() {
     var m = chat && chat.list.filter(function (q) { return q.id === nav.message; })[0];
-    return [header(m ? m.name : "Message", m ? T(clock(m.at), 23, { color: DIM }) : null, true, 0, undefined, m && avatar({ name: m.name, avatar: m.icon }, 52)),
-      V({ paddingHorizontal: 37, paddingTop: 20 }, lines(m ? m.text : "This message was deleted.", 20, 23))];
+    return [header(m ? m.name : tr("Message"), m ? T(clock(m.at), 23, { color: DIM }) : null, true, 0, undefined, m && avatar({ name: m.name, avatar: m.icon }, 52)),
+      V({ paddingHorizontal: 37, paddingTop: 20 }, lines(m ? m.text : tr("This message was deleted."), 20, 23, W_CHAT - 74))];
   }
 
   var VIEWS = { home: home, voice: voice, rooms: rooms, server: server, chats: chats, friends: friends, guilds: guilds, channels: channels, chat: chatPage, message: message, settings: settings, live: live, leave: leave, "switch": switchCall };
@@ -1372,7 +1475,7 @@
     // Reopening always starts on the home view, like the mockup.
     React.useEffect(function () {
       ui.open = true;
-      return function () { ui.open = false; era++; join.room = null; goHome(); };
+      return function () { ui.open = false; era++; join.room = null; drawings = {}; asks = []; goHome(); };
     }, []);
     // Runs whenever rows can appear or disappear. The second attempt covers the
     // popup's open animation and only acts if nothing took focus.
@@ -1430,8 +1533,8 @@
       return { id: id, label: label, leftImageUri: { uri: ASSETS + "dcord.png" }, onPress: function () { select(id); } };
     };
     return h(FC, { title: "Dcord", listItems: state.connected
-      ? [entry("mic", micRow()[1] + " Mic"), entry("ears", state.deaf ? "Undeafen" : "Deafen"), entry("exit", "Leave Voice Chat")]
-      : [entry("rooms", "Open Dcord to join a call")] });
+      ? [entry("mic", tr(micOff() ? "Unmute Mic" : "Mute Mic")), entry("ears", tr(state.deaf ? "Undeafen" : "Deafen")), entry("exit", tr("Leave Voice Chat"))]
+      : [entry("rooms", tr("Open Dcord to join a call"))] });
   }
 
   function markBroken(why) {
@@ -1571,7 +1674,7 @@
       label: "Dcord",
       icon: { uri: ASSETS + ["dock"].concat(dockState(), badge() === "live" ? "live" : []).join("-") + ".png" },
       getIcon: RN && RN.Button ? dockIcon : undefined,
-      additionalAccessibilityLabel: [core.up === false ? "Offline" : state.connected && state.live ? "Streaming" : valueText("status")].concat(dockState()).join(", ").replace("deaf", "deafened"),
+      additionalAccessibilityLabel: [core.up === false ? tr("Offline") : state.connected && state.live ? tr("Streaming") : valueText("status")].concat(dockState().map(function (q) { return tr(q === "deaf" ? "Deafened" : q === "muted" ? "Muted" : q); })).join(", "),
       visible: true,
       getMenu: getMenu
     }, menuSize()));

@@ -128,6 +128,7 @@ void spinner(DrawList &, float, float, float, float) {}
 void avatar(DrawList &, const Ink &, const discord::User &, float, float, float, bool) {}
 float count_badge(DrawList &, const Ink &, int, float, float, float) { return 0.0f; }
 std::string fit(const hui::ui::FontRef &, const std::string &text, float, float) { return text; }
+float fit_size(const hui::ui::FontRef &, const std::string &, float size, float) { return size; }
 hui::ui::GlyphStyle hint_glyphs() { return {}; }
 void confirm_card(DrawList &, const Ink &, const std::string &title, const std::string &, const char *, const char *)
 {

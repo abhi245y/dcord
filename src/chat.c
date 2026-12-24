@@ -2,6 +2,7 @@
 #include "json_num.h"
 #include "log.h"
 #include "notify.h"
+#include "plain_letters.h"
 #include "prefs.h"
 
 #include <pthread.h>
@@ -803,12 +804,13 @@ static int notify_kind(cJSON *d, const char *me)
 }
 
 // Discord's markup as text: <@id> as @name, <@&id> as @role, <#id> as #channel, <:name:id> as :name:.
+// mentions: the message's own list, for people the account tree does not hold.
 static void plain_text(const char *in, cJSON *guild, cJSON *mentions, char *out, size_t cap)
 {
     size_t n = 0;
     while (in && *in && n + 1 < cap) {
         const char *end = *in == '<' ? strchr(in, '>') : NULL;
-        char tok[96], name[128] = "";
+        char tok[96], name[160] = ""; // a name has up to 32 letters of 4 bytes
         if (end && end - in - 1 < (long)sizeof tok) {
             memcpy(tok, in + 1, (size_t)(end - in - 1));
             tok[end - in - 1] = 0;
@@ -873,6 +875,8 @@ static void alert_text(cJSON *d)
                  str(g, "name") ? str(g, "name") : "a server", str(c, "name") ? str(c, "name") : "");
     else
         snprintf(alert_title, sizeof alert_title, "%s", who ? who : "Someone");
+    plain_letters(alert_title, alert_title, sizeof alert_title); // the PS5 draws styled letters as squares
+    plain_letters(alert_body, alert_body, sizeof alert_body);
     if (str(author, "id") && str(author, "avatar"))
         snprintf(alert_icon, sizeof alert_icon, "https://cdn.discordapp.com/avatars/%s/%s.png?size=128",
                  str(author, "id"), str(author, "avatar"));
@@ -1188,6 +1192,9 @@ static int room_order(const void *a, const void *b)
 // Bound each name separately so a long first name cannot consume the whole line.
 static void room_name(char *dst, size_t cap, const char *name, size_t limit)
 {
+    char plain[128];
+    plain_letters(name, plain, sizeof plain);
+    name = plain;
     size_t at = strlen(dst), n = strlen(name);
     if (n > limit) n = limit;
     while (n && ((unsigned char)name[n] & 0xc0) == 0x80) n--;
@@ -1272,12 +1279,20 @@ int chat_room_page(const char *ours, const char *focus, int *offset, chat_room *
             cJSON_ArrayForEach(v, cJSON_GetObjectItem(r->channel, "recipient_ids"))
                 if (cJSON_IsString(v) && strcmp(v->valuestring, me))
                     room_name(row->name, sizeof row->name, display_name(v->valuestring), 30);
-        if (!row->name[0]) strcpy(row->name, r->guild ? "Voice room" : "Group call");
-        cJSON_ArrayForEach(v, r->seats) {
-            const char *id = str(v, "user_id");
-            if (row->count++ < 3)
-                room_name(row->names, sizeof row->names, id && !strcmp(id, me) ? "You" : display_name(id), 30);
+        if (!row->name[0]) {
+            row->unnamed = 1;
+            strcpy(row->name, r->guild ? "Voice room" : "Group call");
         }
+        // The first three; you before the others.
+        cJSON_ArrayForEach(v, r->seats)
+            if (row->count++ < 3 && str(v, "user_id") && !strcmp(str(v, "user_id"), me)) {
+                row->you = 1;
+                room_name(row->names, sizeof row->names, "You", 30);
+            }
+        int seat = 0;
+        cJSON_ArrayForEach(v, r->seats)
+            if (seat++ < 3 && !(str(v, "user_id") && !strcmp(str(v, "user_id"), me)))
+                room_name(row->names, sizeof row->names, display_name(str(v, "user_id")), 30);
         // CALL_CREATE may precede the caller's voice state. Zero is reserved for Other.
         if (!r->guild && !row->count) row->count = 1;
     }
@@ -1290,7 +1305,7 @@ static void person_of(const char *id, chat_person *p) // under lock
 {
     memset(p, 0, sizeof *p);
     snprintf(p->id, sizeof p->id, "%s", id);
-    snprintf(p->name, sizeof p->name, "%s", display_name(id));
+    plain_letters(display_name(id), p->name, sizeof p->name);
     const char *avatar = str(cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "users"), id), "avatar");
     snprintf(p->avatar, sizeof p->avatar, "%s", avatar ? avatar : "");
 }
@@ -1353,7 +1368,7 @@ int chat_call_people(const char *channel_id, char *name, size_t name_cap, char s
     const char *me = str(user, "id");
     if (me) { // READY can precede our own voice state.
         snprintf(self->id, sizeof self->id, "%s", me);
-        snprintf(self->name, sizeof self->name, "%s", display_name(me));
+        plain_letters(display_name(me), self->name, sizeof self->name);
         snprintf(self->avatar, sizeof self->avatar, "%s", str(user, "avatar") ? str(user, "avatar") : "");
     }
     cJSON *g, *c;
@@ -1519,7 +1534,7 @@ int chat_place_of(const char *channel_id, chat_place *out)
             if (!found && str(c, "id") && strcmp(str(c, "id"), channel_id) == 0) {
                 cJSON *ids = cJSON_GetObjectItem(c, "recipient_ids");
                 const char *first = cJSON_GetStringValue(cJSON_GetArrayItem(ids, 0));
-                snprintf(out->name, sizeof out->name, "%s", str(c, "name") && *str(c, "name") ? str(c, "name") : display_name(first));
+                plain_letters(str(c, "name") && *str(c, "name") ? str(c, "name") : display_name(first), out->name, sizeof out->name);
                 out->dm = 1;
                 if (cJSON_GetArraySize(ids) == 1 && first) {
                     cJSON *u = cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "users"), first);
@@ -1876,7 +1891,7 @@ int chat_msg_read(cJSON *m, chat_msg *out)
     const char *name = str(cJSON_GetObjectItem(m, "member"), "nick");
     if (!name)
         name = str(author, "global_name") ? str(author, "global_name") : str(author, "username");
-    snprintf(out->name, sizeof out->name, "%s", name ? name : "Someone");
+    plain_letters(name ? name : "Someone", out->name, sizeof out->name);
     snprintf(out->avatar, sizeof out->avatar, "%s", str(author, "avatar") ? str(author, "avatar") : "");
     out->at = iso_time(at);
     pthread_mutex_lock(&lock);

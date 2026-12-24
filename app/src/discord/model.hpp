@@ -199,6 +199,8 @@ struct Message
     std::string author_name; // as sent, for authors not in the friends list
     std::string author_avatar_url; // likewise: their picture, or Discord's default
     std::string content;
+    const char *notice = nullptr; // content is this text of ours, translated, with
+    std::string notice_with;      // this in it
     std::int64_t time_ms = 0;
     bool mentions_me = false;
     bool edited = false;
@@ -461,6 +463,8 @@ struct Prefs
     bool control_center = true; // the menu in the PS5's Control Center
     int overlay_card_style = 0;   // Full, Compact, Avatar only
     int overlay_card_opacity = 0; // 100%, 75%, 50%, 25%, None
+    int language = 0;             // src/languages.h: 0 follows the console
+    bool has_language = true;     // false: an older core, which refuses the setting
 
     void set(const std::string &key, int value) // a set_pref request, applied here
     {
@@ -546,6 +550,8 @@ struct Prefs
             overlay_card_style = value;
         else if (key == "overlay_card_opacity")
             overlay_card_opacity = value;
+        else if (key == "language")
+            language = value;
     }
 };
 

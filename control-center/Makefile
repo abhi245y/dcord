@@ -88,10 +88,12 @@ tests/preview/node_modules: tests/preview/package-lock.json
 	cd tests/preview && npm ci --no-audit --no-fund
 	touch $@
 
+# PREVIEW="de ru": in these languages; every one, and names in other scripts, by default.
+PREVIEW ?= en scripts es fr de it pt_BR pl ru tr
 preview: tests/preview/node_modules
 	@mkdir -p build/preview
 	tests/preview/node_modules/.bin/esbuild tests/preview/entry.js --bundle --outfile=build/preview/react.js
-	python3 tests/preview/run.py
+	python3 tests/preview/run.py $(PREVIEW)
 
 clean:
 	rm -rf build dist

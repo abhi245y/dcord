@@ -11,6 +11,7 @@
 #include "screens/settings.hpp"
 #include "../../../src/settings_help_lookup.h"
 #include "../../../overlay/src/app/overlay_buttons.hpp"
+#include "../../../src/languages.h"
 
 #include <algorithm>
 #include <cctype>
@@ -22,6 +23,7 @@
 #include "discord/golive_health.hpp"
 #include "discord/golive_setup.hpp"
 #include "screens/style.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -82,14 +84,14 @@ struct Row
     const char *help_id = nullptr;
 };
 
-constexpr const char *kOverlayOpen[] = {"Hold Options", "Custom buttons"};
+constexpr const char *kOverlayOpen[] = {TN("Hold Options"), TN("Custom buttons")};
 // Prefs::golive_quality. Remote Play streams 1080p at most.
-constexpr const char *kQualities[] = {"720p · 30 fps", "720p · 60 fps", "1080p · 30 fps", "1080p · 60 fps"};
-constexpr const char *kMethods[] = {"Automatic", "Remote Play"};
+constexpr const char *kQualities[] = {TN("720p · 30 fps"), TN("720p · 60 fps"), TN("1080p · 30 fps"), TN("1080p · 60 fps")};
+constexpr const char *kMethods[] = {TN("Automatic"), TN("Remote Play")};
 // Prefs::golive_bitrate: 0 is Auto (Nitro-aware in the core), level n
 // is n + 1 Mbit/s. Custom stops at what the stream tells Discord it may send: 10 Mbit/s at 720p,
 // 20 at 1080p (src/stream.c max_bitrate).
-constexpr const char *kBitrates[] = {"Auto",        "2 Mbit/s",  "3 Mbit/s",  "4 Mbit/s",  "5 Mbit/s",
+constexpr const char *kBitrates[] = {TN("Auto"),        TN("2 Mbit/s"),  TN("3 Mbit/s"),  TN("4 Mbit/s"),  TN("5 Mbit/s"),
                                      "6 Mbit/s",    "7 Mbit/s",  "8 Mbit/s",  "9 Mbit/s",  "10 Mbit/s",
                                      "11 Mbit/s",   "12 Mbit/s", "13 Mbit/s", "14 Mbit/s", "15 Mbit/s",
                                      "16 Mbit/s",   "17 Mbit/s", "18 Mbit/s", "19 Mbit/s", "20 Mbit/s"};
@@ -98,10 +100,10 @@ Row bitrate_row(int quality, int level)
 {
     const int q = std::clamp(quality, 0, 3);
     const int count = q >= 2 ? 20 : 10; // up to 20 or 10 Mbit/s
-    Row r{Kind::choice, "Bitrate", "", "", 0};
+    Row r{Kind::choice, T("Bitrate"), "", "", 0};
     r.level = std::clamp(level, 0, count - 1);
-    r.value = kBitrates[r.level];
-    r.desc = "Auto adjusts for Nitro. Lower it if viewers stutter. Applies to your next Go Live.";
+    r.value = T(kBitrates[r.level]);
+    r.desc = T("Auto adjusts for Nitro. Lower it if viewers stutter. Applies to your next Go Live.");
     r.act = Act::pref;
     r.key = "golive_bitrate";
     r.options = kBitrates;
@@ -109,28 +111,29 @@ Row bitrate_row(int quality, int level)
     return r;
 }
 // Prefs::notify_server and quiet_hours (the core's notify.c has the same hours).
-constexpr const char *kServerMessages[] = {"Off", "Follow Discord", "All messages"};
+constexpr const char *kServerMessages[] = {TN("Off"), TN("Follow Discord"), TN("All messages")};
 // Prefs::bt_handsfree: the headset in calls (overlay/src/app/discord_app.inc says the same).
-constexpr const char *kCallModes[] = {"High quality", "Low latency"};
+constexpr const char *kCallModes[] = {TN("High quality"), TN("Low latency")};
 // Integer route and USB mode preferences.
-constexpr const char *kUsbModes[] = {"Automatic", "Always", "Manual", "Off"};
-constexpr const char *kUsbHelp[] = {"Uses devices the PS5 can't.", "Takes PS5-supported devices during calls. Experimental.",
-                                    "Uses saved device; takes PS5-supported devices during calls. Experimental.", "USB audio is off; devices stay listed."};
+constexpr const char *kUsbModes[] = {TN("Automatic"), TN("Always"), TN("Manual"), TN("Off")};
+constexpr const char *kUsbHelp[] = {TN("Uses devices the PS5 can't."), TN("Takes PS5-supported devices during calls. Experimental."),
+                                    TN("Uses saved device; takes PS5-supported devices during calls. Experimental."), TN("USB audio is off; devices stay listed.")};
 // Prefs::call_game_audio: game sound on external headsets during calls.
-constexpr const char *kCallGameAudio[] = {"Off", "Lowered while talking", "Full"};
+constexpr const char *kCallGameAudio[] = {TN("Off"), TN("Lowered while talking"), TN("Full")};
 // Prefs::overlay_glance.
-constexpr const char *kGlance[] = {"Off", "While someone talks", "Always"};
-constexpr const char *kCardStyle[] = {"Full", "Compact", "Avatar only"};
-constexpr const char *kCardOpacity[] = {"100%", "75%", "50%", "25%", "None"};
-constexpr const char *kCorners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+constexpr const char *kGlance[] = {TN("Off"), TN("While someone talks"), TN("Always")};
+constexpr const char *kCardStyle[] = {TN("Full"), TN("Compact"), TN("Avatar only")};
+constexpr const char *kLanguages[] = {TN("Automatic"), LANGUAGE_NAMES}; // by languages.h value
+constexpr const char *kCardOpacity[] = {"100%", "75%", "50%", "25%", TN("None")};
+constexpr const char *kCorners[] = {TN("Top left"), TN("Top right"), TN("Bottom left"), TN("Bottom right")};
 constexpr const char *kHold[] = {"0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.7 s", "0.8 s", "0.9 s",
                                  "1.0 s", "1.1 s", "1.2 s", "1.3 s", "1.4 s", "1.5 s"};
-constexpr const char *kQuiet[] = {"Off", "22:00 – 07:00", "23:00 – 08:00", "00:00 – 08:00", "21:00 – 06:00"};
+constexpr const char *kQuiet[] = {TN("Off"), "22:00 – 07:00", "23:00 – 08:00", "00:00 – 08:00", "21:00 – 06:00"};
 
 template <int N>
 Row choice_row(const char *title, const char *desc, const char *key, const char *const (&options)[N], int level)
 {
-    Row r{Kind::choice, title, desc, options[std::clamp(level, 0, N - 1)], std::clamp(level, 0, N - 1)};
+    Row r{Kind::choice, title, desc, T(options[std::clamp(level, 0, N - 1)]), std::clamp(level, 0, N - 1)};
     r.act = Act::pref;
     r.key = key;
     r.options = options;
@@ -153,7 +156,7 @@ std::vector<discord::UsbAudioDevice> usb_choices(const discord::Snapshot &s)
     for (const auto &d : devices)
         found |= d.vid == s.prefs.usb_headset_vid && d.pid == s.prefs.usb_headset_pid;
     if (!found && (s.prefs.usb_headset_vid || s.prefs.usb_headset_pid))
-        devices.push_back({s.prefs.usb_headset_vid, s.prefs.usb_headset_pid, "", false, false, false, false, "Not connected"});
+        devices.push_back({s.prefs.usb_headset_vid, s.prefs.usb_headset_pid, "", false, false, false, false, T("Not connected")});
     return devices;
 }
 
@@ -172,15 +175,15 @@ struct Section
 };
 
 constexpr Section kSections[] = {
-    {"Account", "Who is signed in on this console."},
-    {"Voice", "Your microphone and the call's sound."},
-    {"Headsets", "USB and Bluetooth headsets for games and calls."},
-    {"Go Live", "Streaming your game to the call."},
-    {"Overlay", "Your call over your games, without leaving them."},
-    {"Notifications", "What shows a banner while you are elsewhere."},
-    {"Sounds and controls", "How the app sounds and moves."},
-    {"Privacy", "What is kept on the console and who can see it."},
-    {"About", "This build and where it comes from."},
+    {TN("Account"), TN("Who is signed in on this console.")},
+    {TN("Voice"), TN("Your microphone and the call's sound.")},
+    {TN("Headsets"), TN("USB and Bluetooth headsets for games and calls.")},
+    {TN("Go Live"), TN("Streaming your game to the call.")},
+    {TN("Overlay"), TN("Your call over your games, without leaving them.")},
+    {TN("Notifications"), TN("What shows a banner while you are elsewhere.")},
+    {TN("Sounds and controls"), TN("How the app sounds and moves.")},
+    {TN("Privacy"), TN("What is kept on the console and who can see it.")},
+    {TN("About"), TN("This build and where it comes from.")},
 };
 constexpr int kSectionCount = sizeof kSections / sizeof *kSections;
 
@@ -191,87 +194,87 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
     {
     case 0:
         return {
-            {Kind::value, "Account", "Your Discord account on this console.", s.me.name},
-            {Kind::button, "Sign out",
-             s.sign_out_error.empty() ? "Ends this session with Discord and forgets it here." : s.sign_out_error,
-             "Sign out", 0, false, false, Act::sign_out},
-            {Kind::button, "Quit Dcord",
-             "Stops calls and alerts. To keep them on, start a game or press PS, then Close app on Dcord in the console menu.",
-             "Quit",
+            {Kind::value, T("Account"), T("Your Discord account on this console."), s.me.name},
+            {Kind::button, T("Sign out"),
+             s.sign_out_error.empty() ? T("Ends this session with Discord and forgets it here.") : s.sign_out_error,
+             T("Sign out"), 0, false, false, Act::sign_out},
+            {Kind::button, T("Quit Dcord"),
+             T("Stops calls and alerts. To keep them on, start a game or press PS, then Close app on Dcord in the console menu."),
+             T("Quit"),
              0, false, false, Act::quit},
         };
     case 1: {
-        Row mic{Kind::slider, "Microphone volume", "How loud you are in calls. Join one to see your level here.", "",
+        Row mic{Kind::slider, T("Microphone volume"), T("How loud you are in calls. Join one to see your level here."), "",
                 s.prefs.mic_gain, false, false, Act::pref};
         mic.key = "mic_gain";
         mic.percent = 20;
         mic.meter = v.active();
-        Row sensitivity{Kind::slider, "Microphone sensitivity", "Higher picks up quieter speech and more background noise.", "",
+        Row sensitivity{Kind::slider, T("Microphone sensitivity"), T("Higher picks up quieter speech and more background noise."), "",
                         s.prefs.mic_sensitivity, false, false, Act::pref};
         sensitivity.key = "mic_sensitivity";
-        Row heard{Kind::slider, "Call volume",
-                  "How loud the others sound to you.", "",
+        Row heard{Kind::slider, T("Call volume"),
+                  T("How loud the others sound to you."), "",
                   s.prefs.call_volume, false, false, Act::pref};
         heard.key = "call_volume";
         heard.percent = 20;
-        Row headphones{Kind::slider, "Headset volume",
-                       "Bluetooth and USB headphones. TV / Controller uses the PS5 volume.", "",
+        Row headphones{Kind::slider, T("Headset volume"),
+                       T("Bluetooth and USB headphones. TV / Controller uses the PS5 volume."), "",
                        s.prefs.headset_volume, false, false, Act::pref};
         headphones.key = "headset_volume";
         return {mic, sensitivity, heard, headphones,
-                toggle_row("Chat audio to headphones", "", "voice_chat_audio", s.prefs.voice_chat_audio),
-                choice_row("Game sound during calls", "", "call_game_audio", kCallGameAudio, s.prefs.call_game_audio),
-                toggle_row("Mute TV when using a headset", "", "mute_tv", s.prefs.mute_tv)};
+                toggle_row(T("Chat audio to headphones"), "", "voice_chat_audio", s.prefs.voice_chat_audio),
+                choice_row(T("Game sound during calls"), "", "call_game_audio", kCallGameAudio, s.prefs.call_game_audio),
+                toggle_row(T("Mute TV when using a headset"), "", "mute_tv", s.prefs.mute_tv)};
     }
     case 3: {
         const bool auto_remote = s.prefs.golive_method == 0 && v.encoder_failed && discord::golive_remote_play_ready(s);
         std::vector<Row> rows = {
-            choice_row("Stream quality", "From the next Go Live on. Above 720p · 30 fps may need Nitro.",
+            choice_row(T("Stream quality"), T("From the next Go Live on. Above 720p · 30 fps may need Nitro."),
                        "golive_quality", kQualities, s.prefs.golive_quality),
             bitrate_row(s.prefs.golive_quality, s.prefs.golive_bitrate),
-            choice_row("Capture method", auto_remote ? "Using Remote Play." : "",
+            choice_row(T("Capture method"), auto_remote ? T("Using Remote Play.") : "",
                        "golive_method", kMethods, s.prefs.golive_method),
         };
-        const Row remote_h265 = toggle_row("H.265 (Remote Play)", "", "golive_rp_hevc", s.prefs.golive_rp_hevc);
+        const Row remote_h265 = toggle_row(T("H.265 (Remote Play)"), "", "golive_rp_hevc", s.prefs.golive_rp_hevc);
         if (s.prefs.golive_method == 1)
             rows.push_back(remote_h265);
         else // Automatic can use either once Remote Play is set up, so it shows both switches.
         {
             const auto &state = v.encoder_h265;
-            const char *desc = state == "testing" ? "Testing H.265. This takes a few seconds."
-                : state == "refused" ? "H.265 didn't work on this firmware. Go Live uses H.264."
-                : state == "unknown" ? "H.265 couldn't be tested. Try again."
-                : state == "untested" ? "Not tested yet, so Go Live uses H.264. Turn it off and on to test it."
-                : state == "busy" && s.voice.active() ? "Leave the call to turn on H.265."
-                : state == "unavailable" ? "There's no H.265 support for this firmware yet. Go Live uses H.264."
-                : state == "stuck" ? "The encoder is stuck. Restart the PS5." : "";
-            rows.push_back(toggle_row("H.265 (encoder, experimental)", desc, "golive_h265",
+            const char *desc = state == "testing" ? T("Testing H.265. This takes a few seconds.")
+                : state == "refused" ? T("H.265 didn't work on this firmware. Go Live uses H.264.")
+                : state == "unknown" ? T("H.265 couldn't be tested. Try again.")
+                : state == "untested" ? T("Not tested yet, so Go Live uses H.264. Turn it off and on to test it.")
+                : state == "busy" && s.voice.active() ? T("Leave the call to turn on H.265.")
+                : state == "unavailable" ? T("There's no H.265 support for this firmware yet. Go Live uses H.264.")
+                : state == "stuck" ? T("The encoder is stuck. Restart the PS5.") : "";
+            rows.push_back(toggle_row(T("H.265 (encoder, experimental)"), desc, "golive_h265",
                                       s.prefs.golive_h265 || state == "testing"));
             if (discord::golive_remote_play_ready(s)) rows.push_back(remote_h265);
         }
         if (discord::golive_remote_play_offered(s))
         {
             const auto page = discord::setup_page(s);
-            rows.push_back({Kind::value, "Set up Remote Play", "", discord::setup_value(page), 0, false, false,
+            rows.push_back({Kind::value, T("Set up Remote Play"), "", T(discord::setup_value(page)), 0, false, false,
                             page == discord::SetupPage::ready ? Act::pair : Act::setup});
             if (page != discord::SetupPage::ready &&
                 std::any_of(v.rp_users.begin(), v.rp_users.end(), [](const auto &u) { return u.paired; }))
-                rows.push_back({Kind::value, "Manage pairings", "", "Open", 0, false, false, Act::pair});
+                rows.push_back({Kind::value, T("Manage pairings"), "", T("Open"), 0, false, false, Act::pair});
         }
         return rows;
     }
     case 2: {
         std::vector<Row> rows = {
-            choice_row("USB headset", kUsbHelp[std::clamp(s.prefs.usb_headset, 0, 3)], "usb_headset", kUsbModes, s.prefs.usb_headset),
+            choice_row(T("USB headset"), T(kUsbHelp[std::clamp(s.prefs.usb_headset, 0, 3)]), "usb_headset", kUsbModes, s.prefs.usb_headset),
         };
         if (s.prefs.usb_headset == 2)
         {
-            Row device{Kind::value, "USB headset device", "Select a connected USB audio device.", "None", 0, false, false, Act::usb_devices};
+            Row device{Kind::value, T("USB headset device"), T("Select a connected USB audio device."), T("None"), 0, false, false, Act::usb_devices};
             for (const auto &d : usb_choices(s))
                 if (d.vid == s.prefs.usb_headset_vid && d.pid == s.prefs.usb_headset_pid)
                 {
                     device.value = usb_device_label(d);
-                    device.desc = d.reason.empty() ? (d.active ? "In use" : "Saved USB headset device") : d.reason;
+                    device.desc = d.reason.empty() ? (d.active ? T("In use") : T("Saved USB headset device")) : d.reason;
                     break;
                 }
             rows.push_back(device);
@@ -279,55 +282,55 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
         const discord::Bluetooth &b = s.bt;
         if (b.state.empty() || b.state == "unavailable")
         {
-            rows.push_back({Kind::info, "Bluetooth", "Not in this build.", ""});
+            rows.push_back({Kind::info, "Bluetooth", T("Not in this build."), ""});
             return rows;
         }
         Row power{Kind::toggle, "Bluetooth",
-                  !b.enabled                    ? "Off"
+                  !b.enabled                    ? T("Off")
                   : b.on                        ? b.adapter
-                  : !b.message.empty() && std::isupper(static_cast<unsigned char>(b.message[0])) ? b.message
-                                                : "Starting the adapter…",
+                  : !b.message.empty() && std::isupper(static_cast<unsigned char>(b.message[0])) ? T(b.message)
+                                                : T("Starting the adapter…"),
                   "", 0, b.enabled, false, Act::bt_power};
         if (!b.on)
         {
             rows.push_back(power);
             return rows;
         }
-        Row headset{Kind::value, "Bluetooth headset", "", "None", 0, false, false, Act::bt_devices};
+        Row headset{Kind::value, T("Bluetooth headset"), "", T("None"), 0, false, false, Act::bt_devices};
         if (!b.name.empty())
         {
             headset.value = b.name;
-            headset.desc = b.mic == "failed"       ? "Its mic did not start, so calls use hands-free"
-                           : b.route == "airpods"  ? "Sound and mic in high quality"
-                           : b.route == "a2dp"     ? "Calls switch it to hands-free"
-                                                   : "Hands-free for this call";
+            headset.desc = b.mic == "failed"       ? T("Its mic did not start, so calls use hands-free")
+                           : b.route == "airpods"  ? T("Sound and mic in high quality")
+                           : b.route == "a2dp"     ? T("Calls switch it to hands-free")
+                                                   : T("Hands-free for this call");
             if (b.delay_ms > 0 && b.route != "hands-free")
-                headset.desc += " · " + std::to_string(b.delay_ms) + " ms delay";
+                headset.desc += " · " + Tf("{0} ms delay", {std::to_string(b.delay_ms)});
         }
         else if (b.state == "connecting")
-            headset.value = "Connecting…", headset.desc = "A paired headset is coming on.";
+            headset.value = T("Connecting…"), headset.desc = T("A paired headset is coming on.");
         else
-            headset.desc = "Select to connect or pair one.";
+            headset.desc = T("Select to connect or pair one.");
         rows.insert(rows.end(), {power, headset});
-        rows.push_back(choice_row("Bluetooth call mode", "", "bt_handsfree", kCallModes, s.prefs.bt_handsfree ? 1 : 0));
+        rows.push_back(choice_row(T("Bluetooth call mode"), "", "bt_handsfree", kCallModes, s.prefs.bt_handsfree ? 1 : 0));
         return rows;
     }
     case 4: {
         const std::string &st = s.overlay_state;
         if (st.empty())
-            return {{Kind::info, "Overlay", "Not in this build.", ""}};
-        Row on = toggle_row("Overlay",
-                            !s.prefs.overlay      ? "Off"
-                            : st == "running"     ? (s.overlay_relay ? "Loaded and ready" : "Loaded. Call audio in games is unavailable.")
-                            : st == "outdated"    ? "An update is ready. Reload it below."
-                            : st == "starting"    ? "Loading…"
-                            : st == "reloading"   ? "Reloading the home screen…"
-                                                  : "Not loaded. Reload it below.",
+            return {{Kind::info, T("Overlay"), T("Not in this build."), ""}};
+        Row on = toggle_row(T("Overlay"),
+                            !s.prefs.overlay      ? T("Off")
+                            : st == "running"     ? (s.overlay_relay ? T("Loaded and ready") : T("Loaded. Call audio in games is unavailable."))
+                            : st == "outdated"    ? T("An update is ready. Reload it below.")
+                            : st == "starting"    ? T("Loading…")
+                            : st == "reloading"   ? T("Reloading the home screen…")
+                                                  : T("Not loaded. Reload it below."),
                             "overlay", s.prefs.overlay);
-        Row reload{Kind::button, "Reload overlay",
-                   st == "reloading" ? "Reloading the home screen…" : "",
-                   "Reload", 0, false, false, Act::overlay_reload}; // the core refuses one while reloading
-        Row open = choice_row("Overlay button", "", "overlay_open", kOverlayOpen, s.prefs.overlay_open);
+        Row reload{Kind::button, T("Reload overlay"),
+                   st == "reloading" ? T("Reloading the home screen…") : "",
+                   T("Reload"), 0, false, false, Act::overlay_reload}; // the core refuses one while reloading
+        Row open = choice_row(T("Overlay button"), "", "overlay_open", kOverlayOpen, s.prefs.overlay_open);
         if (s.prefs.overlay_open) {
             char names[512];
             oui::combo_text(s.prefs.overlay_combo, names, sizeof names);
@@ -335,76 +338,81 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
         }
         return {
             on, open,
-            choice_row("Button hold time", "", "overlay_hold", kHold, s.prefs.overlay_hold),
-            choice_row("Speaker card", "", "overlay_glance", kGlance, s.prefs.overlay_glance),
-            choice_row("Card style", "", "overlay_card_style", kCardStyle, s.prefs.overlay_card_style),
-            choice_row("Background opacity", "", "overlay_card_opacity", kCardOpacity, s.prefs.overlay_card_opacity),
-            choice_row("Speaker card position", "", "overlay_card_corner", kCorners, s.prefs.overlay_card_corner),
-            choice_row("Live badge position", "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
-            toggle_row("Load when Dcord starts", "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
+            choice_row(T("Button hold time"), "", "overlay_hold", kHold, s.prefs.overlay_hold),
+            choice_row(T("Speaker card"), "", "overlay_glance", kGlance, s.prefs.overlay_glance),
+            choice_row(T("Card style"), "", "overlay_card_style", kCardStyle, s.prefs.overlay_card_style),
+            choice_row(T("Background opacity"), "", "overlay_card_opacity", kCardOpacity, s.prefs.overlay_card_opacity),
+            choice_row(T("Speaker card position"), "", "overlay_card_corner", kCorners, s.prefs.overlay_card_corner),
+            choice_row(T("Live badge position"), "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
+            toggle_row(T("Load when Dcord starts"), "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
             reload,
-            toggle_row("Control Center menu", "", "control_center", s.prefs.control_center),
+            toggle_row(T("Control Center menu"), "", "control_center", s.prefs.control_center),
         };
     }
     case 5:
         return {
-            toggle_row("DMs and mentions", "DMs and @mentions. Chats muted in Discord stay quiet.", "notify_dm", s.prefs.notify_dm),
-            choice_row("Server messages", "As in Discord follows each server's notification setting.",
+            toggle_row(T("DMs and mentions"), T("DMs and @mentions. Chats muted in Discord stay quiet."), "notify_dm", s.prefs.notify_dm),
+            choice_row(T("Server messages"), T("As in Discord follows each server's notification setting."),
                        "notify_server", kServerMessages, s.prefs.notify_server),
-            toggle_row("Notifications while gaming", "When a game covers the app, the PS5 shows who wrote.",
+            toggle_row(T("Notifications while gaming"), T("When a game covers the app, the PS5 shows who wrote."),
                        "notify_system", s.prefs.notify_system),
-            toggle_row("Notifications while streaming", "Off keeps your messages off your stream.", "notify_live",
+            toggle_row(T("Notifications while streaming"), T("Off keeps your messages off your stream."), "notify_live",
                        s.prefs.notify_live),
-            choice_row("Quiet hours", "No sounds and no PS5 alerts; banners in the app still show.", "quiet_hours",
+            choice_row(T("Quiet hours"), T("No sounds and no PS5 alerts; banners in the app still show."), "quiet_hours",
                        kQuiet, s.prefs.quiet_hours),
         };
     case 6:
-        return {
-            {Kind::slider, "Navigation sounds", "Moving around, selecting and going back.", "", app.ui_volume, false, false,
+    {
+        std::vector<Row> items{
+            {Kind::slider, T("Navigation sounds"), T("Moving around, selecting and going back."), "", app.ui_volume, false, false,
              Act::ui_volume},
-            {Kind::slider, "Notification sounds", "Calls, banners and other cues.", "", app.sfx_volume, false, false,
+            {Kind::slider, T("Notification sounds"), T("Calls, banners and other cues."), "", app.sfx_volume, false, false,
              Act::sfx_volume},
-            {Kind::toggle, "Reduce motion", "Fewer and shorter animations.", "", 0, app.reduced_motion, false,
+            {Kind::toggle, T("Reduce motion"), T("Fewer and shorter animations."), "", 0, app.reduced_motion, false,
              Act::motion},
-            {Kind::toggle, "Swap Cross and Circle", "Circle selects, Cross goes back.", "", 0, app.swap_confirm, false,
+            {Kind::toggle, T("Swap Cross and Circle"), T("Circle selects, Cross goes back."), "", 0, app.swap_confirm, false,
              Act::swap},
         };
+        if (s.prefs.has_language)
+            items.insert(items.begin(), choice_row(T("Language"), "", "language", kLanguages, s.prefs.language));
+        return items;
+    }
     case 7:
         return {
-            toggle_row("Share game activity", "Your PS5 game on Discord. Covers: prosperopatches.com",
+            toggle_row(T("Share game activity"), T("Your PS5 game on Discord. Covers: prosperopatches.com"),
                        "share_game", s.prefs.share_game),
-            {Kind::info, "Data on this console",
-             "Your sign-in is encrypted to this console, and nothing on your network can reach the app.", ""},
+            {Kind::info, T("Data on this console"),
+             T("Your sign-in is encrypted to this console, and nothing on your network can reach the app."), ""},
         };
     default: {
         const discord::Update &u = s.update;
         // An older core has no update object: no row.
-        std::vector<Row> rows{{Kind::value, "Version", "", version.empty() ? "development" : version}};
+        std::vector<Row> rows{{Kind::value, T("Version"), "", version.empty() ? "development" : version}};
         if (!u.state.empty())
         {
             const bool open = u.state == "available" || u.state == "ready" || u.state == "downloading" ||
                               u.state == "unpacking";
-            std::string desc = u.state == "checking"      ? "Checking..."
-                               : u.state == "available"   ? "Version " + u.version + " available"
-                               : u.state == "downloading" ? "Downloading " + std::to_string(u.total > 0 ? u.done * 100 / u.total : 0) + "%"
-                               : u.state == "unpacking"   ? "Unpacking..."
-                               : u.state == "ready"       ? "Ready: restart to finish"
-                               : u.state == "applying"    ? "Restarting..."
-                               : u.state == "restoring"   ? "Rolling back..."
-                               : u.state == "failed"      ? (u.error.empty() ? "The last update failed" : u.error)
-                               : !u.error.empty()         ? u.error
-                               : !u.check_error.empty()   ? u.check_error
-                                                          : "Up to date";
-            rows.push_back({Kind::button, "Updates", desc, open ? "Open" : "Check", 0, false, false, Act::update});
+            std::string desc = u.state == "checking"      ? T("Checking...")
+                               : u.state == "available"   ? Tf("Version {0} available", {u.version})
+                               : u.state == "downloading" ? std::string(T("Downloading")) + " " + std::to_string(u.total > 0 ? u.done * 100 / u.total : 0) + "%"
+                               : u.state == "unpacking"   ? T("Unpacking...")
+                               : u.state == "ready"       ? T("Ready: restart to finish")
+                               : u.state == "applying"    ? T("Restarting...")
+                               : u.state == "restoring"   ? T("Rolling back...")
+                               : u.state == "failed"      ? (u.error.empty() ? std::string(T("The last update failed")) : T(u.error))
+                               : !u.error.empty()         ? T(u.error)
+                               : !u.check_error.empty()   ? T(u.check_error)
+                                                          : T("Up to date");
+            rows.push_back({Kind::button, T("Updates"), desc, open ? T("Open") : T("Check"), 0, false, false, Act::update});
         }
-        rows.push_back({Kind::button, "System check", "", "Open", 0, false, false, Act::system_check});
+        rows.push_back({Kind::button, T("System check"), "", T("Open"), 0, false, false, Act::system_check});
         if (!u.previous.empty() && u.state == "none")
-            rows.push_back({Kind::button, "Previous version", "Roll back to " + u.previous, "Roll back", 0, false,
+            rows.push_back({Kind::button, T("Previous version"), Tf("Roll back to {0}", {u.previous}), T("Roll back"), 0, false,
                             false, Act::restore});
         rows.insert(rows.end(), {
-            {Kind::value, "License", "", "AGPL-3.0"},
-            {Kind::value, "Source", "", "github.com/abhi245y/dcord"},
-            {Kind::value, "Emoji", "", "Twemoji, CC-BY 4.0"},
+            {Kind::value, T("License"), "", "AGPL-3.0"},
+            {Kind::value, T("Source"), "", "github.com/abhi245y/dcord"},
+            {Kind::value, T("Emoji"), "", "Twemoji, CC-BY 4.0"},
         });
         return rows;
     }
@@ -431,14 +439,14 @@ const char *row_help_id(const Row &row)
     case Act::swap: return "swap_confirm";
     default: break;
     }
-    if (row.title == "Account") return "account";
+    if (row.title == T("Account")) return "account";
     if (row.title == "Bluetooth") return "bluetooth";
-    if (row.title == "Overlay") return "overlay";
-    if (row.title == "Data on this console") return "privacy_data";
-    if (row.title == "Version") return "version";
-    if (row.title == "License") return "license";
-    if (row.title == "Source") return "source";
-    if (row.title == "Emoji") return "emoji";
+    if (row.title == T("Overlay")) return "overlay";
+    if (row.title == T("Data on this console")) return "privacy_data";
+    if (row.title == T("Version")) return "version";
+    if (row.title == T("License")) return "license";
+    if (row.title == T("Source")) return "source";
+    if (row.title == T("Emoji")) return "emoji";
     return nullptr;
 }
 
@@ -452,7 +460,7 @@ std::vector<Row> rows_for(int section, const discord::Snapshot &s, const hui::Se
                           row.act == Act::overlay_reload ||
                           (row.key && (!std::strcmp(row.key, "overlay") || !std::strcmp(row.key, "golive_method") ||
                                        !std::strcmp(row.key, "golive_bitrate") || !std::strcmp(row.key, "golive_h265"))) ||
-                          (row.title == "Bluetooth") || row.title == "Overlay";
+                          (row.title == "Bluetooth") || row.title == T("Overlay");
         if (!live) row.desc.clear();
         if (row.act == Act::sign_out) row.desc = s.sign_out_error;
     }
@@ -691,13 +699,13 @@ std::vector<Option> options_for(const discord::Voice &v, const std::string &id)
         if (u.id == id)
         {
             if (!u.paired)
-                return {{"Pair", Do::pair}};
+                return {{T("Pair"), Do::pair}};
             std::vector<Option> o;
             if (u.account && v.rp_use != u.id)
-                o.push_back({"Use for Go Live", Do::use});
+                o.push_back({T("Use for Go Live"), Do::use});
             if (u.account && u.on_screen) // the console pairs only the user signed in on screen
-                o.push_back({"Pair again", Do::pair});
-            o.push_back({"Remove pairing", Do::remove});
+                o.push_back({T("Pair again"), Do::pair});
+            o.push_back({T("Remove pairing"), Do::remove});
             return o;
         }
     return {};
@@ -1216,7 +1224,7 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
             feedback.play(hui::audio::Cue::select);
             break;
         case Act::update:
-            if (row.value == "Open")
+            if (row.value == T("Open"))
                 update_dialog_ = true;
             else
             {
@@ -1315,7 +1323,7 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
 void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, DrawList &list) const
 {
     list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
-    ui::text(list, ink_.fonts.display, "Settings", kMargin, kTitleBaseline, kTitleSize, kText);
+    ui::text(list, ink_.fonts.display, T("Settings"), kMargin, kTitleBaseline, kTitleSize, kText);
 
     const auto geometry = settings_layout(in_rows_);
     ui::Canvas canvas{list, ink_.fonts};
@@ -1329,7 +1337,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         list.circle(icon_x, r.cy(), 34.0f, chosen ? Color::rgb(0xff7a59, 0.22f) : kRaisedHigh);
         section_icon(list, i, icon_x, r.cy(), chosen ? kCoral : kText);
         if (!in_rows_) {
-            ui::text(list, ink_.fonts.semibold, kSections[i].name, r.x + 112.0f, r.cy() + 11.0f, 30.0f, kText);
+            ui::text(list, ink_.fonts.semibold, T(kSections[i].name), r.x + 112.0f, r.cy() + 11.0f, 30.0f, kText);
             chevron(list, r.x + r.w - 34.0f, r.cy(), chosen ? kCoral : kDim);
         }
         if (chosen)
@@ -1340,8 +1348,8 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
 
     const Rect panel{geometry.panel_x, kPanelY, geometry.panel_width, kPanelH};
     list.bordered_rect(panel, 28.0f, Color::rgb(0x1b1e24), 1.0f, kLine);
-    ui::text(list, ink_.fonts.display, kSections[section_].name, panel.x + 40.0f, kPanelY + 76.0f, 50.0f, kText);
-    ui::text(list, ink_.fonts.regular, kSections[section_].about, panel.x + 42.0f, kPanelY + 122.0f, 26.0f, kDim);
+    ui::text(list, ink_.fonts.display, T(kSections[section_].name), panel.x + 40.0f, kPanelY + 76.0f, 50.0f, kText);
+    ui::text(list, ink_.fonts.regular, T(kSections[section_].about), panel.x + 42.0f, kPanelY + 122.0f, 26.0f, kDim);
 
     const std::vector<Row> rows = rows_for(section_, s, app, version_);
     rows_scroll_.begin(canvas);
@@ -1418,7 +1426,7 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
                 list.line(r.x + 13, r.cy(), r.x + 19, r.cy() + 6, 3.0f, color);
                 list.line(r.x + 19, r.cy() + 6, r.x + 30, r.cy() - 7, 3.0f, color);
             }
-            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, row.options[i], 25.0f, r.w - 64.0f),
+            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, T(row.options[i]), 25.0f, r.w - 64.0f),
                      r.x + 44.0f, r.cy() + 9.0f, 25.0f, color);
         }
         if (drop.visible < row.count)
@@ -1439,11 +1447,11 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
         if (row.act == Act::pair)
         {
             const auto *lock = discord::setup_lock(s.voice);
-            help_paragraph(list, ink_.fonts.regular, lock ? lock : "Select a user to manage or remove a pairing.",
+            help_paragraph(list, ink_.fonts.regular, T(lock ? lock : TN("Select a user to manage or remove a pairing.")),
                            x, y, 25.0f, width, kDim);
         }
         if (help)
-            y = help_paragraph(list, ink_.fonts.semibold, help->title, x, y, 32.0f, width, kText) + 18.0f;
+            y = help_paragraph(list, ink_.fonts.semibold, T(help->title), x, y, 32.0f, width, kText) + 18.0f;
         if (!row.desc.empty())
             y = help_paragraph(list, ink_.fonts.regular, row.desc, x, y, 25.0f, width, kCoral) + 18.0f;
         if (row.meter) {
@@ -1452,14 +1460,14 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
             y += 44.0f;
         }
         if (help && setting_help_text(row.help_id))
-            help_paragraph(list, ink_.fonts.regular, help->text, x, y, 25.0f, width, kDim);
+            help_paragraph(list, ink_.fonts.regular, T(help->text), x, y, 25.0f, width, kDim);
     }
 
     const bool on_slider = in_rows_ && row_ < static_cast<int>(rows.size()) &&
                            (rows[row_].kind == Kind::slider || rows[row_].kind == Kind::choice);
-    const ui::Hint hints[] = {{ui::Button::dpad, !dropdown_.open && on_slider ? "Adjust" : "Move"},
-                              {ui::Button::cross, "Select"},
-                              {ui::Button::circle, dropdown_.open ? "Close" : "Back"}};
+    const ui::Hint hints[] = {{ui::Button::dpad, !dropdown_.open && on_slider ? T("Adjust") : T("Move")},
+                              {ui::Button::cross, T("Select")},
+                              {ui::Button::circle, dropdown_.open ? T("Close") : T("Back")}};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;
@@ -1474,27 +1482,28 @@ void SettingsScreen::draw(const discord::Snapshot &s, const hui::Settings &app, 
     if (usb_open_)
         draw_usb(s, list);
     if (confirm_ == Confirm::sign_out)
-        confirm_card(list, ink_, "Sign out?",
-                     "Discord ends this console's session and the app forgets it. A call or Go Live stops. To "
-                     "come back, scan the QR code again.",
-                     "Sign out");
+        confirm_card(list, ink_, T("Sign out?"),
+                     T("Discord ends this console's session and the app forgets it. A call or Go Live stops. To "
+                       "come back, scan the QR code again."),
+                     T("Sign out"));
     else if (confirm_ == Confirm::quit)
-        confirm_card(list, ink_, "Quit Dcord?", kQuitText, "Quit");
+        confirm_card(list, ink_, T("Quit Dcord?"), T(kQuitText), T("Quit"));
     else if (confirm_ == Confirm::overlay_reload)
-        confirm_card(list, ink_, "Reload the home screen?",
-                     "The PS5 home screen restarts to load the overlay. Open games and apps keep running; "
-                     "reopen them from the home screen.",
-                     "Reload");
+        confirm_card(list, ink_, T("Reload the home screen?"),
+                     T("The PS5 home screen restarts to load the overlay. Open games and apps keep running; "
+                       "reopen them from the home screen."),
+                     T("Reload"));
     else if (confirm_ == Confirm::restore)
-        confirm_card(list, ink_, "Roll back the update?",
-                     "The app closes, a call or Go Live ends, and " + s.update.previous +
-                         " comes back. Open Dcord again to use it. Check for updates offers this version again.",
-                     "Roll back");
+        confirm_card(list, ink_, T("Roll back the update?"),
+                     Tf("The app closes, a call or Go Live ends, and {0} comes back. Open Dcord again to use it. "
+                        "Check for updates offers this version again.",
+                        {s.update.previous}),
+                     T("Roll back"));
     else if (confirm_ == Confirm::quality)
-        confirm_card(list, ink_, std::string("Use ") + kQualities[std::clamp(quality_, 0, 3)] + "?",
-                     "Discord allows this only with Nitro or in a boosted server. Without them it may lag or fail "
-                     "for viewers, and Discord could act on your account. 720p · 30 fps is recommended.",
-                     "Use it");
+        confirm_card(list, ink_, Tf("Use {0}?", {T(kQualities[std::clamp(quality_, 0, 3)])}),
+                     T("Discord allows this only with Nitro or in a boosted server. Without them it may lag or fail "
+                       "for viewers, and Discord could act on your account. 720p · 30 fps is recommended."),
+                     T("Use it"));
 }
 
 void SettingsScreen::update_usb(const discord::Snapshot &s, const hui::InputFrame &input, hui::ui::Feedback &feedback,
@@ -1550,8 +1559,8 @@ void SettingsScreen::draw_usb(const discord::Snapshot &s, DrawList &list) const
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
     const float left = card.x + 56.0f;
-    ui::text(list, ink_.fonts.display, "USB headset device", left, card.y + 92.0f, 50.0f, kText);
-    ui::text(list, ink_.fonts.regular, "Select the USB headset Dcord takes over.",
+    ui::text(list, ink_.fonts.display, T("USB headset device"), left, card.y + 92.0f, 50.0f, kText);
+    ui::text(list, ink_.fonts.regular, T("Select the USB headset Dcord takes over."),
              left, card.y + 146.0f, 25.0f, kDim);
     const auto devices = usb_choices(s);
     const int n = static_cast<int>(devices.size());
@@ -1559,7 +1568,7 @@ void SettingsScreen::draw_usb(const discord::Snapshot &s, DrawList &list) const
     const int anchor = focused_idx >= 0 ? focused_idx : (n > 0 ? std::clamp(usb_at_, 0, n - 1) : 0);
     const int first = anchor / 5 * 5;
     if (n == 0)
-        ui::text(list, ink_.fonts.regular, "Connect a USB headset, microphone or DAC.", left, card.y + 230.0f, 26.0f, kDim);
+        ui::text(list, ink_.fonts.regular, T("Connect a USB headset, microphone or DAC."), left, card.y + 230.0f, 26.0f, kDim);
     for (int i = first; i < n && i < first + 5; ++i)
     {
         const auto &d = devices[i];
@@ -1568,12 +1577,12 @@ void SettingsScreen::draw_usb(const discord::Snapshot &s, DrawList &list) const
         const bool saved = d.vid == s.prefs.usb_headset_vid && d.pid == s.prefs.usb_headset_pid;
         ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, usb_device_label(d), 28.0f, r.w - 180.0f),
                  r.x + 28.0f, r.y + 38.0f, 28.0f, kText);
-        const std::string status = !d.reason.empty() ? d.reason : d.active ? "In use"
-                                   : d.play && d.record ? "Speaker and microphone" : d.record ? "Microphone" : "Speaker";
+        const std::string status = !d.reason.empty() ? d.reason : d.active ? T("In use")
+                                   : d.play && d.record ? T("Speaker and microphone") : d.record ? T("Microphone") : T("Speaker");
         ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, status, 22.0f, r.w - 56.0f),
                  r.x + 28.0f, r.y + 68.0f, 22.0f, kDim);
         if (saved)
-            ui::text(list, ink_.fonts.regular, "Saved", r.x + r.w - 28.0f, r.cy() + 9.0f, 24.0f, kOnline, gfx::Align::right);
+            ui::text(list, ink_.fonts.regular, T("Saved"), r.x + r.w - 28.0f, r.cy() + 9.0f, 24.0f, kOnline, gfx::Align::right);
         if (focused_idx >= 0 && i == focused_idx) focus_outline(list, r, kCardRadius, 1.0f);
     }
     if (n > 5)
@@ -1581,10 +1590,10 @@ void SettingsScreen::draw_usb(const discord::Snapshot &s, DrawList &list) const
                  left, card.y + 700.0f, 22.0f, kDim);
     std::vector<ui::Hint> hints;
     if (n > 0)
-        hints.push_back({ui::Button::dpad, "Move"});
+        hints.push_back({ui::Button::dpad, T("Move")});
     if (focused_idx >= 0)
-        hints.push_back({ui::Button::cross, "Use"});
-    hints.push_back({ui::Button::circle, "Close"});
+        hints.push_back({ui::Button::cross, T("Use")});
+    hints.push_back({ui::Button::circle, T("Close")});
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;
@@ -1601,17 +1610,17 @@ void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float a
     list.rounded_rect(card, 28.0f, kRaised);
     const discord::Bluetooth &b = s.bt;
     const float left = card.x + 58.0f, width = card.w - 116.0f;
-    ui::text(list, ink_.fonts.display, "Headsets", card.x + 56.0f, card.y + 92.0f, 50.0f, kText);
+    ui::text(list, ink_.fonts.display, T("Headsets"), card.x + 56.0f, card.y + 92.0f, 50.0f, kText);
     const bool pending_awaiting = bt_pending_awaiting(b);
     const bool failed = !pending_awaiting && b.state == "idle" && !b.message.empty() &&
                         std::isupper(static_cast<unsigned char>(b.message[0]));
     const bool linking = b.state == "connecting" || pending_awaiting;
     const bool busy = b.state == "scanning" || linking;
-    const std::string status = b.state == "scanning" ? "Searching for 30 seconds…"
-                               : linking             ? "Connecting…"
-                               : failed              ? b.message
-                               : !b.name.empty()     ? "Disconnect this one to use another."
-                                                     : "Select one to connect it.";
+    const std::string status = b.state == "scanning" ? T("Searching for 30 seconds…")
+                               : linking             ? T("Connecting…")
+                               : failed              ? T(b.message)
+                               : !b.name.empty()     ? T("Disconnect this one to use another.")
+                                                     : T("Select one to connect it.");
     if (busy)
         spinner(list, left + 14.0f, card.y + 137.0f, 12.0f, animation_time);
     const float status_indent = busy ? 42.0f : 0.0f;
@@ -1621,7 +1630,7 @@ void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float a
     const int n = std::min(5, static_cast<int>(b.devices.size()));
     const int focused_idx = find_bt_focus(b, n);
     if (n == 0)
-        ui::text(list, ink_.fonts.regular, "None yet.", left, card.y + 230.0f, 26.0f, kDim);
+        ui::text(list, ink_.fonts.regular, T("None yet."), left, card.y + 230.0f, 26.0f, kDim);
     for (int i = 0; i < n; ++i)
     {
         const discord::Bluetooth::Device &d = b.devices[i];
@@ -1629,26 +1638,28 @@ void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float a
         const bool connected = !linking && d.addr == b.addr;
         const Rect r{card.x + 56.0f, card.y + 180.0f + i * 84.0f, card.w - 112.0f, 72.0f};
         list.rounded_rect(r, kCardRadius, kRaisedHigh);
-        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, d.name.empty() ? d.addr : d.name, 28.0f, r.w - 300.0f),
+        const char *state = connecting ? (d.paired ? T("Connecting…") : T("Pairing…"))
+                            : connected ? T("Connected") : d.paired ? T("Paired") : T("New");
+        const float state_right = r.x + r.w - (connecting ? 68.0f : 28.0f);
+        ui::text(list, ink_.fonts.semibold,
+                 fit(ink_.fonts.semibold, d.name.empty() ? d.addr : d.name, 28.0f,
+                     state_right - ink_.fonts.regular.measure(state, 24.0f) - 24.0f - (r.x + 28.0f)),
                  r.x + 28.0f, r.cy() + 10.0f, 28.0f, kText);
         if (connecting)
             spinner(list, r.x + r.w - 40.0f, r.cy(), 12.0f, animation_time);
-        ui::text(list, ink_.fonts.regular, connecting ? (d.paired ? "Connecting…" : "Pairing…")
-                                          : connected ? "Connected" : d.paired ? "Paired" : "New",
-                 r.x + r.w - (connecting ? 68.0f : 28.0f),
-                 r.cy() + 9.0f, 24.0f, connected ? kOnline : kDim, gfx::Align::right);
+        ui::text(list, ink_.fonts.regular, state, state_right, r.cy() + 9.0f, 24.0f, connected ? kOnline : kDim, gfx::Align::right);
         if (focused_idx >= 0 && i == focused_idx)
             focus_outline(list, r, kCardRadius, 1.0f);
     }
     const bool on_connected = !linking && focused_idx >= 0 && b.devices[focused_idx].addr == b.addr;
     std::vector<ui::Hint> hints;
     if (focused_idx >= 0 && (on_connected || (!busy && b.addr.empty())))
-        hints.push_back({ui::Button::cross, on_connected ? "Disconnect" : "Connect"});
+        hints.push_back({ui::Button::cross, on_connected ? T("Disconnect") : T("Connect")});
     if (!busy && b.addr.empty())
-        hints.push_back({ui::Button::square, "Search"});
+        hints.push_back({ui::Button::square, T("Search")});
     if (focused_idx >= 0 && !busy && !on_connected && b.devices[focused_idx].paired)
-        hints.push_back({ui::Button::triangle, "Forget"});
-    hints.push_back({ui::Button::circle, "Close"});
+        hints.push_back({ui::Button::triangle, T("Forget")});
+    hints.push_back({ui::Button::circle, T("Close")});
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;
@@ -1670,46 +1681,54 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
     for (const discord::RemotePlayUser &u : v.rp_users)
         if (u.id == target_)
             who = u.name;
-    ui::text(list, ink_.fonts.display, pair_ == Pair::users || who.empty() ? "Go Live pairing" : "Go Live as " + who,
-             card.x + 56.0f, card.y + 92.0f, 50.0f, kText);
+    const std::string title = pair_ == Pair::users || who.empty() ? T("Go Live pairing") : Tf("Go Live as {0}", {who});
+    const float title_size = fit_size(ink_.fonts.display, title, 50.0f, card.w - 112.0f);
+    ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, title, title_size, card.w - 112.0f), card.x + 56.0f,
+             card.y + 92.0f, title_size, kText);
     const float left = card.x + 58.0f, width = card.w - 116.0f;
 
     std::vector<ui::Hint> hints;
     if (pair_ == Pair::users)
     {
-        ui::text(list, ink_.fonts.regular, "Each console user pairs once. Go Live runs as the one marked.", left,
-                 card.y + 146.0f, 25.0f, kDim);
+        const char *about = T("Each console user pairs once. Go Live runs as the one marked.");
+        ui::text(list, ink_.fonts.regular, about, left, card.y + 146.0f,
+                 fit_size(ink_.fonts.regular, about, 25.0f, width), kDim);
         const int n = static_cast<int>(v.rp_users.size());
         constexpr int kVisible = 4;
         const int focused = n > 0 ? std::clamp(user_at_, 0, n - 1) : 0;
         const int first = n <= kVisible ? 0 : std::clamp(focused - kVisible + 1, 0, n - kVisible);
         if (n == 0)
-            ui::text(list, ink_.fonts.regular, "Reading the console's users…", left, card.y + 230.0f, 26.0f, kDim);
+            ui::text(list, ink_.fonts.regular, T("Reading the console's users…"), left, card.y + 230.0f, 26.0f, kDim);
         for (int i = first; i < n && i < first + kVisible; ++i)
         {
             const discord::RemotePlayUser &u = v.rp_users[i];
             const Rect r{card.x + 56.0f, card.y + 180.0f + (i - first) * 104.0f, card.w - 112.0f, 90.0f};
             list.push_opacity(u.paired || (u.account && u.on_screen) ? 1.0f : 0.45f);
             list.rounded_rect(r, kCardRadius, kRaisedHigh);
-            ui::text(list, ink_.fonts.semibold,
-                     u.name + (u.dummy ? "  · Go Live dummy" : "") + (u.on_screen ? "  · on screen" : ""),
-                     r.x + 28.0f, r.y + 40.0f, 28.0f, kText);
+            const float line_w = r.w - (u.id == v.rp_use ? 268.0f : 56.0f); // up to the tag, if it has one
+            const std::string name = u.name + (u.dummy ? std::string("  · ") + T("Go Live dummy") : "") +
+                                     (u.on_screen ? std::string("  · ") + T("on screen") : "");
+            const float name_size = fit_size(ink_.fonts.semibold, name, 28.0f, line_w);
+            ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, name, name_size, line_w), r.x + 28.0f, r.y + 40.0f,
+                     name_size, kText);
             const std::string line =
-                !u.account ? (u.dummy ? "Not activated."
-                                      : "No PSN account: Remote Play cannot pair this user.")
-                : !u.paired && u.on_screen ? "Not paired. Select to pair."
-                : !u.paired && u.dummy     ? "Not paired."
-                : !u.paired                ? "Not paired. To pair, switch to this user on the PS5."
-                : u.dummy                  ? "Paired · Remote Play fallback, your controller stays yours"
-                : u.on_screen              ? "Paired · controller on USB, with voice"
-                                           : "Paired · your controller stays yours, no voice in games";
-            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 22.0f, r.w - 300.0f), r.x + 28.0f,
-                     r.y + 72.0f, 22.0f, kDim);
+                !u.account ? (u.dummy ? T("Not activated.")
+                                      : T("No PSN account: Remote Play cannot pair this user."))
+                : !u.paired && u.on_screen ? T("Not paired. Select to pair.")
+                : !u.paired && u.dummy     ? T("Not paired.")
+                : !u.paired                ? T("Not paired. To pair, switch to this user on the PS5.")
+                : u.dummy                  ? T("Paired · Remote Play fallback, your controller stays yours")
+                : u.on_screen              ? T("Paired · controller on USB, with voice")
+                                           : T("Paired · your controller stays yours, no voice in games");
+            const float line_size = fit_size(ink_.fonts.regular, line, 22.0f, line_w);
+            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, line_size, line_w), r.x + 28.0f,
+                     r.y + 72.0f, line_size, kDim);
             if (u.id == v.rp_use)
             {
                 const Rect tag{r.x + r.w - 220.0f, r.cy() - 22.0f, 196.0f, 44.0f};
                 list.rounded_rect(tag, 22.0f, kCoral);
-                ui::text(list, ink_.fonts.semibold, "Go Live", tag.cx(), tag.cy() + 8.0f, 22.0f, kOnCoral,
+                ui::text(list, ink_.fonts.semibold, T("Go Live"), tag.cx(), tag.cy() + 8.0f,
+                         fit_size(ink_.fonts.semibold, T("Go Live"), 22.0f, tag.w - 32.0f), kOnCoral,
                          gfx::Align::center);
             }
             list.pop_opacity();
@@ -1720,10 +1739,10 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             ui::text(list, ink_.fonts.regular, std::to_string(focused + 1) + " / " + std::to_string(n),
                      left, card.y + card.h - 36.0f, 22.0f, kDim);
         ui::paragraph(list, ink_.fonts.regular,
-                      "Removing a pairing "
-                      "here leaves the PS5's own list of linked devices as it is.",
+                      T("Removing a pairing "
+                      "here leaves the PS5's own list of linked devices as it is."),
                       left, card.y + 600.0f, 22.0f, width, 30.0f, kFaint, 3, gfx::Align::left);
-        hints = {{ui::Button::cross, "Select"}, {ui::Button::circle, "Close"}};
+        hints = {{ui::Button::cross, T("Select")}, {ui::Button::circle, T("Close")}};
     }
     else if (pair_ == Pair::menu)
     {
@@ -1737,16 +1756,16 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             if (i == menu_at_)
                 focus_outline(list, b, kCardRadius, 1.0f);
         }
-        hints = {{ui::Button::cross, "Select"}, {ui::Button::circle, "Back"}};
+        hints = {{ui::Button::cross, T("Select")}, {ui::Button::circle, T("Back")}};
     }
     else if (pair_ == Pair::wait)
     {
-        std::string status = "Pairing with the console…";
+        std::string status = T("Pairing with the console…");
         Color tone = kDim;
         if (done)
-            status = "Paired.", tone = kOnline;
+            status = T("Paired."), tone = kOnline;
         else if (!fresh && v.pair_state == "error")
-            status = v.pair_error.empty() ? "Pairing failed." : v.pair_error, tone = kDnd;
+            status = v.pair_error.empty() ? T("Pairing failed.") : v.pair_error, tone = kDnd;
         const bool pairing = !done && (fresh || v.pair_state != "error");
         if (pairing)
             spinner(list, left + 14.0f, card.y + 170.0f, 12.0f, animation_time);
@@ -1754,14 +1773,14 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
         ui::paragraph(list, ink_.fonts.regular, status, left + indent, card.y + 180.0f, 28.0f, width - indent, 38.0f, tone, 4,
                       gfx::Align::left);
         ui::paragraph(list, ink_.fonts.regular,
-                      "The app asks the PS5 for a pairing code itself; nothing to type.", left, card.y + 340.0f, 24.0f,
+                      T("The app asks the PS5 for a pairing code itself; nothing to type."), left, card.y + 340.0f, 24.0f,
                       width, 32.0f, kFaint, 2, gfx::Align::left);
         if (done)
-            hints = {{ui::Button::cross, "Done"}};
+            hints = {{ui::Button::cross, T("Done")}};
         else if (!fresh && v.pair_state == "error")
-            hints = {{ui::Button::cross, "Try again"}, {ui::Button::square, "Enter a PIN"}, {ui::Button::circle, "Back"}};
+            hints = {{ui::Button::cross, T("Try again")}, {ui::Button::square, T("Enter a PIN")}, {ui::Button::circle, T("Back")}};
         else
-            hints = {{ui::Button::circle, "Back"}};
+            hints = {{ui::Button::circle, T("Back")}};
     }
     else
     {
@@ -1771,11 +1790,11 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
         if (pin_sent_)
         {
             if (done)
-                status = "Paired.", tone = kOnline;
+                status = T("Paired."), tone = kOnline;
             else if (!fresh && v.pair_state == "error")
-                status = v.pair_error.empty() ? "Pairing failed." : v.pair_error, tone = kDnd;
+                status = v.pair_error.empty() ? T("Pairing failed.") : v.pair_error, tone = kDnd;
             else
-                status = "Pairing with the console…";
+                status = T("Pairing with the console…");
         }
         const bool pairing = pin_sent_ && !done && (fresh || v.pair_state != "error");
         if (pairing)
@@ -1784,7 +1803,7 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
         if (!status.empty())
             ui::paragraph(list, ink_.fonts.regular, status, left + indent, card.y + 420.0f, 26.0f, width - indent, 34.0f, tone, 2,
                           gfx::Align::left);
-        hints = {{ui::Button::cross, done ? "Done" : "Pair"}, {ui::Button::circle, "Back"}};
+        hints = {{ui::Button::cross, done ? T("Done") : T("Pair")}, {ui::Button::circle, T("Back")}};
     }
     ui::HintLayout layout;
     layout.size = 34.0f;

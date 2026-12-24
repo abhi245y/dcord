@@ -43,6 +43,8 @@ const char *const kThumbs = "\xF0\x9F\x91\x8D";
 
 int main()
 {
+    assert(screens::initial("nova") == "N" && screens::initial("éva") == "É" && screens::initial("Кто-то") == "К" &&
+           screens::initial("അഭി") == "അ" && screens::initial("") == "?");
     hui::gfx::Font font;
     hui::ui::Fonts fonts;
     fonts.regular.font = fonts.semibold.font = fonts.display.font = &font;

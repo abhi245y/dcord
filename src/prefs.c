@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "languages.h"
 #include "log.h"
 #include "settings_model.h"
 #include "voice_people.h"
@@ -46,6 +47,7 @@ static pref prefs[] = {
     {"overlay", 0, 1, 1, 1},        // in-game overlay (overlay/, loaded into the system UI): enabled by default
     {"overlay_load_on_start", 0, 1, 1, 1}, // overlay not loaded when the core starts: reload the home screen.
     // On by default; renamed from overlay_autoload (saved as 0 for everyone) so upgrades get it on too.
+    {"language", 0, LANGUAGE_COUNT - 1, 0, 0}, // languages.h: 0 follows the console
     {"control_center", 0, 1, 1, 1}, // the Control Center menu (control-center/), loaded into the system UI
 #define PREF(group, key, title, type, min, max, def, ...) {#key, min, max, def, def},
 #define NO_PREF(...)

@@ -175,5 +175,9 @@ tools only and are not part of the app.
 ## Script fallback fonts
 
 `assets/fonts/NotoSansMalayalam-Regular.ttf` and `NotoSans{Devanagari,Tamil,Kannada,Telugu,Bengali}-VF.ttf`
-are Noto fonts by Google (SIL Open Font License 1.1, `NotoSansIndic-LICENSE.txt`). Japanese, Chinese,
-Korean, Arabic and Thai text uses the console's own system fonts at run time; none are shipped.
+are Noto fonts by Google (SIL Open Font License 1.1, `NotoSansIndic-LICENSE.txt`). So are
+`assets/fonts/NotoSans{Arabic,Armenian,Ethiopic,Georgian,Gujarati,Gurmukhi,Hebrew,Khmer,Lao,Math,Oriya,Sinhala,Symbols,Symbols2,Thaana}-Regular.ttf`,
+cut to their Regular weight and, for the symbols, to the characters no other font has
+(`NotoSansScripts-LICENSE.txt`). `assets/fonts/Padauk-Regular.ttf` (Burmese) is by SIL International,
+unchanged (SIL Open Font License 1.1, `Padauk-LICENSE.txt`). Japanese, Chinese, Korean and Thai text uses
+the console's own system fonts at run time; none are shipped.

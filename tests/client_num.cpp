@@ -552,6 +552,9 @@ int main()
     assert(m.content == "hi");
     assert(m.stickers.size() == 1 && m.stickers[0].format == imax);
     assert(m.reactions.size() == 1 && m.reactions[0].count == imax);
+    // A text of ours remembers what it says, for when the language changes.
+    const discord::Message embed = discord::message_from(json::parse(R"({"id":"101","channel_id":"ch1","embeds":[{"title":"News"}]})"), "1");
+    assert(embed.content == "[Embed: News]" && !std::strcmp(embed.notice, "[Embed: {0}]") && embed.notice_with == "News" && !m.notice);
 
     // R10-2: failed() deduplicates, closes its fd, and is safe across concurrent HTTP worker threads.
     {
