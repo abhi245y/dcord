@@ -68,9 +68,6 @@ msgstr "Włączają się sparowane słuchawki."
 msgid "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work."
 msgstr "Panel nad grą: rozmowa, czat, wzmianki, pokoje i ustawienia. Gdy jest wyłączony, przycisk nakładki działa w grze. Karta mówiącego, znacznik Na żywo i dźwięk rozmowy nadal działają."
 
-msgid "A small card over your game shows who is talking."
-msgstr "Mała karta nad grą pokazuje, kto mówi."
-
 msgid "A small card showing who is talking while the overlay menu is closed. While someone talks hides it when everyone is quiet."
 msgstr "Mała karta pokazująca, kto mówi, gdy menu nakładki jest zamknięte. Opcja Gdy ktoś mówi ukrywa ją, gdy wszyscy milczą."
 
@@ -380,8 +377,8 @@ msgstr "Wybierz jeden z 38 motywów kolorystycznych dla aplikacji i nakładki."
 msgid "Choose what appears on the speaker card."
 msgstr "Wybierz, co ma być na karcie mówiącego."
 
-msgid "Choose what shows a banner and set quiet hours without sound."
-msgstr "Wybierz, co wyświetla baner, i ustaw ciche godziny bez dźwięku."
+msgid "Choose which alerts show banners and when to mute them."
+msgstr "Wybierz, które alerty mają wyświetlać banery i kiedy je wyciszać."
 
 msgid "Choose your menus"
 msgstr "Wybierz menu"
@@ -590,8 +587,8 @@ msgstr "Dcord jest nieoficjalny. Nie jest powiązany z Discordem ani Sony."
 msgid "Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in /data/dcord. Share only the logs folder when reporting a bug."
 msgstr "Dcord przechowuje w /data/dcord twoje logowanie (zaszyfrowane, osobno dla każdego użytkownika PS5), ustawienia i logi. Zgłaszając błąd, udostępnij tylko folder z logami."
 
-msgid "Dcord now speaks nine languages and follows your PS5's language."
-msgstr "Dcord mówi teraz w dziewięciu językach i używa języka twojej PS5."
+msgid "Dcord now supports nine languages and uses your PS5's language."
+msgstr "Dcord obsługuje już dziewięć języków i używa języka twojej konsoli PS5."
 
 msgid "Dcord restored the previous settings."
 msgstr "Dcord przywrócił poprzednie ustawienia."
@@ -869,8 +866,8 @@ msgstr "Głośność słuchawek"
 msgid "Headsets"
 msgstr "Słuchawki"
 
-msgid "Hear friends in your controller headset, with game sound on the TV."
-msgstr "Słuchaj znajomych w słuchawkach przy kontrolerze, dźwięk gry na TV."
+msgid "Hear friends through your controller headset and games on your TV."
+msgstr "Słuchaj znajomych przez słuchawki podłączone do kontrolera, a gry przez TV."
 
 msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
 msgstr "Słuchaj głosów znajomych w słuchawkach podłączonych do kontrolera, a dźwięk gry zostanie na telewizorze. Żeby to działało, w ustawieniach Dźwięk na PS5 ustaw Wyjście na słuchawki na Dźwięk czatu. Nakładka też musi być załadowana, a opcja Wyjście w Dcord musi być ustawiona na TV / kontroler. Gdy odłączysz słuchawki, głosy znajomych przejdą na telewizor. Gdy podłączysz je z powrotem, głosy wrócą do słuchawek. Wyłącz tę opcję, żeby głosy znajomych zostały na telewizorze."
@@ -893,8 +890,8 @@ msgstr "Przytrzymaj razem co najmniej 2 przyciski przez 2 sekundy, aby ustawić 
 msgid "Hold Options"
 msgstr "Przytrzymaj Options"
 
-msgid "Hold the Options button to open it over your game."
-msgstr "Przytrzymaj przycisk Options, by otworzyć je nad grą."
+msgid "Hold the Options button in a game for calls, chat, mentions, rooms and settings."
+msgstr "W grze przytrzymaj przycisk Options: rozmowy, czat, wzmianki, pokoje i ustawienia."
 
 msgid "Home"
 msgstr "Główna"
@@ -968,8 +965,8 @@ msgstr "Ich mikrofon nie ruszył, więc rozmowy używają trybu głośnomówiąc
 msgid "Join"
 msgstr "Dołącz"
 
-msgid "Join Discord voice calls, chat and stream your game on your PS5."
-msgstr "Dołączaj do rozmów głosowych na Discordzie, czatuj i transmituj grę na PS5."
+msgid "Join Discord calls, chat and stream your game on PS5."
+msgstr "Dołączaj do rozmów na Discordzie, czatuj i streamuj grę na PS5."
 
 msgid "Join a call first."
 msgstr "Najpierw dołącz do rozmowy."
@@ -1367,9 +1364,6 @@ msgstr "Otwieranie Discorda. Zaloguj się, a potem zamknij przeglądarkę, aby t
 msgid "Opening your Discord session."
 msgstr "Otwieranie sesji Discorda."
 
-msgid "Others see on your Discord profile which PS5 game you play."
-msgstr "Inni widzą na twoim profilu Discord, w jaką grę PS5 grasz."
-
 msgid "Output"
 msgstr "Wyjście"
 
@@ -1484,14 +1478,14 @@ msgstr "Podłącz kontroler przez USB, aby używać jego mikrofonu i głośnika"
 msgid "Port 9041 is used by another program. Restart the console."
 msgstr "Port 9041 jest używany przez inny program. Uruchom konsolę ponownie."
 
+msgid "Press PS, then select Dcord in the bottom row for calls, rooms and messages."
+msgstr "Naciśnij PS i wybierz Dcord w dolnym rzędzie: rozmowy, pokoje i wiadomości."
+
 msgid "Press a button..."
 msgstr "Naciśnij przycisk..."
 
 msgid "Press again to delete"
 msgstr "Naciśnij ponownie, aby usunąć"
-
-msgid "Press the PS button once, then pick the Dcord icon. It has calls, rooms and messages."
-msgstr "Naciśnij raz przycisk PS i wybierz ikonę Dcord. Są tam rozmowy, pokoje i wiadomości."
 
 msgid "Previous version"
 msgstr "Poprzednia wersja"
@@ -1715,6 +1709,9 @@ msgstr "Zobacz menu"
 msgid "See themes"
 msgstr "Zobacz motywy"
 
+msgid "See who's talking while you play."
+msgstr "Zobacz, kto mówi, gdy grasz."
+
 msgid "Select"
 msgstr "Wybierz"
 
@@ -1757,6 +1754,9 @@ msgstr "Ustaw datę i godzinę konsoli."
 msgid "Set up Remote Play"
 msgstr "Skonfiguruj Grę zdalną"
 
+msgid "Set up now or come back later in Settings > About."
+msgstr "Skonfiguruj teraz lub wróć później: Ustawienia > Informacje."
+
 msgid "Settings"
 msgstr "Ustawienia"
 
@@ -1780,6 +1780,9 @@ msgstr "Ostrzejsza transmisja przy tym samym bitrate. Włączenie testuje to prz
 
 msgid "Shift"
 msgstr "Shift"
+
+msgid "Show the PS5 game you're playing on your Discord profile."
+msgstr "Pokazuj na profilu Discord, w co grasz na PS5."
 
 msgid "Show the page about what's new again."
 msgstr "Pokaż ponownie stronę o nowościach."
@@ -1874,8 +1877,8 @@ msgstr "Głośnik i mikrofon"
 msgid "Speaker card"
 msgstr "Karta mówiącego"
 
-msgid "Speaker card and call audio work either way."
-msgstr "Karta mówiącego i dźwięk rozmowy działają w obu przypadkach."
+msgid "Speaker card and call audio work without menus."
+msgstr "Karta mówiącego i dźwięk rozmowy działają bez menu."
 
 msgid "Speaker card position"
 msgstr "Położenie karty mówiącego"
@@ -2117,9 +2120,6 @@ msgstr "W centrum sterowania PS5 jest menu Dcord z rozmowami, pokojami i wiadomo
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "To oprogramowanie nie obsługuje jeszcze H.265. Transmisja na żywo używa H.264."
 
-msgid "These are extras. Set up what you like or return in Settings, About."
-msgstr "To dodatki. Ustaw, co chcesz, lub wróć tu przez Ustawienia, Informacje."
-
 msgid "This app needs core API {0}, the running core has {1}. Update both to the same release."
 msgstr "Ta aplikacja wymaga API rdzenia {0}, a działający rdzeń ma {1}. Zaktualizuj oba do tego samego wydania."
 
@@ -2170,9 +2170,6 @@ msgstr "Włącz"
 
 msgid "Turn on Remote Play"
 msgstr "Włącz Grę zdalną"
-
-msgid "Turn on one, both or none. You can change this later in Settings."
-msgstr "Włącz jedno, oba lub żadne. Możesz to później zmienić w Ustawieniach."
 
 msgid "Turning on Remote Play…"
 msgstr "Włączanie Gry zdalnej…"
@@ -2248,6 +2245,9 @@ msgstr "Aktualizowanie…"
 
 msgid "Use"
 msgstr "Użyj"
+
+msgid "Use either menu, both or neither. Change them later in Settings."
+msgstr "Użyj jednego menu, obu lub żadnego. Zmienisz to później w Ustawieniach."
 
 msgid "Use for Go Live"
 msgstr "Użyj do transmisji"

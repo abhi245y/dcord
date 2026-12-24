@@ -68,9 +68,6 @@ msgstr "Eşleştirilmiş bir kulaklık açılıyor."
 msgid "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work."
 msgstr "Oyunun üstünde arama, sohbet, bahsetmeler, odalar ve ayarlar paneli. Kapalıyken kaplama tuşu oyuna gider. Konuşmacı kartı, Canlı rozeti ve arama sesi yine çalışır."
 
-msgid "A small card over your game shows who is talking."
-msgstr "Oyunun üstündeki küçük bir kart kimin konuştuğunu gösterir."
-
 msgid "A small card showing who is talking while the overlay menu is closed. While someone talks hides it when everyone is quiet."
 msgstr "Kaplama menüsü kapalıyken kimin konuştuğunu gösteren küçük bir kart. Biri konuşurken seçeneği, herkes sustuğunda kartı gizler."
 
@@ -380,8 +377,8 @@ msgstr "Uygulama ve kaplama için 38 renk temasından birini seç."
 msgid "Choose what appears on the speaker card."
 msgstr "Konuşmacı kartında ne görüneceğini seç."
 
-msgid "Choose what shows a banner and set quiet hours without sound."
-msgstr "Neyin afiş göstereceğini seç ve sessiz saatler ayarla."
+msgid "Choose which alerts show banners and when to mute them."
+msgstr "Hangi uyarıların afiş göstereceğini ve ne zaman sessize alınacağını seç."
 
 msgid "Choose your menus"
 msgstr "Menülerini seç"
@@ -590,8 +587,8 @@ msgstr "Dcord resmi değildir. Discord veya Sony ile bağlantılı değildir."
 msgid "Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in /data/dcord. Share only the logs folder when reporting a bug."
 msgstr "Dcord giriş bilgilerini (PS5 kullanıcısı başına şifrelenmiş), ayarlarını ve günlüklerini /data/dcord içinde tutar. Hata bildirirken yalnızca günlük klasörünü paylaş."
 
-msgid "Dcord now speaks nine languages and follows your PS5's language."
-msgstr "Dcord artık dokuz dil konuşuyor ve PS5'inin dilini kullanıyor."
+msgid "Dcord now supports nine languages and uses your PS5's language."
+msgstr "Dcord artık dokuz dili destekliyor ve PS5'inin dilini kullanıyor."
 
 msgid "Dcord restored the previous settings."
 msgstr "Dcord önceki ayarları geri yükledi."
@@ -869,8 +866,8 @@ msgstr "Kulaklık ses düzeyi"
 msgid "Headsets"
 msgstr "Kulaklıklar"
 
-msgid "Hear friends in your controller headset, with game sound on the TV."
-msgstr "Arkadaşlarını oyun kumandandaki kulaklıktan duy, oyun sesi TV'de."
+msgid "Hear friends through your controller headset and games on your TV."
+msgstr "Arkadaşlarını kumandaya bağlı kulaklıktan, oyun seslerini TV'den duy."
 
 msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
 msgstr "Oyun sesi TV'de kalırken arkadaşlarının sesini oyun kumandana takılı kulaklıktan duy. Bunun çalışması için PS5'in Ses ayarlarında Kulaklığa Çıkış Ver seçeneğini Sohbet Sesi olarak ayarla. Ayrıca kaplama yüklü olmalı ve Dcord'un Çıkış ayarı TV / Oyun kumandası olmalı. Kulaklığı çıkarırsan arkadaşlarının sesi TV'ye geçer. Tekrar takınca ses kulaklığa döner. Arkadaşlarının sesi TV'de kalsın istiyorsan bu seçeneği kapat."
@@ -893,8 +890,8 @@ msgstr "2 veya daha fazla tuşu kaplama tuşu yapmak için 2 saniye birlikte bas
 msgid "Hold Options"
 msgstr "OPTIONS'ı basılı tut"
 
-msgid "Hold the Options button to open it over your game."
-msgstr "Oyunun üstünde açmak için OPTIONS tuşunu basılı tut."
+msgid "Hold the Options button in a game for calls, chat, mentions, rooms and settings."
+msgstr "Oyunda OPTIONS tuşunu basılı tut: aramalar, sohbet, bahsetmeler, odalar ve ayarlar."
 
 msgid "Home"
 msgstr "Ana ekran"
@@ -968,8 +965,8 @@ msgstr "Mikrofonu başlamadı, bu yüzden aramalar eller serbest kullanıyor"
 msgid "Join"
 msgstr "Katıl"
 
-msgid "Join Discord voice calls, chat and stream your game on your PS5."
-msgstr "PS5'inde Discord sesli aramalarına katıl, sohbet et ve oyununu yayınla."
+msgid "Join Discord calls, chat and stream your game on PS5."
+msgstr "PS5'te Discord aramalarına katıl, sohbet et ve oyununu yayınla."
 
 msgid "Join a call first."
 msgstr "Önce bir aramaya katıl."
@@ -1367,9 +1364,6 @@ msgstr "Discord açılıyor. Giriş yap, sonra buraya dönmek için tarayıcıy�
 msgid "Opening your Discord session."
 msgstr "Discord oturumun açılıyor."
 
-msgid "Others see on your Discord profile which PS5 game you play."
-msgstr "Başkaları Discord profilinde hangi PS5 oyununu oynadığını görür."
-
 msgid "Output"
 msgstr "Çıkış"
 
@@ -1484,14 +1478,14 @@ msgstr "Mikrofonunu ve hoparlörünü kullanmak için oyun kumandasını USB ile
 msgid "Port 9041 is used by another program. Restart the console."
 msgstr "9041 portunu başka bir program kullanıyor. Konsolu yeniden başlat."
 
+msgid "Press PS, then select Dcord in the bottom row for calls, rooms and messages."
+msgstr "PS tuşuna bas, ardından aramalar, odalar ve mesajlar için alt sıradan Dcord'u seç."
+
 msgid "Press a button..."
 msgstr "Bir tuşa bas..."
 
 msgid "Press again to delete"
 msgstr "Silmek için tekrar bas"
-
-msgid "Press the PS button once, then pick the Dcord icon. It has calls, rooms and messages."
-msgstr "PS tuşuna bir kez bas, sonra Dcord simgesini seç. Aramalar, odalar ve mesajlar orada."
 
 msgid "Previous version"
 msgstr "Önceki sürüm"
@@ -1715,6 +1709,9 @@ msgstr "Menüleri gör"
 msgid "See themes"
 msgstr "Temaları gör"
 
+msgid "See who's talking while you play."
+msgstr "Oynarken kimin konuştuğunu gör."
+
 msgid "Select"
 msgstr "Seç"
 
@@ -1757,6 +1754,9 @@ msgstr "Konsolun tarih ve saatini ayarla."
 msgid "Set up Remote Play"
 msgstr "Uzaktan Oynatma'yı ayarla"
 
+msgid "Set up now or come back later in Settings > About."
+msgstr "Şimdi ayarla ya da daha sonra Ayarlar > Hakkında bölümüne dön."
+
 msgid "Settings"
 msgstr "Ayarlar"
 
@@ -1780,6 +1780,9 @@ msgstr "Aynı bit hızında daha net yayınlar. Açtığında birkaç saniye tes
 
 msgid "Shift"
 msgstr "Shift"
+
+msgid "Show the PS5 game you're playing on your Discord profile."
+msgstr "Oynadığın PS5 oyununu Discord profilinde göster."
 
 msgid "Show the page about what's new again."
 msgstr "Yenilikler sayfasını yeniden göster."
@@ -1874,8 +1877,8 @@ msgstr "Hoparlör ve mikrofon"
 msgid "Speaker card"
 msgstr "Konuşmacı kartı"
 
-msgid "Speaker card and call audio work either way."
-msgstr "Konuşmacı kartı ve arama sesi her iki durumda da çalışır."
+msgid "Speaker card and call audio work without menus."
+msgstr "Konuşmacı kartı ve arama sesi menüsüz de çalışır."
 
 msgid "Speaker card position"
 msgstr "Konuşmacı kartı konumu"
@@ -2117,9 +2120,6 @@ msgstr "PS5'in Kontrol Merkezi'nde aramalar, odalar ve mesajlar için bir Dcord 
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "Bu sistem yazılımı için henüz H.265 desteği yok. Yayın Aç H.264 kullanıyor."
 
-msgid "These are extras. Set up what you like or return in Settings, About."
-msgstr "Bunlar ek özellikler. İstediğini kur ya da Ayarlar, Hakkında'dan geri dön."
-
 msgid "This app needs core API {0}, the running core has {1}. Update both to the same release."
 msgstr "Bu uygulama çekirdek API {0} gerektiriyor, çalışan çekirdekte {1} var. İkisini de aynı sürüme güncelle."
 
@@ -2170,9 +2170,6 @@ msgstr "Aç"
 
 msgid "Turn on Remote Play"
 msgstr "Uzaktan Oynatma'yı aç"
-
-msgid "Turn on one, both or none. You can change this later in Settings."
-msgstr "Birini, ikisini de veya hiçbirini aç. Bunu sonra Ayarlar'dan değiştirebilirsin."
 
 msgid "Turning on Remote Play…"
 msgstr "Uzaktan Oynatma açılıyor…"
@@ -2248,6 +2245,9 @@ msgstr "Güncelleniyor…"
 
 msgid "Use"
 msgstr "Kullan"
+
+msgid "Use either menu, both or neither. Change them later in Settings."
+msgstr "Menülerden birini veya ikisini kullan ya da hiçbirini kullanma. Sonra Ayarlar'dan değiştir."
 
 msgid "Use for Go Live"
 msgstr "Yayın Aç için kullan"

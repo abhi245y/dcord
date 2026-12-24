@@ -68,9 +68,6 @@ msgstr "Un casque appairé est en cours de connexion."
 msgid "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work."
 msgstr "Un panneau sur ton jeu : appel, chat, mentions, salons et paramètres. S'il est désactivé, la touche de l'overlay va au jeu. La carte d'interlocuteur, le badge Direct et l'audio de l'appel marchent toujours."
 
-msgid "A small card over your game shows who is talking."
-msgstr "Une petite carte sur ton jeu indique qui parle."
-
 msgid "A small card showing who is talking while the overlay menu is closed. While someone talks hides it when everyone is quiet."
 msgstr "Une petite carte indiquant qui parle lorsque le menu de l'overlay est fermé. Quand quelqu'un parle la masque lorsque personne ne parle."
 
@@ -380,8 +377,8 @@ msgstr "Choisis parmi 38 thèmes de couleurs pour l'appli et l'overlay."
 msgid "Choose what appears on the speaker card."
 msgstr "Choisis ce qui s'affiche sur la carte d'intervenant."
 
-msgid "Choose what shows a banner and set quiet hours without sound."
-msgstr "Choisis ce qui affiche une bannière et règle des heures calmes sans son."
+msgid "Choose which alerts show banners and when to mute them."
+msgstr "Choisis quelles alertes affichent une bannière et quand les désactiver."
 
 msgid "Choose your menus"
 msgstr "Choisis tes menus"
@@ -590,8 +587,8 @@ msgstr "Dcord n'est pas officiel. Il n'est affilié ni à Discord ni à Sony."
 msgid "Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in /data/dcord. Share only the logs folder when reporting a bug."
 msgstr "Dcord conserve ta connexion (chiffrée, par utilisateur PS5), tes paramètres et ses journaux dans /data/dcord. Ne partage que le dossier des journaux pour signaler un bug."
 
-msgid "Dcord now speaks nine languages and follows your PS5's language."
-msgstr "Dcord parle désormais neuf langues et suit la langue de ta PS5."
+msgid "Dcord now supports nine languages and uses your PS5's language."
+msgstr "Dcord est désormais disponible en neuf langues et utilise celle de ta PS5."
 
 msgid "Dcord restored the previous settings."
 msgstr "Dcord a restauré les paramètres précédents."
@@ -869,8 +866,8 @@ msgstr "Volume du casque"
 msgid "Headsets"
 msgstr "Casques"
 
-msgid "Hear friends in your controller headset, with game sound on the TV."
-msgstr "Entends tes amis dans le casque de ta manette, le son du jeu sur la TV."
+msgid "Hear friends through your controller headset and games on your TV."
+msgstr "Écoute tes amis dans le casque de la manette et tes jeux sur la TV."
 
 msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
 msgstr "Entends la voix de tes amis dans le casque branché à ta manette, pendant que le son du jeu reste sur la TV. Pour que ça marche, dans les paramètres Son de la PS5, règle Sortie vers les écouteurs sur Audio du chat. Il faut aussi que l'overlay soit chargé et que le réglage Sortie de Dcord soit sur TV / Manette. Si tu débranches le casque, la voix de tes amis passe sur la TV. Elle revient dans le casque quand tu le rebranches. Désactive cette option pour garder la voix de tes amis sur la TV."
@@ -893,8 +890,8 @@ msgstr "Maintiens 2 touches ou plus ensemble pendant 2 secondes pour en faire le
 msgid "Hold Options"
 msgstr "Maintenir Options"
 
-msgid "Hold the Options button to open it over your game."
-msgstr "Maintiens la touche Options pour l'ouvrir en jeu."
+msgid "Hold the Options button in a game for calls, chat, mentions, rooms and settings."
+msgstr "En jeu, maintiens la touche Options enfoncée : appels, chat, mentions, salons et paramètres."
 
 msgid "Home"
 msgstr "Accueil"
@@ -968,8 +965,8 @@ msgstr "Son micro n'a pas démarré, les appels utilisent donc le mode mains lib
 msgid "Join"
 msgstr "Rejoindre"
 
-msgid "Join Discord voice calls, chat and stream your game on your PS5."
-msgstr "Rejoins des appels vocaux Discord, discute et diffuse ton jeu sur ta PS5."
+msgid "Join Discord calls, chat and stream your game on PS5."
+msgstr "Rejoins des appels Discord, discute et diffuse ton jeu sur PS5."
 
 msgid "Join a call first."
 msgstr "Rejoins d'abord un appel."
@@ -1367,9 +1364,6 @@ msgstr "Ouverture de Discord. Connecte-toi, puis ferme le navigateur pour reveni
 msgid "Opening your Discord session."
 msgstr "Ouverture de ta session Discord."
 
-msgid "Others see on your Discord profile which PS5 game you play."
-msgstr "Les autres voient sur ton profil Discord à quel jeu PS5 tu joues."
-
 msgid "Output"
 msgstr "Sortie"
 
@@ -1484,14 +1478,14 @@ msgstr "Branche la manette en USB pour utiliser son micro et son haut-parleur"
 msgid "Port 9041 is used by another program. Restart the console."
 msgstr "Le port 9041 est utilisé par un autre programme. Redémarre la console."
 
+msgid "Press PS, then select Dcord in the bottom row for calls, rooms and messages."
+msgstr "Appuie sur PS, puis choisis Dcord dans la rangée du bas pour les appels, salons et messages."
+
 msgid "Press a button..."
 msgstr "Appuie sur une touche..."
 
 msgid "Press again to delete"
 msgstr "Appuie à nouveau pour supprimer"
-
-msgid "Press the PS button once, then pick the Dcord icon. It has calls, rooms and messages."
-msgstr "Appuie une fois sur la touche PS, puis choisis l'icône Dcord. Tu y trouves appels, salons et messages."
 
 msgid "Previous version"
 msgstr "Version précédente"
@@ -1715,6 +1709,9 @@ msgstr "Voir les menus"
 msgid "See themes"
 msgstr "Voir les thèmes"
 
+msgid "See who's talking while you play."
+msgstr "Vois qui parle pendant que tu joues."
+
 msgid "Select"
 msgstr "Sélectionner"
 
@@ -1757,6 +1754,9 @@ msgstr "Règle la date et l'heure de la console."
 msgid "Set up Remote Play"
 msgstr "Configurer la Lecture à distance"
 
+msgid "Set up now or come back later in Settings > About."
+msgstr "Configure ces options maintenant ou reviens plus tard dans Paramètres > À propos."
+
 msgid "Settings"
 msgstr "Paramètres"
 
@@ -1780,6 +1780,9 @@ msgstr "Des streams plus nets au même débit. L'activation lance un test de que
 
 msgid "Shift"
 msgstr "Maj"
+
+msgid "Show the PS5 game you're playing on your Discord profile."
+msgstr "Affiche ton jeu PS5 en cours sur ton profil Discord."
 
 msgid "Show the page about what's new again."
 msgstr "Affiche à nouveau la page des nouveautés."
@@ -1874,8 +1877,8 @@ msgstr "Haut-parleur et microphone"
 msgid "Speaker card"
 msgstr "Carte d'interlocuteur"
 
-msgid "Speaker card and call audio work either way."
-msgstr "Carte d'interlocuteur et audio d'appel marchent quand même."
+msgid "Speaker card and call audio work without menus."
+msgstr "La carte d'interlocuteur et l'audio des appels fonctionnent sans menus."
 
 msgid "Speaker card position"
 msgstr "Position de la carte d'interlocuteur"
@@ -2117,9 +2120,6 @@ msgstr "Le centre de contrôle de la PS5 a un menu Dcord pour les appels, salons
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "Ce firmware ne prend pas encore en charge H.265. Go Live utilise H.264."
 
-msgid "These are extras. Set up what you like or return in Settings, About."
-msgstr "Ce sont des options en plus. Règle ce que tu veux ou reviens depuis Paramètres, À propos."
-
 msgid "This app needs core API {0}, the running core has {1}. Update both to the same release."
 msgstr "Cette application nécessite l'API core {0}, le core actif utilise {1}. Mets les deux à jour vers la même version."
 
@@ -2170,9 +2170,6 @@ msgstr "Activer"
 
 msgid "Turn on Remote Play"
 msgstr "Active la Lecture à distance"
-
-msgid "Turn on one, both or none. You can change this later in Settings."
-msgstr "Actives-en un, les deux ou aucun. Tu pourras changer ça dans Paramètres."
 
 msgid "Turning on Remote Play…"
 msgstr "Activation de la Lecture à distance…"
@@ -2248,6 +2245,9 @@ msgstr "Mise à jour…"
 
 msgid "Use"
 msgstr "Utiliser"
+
+msgid "Use either menu, both or neither. Change them later in Settings."
+msgstr "Utilise un menu, les deux ou aucun. Tu peux changer ça plus tard dans Paramètres."
 
 msgid "Use for Go Live"
 msgstr "Utiliser pour Go Live"

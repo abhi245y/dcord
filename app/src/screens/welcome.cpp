@@ -259,13 +259,13 @@ std::vector<Extra> extras(const discord::Snapshot &s)
         add(T("Go Live"), T("Stream your game to the call and choose the picture quality."), 3, 3, {"golive_pairing", "golive_quality"});
     else
         add(T("Go Live"), T("Stream your game to the call and choose the picture quality."), 3, 3, {"golive_quality"});
-    add(T("Notifications"), T("Choose what shows a banner and set quiet hours without sound."), 5, 5, {"notify_dm"});
+    add(T("Notifications"), T("Choose which alerts show banners and when to mute them."), 5, 5, {"notify_dm"});
     if (s.prefs.overlay)
-        add(T("Speaker card"), T("A small card over your game shows who is talking."), 4, 4, {"overlay_glance"});
+        add(T("Speaker card"), T("See who's talking while you play."), 4, 4, {"overlay_glance"});
     else
-        add(T("Speaker card"), T("A small card over your game shows who is talking."), 4, 4, {"overlay"});
-    add(T("Chat audio to headphones"), T("Hear friends in your controller headset, with game sound on the TV."), 6, 1, {"voice_chat_audio"});
-    add(T("Share game activity"), T("Others see on your Discord profile which PS5 game you play."), 0, 7, {"share_game"});
+        add(T("Speaker card"), T("See who's talking while you play."), 4, 4, {"overlay"});
+    add(T("Chat audio to headphones"), T("Hear friends through your controller headset and games on your TV."), 6, 1, {"voice_chat_audio"});
+    add(T("Share game activity"), T("Show the PS5 game you're playing on your Discord profile."), 0, 7, {"share_game"});
     return out;
 }
 
@@ -436,7 +436,7 @@ void Welcome::draw_hello(DrawList &list) const
     const float x = 104.0f, w = 760.0f;
     const char *title = T("Welcome to Dcord");
     ui::text(list, ink_.fonts.display, title, x, 400.0f, fit_size(ink_.fonts.display, title, 84.0f, w), kText);
-    const float y = ui::paragraph(list, ink_.fonts.regular, T("Join Discord voice calls, chat and stream your game on your PS5."), x,
+    const float y = ui::paragraph(list, ink_.fonts.regular, T("Join Discord calls, chat and stream your game on PS5."), x,
                                   474.0f, 34.0f, w, 46.0f, kTextBody, 3);
     button(list, ink_, {x, y + 20.0f, 420.0f, 84.0f}, T("Get started"), true);
     const float small = ui::paragraph(list, ink_.fonts.regular, T("Dcord uses your PS5's language. You can change it in Settings."),
@@ -451,17 +451,17 @@ void Welcome::draw_menus(const discord::Snapshot &s, DrawList &list) const
     paint_page(list);
     const char *title = T("Choose your menus");
     ui::text(list, ink_.fonts.display, title, kMargin, kTitleBaseline, fit_size(ink_.fonts.display, title, kTitleSize, 1776.0f), kText);
-    std::string line = T("Turn on one, both or none. You can change this later in Settings.");
+    std::string line = T("Use either menu, both or neither. Change them later in Settings.");
     if (s.prefs.overlay) // the switch for all of it is on
-        line += std::string(" ") + T("Speaker card and call audio work either way.");
+        line += std::string(" ") + T("Speaker card and call audio work without menus.");
     ui::text(list, ink_.fonts.regular, line, kMargin, 134.0f, fit_size(ink_.fonts.regular, line, 26.0f, 1776.0f), kDim);
-    std::string opening = T("Hold the Options button to open it over your game.");
+    std::string opening = T("Hold the Options button in a game for calls, chat, mentions, rooms and settings.");
     if (const std::uint32_t own = oui::open_buttons(s.prefs.overlay_open, static_cast<std::uint32_t>(s.prefs.overlay_combo));
         own != oui::open_buttons(0, 0))
     {
         char names[512];
         oui::combo_text(own, names, sizeof names);
-        opening = std::string(T("Overlay button")) + ": " + names + ".";
+        opening = std::string(T("Overlay button")) + ": " + names + ". " + T("Call, chat, mentions, rooms and settings.");
     }
     for (int i = 0; i < 2; ++i)
     {
@@ -478,8 +478,8 @@ void Welcome::draw_menus(const discord::Snapshot &s, DrawList &list) const
         ui::text(list, ink_.fonts.semibold, name, r.x + 32.0f, y + 64.0f,
                  fit_size(ink_.fonts.semibold, name, 36.0f, r.w - 192.0f - state_w), kText);
         ui::paragraph(list, ink_.fonts.regular,
-                      i ? opening + " " + T("Call, chat, mentions, rooms and settings.")
-                        : T("Press the PS button once, then pick the Dcord icon. It has calls, rooms and messages."),
+                      i ? opening
+                        : T("Press PS, then select Dcord in the bottom row for calls, rooms and messages."),
                       r.x + 32.0f, y + 112.0f, 25.0f, r.w - 64.0f, 34.0f, kDim, 3);
         if (focus_ == i)
             focus_outline(list, r, 24.0f, 1.0f);
@@ -498,7 +498,7 @@ void Welcome::draw_news(DrawList &list) const
     const char *rows[kNews][2] = {
         {T("Choose from 38 colour themes for the app and the overlay."), T("See themes")},
         {T("There's a Dcord menu in the PS5's Control Center for calls, rooms and messages."), T("See menus")},
-        {T("Dcord now speaks nine languages and follows your PS5's language."), T("Change language")}};
+        {T("Dcord now supports nine languages and uses your PS5's language."), T("Change language")}};
     for (int i = 0; i < kNews; ++i)
     {
         const Rect r{x, 260.0f + 184.0f * static_cast<float>(i), w, 160.0f};
@@ -518,7 +518,7 @@ void Welcome::draw_news(DrawList &list) const
 void Welcome::draw_start(const discord::Snapshot &s, DrawList &list) const
 {
     paint_page(list);
-    const char *title = T("Getting started"), *line = T("These are extras. Set up what you like or return in Settings, About.");
+    const char *title = T("Getting started"), *line = T("Set up now or come back later in Settings > About.");
     ui::text(list, ink_.fonts.display, title, kMargin, kTitleBaseline, fit_size(ink_.fonts.display, title, kTitleSize, 1776.0f), kText);
     ui::text(list, ink_.fonts.regular, line, kMargin, 134.0f, fit_size(ink_.fonts.regular, line, 26.0f, 1776.0f), kDim);
     const std::vector<Extra> cards = extras(s);

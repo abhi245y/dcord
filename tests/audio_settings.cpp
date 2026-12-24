@@ -971,6 +971,7 @@ int main()
             snapshot.voice.rp_dummy.remote_play = "on";
             snapshot.voice.rp_use = snapshot.voice.rp_dummy.id;
             snapshot.voice.rp_users.back().account = snapshot.voice.rp_users.back().paired = true;
+            step();                 // the row is another one now: Cross on this frame would not count
             cross();                // open pairing dialog (focus lands on dummy at index 4)
             assert(screens::SettingsTestAccess::pair_user_at(screen) == 4);
             g_focus_outlines = 0;
@@ -1386,6 +1387,31 @@ int main()
         s.prefs.speaker = s.prefs.microphone = 0;
         route = {0, "bluetooth", false};
         assert(discord::audio_device_shown(s, in) == "WH-1000XM4");
+    }
+    // About gets two more rows once the settings are read. Cross on that frame was meant for the old one.
+    {
+        hui::ui::Fonts fonts;
+        hui::app::ArtSet art;
+        const screens::Ink ink{fonts, art};
+        screens::SettingsScreen screen(ink);
+        discord::Snapshot s;
+        s.connection = discord::Connection::ready;
+        s.prefs.has_overlay_menu = true;
+        s.update.previous = "0.9";
+        s.update.state = "none";
+        hui::Settings app;
+        hui::ui::Feedback cues;
+        std::vector<discord::Request> sent;
+        bool changed = false;
+        hui::InputFrame none, cross;
+        cross.pressed = hui::action_bit(hui::Action::confirm);
+        screen.open_at(9, "previous_version");
+        assert(screen.update(s, none, 0.0f, cues, sent, app, changed));
+        s.prefs_loaded = true;
+        assert(screen.update(s, cross, 0.0f, cues, sent, app, changed));
+        assert(screen.take_pages() == screens::SettingsScreen::Pages::none);
+        assert(screen.update(s, cross, 0.0f, cues, sent, app, changed)); // now it is the row on screen
+        assert(screen.take_pages() == screens::SettingsScreen::Pages::news);
     }
     puts("Audio settings: dropdown identity/count invalidation, simultaneous input priority, pending/pick/cancel/wrap and placement, route choices/fallbacks, dynamic call devices, USB direction fallback, four USB modes, Manual saved/disconnected/PS5-owned devices passed");
 }

@@ -1237,7 +1237,7 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
         row_ = first_row();
     if (row_ < 0) return true;
     const Row &row = rows[row_];
-    const std::string key = row.key ? row.key : "";
+    const std::string key = row.help_id ? row.help_id : ""; // the key, or a name for a row without one
     const bool swapped = section_ == shown_section_ && row_ == shown_row_ && key != shown_key_;
     shown_section_ = section_;
     shown_row_ = row_;
