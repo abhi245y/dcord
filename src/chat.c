@@ -48,9 +48,27 @@ void chat_set_token(const char *t)
     pthread_mutex_unlock(&lock);
 }
 
+static unsigned session, edits; // lock
+static char edits_chan[32];     // the open chat of the Control Center menu
+unsigned chat_session(void)
+{
+    pthread_mutex_lock(&lock);
+    const unsigned n = session;
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+unsigned chat_edits(void)
+{
+    pthread_mutex_lock(&lock);
+    const unsigned n = edits;
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+
 void chat_reset(void)
 {
     pthread_mutex_lock(&lock);
+    session++;
     cJSON_Delete(tree);
     tree = NULL;
     token[0] = 0;
@@ -63,11 +81,13 @@ void chat_reset(void)
     pthread_mutex_unlock(&lock);
 }
 
-void chat_token(char *out, size_t cap)
+unsigned chat_token(char *out, size_t cap)
 {
     pthread_mutex_lock(&lock); // chat_reset clears it from the main thread
     snprintf(out, cap, "%s", token);
+    const unsigned n = session;
     pthread_mutex_unlock(&lock);
+    return n;
 }
 
 int chat_premium_type(void)
@@ -942,6 +962,9 @@ void chat_dispatch(const char *type, cJSON *d)
     int changed = 1; // the tree changed (tree_version): not for typing, edits, reactions and the rest
     int mention = 0; // a new message that counts as a mention (see message_created)
     pthread_mutex_lock(&lock);
+    if ((strcmp(type, "MESSAGE_UPDATE") == 0 || strncmp(type, "MESSAGE_DELETE", 14) == 0) && str(d, "channel_id") &&
+        strcmp(str(d, "channel_id"), edits_chan) == 0)
+        edits++;
     if (strcmp(type, "READY") == 0)
     {
         cJSON_Delete(tree);
@@ -1813,6 +1836,10 @@ int chat_newest(const char *channel_id, char *out, size_t cap)
     int mentions, unread = 0;
     out[0] = 0;
     pthread_mutex_lock(&lock);
+    if (strcmp(edits_chan, channel_id) != 0) {
+        snprintf(edits_chan, sizeof edits_chan, "%s", channel_id);
+        edits++; // what changed while another one was watched is not known
+    }
     cJSON *c = tree ? find_channel(channel_id) : NULL;
     if (c) {
         snprintf(out, cap, "%s", str(c, "last_message_id") ? str(c, "last_message_id") : "");

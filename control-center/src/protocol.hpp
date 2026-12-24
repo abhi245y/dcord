@@ -130,18 +130,18 @@ inline bool join_path(char* out, std::size_t cap, const char* dir, const char* n
 }
 
 template <class T>
-inline bool write_pod(const char* dir, const char* name, const T& value) {
+inline bool write_pod(const char* dir, const char* name, const T& value, bool durable = true) {
     char p[256], tmp[272];
     if (!join_path(p, sizeof p, dir, name)) return false;
     if (std::snprintf(tmp, sizeof tmp, "%s.tmp", p) >= int(sizeof tmp)) return false;
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
-    // To the disk at once: loads.bin has to outlive a console that goes down right after.
-    bool ok = write(fd, &value, sizeof value) == ssize_t(sizeof value) && fsync(fd) == 0;
+    // durable: to the disk at once. loads.bin has to outlive a console that goes down right after.
+    bool ok = write(fd, &value, sizeof value) == ssize_t(sizeof value) && (!durable || fsync(fd) == 0);
     close(fd);
     if (!ok) { unlink(tmp); return false; }
     if (rename(tmp, p) != 0) return false;
-    int folder = open(dir, O_RDONLY); // the new name too, where the file system lets us
+    int folder = durable ? open(dir, O_RDONLY) : -1; // the new name too, where the file system lets us
     if (folder >= 0) { (void)fsync(folder); close(folder); }
     return true;
 }

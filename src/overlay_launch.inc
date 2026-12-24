@@ -124,6 +124,8 @@ static int launch(void)
 
 // The Control Center menu (control-center/, built into the app). Not while the overlay loads or
 // reloads: both go into the same process.
+#define MENU_LOADING_MS 20000 // its loader is done by then
+static uint64_t menu_sent_at; // launch_mu
 static int menu_launch(void)
 {
     if (!launch_assets_ready()) return 0;
@@ -136,6 +138,7 @@ static int menu_launch(void)
     pthread_mutex_unlock(&launch_mu);
     const int ok = send_elf(app_asset("dcord-control-center.elf"));
     pthread_mutex_lock(&launch_mu);
+    if (ok) menu_sent_at = mono_ms();
     launching = 0;
     pthread_mutex_unlock(&launch_mu);
     return ok;
@@ -149,7 +152,10 @@ static void *reload_thread(void *arg)
         for (int i = 0; i < 60 && running(); i++)
             usleep(200000);
     }
-    const int menu = menu_running();
+    pthread_mutex_lock(&launch_mu);
+    const int loading = menu_sent_at && mono_ms() - menu_sent_at < MENU_LOADING_MS;
+    pthread_mutex_unlock(&launch_mu);
+    const int menu = loading || menu_running(), ended = menu_gone(); // ended: it took the home screen down before us
     if (!send_elf(app_asset("dcord-overlay-restart.elf"))) {
         LOG("overlay: reload failed, restart payload not uploaded");
         pthread_mutex_lock(&launch_mu);
@@ -159,9 +165,11 @@ static void *reload_thread(void *arg)
         pthread_mutex_unlock(&launch_mu);
         return NULL;
     }
-    if (menu)
-        (void)menu_clear(); // it goes with the home screen, which is not its fault
     sleep(30); // the home screen comes back
+    // Loaded or on its way, it went with the home screen we reloaded: not its fault. Its loader has counted by now.
+    const int gone = menu_gone();
+    if (menu && gone && gone != ended)
+        (void)menu_clear();
     if (!launch_upload()) {
         LOG("overlay: reload failed, service payload not uploaded");
         pthread_mutex_lock(&launch_mu);

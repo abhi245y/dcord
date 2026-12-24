@@ -75,6 +75,8 @@ The icon disappears after a few seconds. Turn the switch on again to bring it ba
 - If the home screen restarts, the icon comes back by itself.
 - Input, Output and Record combo are not in the menu. Use the overlay or the app for
   Input and Output. Record combos in the overlay only.
+- The Rooms page lists up to 300 rooms, with rooms that have people in them first. Use the app
+  or the overlay to see the rest.
 - You cannot use reactions in the menu.
 - Some names show empty boxes because the PS5 font does not have fancy letters.
 - So far, the menu has only been tested on firmware 13.00.

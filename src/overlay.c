@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -2141,13 +2142,16 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
 #define MENU_MAX_TRIES 2
 typedef struct {
     uint64_t down_since, up_since, next;
-    int tries, proven;
+    int tries, proven, silent;
+    int gone; // the home screen process whose end was seen
 } menu_lifecycle;
 
 typedef struct {
     int (*launch)(void);
     int (*unproven)(void); // loads begun since the last one that stayed
     int (*clear)(void); // 0: try again
+    int (*installed)(void); // the menu itself runs, not only its worker
+    int (*gone)(void); // the process of the last load when that has ended, else 0
     void (*give_up)(void);
 } menu_lifecycle_ops;
 
@@ -2165,9 +2169,15 @@ static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up,
             m->up_since = now;
             LOG("menu: loaded");
         }
-        if (!m->proven && now - m->up_since >= MENU_PROVEN_MS && ops->clear()) {
-            m->proven = 1;
-            LOG("menu: stayed loaded");
+        if (!m->proven && now - m->up_since >= MENU_PROVEN_MS) {
+            if (!ops->installed()) { // its load keeps counting
+                if (!m->silent)
+                    LOG("menu: loaded, but it did not start (see menu-worker.log)");
+                m->silent = 1;
+            } else if (ops->clear()) {
+                m->proven = 1;
+                LOG("menu: stayed loaded");
+            }
         }
         if (now - m->up_since >= 600000)
             m->tries = 0;
@@ -2176,10 +2186,16 @@ static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up,
     if (m->up_since)
         LOG("menu: gone after %llu s, the home screen restarted", (unsigned long long)(now - m->up_since) / 1000);
     m->up_since = 0;
-    m->proven = 0;
+    m->proven = m->silent = 0;
     if (wait) {
         m->down_since = 0;
         return;
+    }
+    const int gone = ops->gone();
+    if (gone && gone != m->gone) { // a new home screen: the waits were for the one before
+        m->gone = gone;
+        m->next = m->down_since = 0;
+        m->tries = 0;
     }
     if (!m->down_since)
         m->down_since = now;
@@ -2512,6 +2528,23 @@ static int menu_unproven(void)
     size_t got = 0;
     return read_regular_file(MENU_DIR "/loads.bin", &n, sizeof n, &got, 0) && got == sizeof n ? n : 0;
 }
+// status.bin and attempt.bin: control-center/src/protocol.hpp.
+#define MENU_MAGIC 0x444350414E454C32ULL
+static int menu_installed(void)
+{
+    struct { uint64_t signature, token, at_ms; int32_t state; } s;
+    size_t got = 0;
+    return read_regular_file(MENU_DIR "/status.bin", &s, sizeof s, &got, 0) && got == sizeof s &&
+           s.signature == MENU_MAGIC && s.state == 2; // Reloaded
+}
+static int menu_gone(void)
+{
+    struct { uint64_t signature; int32_t pid, reserved; } a;
+    size_t got = 0;
+    if (!read_regular_file(MENU_DIR "/attempt.bin", &a, sizeof a, &got, 0) || got != sizeof a || a.signature != MENU_MAGIC || a.pid <= 0)
+        return 0;
+    return kill(a.pid, 0) != 0 && errno == ESRCH ? a.pid : 0;
+}
 static int menu_clear(void) { return unlink(MENU_DIR "/loads.bin") == 0 || errno == ENOENT; }
 
 #include "overlay_launch.inc"
@@ -2571,7 +2604,7 @@ static void menu_tick(const overlay_lifecycle *lc)
     int wait = launch_state(NULL) || lc->reload_at;
     if (!wait && prefs_get("overlay") == 1)
         wait = running() ? !lc->auto_reloaded && now - lc->started < 60000 && outdated() : now - lc->started < 60000;
-    static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_give_up};
+    static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_installed, menu_gone, menu_give_up};
     // ponytail: a menu from before an app update stays until the home screen restarts; it takes
     // any core's answers. Reload it here once that stops being true.
     menu_lifecycle_step(&m, now, on, menu_running(), wait, &ops);

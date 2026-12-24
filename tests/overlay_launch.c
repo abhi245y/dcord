@@ -36,6 +36,9 @@ static int running(void)
 }
 static int fake_menu, menu_clears;
 static int menu_running(void) { return fake_menu; }
+static int fake_gone = 1, fake_ended; // the process that ended: after our reload, before it
+static unsigned sleep_calls;
+static int menu_gone(void) { return sleep_calls ? fake_gone : fake_ended; }
 static int menu_clear(void) { ++menu_clears; return 1; }
 static int fake_legacy;
 static int legacy_running(void) { return fake_legacy; }
@@ -47,7 +50,7 @@ static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static int next_fd, paused, resume_first, stalled, create_fail, creates, fcntl_fail_cmd;
 static unsigned char streams[2][64];
 static size_t lengths[2], send_limit;
-static unsigned busy_ms, writable_delay_ms, sleep_calls, usleep_calls;
+static unsigned busy_ms, writable_delay_ms, usleep_calls;
 static void *(*reload_job)(void *);
 static char fake_assets_dir[128];
 
@@ -377,6 +380,32 @@ int main(void)
     assert(menu_clears == 1); // no menu was up: its count stays
     assert(!launch_state(&stamped) && stamped > 0 && usleep_calls < 100);
     assert(launch_reload_result() == 1);
+
+    // A menu that was still loading goes with the home screen too: that load does not count.
+    menu_sent_at = mono_ms();
+    fake_running_value = 0; fake_running_ready_after = 4; fake_running_calls = 0;
+    sleep_calls = 0;
+    reloading = 1;
+    next_fd = 0; lengths[0] = 0; lengths[1] = 0;
+    reload_job(NULL);
+    assert(menu_clears == 2 && launch_reload_result() == 1);
+    fake_gone = 0; // the restart was sent, but the home screen never went
+    menu_sent_at = mono_ms();
+    fake_running_value = 0; fake_running_ready_after = 4; fake_running_calls = 0;
+    reloading = 1;
+    next_fd = 0; lengths[0] = 0; lengths[1] = 0;
+    reload_job(NULL);
+    assert(menu_clears == 2 && launch_reload_result() == 1);
+    fake_gone = fake_ended = 1; // it had taken the home screen down before the reload was asked for
+    menu_sent_at = mono_ms();
+    fake_running_value = 0; fake_running_ready_after = 4; fake_running_calls = 0;
+    sleep_calls = 0;
+    reloading = 1;
+    next_fd = 0; lengths[0] = 0; lengths[1] = 0;
+    reload_job(NULL);
+    assert(menu_clears == 2 && launch_reload_result() == 1);
+    fake_ended = 0;
+    menu_sent_at = 0;
 
     // A fresh-looking current status must not confirm reload while legacy locks remain.
     fake_legacy = 1; fake_running_value = 1; fake_running_ready_after = 0;

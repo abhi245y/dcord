@@ -104,9 +104,10 @@ int chat_me_id(char *out, size_t cap)
     return 1;
 }
 
-void chat_token(char *out, size_t cap)
+unsigned chat_token(char *out, size_t cap)
 {
     snprintf(out, cap, "%s", fake_token);
+    return 0;
 }
 
 void chat_set_token(const char *token)
@@ -327,7 +328,10 @@ static int mn_unproven(void) { return mn_count; }
 static int mn_clear_fails;
 static int mn_clear(void) { if (mn_clear_fails) return 0; mn_count = 0; return 1; }
 static void mn_give_up(void) { mn_gave_up++; }
-static const menu_lifecycle_ops mn_ops = {mn_launch, mn_unproven, mn_clear, mn_give_up};
+static int mn_absent, mn_ended;
+static int mn_installed(void) { return !mn_absent; }
+static int mn_gone(void) { return mn_ended; }
+static const menu_lifecycle_ops mn_ops = {mn_launch, mn_unproven, mn_clear, mn_installed, mn_gone, mn_give_up};
 static void menu_loads_itself(void)
 {
     menu_lifecycle m = {0};
@@ -354,6 +358,25 @@ static void menu_loads_itself(void)
     for (uint64_t t = 217000; t < 215000 + 60000 * 7; t += 2000)
         menu_lifecycle_step(&m, t, 1, 0, 0, &mn_ops);
     assert(mn_launches == 4);
+    // A new home screen does not wait for that: it settles, and gets its own tries.
+    mn_ended = 100;
+    menu_lifecycle_step(&m, 636000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 650000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 4);
+    menu_lifecycle_step(&m, 651000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 5 && m.tries == 1);
+    menu_lifecycle_step(&m, 670000, 1, 0, 0, &mn_ops); // the same end is not a new one
+    assert(mn_launches == 5);
+    mn_ended = 0;
+    // Its worker runs but the menu does not: that load was not a good one.
+    m = (menu_lifecycle){0};
+    mn_count = mn_absent = 1;
+    menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 90000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 1 && !m.proven);
+    mn_absent = 0;
+    menu_lifecycle_step(&m, 92000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 0 && m.proven);
     // An upload that failed did not load anything: again in 10 s.
     m = (menu_lifecycle){0};
     mn_launches = mn_launch_ok = 0;

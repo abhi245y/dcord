@@ -198,6 +198,12 @@ int main() {
         note("FAILED: could not write request.bin");
         return 1;
     }
+    Status fresh{}; // Waiting: the core must not take an earlier menu's status for this one
+    fresh.token = r.token;
+    if (!write_pod(kParentDir, "status.bin", fresh)) {
+        note("REFUSED: could not reset status.bin (errno=%d)", errno);
+        return 1;
+    }
     Attempt a{};
     a.pid = r.pid;
     a.epoch = r.epoch;
