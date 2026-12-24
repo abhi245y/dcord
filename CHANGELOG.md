@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **First start**: new users get a Welcome page, a system check, sign-in, a theme choice and
+  **Choose your menus**, with a switch for the Control Center menu and the overlay menu.
+- **What's new**: shows once after an update, and again from **Settings → About**.
+- **Getting started**: an optional page of six cards for setting things up, also in
+  **Settings → About**.
+- **Overlay menu**: turn the panel over the game on or off. The speaker card, live badge
+  and call audio still work without it. It is off for new users and stays on for people who update.
 - **Themes**: 38 colour themes under **Appearance** in Settings, for the app and the overlay. Choosing a theme has its own page, with a live preview of five screens.
   Each has its own stock pictures for servers, voice rooms and people without a picture.
   The theme also colours the buttons, switches, sliders and names in chat in Dcord's Control
@@ -34,6 +41,9 @@ the Spanish translation and for building the way texts are looked up (#108).
 ### Changed
 
 - Cards, buttons and message bubbles now have soft shadows, in every theme.
+- The **Overlay** page in Settings is now called **Overlay and menus**.
+- If you turn the overlay off yourself, Dcord no longer warns on Home that call audio in games
+  needs it. It still warns if the overlay should be on but isn't loaded.
 - Grey and coloured text in the in-game overlay was darker than intended on the PS5. It now shows
   the right colours, so it is a bit brighter and easier to read, in the default look too.
 

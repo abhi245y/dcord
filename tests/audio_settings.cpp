@@ -331,7 +331,7 @@ int main()
             for (const char *state : {"connecting", "scanning"})
             {
                 s.bt.state = state;
-                s.overlay_state = "off";
+                s.overlay_state = "stopped";
                 assert(!discord::audio_overlay_needed(s) && discord::audio_overlay_problem(s).empty());
                 for (const auto &row : discord::audio_health(s, true, true)) assert(row.id != "overlay");
                 for (int pick : {1, 2})
@@ -360,17 +360,15 @@ int main()
             s.overlay_state = state;
             assert(discord::audio_overlay_problem(s).empty() && overlay(true).empty());
         }
-        const std::string load = "Call audio in games needs the overlay. Load it in Settings > Overlay.";
+        const std::string load = "Call audio in games needs the overlay. Load it in Settings > Overlay and menus.";
         const std::string reload = "Call audio in games is unavailable. Reload the overlay in Settings.";
-        s.overlay_state = "off";
+        s.overlay_state = "off"; // on purpose
+        assert(overlay(true).empty() && discord::audio_overlay_problem(s).empty());
+        s.overlay_state = "stopped";
         assert(overlay(false).empty());
         rows = overlay(true);
         assert(rows.size() == 1 && rows[0].id == "overlay" && rows[0].status == HealthStatus::warn);
         assert(rows[0].detail == load && discord::audio_overlay_problem(s) == load);
-        s.overlay_state = "stopped";
-        assert(overlay(false).empty());
-        rows = overlay(true);
-        assert(rows.size() == 1 && rows[0].status == HealthStatus::warn && rows[0].detail == load);
         for (const char *state : {"running", "outdated"})
         {
             s.overlay_state = state;
@@ -973,6 +971,7 @@ int main()
             snapshot.voice.rp_dummy.remote_play = "on";
             snapshot.voice.rp_use = snapshot.voice.rp_dummy.id;
             snapshot.voice.rp_users.back().account = snapshot.voice.rp_users.back().paired = true;
+            step();                 // the row is another one now: Cross on this frame would not count
             cross();                // open pairing dialog (focus lands on dummy at index 4)
             assert(screens::SettingsTestAccess::pair_user_at(screen) == 4);
             g_focus_outlines = 0;
@@ -1052,7 +1051,7 @@ int main()
     assert(setting_help_text("missing") == nullptr);
     assert(setting_help_text("mic_gain") == setting_help_entry("mic_gain")->text); // every row id resolves (below)
     assert(!std::strcmp(setting_help_entry("mic_gain")->title, "Microphone volume"));
-    const char *sections[] = {"Account", "Voice", "Headsets", "Go Live", "Overlay", "Notifications",
+    const char *sections[] = {"Account", "Voice", "Headsets", "Go Live", "Overlay and menus", "Notifications",
                               "Sounds and controls", "Privacy", "Appearance", "About"};
     for (int i=0;i<screens::kSectionCount;++i) assert(!std::strcmp(screens::kSections[i].name,sections[i]));
     auto every = s; // with the rows that only show sometimes
@@ -1150,9 +1149,9 @@ int main()
     s.prefs.set("voice_chat_audio", 0);
     assert(screens::focusable(screens::rows_for(7,s,app,"test")[1])); // info rows have help too.
     s.prefs.overlay_open=1;s.prefs.overlay_combo=0;
-    assert(screens::rows_for(4,s,app,"test")[1].value=="Not set");
+    assert(screens::rows_for(4,s,app,"test")[2].value=="Not set");
     s.prefs.overlay_combo=0xc00;
-    assert(screens::rows_for(4,s,app,"test")[1].value=="L1 + R1");
+    assert(screens::rows_for(4,s,app,"test")[2].value=="L1 + R1");
     s.overlay_relay = false;
     assert(screens::rows_for(4,s,app,"test")[0].desc=="Loaded. Call audio in games is unavailable.");
     s.overlay_relay = true;
@@ -1162,26 +1161,45 @@ int main()
     s.overlay_state = "reloading";
     assert(screens::rows_for(4,s,app,"test")[0].desc=="Reloading the home screen…");
     s.overlay_state = "running";
-    const char *overlay_keys[] = {"overlay", "overlay_open", "overlay_hold", "overlay_glance",
+    const char *overlay_keys[] = {"overlay", "overlay_menu", "overlay_open", "overlay_hold", "control_center", "overlay_glance",
                                   "overlay_card_style", "overlay_card_opacity",
                                   "overlay_card_corner", "overlay_pill_corner", "overlay_load_on_start"};
     s.prefs.set("overlay_glance",0);
     auto overlay_rows=screens::rows_for(4,s,app,"test");
-    assert(overlay_rows.size()==11 && !std::strcmp(overlay_rows[9].help_id,"reload_overlay"));
-    assert(!std::strcmp(overlay_rows[10].key,"control_center") && overlay_rows[10].on && overlay_rows[10].help_id);
+    assert(overlay_rows.size()==12 && !std::strcmp(overlay_rows[11].help_id,"reload_overlay"));
+    assert(overlay_rows[1].on && overlay_rows[1].help_id && overlay_rows[4].on && overlay_rows[4].help_id);
     s.prefs.set("control_center",0);
-    assert(!screens::rows_for(4,s,app,"test")[10].on);
+    assert(!screens::rows_for(4,s,app,"test")[4].on);
+    {
+        // The welcome's cards offer settings, not the lines that say why there is none.
+        discord::Snapshot bare = s;
+        for (const char *state : {"", "unavailable", "idle"})
+        {
+            bare.bt = {};
+            bare.bt.state = state;
+            assert(screens::setting_value(bare, 2, "bluetooth").has_value() == !std::strcmp(state, "idle"));
+            assert(!screens::setting_value(bare, 2, "bt_device") && screens::setting_value(bare, 2, "usb_headset"));
+        }
+    }
     s.prefs.set("control_center",1);
-    for(unsigned i=0;i<9;++i) assert(!std::strcmp(overlay_rows[i].key,overlay_keys[i]));
-    assert(overlay_rows[4].value=="Full" && overlay_rows[4].count==3 && screens::focusable(overlay_rows[4]));
-    assert(overlay_rows[5].value=="100%" && overlay_rows[5].count==5 && screens::focusable(overlay_rows[5]));
+    for(unsigned i=0;i<11;++i) assert(!std::strcmp(overlay_rows[i].key,overlay_keys[i]));
+    assert(overlay_rows[6].value=="Full" && overlay_rows[6].count==3 && screens::focusable(overlay_rows[6]));
+    assert(overlay_rows[7].value=="100%" && overlay_rows[7].count==5 && screens::focusable(overlay_rows[7]));
     s.prefs.set("overlay_card_style",2);
     s.prefs.set("overlay_card_opacity",4);
     s.prefs.set("overlay_glance",1);
     overlay_rows=screens::rows_for(4,s,app,"test");
-    assert(overlay_rows[4].value=="Avatar only" && overlay_rows[5].value=="None");
+    assert(overlay_rows[6].value=="Avatar only" && overlay_rows[7].value=="None");
+    s.prefs.set("overlay_menu",0); // no menu, no button to open it with
+    overlay_rows=screens::rows_for(4,s,app,"test");
+    assert(overlay_rows.size()==10 && !std::strcmp(overlay_rows[2].key,"control_center"));
+    s.prefs.set("overlay_menu",1);
+    s.prefs.has_overlay_menu=false; // an older core could not save it
+    assert(!std::strcmp(screens::rows_for(4,s,app,"test")[1].key,"overlay_open"));
+    s.prefs.has_overlay_menu=true;
     s.prefs.overlay=false;
-    assert(screens::rows_for(4,s,app,"test").size()==11);
+    overlay_rows=screens::rows_for(4,s,app,"test"); // no overlay, no menu in it
+    assert(overlay_rows.size()==9 && !std::strcmp(overlay_rows[1].key,"control_center"));
     s.prefs.overlay=true;
     s.bt.state="ready";s.bt.enabled=true;s.bt.on=false;
     auto headsets=screens::rows_for(2,s,app,"test");
@@ -1381,6 +1399,41 @@ int main()
         s.prefs.speaker = s.prefs.microphone = 0;
         route = {0, "bluetooth", false};
         assert(discord::audio_device_shown(s, in) == "WH-1000XM4");
+    }
+    // About gets two more rows once the settings are read. Cross on that frame was meant for the old one.
+    {
+        hui::ui::Fonts fonts;
+        hui::app::ArtSet art;
+        const screens::Ink ink{fonts, art};
+        screens::SettingsScreen screen(ink);
+        discord::Snapshot s;
+        s.connection = discord::Connection::ready;
+        s.prefs.has_overlay_menu = true;
+        s.update.previous = "0.9";
+        s.update.state = "none";
+        hui::Settings app;
+        hui::ui::Feedback cues;
+        std::vector<discord::Request> sent;
+        bool changed = false;
+        hui::InputFrame none, cross;
+        cross.pressed = hui::action_bit(hui::Action::confirm);
+        screen.open_at(9, "previous_version");
+        assert(screen.update(s, none, 0.0f, cues, sent, app, changed));
+        s.prefs_loaded = true;
+        assert(screen.update(s, cross, 0.0f, cues, sent, app, changed));
+        assert(screen.take_pages() == screens::SettingsScreen::Pages::none);
+        assert(screen.update(s, cross, 0.0f, cues, sent, app, changed)); // now it is the row on screen
+        assert(screen.take_pages() == screens::SettingsScreen::Pages::news);
+        // From a page of the app Circle leaves at once; back in About it goes to the sections first.
+        hui::InputFrame circle;
+        circle.pressed = hui::action_bit(hui::Action::back);
+        screen.open_at(9, "whats_new");
+        assert(!screen.update(s, circle, 0.0f, cues, sent, app, changed));
+        screen.open_at(9, "whats_new", false);
+        assert(screen.update(s, cross, 0.0f, cues, sent, app, changed));
+        assert(screen.take_pages() == screens::SettingsScreen::Pages::news);
+        assert(screen.update(s, circle, 0.0f, cues, sent, app, changed));
+        assert(!screen.update(s, circle, 0.0f, cues, sent, app, changed));
     }
     puts("Audio settings: dropdown identity/count invalidation, simultaneous input priority, pending/pick/cancel/wrap and placement, route choices/fallbacks, dynamic call devices, USB direction fallback, four USB modes, Manual saved/disconnected/PS5-owned devices passed");
 }

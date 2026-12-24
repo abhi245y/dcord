@@ -223,13 +223,19 @@ void ThemePicker::draw_glance(DrawList &list, const Rect &panel, int saved)
     list.pop_clip();
 }
 
-void ThemePicker::draw(DrawList &list, const Ink &ink, int saved) const
+void ThemePicker::draw_swatch(DrawList &list, int position, const Rect &r)
+{
+    swatch(list, theme_at(position), r, false);
+}
+
+void ThemePicker::draw(DrawList &list, const Ink &ink, int saved, const char *title, const char *cancel) const
 {
     const theme_data &focused = theme_at(at_);
     paint_page(list);
-    const float name_w = ui::text(list, ink.fonts.display, focused.name, kMargin, kTitleBaseline, kTitleSize, kText);
-    ui::text(list, ink.fonts.regular, theme_in_order(at_) == saved ? T("In use") : focused.light ? T("Light theme") : T("Dark theme"),
-             kMargin + name_w + 28.0f, kTitleBaseline, 26.0f, kDim);
+    const float name_w = ui::text(list, ink.fonts.display, title ? title : focused.name, kMargin, kTitleBaseline, kTitleSize, kText);
+    const std::string kind = theme_in_order(at_) == saved ? T("In use") : focused.light ? T("Light theme") : T("Dark theme");
+    ui::text(list, ink.fonts.regular, title ? std::string(focused.name) + " · " + kind : kind, kMargin + name_w + 28.0f, kTitleBaseline,
+             26.0f, kDim);
 
     // The name of the screen in the preview, and where Left and Right lead.
     const float cy = kFrameY + kFrameH + 34.0f;
@@ -263,7 +269,7 @@ void ThemePicker::draw(DrawList &list, const Ink &ink, int saved) const
         i = last + 1;
     }
 
-    const ui::Hint hints[] = {{ui::Button::l1, T("Switch group"), ui::Button::r1}, {ui::Button::cross, T("Keep theme")}, {ui::Button::circle, T("Cancel")}};
+    const ui::Hint hints[] = {{ui::Button::l1, T("Switch group"), ui::Button::r1}, {ui::Button::cross, T("Keep theme")}, {ui::Button::circle, cancel}};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;

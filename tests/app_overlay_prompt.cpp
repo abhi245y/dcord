@@ -3,6 +3,7 @@
 // voice join progress/timeout (R10-13), quit toasts, and real system-check routing.
 #include "../app/src/screens/app.cpp"
 #include "../app/src/screens/update.cpp"
+#include "../app/src/screens/welcome.cpp"
 #include "ui/components/overlay.hpp"
 
 #include <algorithm>
@@ -31,6 +32,10 @@ bool g_settings_ask = false, g_settings_asking = false; // a question in Setting
 int g_settings_opens = 0, g_incoming_drawn = 0;
 std::vector<std::string> g_hints;
 int g_toast_pushes = 0;
+std::string g_setting; // the one a page opened
+bool g_settings_back = false; // the next update leaves Settings
+bool g_settings_update = false; // the next update opens the update card
+int g_settings_pages = 0;    // SettingsScreen::Pages the next update asks for
 struct ToastRecord
 {
     hui::ui::StatusKind kind;
@@ -50,6 +55,8 @@ namespace hui::gfx
 void DrawList::clear() {}
 void DrawList::line(float, float, float, float, float, Color) {}
 void DrawList::circle(float, float, float, Color) {}
+void DrawList::arc(float, float, float, float, float, float, Color, bool) {}
+void DrawList::polygon(const float *, int, Color) {}
 void DrawList::rounded_rect(const Rect &, float, Color) {}
 void DrawList::gradient_rect(const Rect &, float, Color, Color) {}
 void DrawList::convex(const MeshVertex *, int) {}
@@ -58,6 +65,10 @@ void DrawList::push_opacity(float) {}
 void DrawList::pop_opacity() {}
 void DrawList::push_clip(const Rect &) {}
 void DrawList::pop_clip() {}
+void DrawList::bordered_rect(const Rect &, float, Color, float, Color) {}
+void DrawList::ring(float, float, float, float, Color) {}
+void DrawList::push_transform(float, float, float, float, float) {}
+void DrawList::pop_transform() {}
 float DrawList::text(const Font &, std::uint32_t, std::string_view text, float, float, float, Color, Align, float)
 {
     g_drawn_texts.emplace_back(text);
@@ -196,6 +207,32 @@ bool VoiceRoom::update(const discord::Snapshot &, const hui::InputFrame &, float
 void VoiceRoom::draw(const discord::Snapshot &, DrawList &) const { ++g_voice_drawn; }
 
 int g_tried = -1; // the theme being looked at, not kept
+void ThemePicker::open(int) { open_ = true; }
+bool ThemePicker::update(const hui::InputFrame &input, float, bool, hui::ui::Feedback &)
+{
+    open_ = !input.is_pressed(hui::Action::confirm) && !input.is_pressed(hui::Action::back);
+    return input.is_pressed(hui::Action::confirm);
+}
+int ThemePicker::chosen() const { return 5; }
+void ThemePicker::draw(DrawList &, const Ink &, int, const char *title, const char *) const { g_drawn_texts.emplace_back(title); }
+PreviewView ThemePicker::view() const { return {}; }
+void ThemePicker::draw_swatch(DrawList &, int, const Rect &) {}
+void SettingsScreen::open_at(int section, const char *id, bool linked) { g_setting = std::to_string(section) + id + (linked ? "" : " own"); }
+std::optional<std::string> setting_value(const discord::Snapshot &, int, const char *id)
+{
+    if (!std::strncmp(id, "b", 1)) // no Bluetooth here
+        return std::nullopt;
+    return "On";
+}
+void section_icon(DrawList &, int, float, float, Color) {}
+void toggle(DrawList &, float, float, bool) {}
+void scene(DrawList &, const Ink &, discord::ArtIndex, const Rect &, float, const std::string &) {}
+void art_circle(DrawList &, const Ink &, discord::ArtIndex, const std::string &, float, float, float, const std::string &) {}
+void speaking_bars(DrawList &, float, float, float, Color) {}
+void mic(DrawList &, float, float, float, Color) {}
+void broadcast(DrawList &, float, float, float, Color) {}
+void hang_up(DrawList &, float, float, float, Color) {}
+void headphones(DrawList &, float, float, float, Color, bool) {}
 int ThemePicker::worn(int saved, bool, float) { return g_tried < 0 ? saved : g_tried; }
 SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink) {}
 void SettingsScreen::open() { ++g_settings_opens; }
@@ -211,7 +248,9 @@ bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, 
     if (std::exchange(g_settings_ask, false)) confirm_ = Confirm::quit;
     g_settings_asking = confirm_ != Confirm::none;
     setup_ = std::exchange(g_settings_setup, false);
+    pages_ = static_cast<Pages>(std::exchange(g_settings_pages, 0));
     system_check_ = std::exchange(g_settings_system_check, false);
+    update_dialog_ = std::exchange(g_settings_update, false);
     if (g_settings_request)
     {
         discord::Request request;
@@ -219,7 +258,7 @@ bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, 
         requests.push_back(request);
         g_settings_request.reset();
     }
-    return true;
+    return !std::exchange(g_settings_back, false);
 }
 void SettingsScreen::draw(const discord::Snapshot &, const hui::Settings &, DrawList &) const { ++g_settings_drawn; }
 } // namespace screens
@@ -959,14 +998,14 @@ int main()
         snapshot.health = all_ok;
         snapshot.prefs_loaded = true;
         snapshot.prefs.speaker = 1;
-        snapshot.overlay_state = problem == 0 ? "off" : "running";
+        snapshot.overlay_state = problem == 0 ? "stopped" : "running";
         if (problem == 2)
         {
             snapshot.overlay_relay = true;
             snapshot.prefs.microphone = 4;
             snapshot.voice.microphone.fallback = true;
         }
-        const char *detail = problem == 0 ? "Call audio in games needs the overlay. Load it in Settings > Overlay."
+        const char *detail = problem == 0 ? "Call audio in games needs the overlay. Load it in Settings > Overlay and menus."
                              : problem == 1 ? "Call audio in games is unavailable. Reload the overlay in Settings."
                                             : "Your USB audio device is not connected. Reconnect it or choose another device.";
         snapshot.prefs_loaded = false; // no console user yet: the core serves default settings
@@ -1409,6 +1448,357 @@ int main()
         draw_app(*app);
         assert(g_confirm_titles.empty());
         assert(g_busy_titles.size() == 1 && g_busy_titles[0] == "Couldn't join raid");
+    }
+
+    // The first pages. Each step: a press, then what is in front.
+    {
+        const discord::Snapshot before = snapshot;
+        const auto front = [&](hui::app::Concept &app, const char *text) {
+            g_drawn_texts.clear();
+            draw_app(app);
+            const bool there = std::find(g_drawn_texts.begin(), g_drawn_texts.end(), text) != g_drawn_texts.end();
+            if (!there)
+                std::fprintf(stderr, "not in front: %s\n", text);
+            return there;
+        };
+        const auto idle = [&](hui::app::Concept &app) { app.update(hui::InputFrame{}, 0.016f, feedback); };
+        const auto press = [&](hui::app::Concept &app, hui::Action action) {
+            for (int i = 0; i < 2; ++i) // a page that came up by itself ignores Cross for a moment
+                app.update(hui::InputFrame{}, 0.3f, feedback);
+            hui::InputFrame input;
+            input.pressed = hui::action_bit(action);
+            app.update(input, 0.016f, feedback);
+            idle(app);
+        };
+        const auto move = [&](hui::app::Concept &app, hui::Direction nav) {
+            hui::InputFrame input;
+            input.nav = nav;
+            app.update(input, 0.016f, feedback);
+        };
+        const auto sent = [&](discord::Request::Kind kind, int value, const char *key = "") {
+            return std::count_if(submitted.begin(), submitted.end(), [&](const discord::Request &r) {
+                return r.kind == kind && r.value == value && r.content == key;
+            });
+        };
+        using Kind = discord::Request::Kind;
+        const auto fresh = [&](const char *kind, bool check) {
+            snapshot = before;
+            snapshot.connection = discord::Connection::ready;
+            snapshot.health = all_ok;
+            snapshot.voice = {};
+            snapshot.calls.clear();
+            snapshot.update = {};
+            snapshot.overlay_state = "running";
+            snapshot.prefs = {};
+            snapshot.prefs_loaded = true;
+            snapshot.welcome = kind;
+            snapshot.welcome_check = check;
+            submitted.clear();
+        };
+
+        // A new install, all the way.
+        fresh("new", true);
+        snapshot.prefs.overlay_menu = false;
+        snapshot.connection = discord::Connection::signing_in;
+        auto app = make_app();
+        idle(*app);
+        assert(front(*app, "Welcome to Dcord"));
+        press(*app, hui::Action::back); // Quit? No.
+        assert(!g_confirm_titles.empty() || front(*app, "Welcome to Dcord"));
+        draw_app(*app);
+        assert(g_confirm_titles.size() == 1 && g_confirm_titles[0] == "Quit Dcord?");
+        press(*app, hui::Action::back);
+        assert(submitted.empty());
+        press(*app, hui::Action::confirm);
+        assert(front(*app, "System check") && submitted.empty());
+        press(*app, hui::Action::back); // back to the first page, not Quit
+        assert(front(*app, "Welcome to Dcord"));
+        press(*app, hui::Action::confirm);
+        press(*app, hui::Action::confirm);
+        assert(sent(Kind::welcome_seen, 2) == 1);
+        snapshot.welcome_check = false;
+        for (int i = 0; i < 30; ++i)
+            idle(*app);
+        g_sign_in_drawn = 0;
+        draw_app(*app);
+        assert(g_sign_in_drawn == 1);
+        snapshot.connection = discord::Connection::ready;
+        ++snapshot.account; // signing in counts as another account
+        idle(*app);
+        assert(front(*app, "Pick a colour theme"));
+        press(*app, hui::Action::back); // Skip
+        assert(front(*app, "Choose your menus") && !sent(Kind::set_pref, 5, "theme"));
+        press(*app, hui::Action::back);
+        press(*app, hui::Action::confirm);
+        assert(front(*app, "Choose your menus") && sent(Kind::set_pref, 5, "theme") == 1);
+        move(*app, hui::Direction::up);
+        press(*app, hui::Action::confirm);
+        assert(sent(Kind::set_pref, 0, "control_center") == 1);
+        move(*app, hui::Direction::right);
+        press(*app, hui::Action::confirm);
+        assert(sent(Kind::set_pref, 1, "overlay_menu") == 1 && !sent(Kind::set_pref, 1, "overlay"));
+        assert(!sent(Kind::welcome_seen, 1));
+        move(*app, hui::Direction::down);
+        press(*app, hui::Action::confirm);
+        assert(front(*app, "Getting started") && sent(Kind::welcome_seen, 1) == 1);
+        // Two rows of cards over the button. A setting opens from its card and Back returns to it.
+        const auto card = [&](std::initializer_list<hui::Direction> way, const char *setting) {
+            for (const hui::Direction nav : way)
+                move(*app, nav);
+            g_setting.clear();
+            g_settings_back = false;
+            press(*app, hui::Action::confirm);
+            assert(g_setting == setting);
+            assert(!front(*app, "Getting started"));
+            g_settings_back = true;
+            idle(*app);
+            assert(front(*app, "Getting started"));
+        };
+        using hui::Direction;
+        card({Direction::up}, "1voice_chat_audio");
+        card({Direction::left, Direction::left}, "4overlay_glance");
+        card({Direction::up, Direction::up}, "2usb_headset");
+        card({Direction::right}, "3golive_quality");
+        card({Direction::right, Direction::right}, "5notify_dm");
+        card({Direction::down}, "7share_game");
+        g_settings_back = false;
+        move(*app, Direction::down);
+        press(*app, hui::Action::confirm);
+        assert(!front(*app, "Getting started")); // even while the core still says "new"
+        snapshot.welcome.clear();
+
+        // The menu needs its overlay: turning one on turns on the other.
+        fresh("new", false);
+        snapshot.prefs.overlay = snapshot.prefs.overlay_menu = false;
+        app = make_app();
+        idle(*app);
+        press(*app, hui::Action::back);
+        move(*app, hui::Direction::up);
+        move(*app, hui::Direction::right);
+        press(*app, hui::Action::confirm);
+        assert(sent(Kind::set_pref, 1, "overlay_menu") == 1 && sent(Kind::set_pref, 1, "overlay") == 1);
+
+        // A call rings over a page: the press answers it and the page waits for its end.
+        discord::Call call;
+        call.channel_id = "dm";
+        call.ringing = {snapshot.me.id};
+        snapshot.calls = {call};
+        submitted.clear();
+        idle(*app);
+        press(*app, hui::Action::confirm);
+        assert(std::any_of(submitted.begin(), submitted.end(), [](const auto &r) { return r.kind == Kind::voice_answer; }));
+        snapshot.calls.clear();
+        snapshot.voice.state = discord::VoiceState::connected;
+        snapshot.voice.channel_id = "dm";
+        idle(*app);
+        idle(*app);
+        assert(!front(*app, "Choose your menus"));
+        snapshot.voice = {};
+        idle(*app);
+        assert(front(*app, "Choose your menus"));
+
+        // After an update: the check, then the news. An update on offer waits for both.
+        fresh("upgrade", true);
+        snapshot.update.state = "available";
+        snapshot.update.version = "9.9.9";
+        app = make_app();
+        idle(*app);
+        assert(front(*app, "System check"));
+        press(*app, hui::Action::back); // Circle goes on, too
+        assert(sent(Kind::welcome_seen, 2) == 1);
+        assert(front(*app, "What's new") && !sent(Kind::welcome_seen, 1));
+        move(*app, hui::Direction::down);
+        press(*app, hui::Action::confirm);
+        assert(front(*app, "Choose your menus"));
+        press(*app, hui::Action::back);
+        press(*app, hui::Action::confirm); // See menus again
+        assert(front(*app, "Choose your menus"));
+        press(*app, hui::Action::back);
+        move(*app, hui::Direction::up);
+        press(*app, hui::Action::confirm);
+        assert(front(*app, "Pick a colour theme"));
+        press(*app, hui::Action::back);
+        assert(front(*app, "What's new"));
+        for (int i = 0; i < 3; ++i)
+            move(*app, hui::Direction::down);
+        move(*app, hui::Direction::right);
+        press(*app, hui::Action::confirm);
+        assert(front(*app, "Go to Home") == false && front(*app, "Share game activity"));
+        press(*app, hui::Action::back);
+        assert(front(*app, "What's new"));
+        press(*app, hui::Action::confirm); // the focus is still on the button that led there
+        assert(front(*app, "Share game activity"));
+        press(*app, hui::Action::back);
+        press(*app, hui::Action::back);
+        assert(sent(Kind::welcome_seen, 1) == 1 && !front(*app, "What's new"));
+
+        // A fault never locks anybody in, and the check is not counted as done.
+        fresh("", true);
+        snapshot.health.checks[0].status = discord::HealthStatus::block;
+        app = make_app();
+        idle(*app);
+        assert(front(*app, "System check"));
+        press(*app, hui::Action::back);
+        assert(!front(*app, "System check") && submitted.empty());
+
+        // The press that was on its way when a page comes up is not for the page, and no other
+        // screen shows between the welcome and what follows it.
+        hui::InputFrame down;
+        down.pressed = hui::action_bit(hui::Action::confirm);
+        fresh("new", true);
+        snapshot.connection = discord::Connection::signing_in;
+        snapshot.welcome_user = 1;
+        app = make_app();
+        app->update(down, 0.016f, feedback);
+        assert(front(*app, "Welcome to Dcord"));
+        app->update(down, 0.3f, feedback); // nor is the next one, right after it
+        idle(*app);
+        assert(front(*app, "Welcome to Dcord"));
+        app->update({}, 0.3f, feedback);
+        app->update(down, 0.016f, feedback);
+        g_sign_in_drawn = 0;
+        assert(front(*app, "Welcome to Dcord") && !g_sign_in_drawn);
+        app->update(down, 0.016f, feedback);
+        assert(front(*app, "System check") && !g_sign_in_drawn && submitted.empty());
+        app->update(down, 0.016f, feedback); // a double press does not skip the check
+        assert(submitted.empty());
+        app->update({}, 0.6f, feedback);
+        app->update(down, 0.016f, feedback); // Continue already has the focus
+        assert(sent(Kind::welcome_seen, 2) == 1);
+        // Another PS5 user, new as well: from the start.
+        snapshot.welcome_user = 2;
+        idle(*app);
+        assert(front(*app, "Welcome to Dcord"));
+
+        // "What's new" from Settings in the middle of the welcome does not end it, and Getting
+        // started from there does not lead to the news.
+        fresh("new", false);
+        app = make_app();
+        idle(*app);
+        assert(front(*app, "Pick a colour theme"));
+        snapshot.connection = discord::Connection::reconnecting;
+        idle(*app);
+        move(*app, hui::Direction::right);
+        press(*app, hui::Action::confirm); // Settings
+        snapshot.connection = discord::Connection::ready;
+        g_settings_pages = static_cast<int>(screens::SettingsScreen::Pages::news);
+        idle(*app);
+        assert(front(*app, "What's new"));
+        press(*app, hui::Action::back);
+        assert(!sent(Kind::welcome_seen, 1));
+        g_settings_back = true;
+        idle(*app);
+        idle(*app);
+        assert(front(*app, "Pick a colour theme"));
+        fresh("", false);
+        app = make_app();
+        idle(*app);
+        press(*app, hui::Action::menu);
+        const auto drawn = [&](int &screen) {
+            screen = 0;
+            draw_app(*app);
+            return screen == 1;
+        };
+        const auto about = [&](screens::SettingsScreen::Pages pages) {
+            g_setting.clear();
+            g_settings_pages = static_cast<int>(pages);
+            idle(*app);
+        };
+        // Circle and Done lead back to the row in About, only "Go to Home" to Home.
+        about(screens::SettingsScreen::Pages::news);
+        press(*app, hui::Action::back);
+        assert(drawn(g_settings_drawn) && g_setting == "9whats_new own");
+        about(screens::SettingsScreen::Pages::start);
+        assert(front(*app, "Go to Home"));
+        press(*app, hui::Action::back);
+        assert(!front(*app, "What's new") && !front(*app, "Go to Home") && submitted.empty());
+        assert(drawn(g_settings_drawn) && g_setting == "9getting_started own");
+        about(screens::SettingsScreen::Pages::start);
+        press(*app, hui::Action::confirm);
+        assert(drawn(g_home_drawn) && g_setting.empty());
+        // Settings itself still leads back to where it was opened, also after a setting of a card.
+        snapshot.guilds.resize(1);
+        snapshot.guilds[0].id = "guild1";
+        g_home_next_open = screens::HomeOpen{"guild1", "", "", false};
+        idle(*app);
+        assert(drawn(g_server_drawn));
+        snapshot.connection = discord::Connection::reconnecting; // its card opens Settings from any screen
+        idle(*app);
+        move(*app, hui::Direction::right);
+        press(*app, hui::Action::confirm);
+        snapshot.connection = discord::Connection::ready;
+        about(screens::SettingsScreen::Pages::start);
+        move(*app, hui::Direction::up);
+        press(*app, hui::Action::confirm);
+        assert(drawn(g_settings_drawn) && !g_setting.empty());
+        about(screens::SettingsScreen::Pages::news); // from that setting on to About, and round again
+        press(*app, hui::Action::back);
+        assert(drawn(g_settings_drawn) && g_setting == "9whats_new own");
+        about(screens::SettingsScreen::Pages::start);
+        move(*app, hui::Direction::up);
+        press(*app, hui::Action::confirm);
+        g_settings_back = true;
+        idle(*app);
+        assert(front(*app, "Go to Home"));
+        press(*app, hui::Action::back);
+        assert(drawn(g_settings_drawn) && g_setting == "9getting_started own");
+        g_settings_back = true;
+        idle(*app);
+        assert(drawn(g_server_drawn));
+
+        // An update waits for the end of a page, also behind the setting it opened. Asked for, it shows.
+        for (const bool asked : {false, true})
+        {
+            fresh("", false);
+            app = make_app();
+            idle(*app);
+            press(*app, hui::Action::menu);
+            about(screens::SettingsScreen::Pages::start);
+            move(*app, hui::Direction::up);
+            press(*app, hui::Action::confirm);
+            snapshot.update.state = "available";
+            snapshot.update.version = "9.9.9";
+            idle(*app);
+            assert(drawn(g_settings_drawn) && !front(*app, "A new version is available"));
+            g_settings_update = asked;
+            g_settings_back = !asked;
+            idle(*app);
+            idle(*app);
+            assert(front(*app, "Go to Home") == !asked && front(*app, "A new version is available") == asked);
+            if (!asked)
+            {
+                move(*app, hui::Direction::down);
+                press(*app, hui::Action::confirm); // Go to Home
+            }
+            assert(front(*app, "A new version is available"));
+            press(*app, hui::Action::back); // Later
+            g_settings_back = asked;
+            idle(*app);
+            assert(drawn(g_home_drawn) && !front(*app, "Go to Home"));
+        }
+
+        // Both turn up at once: the page, without a flash of the update.
+        fresh("", false);
+        app = make_app();
+        idle(*app);
+        snapshot.welcome = "upgrade";
+        snapshot.update.state = "available";
+        snapshot.update.version = "9.9.9";
+        idle(*app);
+        assert(front(*app, "What's new") && !front(*app, "A new version is available"));
+
+        // Nobody new, settings not read yet, or an older core: nothing.
+        for (int i = 0; i < 2; ++i)
+        {
+            fresh(i ? "new" : "", i);
+            snapshot.prefs_loaded = !i;
+            app = make_app();
+            idle(*app);
+            g_home_drawn = 0;
+            draw_app(*app);
+            assert(g_home_drawn == 1);
+        }
+        snapshot = before;
     }
 
     // A second press on the PS5's icon lands in Dcord just after it comes back.

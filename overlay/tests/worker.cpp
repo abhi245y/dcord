@@ -620,6 +620,12 @@ int main(){
         engine_set_recording(nullptr,false);poll_open_gesture(bit_options,22000);assert(chords==before);
         poll_open_gesture(0,22001);poll_open_gesture(bit_options,23000);poll_open_gesture(bit_options,23600);
         assert(chords==before+1);poll_open_gesture(0,23601);gesture_requested=false;
+        // The menu switched off: nothing opens it, however long it is held.
+        engine_set_open(nullptr,-1,0x480);
+        for(unsigned held:{0u,unsigned(bit_options),0x480u})
+            for(unsigned at:{24000u,25000u,26000u})poll_open_gesture(held,at+(held?held==0x480u?8000u:4000u:0u));
+        assert(chords==before+1&&!gesture_requested.load());
+        engine_set_open(nullptr,0,0);poll_open_gesture(0,35000);
         note_share(1000);note_share(1150);assert(double_presses==1);
         note_share(3000);assert(double_presses==1);note_share(3100);assert(double_presses==2);
         assert(share_events==4);

@@ -35,7 +35,7 @@ OPUS_INCLUDES := -I$(OPUS)/include -I$(OPUS)/celt -I$(OPUS)/silk -I$(OPUS)/silk/
 
 DS5 := tools/ds5-usb-bridge
 APP_SRC := src/main.c src/data_paths.c src/log.c src/status.c src/health.c src/web.c src/chat.c src/gateway.c src/remote_auth.c src/browser_auth.c src/browser_storage.c src/http.c src/props.c src/ws.c src/tls.c src/zstream.c src/ratelimit.c \
-	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/overlay_paint.c src/png_circle.c $(DS5)/pcm_stream.c
+	src/core_key.c src/app_path.c src/voice.c src/voice_proto.c src/voice_audio.c src/voice_people.c src/controller_voice.c src/broadcast.c src/encoder_check.c src/capture_bc.c src/capture_layouts.c src/golive_opus.c src/rp_pair.c src/rp_activate.c src/console_user.c src/prefs.c src/welcome.c src/notify.c src/stream.c src/playing.c src/update.c src/update_verify.c src/update_zip.c src/resample.c src/overlay.c src/overlay_paint.c src/png_circle.c $(DS5)/pcm_stream.c
 # Go Live (console only): a loopback Remote Play session (vendored chiaki-ng,
 # third_party/README.md) and the DualSense USB runtime from tools/ds5-usb-bridge.
 CHIAKI := third_party/chiaki-ng
@@ -318,6 +318,7 @@ $(addprefix $(HOST_BUILD)/,$(addsuffix -test,client-core-launch client-num clien
 
 # The language lookup, and that no text is untranslated or stale.
 test: i18n-test
+test: welcome-test
 i18n-test: $(HOST_BUILD)/i18n-test
 	python3 app/tools/i18n/gen.py --check
 	./$(HOST_BUILD)/i18n-test
@@ -643,7 +644,7 @@ $(HOST_BUILD)/call-audio-test: tests/call_audio.cpp app/src/screens/voice.cpp ap
 
 APP_OVERLAY_PROMPT_TEST_SUPPORT = $(GOLIVE_SETUP_SUPPORT) app/src/screens/system_check.cpp app/src/discord/health.cpp
 
-$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp $(I18N_TEST_SRC)
+$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/welcome.cpp app/src/screens/welcome.hpp overlay/src/app/overlay_buttons.hpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(I18N_TEST_SRC)
@@ -690,6 +691,14 @@ $(HOST_BUILD)/gateway-test: $(HOST_BUILD)/tests/gateway.o \
 	@echo "  LD    $@"
 	@$(HOST_CC) -o $@ $^ $(HOST_DAVE_LINK) -lm $(HOST_LDFLAGS)
 $(HOST_BUILD)/tests/gateway.o: src/gateway.c | build/build_config.h
+# Who is new and who updated (tests/welcome.c), on temporary folders.
+$(HOST_BUILD)/welcome-test: $(HOST_BUILD)/tests/welcome.o $(filter-out $(HOST_BUILD)/src/main.o,$(HOST_OBJ))
+	@mkdir -p $(@D)
+	@echo "  LD    $@"
+	@$(HOST_CC) -o $@ $^ $(HOST_DAVE_LINK) -lm $(HOST_LDFLAGS)
+welcome-test: $(HOST_BUILD)/welcome-test
+	./$<
+.PHONY: welcome-test
 # The updater's checks, swap, watch and restore on temporary folders (tests/update.c); its
 # zips are deflated with zlib's deflate, which the core itself does not need.
 $(HOST_BUILD)/update-test: $(HOST_BUILD)/tests/update.o $(HOST_BUILD)/$(ZLIB)/deflate.o $(HOST_BUILD)/$(ZLIB)/trees.o \

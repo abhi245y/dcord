@@ -1,15 +1,20 @@
 # Sign in
 
 You sign in with the Discord app on your phone. Dcord never asks for your password.
+New to Dcord? See what else happens on [First start](first-start.md).
 
 ![Sign in with the QR code](../screenshots/01-sign-in.jpg)
 
 ## With the QR code
 
-1. Open Dcord. It shows a QR code and **Waiting for scan…**.
+1. Open Dcord. On **System check**, press **Continue**, and Dcord shows a QR code and
+   **Waiting for scan…**. If you are a new user, you first see **Welcome**; press
+   **Get started** there.
 2. On your phone, open Discord and go to **Settings › Scan QR Code**.
 3. Scan the code on the TV. Dcord shows **Scanned. Approve the login on your phone.**
-4. Approve the login on your phone. Dcord opens Home.
+4. Approve the login on your phone. A new user then gets the pages for the colour theme, the
+   menus and **Getting started**, and then Home. For everyone else Dcord opens Home, after an
+   update maybe with **What's new** first.
 
 For a fresh code, press <kbd>Circle</kbd> (**New QR**).
 

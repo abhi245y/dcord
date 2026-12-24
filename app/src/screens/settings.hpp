@@ -71,12 +71,17 @@ struct SettingsDropdown
     }
 };
 
+// What one setting says now ("On", a headset's name); nullopt where it is not offered.
+std::optional<std::string> setting_value(const discord::Snapshot &s, int section, const char *id);
+
 class SettingsScreen
 {
   public:
     explicit SettingsScreen(const Ink &ink);
 
     void open();
+    // One setting, from a page of the app: Circle on it returns there, unless it is not linked. id: Row::help_id.
+    void open_at(int section, const char *id, bool linked = true);
     // Returns false when the screen is left (Circle on the sections). app_settings are the
     // app's saved settings (volumes, motion, buttons); changed is set when one changes.
     bool update(const discord::Snapshot &snapshot, const hui::InputFrame &input, float dt,
@@ -85,10 +90,14 @@ class SettingsScreen
     void draw(const discord::Snapshot &snapshot, const hui::Settings &app_settings, DrawList &list) const;
     // Shell-owned screens leave section and row focus intact.
     bool take_setup() { return std::exchange(setup_, false); }
+    // The rows in About that open the welcome's pages.
+    enum class Pages { none, news, start };
+    Pages take_pages() { return std::exchange(pages_, Pages::none); }
     void drop_question() { confirm_ = Confirm::none; }
     bool take_system_check() { return std::exchange(system_check_, false); }
     // Id of the theme to wear this frame (ThemePicker::worn).
     int theme(int saved, bool here, float dt) { return themes_.worn(saved, here, dt); }
+    ThemePicker &themes() { return themes_; } // the welcome pages use the same one
     // Where the preview of the theme goes, if it shows: the app draws it over this screen.
     std::optional<PreviewView> preview() const;
     // Another account: a theme tried on or just kept was not its choice.
@@ -118,6 +127,9 @@ class SettingsScreen
     bool update_dialog_ = false;
     bool setup_ = false;
     bool system_check_ = false;
+    Pages pages_ = Pages::none;
+    std::string wanted_;  // open_at: the row to go to
+    bool linked_ = false; // and Circle there leaves
     Confirm confirm_ = Confirm::none; // the question that is up
     int quality_ = 0;                 // Confirm::quality: the one asked for
     // The pairing dialog: the console's users, one user's actions (use, pair again, remove),

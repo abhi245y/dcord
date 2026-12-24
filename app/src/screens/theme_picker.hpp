@@ -37,11 +37,14 @@ class ThemePicker
     // The theme to wear now: the focused one while the page is up, the accepted one until
     // the snapshot has it, else the saved one. here: the settings are the screen in front.
     int worn(int saved, bool here, float dt);
-    void draw(DrawList &list, const Ink &ink, int saved) const;
+    // title: heads the page in place of the theme's name; cancel labels Circle.
+    void draw(DrawList &list, const Ink &ink, int saved, const char *title = nullptr, const char *cancel = T("Cancel")) const;
     PreviewView view() const;
     // The same page at a glance, inside the Appearance section before it is entered.
     static void draw_glance(DrawList &list, const Rect &panel, int saved);
     static PreviewView glance(const Rect &panel);
+    // One theme as a small page, by its position in the picker.
+    static void draw_swatch(DrawList &list, int position, const Rect &r);
 
   private:
     bool open_ = false;

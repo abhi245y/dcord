@@ -25,6 +25,7 @@
 #include "screens/theme_preview.hpp"
 #include "screens/update.hpp"
 #include "screens/voice.hpp"
+#include "screens/welcome.hpp"
 #include "ui/components/toast.hpp"
 #include "core/i18n.hpp"
 
@@ -130,12 +131,16 @@ constexpr app::TourStep kTour[] = {
     {0.6f, 0, Direction::none, "settings-overlay"},
     {0.4f, 0, Direction::right}, // Overlay row: show the live loading state.
     {0.6f, 0, Direction::none, "settings-overlay-help"},
+    {0.4f, 0, Direction::down}, // Overlay menu
     {0.4f, 0, Direction::down}, // Overlay button
     {0.4f, 0, Direction::down}, // Button hold time
+    {0.4f, 0, Direction::down}, // Control Center menu
     {0.4f, 0, Direction::down}, // Speaker card
     {0.4f, action_bit(Action::confirm)},
     {0.6f, 0, Direction::none, "settings-overlay-dropdown"},
     {0.4f, action_bit(Action::back)}, // close without changing the speaker card
+    {0.4f, 0, Direction::down}, // Card style
+    {0.4f, 0, Direction::down}, // Background opacity
     {0.4f, 0, Direction::down}, // Speaker card position
     {0.4f, 0, Direction::down}, // Live badge position
     {0.4f, 0, Direction::down}, // Load when Dcord starts
@@ -322,7 +327,7 @@ class DiscordApp final : public app::Concept
   public:
     explicit DiscordApp(app::Context &context)
         : context_(context), ink_{context.fonts, context.art}, home_(ink_), server_(ink_), chat_(ink_), voice_(ink_),
-          settings_(ink_), preview_(ink_), update_(ink_), system_check_(ink_), setup_(ink_)
+          settings_(ink_), preview_(ink_), welcome_(ink_, settings_.themes()), update_(ink_), system_check_(ink_), setup_(ink_)
     {
     }
 
@@ -355,7 +360,7 @@ class DiscordApp final : public app::Concept
         toasts_.style.reduced_motion = context_.settings.reduced_motion;
         update_screen(input, dt, feedback);
         wear_theme(dt);
-        preview_.update(route_ == Route::settings ? settings_.preview() : std::nullopt, dt);
+        preview_.update(route_ == Route::settings ? settings_.preview() : welcoming() ? welcome_.preview() : std::nullopt, dt);
         toasts_.update(dt, feedback);
     }
 
@@ -366,7 +371,7 @@ class DiscordApp final : public app::Concept
         const discord::Snapshot &s = context_.snapshot;
         if (s.prefs_loaded)
         {
-            style::set_theme(settings_.theme(s.prefs.theme, route_ == Route::settings, dt));
+            style::set_theme(settings_.theme(s.prefs.theme, route_ == Route::settings || welcoming(), dt));
             style::remember_theme(theme_ = s.prefs.theme);
         }
         kInfo.accent = style::kAccent;
@@ -407,6 +412,7 @@ class DiscordApp final : public app::Concept
             settings_.forget_theme();
             style::set_theme(theme_); // not the one that was only being looked at
             route_ = voice_from_ = settings_from_ = Route::home;
+            about_page_ = false;
             joining_.clear();
             join_error_.clear();
             leaving_ = join_seen_ = false;
@@ -467,7 +473,19 @@ class DiscordApp final : public app::Concept
         }
         // Leaving sign-in any other way (signed in elsewhere, account switch) drops the
         // requirement; the exit below then fades out like any other.
-        health_required_ = snapshot.connection == discord::Connection::signing_in && !health_acknowledged_;
+        const bool signing_in = snapshot.connection == discord::Connection::signing_in;
+        if (snapshot.prefs_loaded && snapshot.welcome_user != welcome_user_) // another PS5 user, signed in or not
+        {
+            welcome_user_ = snapshot.welcome_user;
+            welcome_.reset();
+            about_page_ = false;
+            settings_.forget_theme();
+            welcomed_ = version_check_ = version_checked_ = false;
+        }
+        const bool new_here = snapshot.prefs_loaded && snapshot.welcome == "new";
+        const bool hello = signing_in && new_here && !welcomed_; // the check comes after it
+        const bool check_due = snapshot.prefs_loaded && snapshot.welcome_check && !version_checked_;
+        health_required_ = signing_in && !hello && (!health_acknowledged_ || check_due);
         // Never over a signed-in session: there a core error or block cannot be current.
         // A reconnect after Discord was ready keeps its own card (Retry now, Settings): a block
         // there may be left over from startup, since a finished run is not repeated without a
@@ -486,7 +504,21 @@ class DiscordApp final : public app::Concept
                                    (!(snapshot.connection == discord::Connection::reconnecting && reached_ready_) &&
                                     snapshot.health.valid && discord::blocks(snapshot.health))));
         if (route_ != Route::system_check)
-            manual_system_ = false;
+            manual_system_ = version_check_ = false;
+        bool opened = false; // a page came up by itself: this frame's press was for the screen before
+        if (hello && !show_health)
+        {
+            if (welcome_.page() != Welcome::Page::hello)
+            {
+                welcome_.open(Welcome::Page::hello);
+                hold_confirm(input);
+                opened = true;
+                fade_.snap(0.0f);
+            }
+            route_ = system_from_ = Route::home;
+        }
+        else if (!hello && welcome_.page() == Welcome::Page::hello)
+            welcome_.close(); // only now: the system check or the sign-in is up
         // A real startup fault takes ownership; sign-out without a fault leaves diagnostics.
         if (manual_system_ && show_health)
             manual_system_ = false;
@@ -506,6 +538,9 @@ class DiscordApp final : public app::Concept
             quitting_ = false;
             route_ = Route::system_check;
             system_check_.enter();
+            if (new_here)
+                hold_confirm(input); // a double press on Get started must not skip the check
+            opened = true;
             fade_.snap(0.0f);
         }
         else if (!show_health && !manual_system_ && route_ == Route::system_check &&
@@ -545,6 +580,30 @@ class DiscordApp final : public app::Concept
         browser_cooldown_ = std::max(0.0f, browser_cooldown_ - dt);
         std::vector<discord::Request> requests;
         const discord::Call *ring = discord::ringing_call(context_.snapshot);
+        // Home is in front and nothing waits for an answer: the time for this version's system
+        // check, then for the pages of a new install or an update.
+        if (snapshot.connection == discord::Connection::ready && snapshot.prefs_loaded && route_ == Route::home && !ring &&
+            joining_.empty() && !leaving_ && !quitting_ && !overlay_prompt_)
+        {
+            if (check_due)
+            {
+                system_from_ = Route::home;
+                route_ = Route::system_check;
+                manual_system_ = version_check_ = true;
+                system_check_.enter();
+                hold_confirm(input);
+                opened = true;
+                fade_.snap(0.0f);
+            }
+            else if (!snapshot.welcome.empty() && !welcome_.seen() && welcome_.page() == Welcome::Page::none)
+            {
+                welcome_.open(new_here ? Welcome::Page::theme : Welcome::Page::news);
+                about_page_ = false;
+                hold_confirm(input);
+                opened = true;
+                fade_.snap(0.0f);
+            }
+        }
         if (!ring) // the ring is over: the next one, even for the same DM, is news again
         {
             dismissed_ring_.clear();
@@ -577,10 +636,24 @@ class DiscordApp final : public app::Concept
                 submit(request);
             return;
         }
-        // The update card takes the input over any screen (not over a ring or the sign-in).
-        if (update_.update(context_.snapshot, input, feedback, requests,
-                           context_.snapshot.connection == discord::Connection::ready && !ring))
+        if (opened)
         {
+            if (welcoming())
+                update_welcome({}, dt, feedback, requests);
+            else if (route_ == Route::system_check)
+                update_system_check(health, {}, dt, feedback);
+        }
+        // The update card takes the input over any screen (not over a ring or the sign-in), but waits
+        // for the end of the welcome pages, also while one has opened a setting.
+        else if (update_.update(context_.snapshot, input, feedback, requests,
+                           context_.snapshot.connection == discord::Connection::ready && !ring &&
+                               welcome_.page() == Welcome::Page::none && !version_check_))
+        {
+        }
+        else if (route_ == Route::system_check && !quitting_ && input.is_pressed(Action::back) && back_to_welcome())
+        {
+            welcomed_ = false; // back to the welcome, which comes up next frame
+            feedback.play(hui::audio::Cue::back);
         }
         else if (forced_system() && (quitting_ || input.is_pressed(Action::back)))
         {
@@ -590,19 +663,8 @@ class DiscordApp final : public app::Concept
                 quitting_ = true;
                 feedback.play(hui::audio::Cue::modal_open);
             }
-            else if (input.is_pressed(Action::confirm))
-            {
-                discord::Request r;
-                r.kind = discord::Request::Kind::quit;
-                requests.push_back(r);
-                feedback.play(hui::audio::Cue::select);
-                quitting_ = false;
-            }
-            else if (input.is_pressed(Action::back))
-            {
-                quitting_ = false;
-                feedback.play(hui::audio::Cue::modal_close);
-            }
+            else
+                answer_quit(input, feedback, requests);
         }
         else if (forced_system())
             update_system_check(health, input, dt, feedback);
@@ -625,6 +687,13 @@ class DiscordApp final : public app::Concept
                 browser_cooldown_ = 3.0f;
                 feedback.play(hui::audio::Cue::select);
             }
+        }
+        else if (hello && !show_health)
+        {
+            if (quitting_)
+                answer_quit(input, feedback, requests);
+            else
+                update_welcome(input, dt, feedback, requests);
         }
         else if (context_.snapshot.connection != discord::Connection::ready && !reconnecting)
         {
@@ -676,10 +745,32 @@ class DiscordApp final : public app::Concept
                 feedback.play(hui::audio::Cue::back);
             }
         }
+        else if (welcoming())
+        {
+            const Welcome::Page page = welcome_.page();
+            update_welcome(input, dt, feedback, requests);
+            if (welcome_.page() != page && welcome_.page() != Welcome::Page::none)
+                fade_.snap(0.0f);
+            else if (welcome_.page() == Welcome::Page::none && about_page_)
+            {
+                // Back to the row in About, but "Go to Home" means it.
+                if (page != Welcome::Page::start || input.is_pressed(Action::back))
+                {
+                    settings_.open_at(9, page == Welcome::Page::start ? "getting_started" : "whats_new", false);
+                    route_ = Route::settings;
+                    fade_.snap(0.0f);
+                }
+                about_page_ = false;
+            }
+        }
         else if (route_ == Route::system_check) // manual: rings and call progress take input first
         {
             if (input.is_pressed(Action::back))
             {
+                // Circle always leads out; a check that found a fault comes back next time.
+                if (version_check_ && !discord::blocks(health) && !discord::checks_running(health))
+                    check_seen();
+                version_checked_ |= version_check_;
                 manual_system_ = false;
                 route_ = return_from_system();
                 fade_.snap(0.0f);
@@ -693,17 +784,30 @@ class DiscordApp final : public app::Concept
             bool changed = false;
             if (!settings_.update(context_.snapshot, input, dt, feedback, requests, context_.settings, changed))
             {
-                route_ = settings_from_;
+                route_ = about_page_ ? Route::home : settings_from_; // to the page whose card opened this setting
                 fade_.snap(0.0f);
             }
             context_.settings_changed |= changed;
             if (settings_.take_update_dialog())
+            {
+                welcome_.close(); // asked for: it does not wait for the page this setting came from
+                about_page_ = false;
                 update_.open();
+            }
+            if (const auto pages = settings_.take_pages(); pages != SettingsScreen::Pages::none)
+            {
+                welcome_.close(); // not back to the news it may have come from
+                welcome_.open(pages == SettingsScreen::Pages::news ? Welcome::Page::news : Welcome::Page::start);
+                about_page_ = true;
+                route_ = Route::home;
+                fade_.snap(0.0f);
+            }
             if (settings_.take_setup())
                 open_setup();
             if (settings_.take_system_check())
             {
                 system_from_ = Route::settings;
+                version_check_ = false;
                 route_ = Route::system_check;
                 manual_system_ = true; // opening reads the current result; only Check again reruns it
                 system_check_.enter();
@@ -711,21 +815,7 @@ class DiscordApp final : public app::Concept
             }
         }
         else if (quitting_)
-        {
-            if (input.is_pressed(Action::confirm))
-            {
-                discord::Request r;
-                r.kind = discord::Request::Kind::quit;
-                requests.push_back(r);
-                feedback.play(hui::audio::Cue::select);
-                quitting_ = false;
-            }
-            else if (input.is_pressed(Action::back))
-            {
-                quitting_ = false;
-                feedback.play(hui::audio::Cue::modal_close);
-            }
-        }
+            answer_quit(input, feedback, requests);
         else if (route_ == Route::home && input.is_pressed(Action::back)) // Circle on Home: quit?
         {
             quitting_ = true;
@@ -847,7 +937,7 @@ class DiscordApp final : public app::Concept
         }
         const bool waiting = !joining_.empty() || leaving_;
         // Square on the home and server pages: back to the voice room you are in.
-        if (!waiting && input.is_pressed(Action::west) && context_.snapshot.voice.active() &&
+        if (!waiting && !welcoming() && input.is_pressed(Action::west) && context_.snapshot.voice.active() &&
             (route_ == Route::home || route_ == Route::server) &&
             context_.snapshot.connection == discord::Connection::ready)
         {
@@ -855,7 +945,7 @@ class DiscordApp final : public app::Concept
             feedback.play(hui::audio::Cue::open);
         }
         // Touchpad: the newest banner's chat.
-        if (!forced_system() && !waiting && input.is_pressed(Action::touch) && !banners_.empty() &&
+        if (!forced_system() && !welcoming() && !waiting && input.is_pressed(Action::touch) && !banners_.empty() &&
             context_.snapshot.connection == discord::Connection::ready)
         {
             const discord::Notice n = banners_.front().notice;
@@ -907,7 +997,14 @@ class DiscordApp final : public app::Concept
         frame.scene.push_opacity(std::clamp(fade_.value, 0.0f, 1.0f));
         const bool reconnecting = context_.snapshot.connection == discord::Connection::reconnecting;
         if (route_ == Route::system_check)
-            system_check_.draw(system_health(), frame.scene, manual_system_, setup_offered());
+            system_check_.draw(system_health(), frame.scene, version_check_ ? T("Continue") : manual_system_ || back_to_welcome() ? T("Back") : T("Quit"),
+                               setup_offered());
+        else if (welcoming())
+        {
+            welcome_.draw(context_.snapshot, frame.scene);
+            if (const auto view = welcome_.preview())
+                preview_.draw(*view, frame.scene);
+        }
         else if (context_.snapshot.connection == discord::Connection::signing_in)
             draw_sign_in(frame.scene, ink_, context_.snapshot, time_);
         else if (context_.snapshot.connection != discord::Connection::ready && !reconnecting)
@@ -945,14 +1042,15 @@ class DiscordApp final : public app::Concept
             else
                 busy_card(frame.scene, ink_, Tf("Joining {0}", {room}), "", T("Cancel"), time_);
         }
-        for (int i = static_cast<int>(banners_.size()) - 1; i >= 0; --i)
+        for (int i = welcoming() ? -1 : static_cast<int>(banners_.size()) - 1; i >= 0; --i)
             draw_banner(frame.scene, banners_[i]);
         if (overlay_prompt_)
             confirm_card(frame.scene, ink_, T("Load the in-game overlay?"),
                          T("The PS5 home screen restarts to load it. Your call stays connected and open games keep "
                            "running; reopen this app from the home screen."),
                          T("Load"), T("Not now"));
-        else if (context_.snapshot.connection == discord::Connection::ready && !ring)
+        else if (context_.snapshot.connection == discord::Connection::ready && !ring &&
+                 welcome_.page() == Welcome::Page::none && !version_check_) // also in the frame that opens one
             update_.draw(context_.snapshot, frame.scene);
         draw_toasts(frame);
     }
@@ -980,6 +1078,11 @@ class DiscordApp final : public app::Concept
     VoiceRoom voice_;
     SettingsScreen settings_;
     ThemePreview preview_;
+    Welcome welcome_;
+    bool welcomed_ = false;        // the hello page was answered this run
+    int welcome_user_ = -1; // whom these are about
+    bool version_check_ = false;   // the system check is up because this version is new here
+    bool version_checked_ = false; // and was answered
     UpdateDialog update_;
     SystemCheck system_check_;
     GoLiveSetup setup_;
@@ -1013,6 +1116,7 @@ class DiscordApp final : public app::Concept
     unsigned account_ = 0;
     Route route_ = Route::home;
     Route settings_from_ = Route::home; // the screen Circle returns to from settings
+    bool about_page_ = false; // the open welcome page came from Settings and leads back; settings_from_ stays as it was
     Route voice_from_ = Route::home; // the screen Circle returns to from the voice room
     std::string dismissed_ring_;     // a ring answered or declined: hidden until it ends
     std::string cued_ring_;          // the ring whose chime has played
@@ -1115,6 +1219,68 @@ class DiscordApp final : public app::Concept
         return true;
     }
 
+    // A welcome page is in front: only over Home, or before the sign-in.
+    bool welcoming() const
+    {
+        const auto connection = context_.snapshot.connection;
+        return welcome_.page() != Welcome::Page::none && route_ == Route::home &&
+               context_.snapshot.prefs_loaded && // not between two PS5 users
+               (connection == discord::Connection::ready || connection == discord::Connection::reconnecting ||
+                (connection == discord::Connection::signing_in && welcome_.page() == Welcome::Page::hello));
+    }
+
+    void update_welcome(const hui::InputFrame &input, float dt, app::Feedback &feedback, std::vector<discord::Request> &requests)
+    {
+        switch (welcome_.update(context_.snapshot, input, dt, context_.settings.reduced_motion, feedback, requests))
+        {
+        case Welcome::Event::started:
+            welcomed_ = true; // the page stays up until the next one is there
+            break;
+        case Welcome::Event::quit:
+            quitting_ = true;
+            break;
+        case Welcome::Event::setting: // Back from Settings returns to the page
+            open_settings(feedback);
+            settings_.open_at(welcome_.setting().section, welcome_.setting().id);
+            break;
+        case Welcome::Event::none: break;
+        }
+    }
+
+    // Circle on a new install's system check, unless a fault holds it here.
+    bool back_to_welcome() const
+    {
+        const discord::Snapshot &s = context_.snapshot;
+        return !manual_system_ && welcomed_ && s.prefs_loaded && s.welcome == "new" &&
+               s.connection == discord::Connection::signing_in && !discord::blocks(system_health());
+    }
+
+    void check_seen()
+    {
+        discord::Request request;
+        request.kind = discord::Request::Kind::welcome_seen;
+        request.value = 2;
+        submit(request);
+    }
+
+    // The Quit question: Cross quits, Circle stays.
+    void answer_quit(const hui::InputFrame &input, app::Feedback &feedback, std::vector<discord::Request> &requests)
+    {
+        if (input.is_pressed(Action::confirm))
+        {
+            discord::Request r;
+            r.kind = discord::Request::Kind::quit;
+            requests.push_back(r);
+            feedback.play(hui::audio::Cue::select);
+            quitting_ = false;
+        }
+        else if (input.is_pressed(Action::back))
+        {
+            quitting_ = false;
+            feedback.play(hui::audio::Cue::modal_close);
+        }
+    }
+
     bool forced_system() const { return route_ == Route::system_check && !manual_system_; }
 
     void update_system_check(const discord::Health &health, const hui::InputFrame &input,
@@ -1131,6 +1297,11 @@ class DiscordApp final : public app::Concept
             open_setup(); // over this screen; Back returns here
         else if (action == SystemCheck::Action::proceed)
         {
+            if (context_.snapshot.welcome_check)
+            {
+                check_seen();
+                version_checked_ = true;
+            }
             if (!manual_system_)
             {
                 health_acknowledged_ = true;
@@ -1213,6 +1384,8 @@ class DiscordApp final : public app::Concept
         }
         discord::Request owned = request;
         owned.account = context_.snapshot.account;
+        if (owned.kind == discord::Request::Kind::welcome_seen) // for whoever saw it, also after a switch
+            owned.user_id = std::to_string(context_.snapshot.welcome_user);
         context_.submit(owned);
     }
 
@@ -1304,8 +1477,11 @@ class DiscordApp final : public app::Concept
     void open_settings(app::Feedback &feedback)
     {
         settings_.open();
-        if (route_ != Route::settings)
+        if (route_ != Route::settings && !(about_page_ && route_ == Route::home))
+        {
             settings_from_ = route_;
+            about_page_ = false; // ponytail: one way back is kept; the page under this screen then closes to Home
+        }
         route_ = Route::settings;
         fade_.snap(0.0f);
         feedback.play(hui::audio::Cue::open);
@@ -1315,7 +1491,9 @@ class DiscordApp final : public app::Concept
     {
         voice_.open(channel);
         if (route_ != Route::voice)
-            voice_from_ = manual_system_ && route_ == Route::system_check ? Route::settings : route_;
+            voice_from_ = manual_system_ && !version_check_ && route_ == Route::system_check ? Route::settings
+                          : version_check_                                                     ? Route::home
+                                                                                               : route_;
         route_ = Route::voice;
         fade_.snap(0.0f);
     }

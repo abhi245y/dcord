@@ -63,6 +63,7 @@ enum { SETTING_BLUETOOTH = -2, SETTING_INPUT = -3, SETTING_OUTPUT = -4, SETTING_
     SPECIAL(VOICE,   "output",             "Output",             SETTING_OUTPUT, OVERLAY) \
     SETTING(GO_LIVE, golive_quality,       "Stream quality",     CHOICE,  0, 3,  0,  kQualities, 0,  "",  0,  BOTH) \
     SETTING(GO_LIVE, golive_bitrate,       "Bitrate",            CHOICE,  0, 19, 0,  kBitrates,  0,  "",  18, PANEL) \
+    SETTING(OVERLAY, overlay_menu,         "Overlay menu",       TOGGLE,  0, 1,  1,  kOnOff,     0,  "",  21, PANEL) \
     SETTING(OVERLAY, overlay_open,         "Overlay button",     CHOICE,  0, 1,  0,  kOpenModes, 0,  "",  14, BOTH) \
     SPECIAL(OVERLAY, "record_combo",       "Record combo",       SETTING_COMBO,  OVERLAY) \
     SETTING(OVERLAY, overlay_hold,         "Button hold time",   STEPPER, 0, 12, 3,  NULL,       0,  "s", 5,  BOTH) \

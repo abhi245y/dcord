@@ -65,6 +65,9 @@ msgstr "Eine neue Version ist verfügbar"
 msgid "A paired headset is coming on."
 msgstr "Ein gekoppeltes Headset wird gerade aktiviert."
 
+msgid "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work."
+msgstr "Ein Fenster über deinem Spiel für Anruf, Chat, Erwähnungen, Räume und Einstellungen. Ist es aus, geht die Overlay-Taste ans Spiel. Sprecherkarte, Live-Anzeige und Anruf-Audio funktionieren weiterhin."
+
 msgid "A small card showing who is talking while the overlay menu is closed. While someone talks hides it when everyone is quiet."
 msgstr "Eine kleine Karte, die bei geschlossenem Overlay-Menü anzeigt, wer spricht. Mit Wenn jemand spricht wird sie ausgeblendet, wenn alle still sind."
 
@@ -108,7 +111,7 @@ msgid "Add to message"
 msgstr "Zur Nachricht hinzufügen"
 
 msgid "Adds a Dcord icon to Control Center for your call, rooms, messages, streaming and settings. It appears about 15 seconds after Dcord starts. It works even when Overlay is off."
-msgstr "Fügt dem Kontrollzentrum ein Dcord-Symbol hinzu – für Anruf, Räume, Nachrichten, Streaming und Einstellungen. Es erscheint etwa 15 Sekunden nach dem Start von Dcord. Funktioniert auch bei deaktiviertem Overlay."
+msgstr "Fügt dem Control Center ein Dcord-Symbol hinzu – für Anruf, Räume, Nachrichten, Streaming und Einstellungen. Es erscheint etwa 15 Sekunden nach dem Start von Dcord. Funktioniert auch bei deaktiviertem Overlay."
 
 msgid "Adjust"
 msgstr "Anpassen"
@@ -267,19 +270,22 @@ msgid "Call"
 msgstr "Anrufen"
 
 msgid "Call audio"
-msgstr "Anrufton"
+msgstr "Anruf-Audio"
 
 msgid "Call audio in games is unavailable. Reload the overlay in Settings."
-msgstr "Der Anrufton im Spiel ist nicht verfügbar. Lade das Overlay in den Einstellungen neu."
+msgstr "Das Anruf-Audio im Spiel ist nicht verfügbar. Lade das Overlay in den Einstellungen neu."
 
-msgid "Call audio in games needs the overlay. Load it in Settings > Overlay."
-msgstr "Für den Anrufton im Spiel wird das Overlay benötigt. Lade es unter Einstellungen > Overlay."
+msgid "Call audio in games needs the overlay. Load it in Settings > Overlay and menus."
+msgstr "Anruf-Audio in Spielen braucht das Overlay. Lade es unter Einstellungen > Overlay und Menüs."
 
 msgid "Call volume"
 msgstr "Anruflautstärke"
 
 msgid "Call with {0}"
 msgstr "Anruf mit {0}"
+
+msgid "Call, chat, mentions, rooms and settings."
+msgstr "Anruf, Chat, Erwähnungen, Räume und Einstellungen."
 
 msgid "Calling {0}…"
 msgstr "{0} wird angerufen…"
@@ -323,6 +329,9 @@ msgstr "Kartenstil"
 msgid "Category"
 msgstr "Kategorie"
 
+msgid "Change language"
+msgstr "Sprache ändern"
+
 msgid "Change the background behind speakers. Names and avatars stay visible."
 msgstr "Ändere den Hintergrund hinter den Sprechenden. Namen und Avatare bleiben sichtbar."
 
@@ -331,6 +340,9 @@ msgstr "Ändere {0} in den Namen unten"
 
 msgid "Channels"
 msgstr "Kanäle"
+
+msgid "Chat"
+msgstr "Chat"
 
 msgid "Chat audio to headphones"
 msgstr "Chat-Audio im Headset"
@@ -359,8 +371,17 @@ msgstr "Auswählen"
 msgid "Choose a colour theme for Dcord."
 msgstr "Wähle ein Farbdesign für Dcord."
 
+msgid "Choose from 38 colour themes for the app and the overlay."
+msgstr "Wähle aus 38 Farbdesigns für die App und das Overlay."
+
 msgid "Choose what appears on the speaker card."
 msgstr "Wähle, was auf der Sprecherkarte erscheint."
+
+msgid "Choose which alerts show banners and when to mute them."
+msgstr "Wähle, welche Hinweise als Banner erscheinen und wann du sie stummschaltest."
+
+msgid "Choose your menus"
+msgstr "Wähle deine Menüs"
 
 msgid "Choose {0}"
 msgstr "{0} wählen"
@@ -395,6 +416,9 @@ msgstr "Schließe alle Verifizierungen ab"
 msgid "Connect"
 msgstr "Verbinden"
 
+msgid "Connect a Bluetooth or USB headset for games and calls."
+msgstr "Verbinde ein Bluetooth- oder USB-Headset für Spiele und Anrufe."
+
 msgid "Connect a USB headset, microphone or DAC."
 msgstr "Schließe ein USB-Headset, Mikrofon oder einen DAC an."
 
@@ -420,7 +444,7 @@ msgid "Continue"
 msgstr "Weiter"
 
 msgid "Control Center menu"
-msgstr "Menü im Kontrollzentrum"
+msgstr "Menü im Control Center"
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Der Controller-Ton wird noch freigegeben. Versuche Live gehen erneut."
@@ -557,11 +581,20 @@ msgstr "Dcord holt die PIN für dich."
 msgid "Dcord is free software under the AGPL 3.0."
 msgstr "Dcord ist freie Software unter der AGPL 3.0."
 
+msgid "Dcord is unofficial. It is not affiliated with Discord or Sony."
+msgstr "Dcord ist inoffiziell und steht in keiner Verbindung zu Discord oder Sony."
+
 msgid "Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in /data/dcord. Share only the logs folder when reporting a bug."
 msgstr "Dcord speichert deine Anmeldung (verschlüsselt, pro PS5-Benutzer), deine Einstellungen und seine Protokolle in /data/dcord. Gib bei Fehlermeldungen nur den Ordner logs weiter."
 
+msgid "Dcord now supports nine languages and uses your PS5's language."
+msgstr "Dcord unterstützt jetzt neun Sprachen und nutzt die Sprache deiner PS5."
+
 msgid "Dcord restored the previous settings."
 msgstr "Dcord hat die vorherigen Einstellungen wiederhergestellt."
+
+msgid "Dcord uses your PS5's language. You can change it in Settings."
+msgstr "Dcord nutzt die Sprache deiner PS5. Du kannst sie in den Einstellungen ändern."
 
 msgid "Dcord will activate this user on this PS5 only. After the restart, Dcord also turns on Remote Play for this user. Your own account isn't touched. No PSN sign-in."
 msgstr "Dcord aktiviert diesen Benutzer nur auf dieser PS5. Nach dem Neustart aktiviert Dcord auch Remote Play für diesen Benutzer. Dein eigenes Konto bleibt unberührt. Keine PSN-Anmeldung."
@@ -740,6 +773,12 @@ msgstr "Spielton im USB- oder Bluetooth-Headset, während du in einem Anruf bist
 msgid "Get Started > Skip and Play Offline"
 msgstr "Erste Schritte > Überspringen und offline spielen"
 
+msgid "Get started"
+msgstr "Los geht's"
+
+msgid "Getting started"
+msgstr "Erste Schritte"
+
 msgid "Go Live"
 msgstr "Live gehen"
 
@@ -785,6 +824,9 @@ msgstr "Live gehen verwendet Remote Play, weil der Encoder nicht funktioniert ha
 msgid "Go Live uses Remote Play because the encoder didn't work. Leave the call, then check again to retest."
 msgstr "Live gehen verwendet Remote Play, weil der Encoder nicht funktioniert hat. Verlasse den Anruf und prüfe dann erneut."
 
+msgid "Go to Home"
+msgstr "Zur Startseite"
+
 msgid "Going live…"
 msgstr "Du gehst live…"
 
@@ -824,6 +866,9 @@ msgstr "Headset-Lautstärke"
 msgid "Headsets"
 msgstr "Headsets"
 
+msgid "Hear friends through your controller headset and games on your TV."
+msgstr "Hör deine Freunde über das Controller-Headset und deine Spiele über den TV."
+
 msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
 msgstr "Hör die Stimmen deiner Freunde im Headset am Controller, der Spielton bleibt am Fernseher. Stell dafür in den PS5-Einstellungen unter Ton die Option Ausgabe über Kopfhörer auf Chat-Audio. Das Overlay muss geladen sein und Ausgabe in Dcord auf Fernseher / Controller stehen. Ziehst du das Headset ab, kommen die Stimmen aus dem Fernseher, nach dem Einstecken wieder aus dem Headset. Schalte dies aus, damit die Stimmen am Fernseher bleiben."
 
@@ -844,6 +889,9 @@ msgstr "Halte 2 oder mehr Tasten 2 Sekunden lang gleichzeitig, um sie als Overla
 
 msgid "Hold Options"
 msgstr "OPTIONS halten"
+
+msgid "Hold the Options button in a game for calls, chat, mentions, rooms and settings."
+msgstr "Halte im Spiel OPTIONS gedrückt für Anrufe, Chat, Erwähnungen, Räume und Einstellungen."
 
 msgid "Home"
 msgstr "Start"
@@ -916,6 +964,9 @@ msgstr "Sein Mikrofon ist nicht gestartet, daher nutzen Anrufe Freisprechen"
 
 msgid "Join"
 msgstr "Beitreten"
+
+msgid "Join Discord calls, chat and stream your game on PS5."
+msgstr "Tritt auf der PS5 Discord-Anrufen bei, chatte und streame dein Spiel."
 
 msgid "Join a call first."
 msgstr "Tritt zuerst einem Anruf bei."
@@ -990,7 +1041,7 @@ msgid "Live rooms"
 msgstr "Live-Räume"
 
 msgid "Live · call audio on the controller"
-msgstr "Live · Anrufton über den Controller"
+msgstr "Live · Anruf-Audio über den Controller"
 
 msgid "Live · controller mic, speaker and game input"
 msgstr "Live · Controller-Mikrofon, Lautsprecher und Spieleingabe"
@@ -1014,7 +1065,7 @@ msgid "Loaded and ready"
 msgstr "Geladen und bereit"
 
 msgid "Loaded. Call audio in games is unavailable."
-msgstr "Geladen. Der Anrufton im Spiel ist nicht verfügbar."
+msgstr "Geladen. Das Anruf-Audio im Spiel ist nicht verfügbar."
 
 msgid "Loading Discord's stickers…"
 msgstr "Discord-Sticker werden geladen…"
@@ -1066,6 +1117,9 @@ msgstr "Nachricht"
 
 msgid "Message {0}"
 msgstr "Nachricht an {0}"
+
+msgid "Messages"
+msgstr "Nachrichten"
 
 msgid "Messages in servers that don't mention you. Follow Discord uses each server's setting from your account. All messages notifies for every one."
 msgstr "Nachrichten auf Servern, die dich nicht erwähnen. Wie in Discord nutzt die Einstellung jedes Servers aus deinem Konto. Alle Nachrichten benachrichtigt bei jeder."
@@ -1298,6 +1352,9 @@ msgstr "Anruf öffnen"
 msgid "Open guide"
 msgstr "Anleitung öffnen"
 
+msgid "Open the Getting started page again."
+msgstr "Öffne die Seite „Erste Schritte“ noch einmal."
+
 msgid "Open {0}"
 msgstr "{0} öffnen"
 
@@ -1316,8 +1373,14 @@ msgstr "Ausgabegerät"
 msgid "Overlay"
 msgstr "Overlay"
 
+msgid "Overlay and menus"
+msgstr "Overlay und Menüs"
+
 msgid "Overlay button"
 msgstr "Overlay-Taste"
+
+msgid "Overlay menu"
+msgstr "Overlay-Menü"
 
 msgid "Overlay needs to be loaded"
 msgstr "Overlay muss geladen werden"
@@ -1326,7 +1389,7 @@ msgid "Overlay not loaded"
 msgstr "Overlay nicht geladen"
 
 msgid "Overlay not loaded. Call audio switched to your headset."
-msgstr "Overlay nicht geladen. Der Anrufton wurde auf dein Headset umgeschaltet."
+msgstr "Overlay nicht geladen. Das Anruf-Audio wurde auf dein Headset umgeschaltet."
 
 msgid "Overlay not loaded. Load it to hear calls in games."
 msgstr "Overlay nicht geladen. Lade es, um Anrufe im Spiel zu hören."
@@ -1400,6 +1463,9 @@ msgstr "Personen"
 msgid "Pick"
 msgstr "Wählen"
 
+msgid "Pick a colour theme"
+msgstr "Wähle ein Farbdesign"
+
 msgid "Playing {0}"
 msgstr "Spielt {0}"
 
@@ -1411,6 +1477,9 @@ msgstr "Schließe den Controller per USB an, um Mikrofon und Lautsprecher zu nut
 
 msgid "Port 9041 is used by another program. Restart the console."
 msgstr "Port 9041 wird von einem anderen Programm verwendet. Starte die Konsole neu."
+
+msgid "Press PS, then select Dcord in the bottom row for calls, rooms and messages."
+msgstr "Drück die PS-Taste und wähle in der unteren Reihe Dcord für Anrufe, Räume und Nachrichten."
 
 msgid "Press a button..."
 msgstr "Drücke eine Taste..."
@@ -1601,6 +1670,9 @@ msgstr "Rollback gestoppt: eine andere Version wurde installiert; Sicherung beha
 msgid "Rolling back..."
 msgstr "Rollback läuft..."
 
+msgid "Rooms"
+msgstr "Räume"
+
 msgid "Rooms with people in them show up here."
 msgstr "Räume mit Personen erscheinen hier."
 
@@ -1630,6 +1702,15 @@ msgstr "30 Sekunden lang wird gesucht…"
 
 msgid "Securing…"
 msgstr "Wird gesichert…"
+
+msgid "See menus"
+msgstr "Menüs ansehen"
+
+msgid "See themes"
+msgstr "Designs ansehen"
+
+msgid "See who's talking while you play."
+msgstr "Sieh beim Spielen, wer gerade spricht."
 
 msgid "Select"
 msgstr "Auswählen"
@@ -1673,6 +1754,9 @@ msgstr "Stelle Datum und Uhrzeit der Konsole ein."
 msgid "Set up Remote Play"
 msgstr "Remote Play einrichten"
 
+msgid "Set up now or come back later in Settings > About."
+msgstr "Richte es jetzt ein oder komm später unter Einstellungen > Info darauf zurück."
+
 msgid "Settings"
 msgstr "Einstellungen"
 
@@ -1696,6 +1780,12 @@ msgstr "Schärfere Streams bei gleicher Bitrate. Beim Einschalten wird es einige
 
 msgid "Shift"
 msgstr "Umschalt"
+
+msgid "Show the PS5 game you're playing on your Discord profile."
+msgstr "Zeig dein aktuelles PS5-Spiel in deinem Discord-Profil."
+
+msgid "Show the page about what's new again."
+msgstr "Die Seite mit den Neuigkeiten erneut anzeigen."
 
 msgid "Shows the PS5 game you are playing on your Discord profile, with its cover. Covers come from prosperopatches.com."
 msgstr "Zeigt das PS5-Spiel, das du spielst, mit Cover in deinem Discord-Profil. Die Cover stammen von prosperopatches.com."
@@ -1787,6 +1877,9 @@ msgstr "Lautsprecher und Mikrofon"
 msgid "Speaker card"
 msgstr "Sprecherkarte"
 
+msgid "Speaker card and call audio work without menus."
+msgstr "Sprecherkarte und Anruf-Audio funktionieren auch ohne Menüs."
+
 msgid "Speaker card position"
 msgstr "Position der Sprecherkarte"
 
@@ -1834,6 +1927,9 @@ msgstr "Stoppt Anrufe und Hinweise. Damit sie weiterlaufen, starte ein Spiel ode
 
 msgid "Stream quality"
 msgstr "Streamqualität"
+
+msgid "Stream your game to the call and choose the picture quality."
+msgstr "Streame dein Spiel in den Anruf und wähle die Bildqualität."
 
 msgid "Streaming your game to the call."
 msgstr "Dein Spiel wird in den Anruf gestreamt."
@@ -1947,7 +2043,7 @@ msgid "The capture helper stopped responding."
 msgstr "Der Aufnahmehelfer reagiert nicht mehr."
 
 msgid "The console can't tell how your controller is connected. If USB call audio used it since it was plugged in, unplug and replug it first, or the PS button may end the stream."
-msgstr "Die Konsole kann nicht erkennen, wie dein Controller verbunden ist. Wenn USB-Anrufton ihn seit dem Einstecken genutzt hat, zieh ihn zuerst ab und steck ihn neu ein, sonst beendet die PS-Taste eventuell den Stream."
+msgstr "Die Konsole kann nicht erkennen, wie dein Controller verbunden ist. Wenn USB-Anruf-Audio ihn seit dem Einstecken genutzt hat, zieh ihn zuerst ab und steck ihn neu ein, sonst beendet die PS-Taste eventuell den Stream."
 
 msgid "The console did not answer."
 msgstr "Die Konsole hat nicht geantwortet."
@@ -2018,6 +2114,9 @@ msgstr "Der Sprachserver hat einen ungültigen Schlüssel gesendet."
 msgid "Theme"
 msgstr "Design"
 
+msgid "There's a Dcord menu in the PS5's Control Center for calls, rooms and messages."
+msgstr "Im Control Center der PS5 gibt es ein Dcord-Menü für Anrufe, Räume und Nachrichten."
+
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "Für diese Firmware gibt es noch keine H.265-Unterstützung. Live gehen verwendet H.264."
 
@@ -2043,7 +2142,7 @@ msgid "This voice server offers no encryption mode this build supports."
 msgstr "Dieser Sprachserver bietet keinen Verschlüsselungsmodus, den dieser Build unterstützt."
 
 msgid "To capture your mic and send call audio to the TV or controller while the app is paused or a game is running, the app loads the in-game overlay. The home screen restarts."
-msgstr "Um dein Mikrofon aufzunehmen und den Anrufton an Fernseher oder Controller zu senden, während die App pausiert ist oder ein Spiel läuft, lädt die App das Overlay für Spiele. Der Startbildschirm wird neu gestartet."
+msgstr "Um dein Mikrofon aufzunehmen und das Anruf-Audio an Fernseher oder Controller zu senden, während die App pausiert ist oder ein Spiel läuft, lädt die App das Overlay für Spiele. Der Startbildschirm wird neu gestartet."
 
 msgid "Toggle"
 msgstr "Umschalten"
@@ -2062,6 +2161,12 @@ msgstr "Trotzdem versuchen"
 
 msgid "Try browser login"
 msgstr "Browser-Anmeldung testen"
+
+msgid "Turn off"
+msgstr "Deaktivieren"
+
+msgid "Turn on"
+msgstr "Aktivieren"
 
 msgid "Turn on Remote Play"
 msgstr "Remote Play aktivieren"
@@ -2085,7 +2190,7 @@ msgid "USB audio is off; devices stay listed."
 msgstr "USB-Audio ist aus; Geräte bleiben aufgelistet."
 
 msgid "USB call audio has used your controller since it was last plugged in. Unplug its USB cable and plug it back in first, or the PS button may ask who is using it and end the stream."
-msgstr "USB-Anrufton hat deinen Controller seit dem letzten Einstecken genutzt. Zieh zuerst das USB-Kabel ab und steck es wieder ein, sonst fragt die PS-Taste eventuell, wer ihn nutzt, und beendet den Stream."
+msgstr "USB-Anruf-Audio hat deinen Controller seit dem letzten Einstecken genutzt. Zieh zuerst das USB-Kabel ab und steck es wieder ein, sonst fragt die PS-Taste eventuell, wer ihn nutzt, und beendet den Stream."
 
 msgid "USB controller"
 msgstr "USB-Controller"
@@ -2140,6 +2245,9 @@ msgstr "Wird aktualisiert…"
 
 msgid "Use"
 msgstr "Nutzen"
+
+msgid "Use either menu, both or neither. Change them later in Settings."
+msgstr "Nutze ein Menü, beide oder keins. Das kannst du später in den Einstellungen ändern."
 
 msgid "Use for Go Live"
 msgstr "Für Live gehen nutzen"
@@ -2218,6 +2326,9 @@ msgstr "Warte auf den Scan…"
 
 msgid "Waiting for the console user."
 msgstr "Warte auf den Konsolenbenutzer."
+
+msgid "Welcome to Dcord"
+msgstr "Willkommen bei Dcord"
 
 msgid "What is kept on the console and who can see it."
 msgstr "Was auf der Konsole gespeichert wird und wer es sehen kann."
@@ -2530,10 +2641,6 @@ msgstr "Räume laden…"
 msgctxt "menu"
 msgid "Loading servers…"
 msgstr "Server laden…"
-
-msgctxt "menu"
-msgid "Messages"
-msgstr "Nachrichten"
 
 msgctxt "menu"
 msgid "Mic Volume"
@@ -3124,6 +3231,10 @@ msgstr "Overlay"
 msgctxt "overlay"
 msgid "Overlay button"
 msgstr "Overlay-Taste"
+
+msgctxt "overlay"
+msgid "Overlay menu"
+msgstr "Overlay-Menü"
 
 msgctxt "overlay"
 msgid "Pick"

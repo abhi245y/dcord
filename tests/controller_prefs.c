@@ -180,6 +180,7 @@ int main(void)
     assert(prefs_set("overlay_open", -1) == -1 && prefs_set("overlay_open", 2) == -1);
     assert(prefs_set("overlay_combo", -1) == -1 && prefs_set("overlay_combo", 1048576) == -1);
     assert(prefs_set("overlay_open", 1) == 0 && prefs_set("overlay_combo", 65535) == 0);
+    assert(prefs_get("overlay_menu") == 1 && prefs_set("overlay_menu", 2) == -1);
     assert(prefs_get("overlay_card_style") == 0 && prefs_get("overlay_card_opacity") == 0);
     assert(prefs_get("theme") == 0 && prefs_set("theme", -1) == -1 && prefs_set("theme", THEME_COUNT) == -1);
     assert(prefs_set("theme", THEME_COUNT - 1) == 0 && prefs_get("theme") == THEME_COUNT - 1);

@@ -62,7 +62,7 @@ available separately in the menu. Learn more in [The overlay](overlay.md), [Go L
 The menu is on by default.
 
 1. Open Settings in Dcord.
-2. Go to **Settings → Overlay → Control Center menu**, which is the last row.
+2. Go to **Settings → Overlay and menus → Control Center menu**.
 3. Turn the switch off.
 
 The icon disappears after a few seconds. Turn the switch on again to bring it back.
@@ -90,7 +90,7 @@ The icon disappears after a few seconds. Turn the switch on again to bring it ba
 
 - Check that Dcord has been started.
 - Wait at least 15 seconds, or longer if the overlay has to load first.
-- Check that **Settings → Overlay → Control Center menu** is on.
+- Check that **Settings → Overlay and menus → Control Center menu** is on.
 - If the menu fails to stay loaded twice, Dcord turns it off and tells you. You can turn it on
   again in Settings.
 - The logs for the menu are called `menu-loader.log` and `menu-worker.log`.

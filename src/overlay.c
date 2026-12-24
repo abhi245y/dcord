@@ -1550,8 +1550,9 @@ static void compose(char *line, int cap, time_t *live_since)
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
         n += snprintf(settings + n, sizeof settings - (size_t)n, "%s%d", i ? "." : "",
                       strcmp(keys[i], "theme") ? prefs_get(keys[i]) : shown_theme());
-    // Last, the language to show: always a real one, so the overlay needs no system call.
-    snprintf(settings + n, sizeof settings - (size_t)n, ".%d", console_language());
+    // Last, the language to show: always a real one, so the overlay needs no system call. Marked, so
+    // an overlay from before the next setting still finds it.
+    snprintf(settings + n, sizeof settings - (size_t)n, ".L%d", console_language());
     overlay_headset bt = {0};
     cJSON *hs = hs_state_json();
     bt.on = cJSON_IsTrue(cJSON_GetObjectItem(hs, "on"));

@@ -34,7 +34,9 @@ inline void combo_text(std::uint32_t mask,char* out,std::size_t cap,const char*(
     if(!out[0])std::snprintf(out,cap,"%s",tr?tr("Not set"):TN("Not set"));
 }
 
+// mode as overlay_open; below zero the menu is off: no buttons.
 constexpr std::uint32_t open_buttons(int mode,std::uint32_t combo){
+    if(mode<0)return 0;
     combo&=0xfffffu;
     return mode==1&&combo&&(combo&(combo-1))?combo:0x100u;
 }

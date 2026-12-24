@@ -37,6 +37,7 @@
 #include "controller_voice.h"
 #include "broadcast.h"
 #include "prefs.h"
+#include "welcome.h"
 #include "settings_help_lookup.h"
 #include "settings_model.h"
 #include "usb_headset.h"
@@ -890,7 +891,8 @@ static void api_prefs(int c, const char *body)
     int rc = -1;
     if (valid && count > 0) {
         pref_update *updates = malloc(count * sizeof *updates);
-        if (!updates) {
+        if (!updates || (cJSON_GetObjectItemCaseSensitive(in, "overlay_menu") && welcome_menu_chosen() != 0)) {
+            free(updates);
             rc = -2;
         } else {
             size_t i = 0;
@@ -918,6 +920,23 @@ static void api_prefs(int c, const char *body)
         reply(c, "503 Service Unavailable", "text/plain", "prefs unavailable", 17);
     else
         refuse(c, "400 Bad Request", "Unknown setting or value out of range.");
+}
+
+// The app finished the welcome or "What's new" ({"pages":true}), or the system check
+// ({"check":true}); "user" is the console user who saw them.
+static void api_welcome(int c, const char *body)
+{
+    cJSON *in = cJSON_Parse(body ? body : "");
+    const int pages = cJSON_IsTrue(cJSON_GetObjectItem(in, "pages")), check = cJSON_IsTrue(cJSON_GetObjectItem(in, "check"));
+    const cJSON *user = cJSON_GetObjectItem(in, "user");
+    const int32_t seen_by = cJSON_IsNumber(user) ? user->valueint : -1;
+    cJSON_Delete(in);
+    if (!pages && !check)
+        refuse(c, "400 Bad Request", "Nothing was finished.");
+    else if (welcome_seen(seen_by, pages, check) != 0)
+        refuse(c, "503 Service Unavailable", "Could not save it.");
+    else
+        reply_ok(c);
 }
 
 // The menu joins a room it listed: {guild ("" for a group call), channel}. Checked again here.
@@ -1289,7 +1308,7 @@ static char *voice_json(void)
     console_effective_snapshot(&console_user, &generation);
     cJSON_AddNumberToObject(o, "console_user", console_user);
     cJSON_AddNumberToObject(o, "console_generation", generation);
-    const int loaded = prefs_loaded(); // before the routes and prefs: never vouches for defaults
+    int loaded = prefs_loaded(); // before the routes and prefs: never vouches for defaults
     vau_route_status speaker, microphone;
     vau_routes(&speaker, &microphone);
     const char *owner = speaker.effective;
@@ -1371,6 +1390,9 @@ static char *voice_json(void)
     cJSON_AddBoolToObject(dummy, "active", dummy_active);
     snprintf(id, sizeof id, "%08x", (unsigned)dummy_id);
     cJSON_AddStringToObject(dummy, "id", dummy_exists ? id : "");
+    int check;
+    int32_t before, user;
+    welcome_state(&before, &check);
     cJSON_AddItemToObject(o, "prefs", prefs_json());
     cJSON *people = voice_people_json();
     if (!people || !cJSON_AddItemToObject(o, "people", people)) {
@@ -1378,7 +1400,14 @@ static char *voice_json(void)
         cJSON_Delete(o);
         return NULL;
     }
+    const char *kind = welcome_state(&user, &check);
+    loaded = loaded && kind && user == before; // the settings above are this user's too
     cJSON_AddBoolToObject(o, "prefs_loaded", loaded);
+    if (loaded) { // before that nobody is new
+        cJSON_AddNumberToObject(o, "welcome_user", user);
+        cJSON_AddStringToObject(o, "welcome", kind);
+        cJSON_AddBoolToObject(o, "welcome_check", check);
+    }
     cJSON_AddItemToObject(o, "bt", hs_state_json());
     cJSON *usb = cJSON_AddArrayToObject(o, "usb_devices");
     size_t capacity = usb_headset_devices(NULL, 0);
@@ -1816,6 +1845,8 @@ static void handle(int c, int local)
         api_bt(c, path, body);
     } else if (post && strcmp(path, "/api/prefs") == 0) {
         api_prefs(c, body);
+    } else if (post && strcmp(path, "/api/welcome") == 0) {
+        api_welcome(c, body);
     } else if (post && strcmp(path, "/api/reconnect") == 0) {
         gateway_retry();
         voice_retry();
