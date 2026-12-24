@@ -387,6 +387,37 @@ def chat_art():
     icon("kb_glyph", kb_glyph, 40)
 
 
+def swelling(w, h, flat, high):
+    """The edge of the screen swells inwards, without a corner: how far each pixel of a w x h
+    picture is from its line (negative: inside), and the line's height there."""
+    x, y = numpy.meshgrid((numpy.arange(w * S) + 0.5) / S, (numpy.arange(h * S) + 0.5) / S)
+    u = numpy.clip(numpy.minimum(x, w - x) * 2 / (w - flat), 0, 1)
+    line = high * u ** 3 * (u * (6 * u - 15) + 10)
+    return (y - line) / numpy.sqrt(1 + numpy.gradient(line, 1 / S, axis=1) ** 2), line
+
+
+def live_art():
+    """The live badge in its own colours (no theme's), at the top edge and at the bottom one."""
+    def layer(alpha, rgb):
+        a = numpy.clip(alpha, 0, 1)
+        return Image.fromarray((numpy.stack([numpy.full_like(a, v / 255) for v in rgb] + [a], 2) * 255).round().astype(numpy.uint8), "RGBA")
+
+    def both(img, name):
+        img = img.resize((img.width // S, img.height // S), Image.LANCZOS)
+        keep(img, name + "_top")
+        keep(img.transpose(Image.Transpose.FLIP_TOP_BOTTOM), name + "_bottom")
+
+    d, line = swelling(272, 50, 184, 50)  # the notch; the overlay tints it
+    both(layer(0.5 - d * S / 2, (255, 255, 255)), "live_notch")
+    d, line = swelling(340, 30, 90, 10)
+    out, k = numpy.maximum(d, 0), line / 10
+    light = layer(0.55 * numpy.exp(-(out / 8.5) ** 2) * k ** 0.6, (10, 11, 14))  # a shadow, for light games
+    body = (0.5 - d * S / 2).clip(0, 1) * (line / 1.2).clip(0, 1)
+    light.alpha_composite(layer(0.95 * numpy.maximum(body, 0.4 * numpy.exp(-(out / 5) ** 2) * k ** 0.5), (242, 63, 67)))
+    light.alpha_composite(layer(0.8 * numpy.exp(-((d + 2.1) / 1.1) ** 2) * ((line - 3) / 3).clip(0, 1), (255, 190, 188)))  # for red ones
+    both(light, "live_light")
+
+
 def draw_all():
     # A: the call panel.
     # The panel in three slices: discord_app.inc stretches the middle to fit what it holds.
@@ -440,9 +471,6 @@ def draw_all():
         rounded("glance_row_%d" % n, 14 + 58 * n, 72, 18, GLANCE)
     ring("ring_small", 56, 3, RING)
     icon("eye", eye)
-    # The live badge: longer than it shows, the rest stays over the edge of the screen.
-    rounded("live_notch", 216, 72, 22, WHITE)
-    rounded("live_light", 84, 6, 3, WHITE)
     ring_dot("live_disc", 64, WHITE)
     # Icons: white, tinted where they are used.
     icon("mic", lambda d, k: mic(d, k))
@@ -458,9 +486,10 @@ def draw_all():
 def main():
     os.makedirs(OUT, exist_ok=True)
     draw_all()
+    live_art()
     save_twins()
     # Retired talking-card chrome; no current UI references these pieces.
-    for name in ("glance_0", "glance_line", "you", "pill_live"):
+    for name in ("glance_0", "glance_line", "you", "pill_live", "live_notch", "live_light"):
         old = os.path.join(OUT, name + ".png")
         if os.path.exists(old):
             os.remove(old)

@@ -40,7 +40,8 @@ bool set_text(void*,void* w,const char* t){std::snprintf(static_cast<Widget*>(w)
 bool set_visible(void*,void* w,bool on){if(w)static_cast<Widget*>(w)->visible=on;return true;}
 bool set_color(void*,void*,const oui::Color*){return true;}
 bool image_fails=false;
-bool set_image(void*,void* w,const char* p){if(image_fails)return false;std::snprintf(static_cast<Widget*>(w)->path,160,"%s",p);return true;}
+const char* missing=""; // a picture that cannot load
+bool set_image(void*,void* w,const char* p){if(image_fails||(missing[0]&&std::strstr(p,missing)))return false;std::snprintf(static_cast<Widget*>(w)->path,160,"%s",p);return true;}
 bool set_tint(void*,void* w,const oui::Color* c){static_cast<Widget*>(w)->tint=*c;return true;}
 bool set_style(void*,void* w,float size,int weight,const oui::Color* c,int align){
     auto& item=*static_cast<Widget*>(w);item.size=size;item.weight=weight;item.ink=*c;item.align=align;return true;}
@@ -1060,20 +1061,22 @@ int main(){
             const oui::Rect r=w(live_plate)->r;return badge?1080-r.y:r.y+r.h;};
         assert(shown()==0&&w(live_light)->tint.a==0);
         float last=0;for(int i=1;i<=kLiveGrow;i++){tick_to(std::uint64_t(i));assert(shown()>last);last=shown();}
-        assert(shown()==kNotchH&&w(live_plate)->r.w==kNotchWord+live_word_w+kNotchPad&&w(live_plate)->r.x==(1920-w(live_plate)->r.w)/2);
+        assert(shown()==kNotchH&&w(live_plate)->r.w==kNotchWord+live_word_w+kNotchPad+2*kNotchSide&&w(live_plate)->r.x==(1920-w(live_plate)->r.w)/2);
+        assert(ends(w(live_plate)->path,badge?"live_notch_bottom.png":"live_notch_top.png")&&ends(w(live_light)->path,badge?"live_light_bottom.png":"live_light_top.png"));
         assert(w(live_word)->ink.a==1&&w(live_disc)->tint.a==1&&w(live_light)->tint.a==0);
         const oui::Rect word=w(live_word)->r,disc=w(live_disc)->r;
-        assert(word.x>disc.x+disc.w&&word.x+live_word_w<w(live_plate)->r.x+w(live_plate)->r.w);
+        assert(word.x>disc.x+disc.w&&word.x+live_word_w<w(live_plate)->r.x+w(live_plate)->r.w-kNotchSide&&disc.x>w(live_plate)->r.x+kNotchSide);
         assert(disc.y>=(badge?1080-kNotchH:0)&&disc.y+disc.h<=(badge?1080:kNotchH));
         const std::uint64_t from=live_from;
         live_feed(0,0,badge,1,"","0:03",4,'m');assert(live_from==from&&shown()==kNotchH); // news does not start it over
-        for(int i=0;i<=kLiveGrow;i++){ // what the notch says never shows beside it
+        for(int i=0;i<=kLiveGrow;i++){ // what the notch says never shows outside it, and the badge never fades out
             tick_to(std::uint64_t(kLiveHold+i));
-            assert(w(live_disc)->tint.a==0||w(live_disc)->r.x>=w(live_plate)->r.x);
+            assert(w(live_disc)->tint.a==0||w(live_plate)->r.h>=40);
+            assert(w(live_plate)->tint.a+w(live_light)->tint.a>=0.89f);
         }
-        assert(shown()==kBarH&&w(live_plate)->r.w==kBarW);
+        assert(shown()==kBarH&&w(live_plate)->r.w==kLightW&&w(live_plate)->tint.a==0);
         const oui::Rect light=w(live_light)->r;
-        assert(light.y>=4&&light.y+light.h<=1080-4&&light.h>=6&&w(live_light)->tint.a>=0.8f&&w(live_light)->tint.a<1);
+        assert((badge?light.y+light.h==1080:light.y==0)&&light.w==kLightW&&light.h==kLightH&&w(live_light)->tint.a>=0.8f&&w(live_light)->tint.a<1);
         assert(w(live_word)->ink.a==0&&w(live_disc)->tint.a==0&&w(live_waves)->tint.a==0); // only the light is left
         // Nothing moves or blinks afterwards, over the panel and back included.
         const float alpha=w(live_light)->tint.a;
@@ -1087,11 +1090,26 @@ int main(){
         on_text("3|x|o|0|0:02|4||||||",b);assert(!w(live_plate)->visible&&!w(live_light)->visible&&!w(card)->visible);
         live_feed(0,0,badge,1,"","0:03",4);tick_to(kLiveGrow);assert(shown()==kNotchH);
     }
-    // A scene built while live opens the notch; every language has the words.
+    // Without its picture the light could not show: the notch stays open and keeps saying it.
+    live_feed(0,0,1,1,"","",0);
+    missing="live_light";live_feed(0,0,1,1,"","0:01",0);
+    tick_to(kLiveHold+kLiveGrow+300);
+    assert(w(live_plate)->r.y==1080-kNotchH&&w(live_word)->ink.a==1&&w(live_word)->visible);
+    assert(w(live_plate)->visible&&w(live_plate)->tint.a>0.9f&&ends(w(live_plate)->path,"live_notch_bottom.png"));
+    // Moved to the other edge while live, and that edge's notch loads only at the next news.
+    missing="live_notch_top";live_feed(0,0,0,1,"","0:02",0);
+    missing="";live_feed(0,0,0,1,"","0:03",0);
+    assert(ends(w(live_plate)->path,"live_notch_top.png")&&ends(w(live_light)->path,"live_light_top.png"));
+    live_feed(0,0,1,1,"","",0);live_feed(0,0,1,1,"","0:01",0);
+    tick_to(kLiveHold+kLiveGrow);assert(w(live_plate)->r.y==1080-kBarH&&w(live_word)->ink.a==0);
+    // A scene built while live gets its first feed before its first frame: the notch still grows from the edge.
+    // Every language has the words.
     reset();used=0;
     st.state='c';st.me='d';st.set[3]=0;st.viewers=1;std::snprintf(st.live,sizeof st.live,"12:34");
     assert(build(b));
     live_feed(0,0,1,1,"","12:34",1,'d');assert(w(live_plate)->visible&&shows("You're live"));
+    on_tick(500,b);on_tick(503,b);assert(w(live_plate)->r.y<1080&&w(live_plate)->r.y>1080-kNotchH);
+    on_tick(500+kLiveGrow,b);assert(w(live_plate)->r.y==1080-kNotchH&&w(live_word)->ink.a==1);
     for(int l=LANGUAGE_ENGLISH;l<LANGUAGE_COUNT;l++){
         language=l;const char* word=tr("You're live");
         assert(l<LANGUAGE_FIRST_TRANSLATED||std::strcmp(word,"You're live"));

@@ -183,6 +183,7 @@ int main(int argc,char** argv){
         std::snprintf(name,sizeof name,"card-%s-%s",styles[style],opacity?"none":"100");
         feed(four,"",settings);snap(name);
     }
+    feed(four,"18:42");for(int i=0;i<=kLiveGrow;i++)on_tick(frame_now+1,b); // the notch is open in the next ones
     for(int place=4;place<8;place++)for(int style=0;style<3;style++){
         char settings[80],name[40];
         std::snprintf(settings,sizeof settings,"0.5.5.2.0.3.1.1.1.0.0.1.%d.10.0.0.%d.0",place,style);

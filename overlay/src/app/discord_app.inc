@@ -9,7 +9,7 @@
 // The Discord call overlay, laid out from the approved mockups (docs/overlay-plan.md,
 // .impeccable/mocks/overlay/a-dock.png and c-glance.png; their 1672 px measures x 1.148).
 //  - the live badge: while live and the panel is closed, at the middle of the bottom or top edge.
-//    A notch grows out of the edge and says so, then shrinks to a bar with a red light.
+//    A notch grows out of the edge and says so, then sinks back to a red light that swells from it.
 //  - the talking-only card (C): up to three talkers, avatars, rings, names and bars;
 //    no empty card. 31/34 px edge insets; at the badge's place the card sits 14 px
 //    inward from the notch, all the time while live. Bottom cards grow upward, the ones at the
@@ -133,9 +133,9 @@ constexpr CardLayout kCards[]={
 constexpr int kPlaceSides=4,kPlaceAcross=6;
 constexpr float kAcrossStep=58; // from one picture to the next in the row
 // The live badge (kBadgePlaces: 0 top, 1 bottom, as the card's places from kPlaceAcross on), px
-// and frames. The light keeps off the screen's outermost pixels: some TVs cut them.
-constexpr float kNotchH=50,kNotchWord=54,kNotchPad=20,kPlateH=72,kBarW=100,kBarH=16;
-constexpr float kLightW=84,kLightH=6,kLightY=5;
+// and frames. The light is high enough to stay in sight where a TV cuts the outermost pixels.
+constexpr float kNotchH=50,kNotchSide=44,kNotchWord=54,kNotchPad=20; // a side is the curve from the edge
+constexpr float kLightW=340,kLightH=30,kBarH=10; // the light's picture with its glow; the light itself
 constexpr int kLiveGrow=22,kLiveHold=300;
 
 // The mini settings (src/settings_model.h), by slot: the order the core sends them in.
@@ -347,7 +347,9 @@ void* card=nullptr;
 int card_style=-1,card_rows=0; // the plate's picture; a row across is negative
 // The live badge, back to front.
 void *live_plate=nullptr,*live_light=nullptr,*live_disc=nullptr,*live_waves=nullptr,*live_word=nullptr;
-bool live_was=false;std::uint64_t live_from=0; // the frame the notch began to grow
+bool live_was=false,live_new=false;std::uint64_t live_from=0; // the frame the notch began to grow
+int live_place=-1; // the edge its pictures are drawn for
+bool live_lit=false; // the light's picture loaded: without it the notch stays open
 float live_said=-1,live_word_w=110; // how solid the words are, and their measured width
 void* talk_avatar[kTalkRows]={}; void* talk_ring[kTalkRows]={}; void* talk_name[kTalkRows]={}; void* talk_shadow_pic[kTalkRows]={}; void* talk_pic[kTalkRows]={};
 void* talk_shadow[kTalkRows]={}; void* talk_bars[kTalkRows]={};
@@ -1970,30 +1972,34 @@ int render_people(Builder& b,bool on){
     return slots;
 }
 
-// The live badge at this moment: 1 is the open notch, 0 the bar. The plate keeps its height and
-// slides over the edge of the screen, so its corners stay round.
+// The live badge at this moment: 1 is the open notch, 0 the light that stays.
 float live_open(){
-    const float t=float(frame_now-live_from),grow=t/kLiveGrow,shrink=(t-kLiveHold)/kLiveGrow;
+    const float t=float(frame_now-live_from),grow=t/kLiveGrow,shrink=live_lit?(t-kLiveHold)/kLiveGrow:0;
     const auto ease=[](float k){k=k<0?0:k>1?1:k;return 1-(1-k)*(1-k)*(1-k);};
     return ease(grow)-ease(shrink);
 }
 void place_live(Builder& b){
+    const int place=st.set[kBadgePlace];
+    if(place!=live_place){
+        live_place=place;
+        if(!art(b,live_plate,place?"live_notch_bottom":"live_notch_top"))live_place=-1; // the other edge's: ask again
+        live_lit=art(b,live_light,place?"live_light_bottom":"live_light_top");
+    }
     const float measured=b.text_width(live_word); // a word's label is laid out a frame or two later
     if(measured>0&&measured<400)live_word_w=measured;
-    const float notch=kNotchWord+live_word_w+kNotchPad;
-    const bool bottom=st.set[kBadgePlace]!=0;
-    const float t=float(frame_now-live_from),k=live_open(),h=t<kLiveGrow?kNotchH*k:kBarH+(kNotchH-kBarH)*k;
-    const float w=kBarW+(notch-kBarW)*k,x=(1920-w)/2;
-    const auto from_edge=[&](float y,float height){return bottom?1080-y-height:y;};
-    const float calm=t<kLiveHold?0:1-k; // steady and a little dimmed: it stays for hours
-    b.set_rect(live_plate,{x,from_edge(h-kPlateH,kPlateH),w,kPlateH});
-    b.set_tint(live_plate,{16/255.f,17/255.f,19/255.f,0.92f-0.12f*calm});
-    b.set_rect(live_light,{(1920-kLightW)/2,from_edge(kLightY,kLightH),kLightW,kLightH});
-    b.set_tint(live_light,{242/255.f,63/255.f,67/255.f,0.85f*calm});
-    const float middle=from_edge(h-kNotchH/2,0),left=(1920-notch)/2; // of what the notch says
+    const float notch=kNotchWord+live_word_w+kNotchPad,wide=notch+2*kNotchSide;
+    const auto from_edge=[&](float y,float height){return place?1080-y-height:y;};
+    const bool opening=float(frame_now-live_from)<kLiveHold;
+    const float k=live_open(),calm=opening?0:1-k; // the notch widens and flattens into the light's shape
+    const float h=opening?kNotchH*k:kBarH+(kNotchH-kBarH)*k,w=kLightW+(wide-kLightW)*k;
+    b.set_rect(live_plate,{(1920-w)/2,from_edge(0,h),w,h});
+    b.set_tint(live_plate,{16/255.f,17/255.f,19/255.f,0.92f*(calm>0.5f?2-2*calm:1)}); // the light comes first
+    b.set_rect(live_light,{(1920-kLightW)/2,from_edge(0,kLightH),kLightW,kLightH});
+    b.set_tint(live_light,{1,1,1,0.9f*(calm<0.5f?2*calm:1)}); // steady and a little dimmed: it stays for hours
+    const float middle=from_edge(h/2,0),left=(1920-notch)/2; // of what the notch says
     b.set_rect(live_disc,{left+16,middle-14,28,28});b.set_rect(live_waves,{left+16,middle-14,28,28});
     b.set_rect(live_word,{left+kNotchWord,middle-14,400,36}); // a label's text sits 4 px above its box's middle
-    const float inward=(notch-w)/2,said=inward<16?1-inward/16:0; // gone when the plate's side reaches the disc
+    const float said=h>kNotchH-10?(h-kNotchH+10)/10:0; // gone before the notch gets too flat for it
     b.set_tint(live_disc,{242/255.f,63/255.f,67/255.f,said});b.set_tint(live_waves,{1,1,1,said});
     if(said!=live_said)b.set_text_style(live_word,21,1,{1,1,1,said},0);
     live_said=said;
@@ -2005,7 +2011,7 @@ void render(Builder& b){
     // The live badge; the card's mode never gates it. Going live, or being live again after a
     // break, opens the notch. The panel hides the badge and does not start it over.
     const bool live=st.state!='x'&&st.live[0],live_on=live&&!open;
-    if(live&&!live_was)live_from=frame_now;
+    if(live&&!live_was){live_from=frame_now;live_new=true;live_place=-1;}
     live_was=live;
     if(live_on){b.set_text(live_word,tr("You're live"));place_live(b);}
     for(void* w:{live_plate,live_light,live_disc,live_waves,live_word})show(b,w,live_on);
@@ -2160,7 +2166,7 @@ void reset(){
     kb_field=kb_input=kb_pages=kb_hl=kb_destination=kb_measure=kb_bar=nullptr;kb_blink=kb_hold=0;kb_shown[0]=0;kb_style=-1;
     title_is_pic=false;dock=dock_mid=dock_end=title=title_pic=clock=timer=timer_probe=tile_sub=tile_focus=rule=nullptr;std::snprintf(timer_shown,sizeof timer_shown,"\x01");probe_wait=0;timer_w=0;
     theme=0;for(Worn& wear:worn)wear=Worn{};
-    card=live_plate=live_light=live_disc=live_waves=live_word=nullptr;live_was=false;live_from=0;live_said=-1;live_word_w=110;
+    card=live_plate=live_light=live_disc=live_waves=live_word=nullptr;live_was=live_new=live_lit=false;live_from=0;live_place=-1;live_said=-1;live_word_w=110;
     card_style=-1;card_rows=0;
     for(int i=0;i<kRows;i++)row_bg[i]=row_avatar[i]=row_ring[i]=row_name[i]=row_icon[i]=nullptr;
     for(int i=0;i<kTiles;i++)tile[i]=tile_icon[i]=tile_label[i]=nullptr;
@@ -2234,7 +2240,7 @@ bool build(Builder& b){
     for(void* w:drop_word)if(!w)return false;
 
     // The live badge (place_live).
-    live_plate=image(b,at,"live_notch");live_light=image(b,at,"live_light");
+    live_plate=image(b,at,"live_notch_bottom");live_light=image(b,at,"live_light_bottom");
     live_disc=image(b,at,"live_disc");live_waves=image(b,at,"golive");live_word=label(b,at,21,1,Color{1,1,1,0});
 
     // C: the talking-only card.
@@ -3107,6 +3113,7 @@ void on_tick(std::uint64_t frame,Builder& b){
         unshown[0]=0;unshown_at=frame+120;
         render(b); // sets it again when the picture still fails
         if(unshown[0]){char command[32];std::snprintf(command,sizeof command,"plain %s",unshown);send_command(b,command);}}
+    if(live_new){live_new=false;live_from=frame_now;} // a scene's first feed comes before its first frame
     const std::uint64_t live_age=frame_now-live_from;
     if(live_was&&!open&&(live_age<=kLiveGrow||(live_age>=kLiveHold&&live_age<=kLiveHold+kLiveGrow)))place_live(b);
     if(probe_wait&&open&&!--probe_wait){ // the widest timer text, laid out by now
