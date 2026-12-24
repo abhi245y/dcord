@@ -57,6 +57,19 @@ the Spanish translation and for building the way texts are looked up (#108).
 - Grey and coloured text in the in-game overlay was darker than intended on the PS5. It now shows
   the right colours, so it is a bit brighter and easier to read, in the default look too.
 
+### Fixed
+
+- Fixed a false "This message was deleted." notice when many new messages arrived while a
+  message was open in the Control Center menu.
+- Fixed a loop between calls and Settings when pressing Circle.
+- Prevented settings changed in the app or Control Center menu during a PS5 user switch from
+  being saved for the next user.
+- Fixed the overlay speaker card showing the old theme's background when the new one failed to
+  load.
+- Made the app check the console language again each time it returned to the front.
+- Fixed Microphone volume help asking players already in a call to join one and System check
+  saying "Everything is ready." before Go Live had been tested.
+
 ## [0.8.2-alpha.1] - 2026-12-06
 
 ### Added
