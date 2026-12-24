@@ -3,7 +3,7 @@
 The Control Center menu lets you use Dcord for your call, rooms, messages, streaming and
 settings without leaving your game.
 
-![The Dcord Control Center menu open over a game](../screenshots/control-center/menu.webp)
+![The Dcord Control Center menu open on the home screen](../screenshots/control-center/menu.webp)
 
 ## How to open it
 
