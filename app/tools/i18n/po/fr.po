@@ -570,7 +570,7 @@ msgid "Dcord's own Bluetooth, through a USB Bluetooth adapter plugged into the P
 msgstr "Le Bluetooth propre à Dcord, via un adaptateur Bluetooth USB branché sur la PS5. Le Bluetooth intégré de la PS5 ne peut pas transmettre l'audio du casque aux applications."
 
 msgid "Deafen"
-msgstr "Mettre en sourdine"
+msgstr "Couper son"
 
 msgid "Deafened"
 msgstr "En sourdine"
@@ -1098,7 +1098,7 @@ msgid "Much sharper than H.264 at Discord's bitrates. Viewers need the Discord d
 msgstr "Beaucoup plus net que le H.264 aux débits de Discord. Les spectateurs ont besoin de l'application Discord sur ordinateur, ou d'un téléphone ou navigateur compatible H.265. Les autres verront un stream qui ne charge jamais. Désactive-le s'ils ne peuvent pas regarder."
 
 msgid "Mute"
-msgstr "Rendre muet"
+msgstr "Couper micro"
 
 msgid "Mute TV when using a headset"
 msgstr "Couper le son de la TV avec un casque"
@@ -2100,7 +2100,7 @@ msgid "Unavailable: the server lost its boost"
 msgstr "Indisponible : le serveur a perdu son boost"
 
 msgid "Undeafen"
-msgstr "Réactiver le son"
+msgstr "Activer son"
 
 msgid "Unknown"
 msgstr "Inconnu"
@@ -2109,7 +2109,7 @@ msgid "Unknown setting or value out of range."
 msgstr "Paramètre inconnu ou valeur hors plage."
 
 msgid "Unmute"
-msgstr "Réactiver le micro"
+msgstr "Activer micro"
 
 msgid "Unofficial client  ·  sign in directly with Discord"
 msgstr "Client non officiel  ·  connecte-toi directement avec Discord"

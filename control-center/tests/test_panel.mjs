@@ -622,6 +622,12 @@ assert.equal(fake.lists, listed + 1); speak(8, fake.menu.words); assert.equal(fa
 nav.view = "guilds"; state.chats = talk.chats;
 for (const [n, form] of [[1, "one"], [2, "few"], [5, "many"], [11, "many"], [21, "one"], [22, "few"], [112, "many"]]) { talk.chats.servers[0].channels = n; assert.ok(screen().text.includes(n + " " + form), n + " " + form); }
 nav.view = "settings"; assert.ok(screen().text.includes("\u0413\u043e\u043b\u043e\u0441") && screen().tap["set-Voice"], "ids stay English");
+// Only the core's own words are translated, not a person or a group with such a name.
+nav.view = "rooms"; const group = (channel, more) => ({ ...room(3, 1), guild: "", channel, name: "Group call", server: "Group call", ...more });
+fake.menu.rooms.push(group("202", { names: "You" }), group("203", { names: "You, You", you: true, unnamed: true }));
+speak(4, { You: "Du", "Group call": "Gruppenanruf" });
+assert.deepEqual(state.rooms.slice(-2).map((q) => [q.name, q.names]), [["Group call", "You"], ["Gruppenanruf", "Du, You"]]);
+fake.menu.rooms.length -= 2;
 nav.view = "home"; assert.ok(speak(1, undefined).includes("Rooms"));
 
 // Another theme: its colours come with the list of settings too. The default, and a core without themes: the menu's own.

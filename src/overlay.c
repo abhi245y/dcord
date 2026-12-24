@@ -478,7 +478,7 @@ static int put_people(char *out, int cap, int at, const chat_room *r)
     for (const char *p = r->names; *p;) {
         const char *end = strstr(p, ", ");
         const int len = end ? (int)(end - p) : (int)strlen(p);
-        if (!you && len == 3 && !strncmp(p, "You", 3))
+        if (!you && r->you)
             you = 1;
         else if (n < (int)sizeof others)
             n += snprintf(others + n, sizeof others - (size_t)n, "%s%.*s", n > start ? TEXT_PICTURE_LTR ", " : "", len, p);
@@ -488,7 +488,12 @@ static int put_people(char *out, int cap, int at, const chat_room *r)
         snprintf(others + n, sizeof others - (size_t)n, TEXT_PICTURE_LTR " +%d", r->count - 3);
     const int from = you ? put_text(out, cap, at, "You, ", 5) : at;
     const int end = put_picture(out, cap, from, others, TEXT_PEOPLE);
-    return end > from ? end : put_text(out, cap, at, r->names, 95);
+    if (end > from)
+        return end;
+    // Somebody else called "You": the overlay translates only the bare word.
+    if (!r->you && !strncmp(r->names, "You", 3) && (!r->names[3] || r->names[3] == ','))
+        at = put_text(out, cap, at, " ", 1);
+    return put_text(out, cap, at, r->names, 95);
 }
 
 // Feed thread, under chat_mu. Resetting the account drops the result, not its counter.
@@ -1040,6 +1045,8 @@ static int reader_ready(const char *text, const char *key, char *out, int cap)
 #endif
 
 #ifdef __PROSPERO__
+static int not_shown; // times the overlay could not show a picture that is there; from the third on it gets texts
+
 static int speaking(cJSON *ids, const char *id)
 {
     cJSON *v;
@@ -1461,7 +1468,7 @@ static void compose(char *line, int cap, time_t *live_since)
     const int older = outdated();
     pthread_mutex_lock(&avatar_mu);
     feed_account = text_account;
-    feed_plain = older;
+    feed_plain = older || not_shown >= 3;
     pthread_mutex_unlock(&avatar_mu);
     char *text = voice_state_json();
     cJSON *v = text ? cJSON_Parse(text) : NULL;
@@ -2803,6 +2810,16 @@ static void run_command(const char *what)
         r = known ? prefs_set(key, value) : -1;
         if (known && r == 0 && strcmp(key, "golive_quality") == 0)
             why = "from the next Go Live";
+    } else if (strncmp(what, "plain ", 6) == 0) {
+        // A picture the overlay could not show. Dropped here since: it is drawn again. Still kept:
+        // pictures may not work on this console, and then the overlay gets the texts.
+        // ponytail: until the core restarts; ask again after an overlay update if that ever matters.
+        pthread_mutex_lock(&avatar_mu);
+        r = picture_kept(what + 6) > 0;
+        not_shown += r;
+        if (not_shown >= 3)
+            why = "texts instead of pictures from now on";
+        pthread_mutex_unlock(&avatar_mu);
     } else if (strncmp(what, "bt connect ", 11) == 0)
         r = hs_connect(what + 11);
     else if (strcmp(what, "bt disconnect") == 0)

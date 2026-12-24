@@ -279,12 +279,15 @@ float Font::walk_right_to_left(std::string_view text, float x, float y, float si
         const bool sign = c == '.' || c == ',' || c == ':' || c == '/' || c == '-' || arabic_number_sign(c);
         const bool number = digit(c) || (sign && digit(previous) && digit(next)) || (c == '%' && digit(previous));
         const int last = pieces.empty() ? -1 : pieces.back().face;
+        // An emoji's blank place stays on its own, whether or not marks are asked for: the line drawn
+        // and the places measured must be laid out alike.
+        const bool place = c == mark || c == 0x2003;
         int face = -1;
-        if (c != mark && !number && shaper_ != nullptr)
+        if (!place && !number && shaper_ != nullptr)
             face = right_to_left(c) ? shaper_->face_for(c) : last >= 0 && shaper_->covers(last, c) ? last : -1;
         // The joiners stay with what they join, a word or an emoji.
-        const bool joined = !pieces.empty() && ((number && pieces.back().number) || (face >= 0 && face == last) ||
-                                                (face < 0 && !number && Shaper::joins(previous, c)));
+        const bool joined = !place && !pieces.empty() && ((number && pieces.back().number) || (face >= 0 && face == last) ||
+                                                          (face < 0 && !number && Shaper::joins(previous, c)));
         if (joined)
             pieces.back().to = at;
         else
@@ -419,7 +422,7 @@ float Font::walk_left_to_right(std::string_view text, float x, float y, float si
             for (std::size_t probe = index; probe < text.size();)
             {
                 const std::uint32_t next = next_codepoint(text, &probe);
-                if (next == mark || has_baked(next) || plain_letter(next) == 0 || right_to_left(next) || !shaper_->covers(shaped, next))
+                if (next == mark || next == 0x2003 || has_baked(next) || plain_letter(next) == 0 || right_to_left(next) || !shaper_->covers(shaped, next))
                     break;
                 index = probe;
             }

@@ -1093,7 +1093,8 @@ static void api_menu_text(int c, const char *body)
         const int64_t size = json_int(one, "size", 0), color = json_int(one, "color", -1),
                       width = json_int(one, "width", 0), lines = json_int(one, "lines", 0);
         cJSON *made = NULL;
-        if (++n <= 32 && !stale && text && text[0] && size >= 10 && size <= 40 && color >= 0 && color <= 0xffffff && width >= size &&
+        // The menu asks for 16 at a time: at most 320 pictures, fewer than overlay.c keeps.
+        if (++n <= 16 && !stale && text && text[0] && size >= 10 && size <= 40 && color >= 0 && color <= 0xffffff && width >= size &&
             width <= 1400 && lines >= 1 && lines <= MENU_TEXT_LINES)
             made = overlay_text_pictures(account, text, (int)size, cJSON_IsTrue(cJSON_GetObjectItem(one, "bold")), (int)color, (int)width, (int)lines);
         cJSON_AddItemToArray(all, made ? made : cJSON_CreateNull());
@@ -1240,6 +1241,8 @@ static char *menu_json(int with_rooms, int with_settings, const char *query)
         cJSON_AddStringToObject(r, "server", rooms[i].server);
         cJSON_AddStringToObject(r, "name", rooms[i].name);
         cJSON_AddStringToObject(r, "names", rooms[i].names);
+        cJSON_AddBoolToObject(r, "you", rooms[i].you);
+        cJSON_AddBoolToObject(r, "unnamed", rooms[i].unnamed);
         cJSON_AddNumberToObject(r, "count", rooms[i].count);
         cJSON_AddBoolToObject(r, "owned", rooms[i].owned);
         cJSON *faces = cJSON_AddArrayToObject(r, "faces"); // the first three, without you

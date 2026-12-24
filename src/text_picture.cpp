@@ -54,20 +54,32 @@ struct Engine
 {
     Shaper shaper;
     Font font; // empty: every letter comes from the shaper's faces
-    std::size_t next = 0;
+    bool loaded[std::size(kFonts)] = {};
 
-    // Loads faces until every letter has one, or none is left.
+    Engine()
+    {
+        font.set_shaper(&shaper);
+    }
+
+    // Loads faces until every letter has one, or none is left. A font that could not be read is
+    // tried again for the next text.
     void cover(std::string_view text, const char *folder)
     {
+        bool tried[std::size(kFonts)] = {};
         for (std::size_t at = 0; at < text.size();)
         {
             const std::uint32_t c = hui::gfx::next_codepoint(text, &at);
-            while (c >= 0x20 && next < std::size(kFonts) && shaper.face_for(c) < 0)
+            for (std::size_t i = 0; c >= 0x20 && i < std::size(kFonts) && shaper.face_for(c) < 0; ++i)
             {
-                const std::string name = kFonts[next++];
+                const std::string name = kFonts[i];
                 std::string data;
-                if (read_font(name[0] == '/' ? name : std::string(folder) + "/" + name, &data))
-                    shaper.add_face(std::move(data));
+                if (loaded[i] || tried[i])
+                    continue;
+                tried[i] = true;
+                loaded[i] = read_font(name[0] == '/' ? name : std::string(folder) + "/" + name, &data) &&
+                            shaper.add_face(std::move(data));
+                if (loaded[i])
+                    font.set_shaper(&shaper); // forgets lines measured without this face
             }
         }
     }
@@ -140,7 +152,6 @@ static Engine *engine_for(std::string_view text, const char *fonts)
 {
     static Engine *const engine = new Engine;
     engine->cover(text, fonts);
-    engine->font.set_shaper(&engine->shaper);
     engine->shaper.per_frame = 1 << 20; // no frames here: every letter at once
     engine->shaper.new_frame();
     return engine;
@@ -150,12 +161,21 @@ int text_picture_wrap(const char *text, const text_box *box, const char *fonts, 
                       int cap, int cut)
 {
     const Hold hold;
-    int n = 0;
-    for (const std::string &line : engine_for(text, fonts)->font.wrap(text, box->size * kScale, box->w * kScale))
+    int n = 0, left = 0;
+    const std::vector<std::string> all = engine_for(text, fonts)->font.wrap(text, box->size * kScale, box->w * kScale);
+    for (const std::string &line : all)
     {
-        if (n >= cap && cut) // drawing ends it with an ellipsis
+        if (n >= cap && cut) // drawing ends it with an ellipsis when it is too wide; short lines may fit
         {
-            const std::string longer = std::string(lines[cap - 1]) + " " + line;
+            left = static_cast<int>(all.size()) - cap;
+            std::string longer = std::string(lines[cap - 1]) + " " + line;
+            if (left > 1 || longer.size() > TEXT_PICTURE_BYTES)
+            {
+                std::size_t end = std::min<std::size_t>(longer.size(), TEXT_PICTURE_BYTES - 3);
+                while (end < longer.size() && end > 0 && (static_cast<unsigned char>(longer[end]) & 0xc0) == 0x80)
+                    --end; // not inside a letter
+                longer.replace(end, std::string::npos, "\xe2\x80\xa6");
+            }
             std::snprintf(lines[cap - 1], TEXT_PICTURE_BYTES + 1, "%s", longer.c_str());
             break;
         }

@@ -39,6 +39,9 @@ void lift(DrawList &list, const Rect &r, float radius);
 // A card or pill on the page, with its shadow.
 void card(DrawList &list, const Rect &r, float radius, hui::gfx::Color fill = screens::style::kRaised);
 
+// The first letter of a name, for where there is no picture.
+std::string initial(const std::string &name);
+
 // A round avatar: the user's art (placeholder scene) with their initial, a
 // green ring while they are in voice, and a status badge at the lower right
 // (speaking bars, playing, idle, online dot).

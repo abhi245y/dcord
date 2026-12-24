@@ -264,7 +264,7 @@ Chat chat;
 // presses otherwise step back to a value from a line already on its way).
 Pending pending[kSettingCount+1]; // the last: Bluetooth on/off
 struct AudioPick { bool active=false; int direction=0; AudioOption device; std::uint64_t next=0,until=0; } audio_pick;
-std::uint64_t frame_now=0,rooms_after=0,last_join_seq=0;
+std::uint64_t frame_now=0,rooms_after=0,sent_at=0,last_join_seq=0;
 std::uint64_t alive_at=0; char seen[2048]=""; // the last line without its beat
 // the frame of the core's last line: it changes every second (the beat)
 constexpr std::uint64_t kStaleFrames=60*10; // 10 s without one: the core crashed or was killed
@@ -1393,6 +1393,7 @@ bool send_command(Builder& b,const char* command){
         rooms.refresh=rooms_after;
         return false;
     }
+    sent_at=frame_now;
     return b.send(command);
 }
 
@@ -1450,6 +1451,10 @@ void wrap_reader(const char* text){
     if(reader_scroll>limit)reader_scroll=limit;
     if(reader_scroll<0)reader_scroll=0;
 }
+// The last picture that could not be shown, and when on_tick may ask about it. The core knows whether it
+// is only gone, and draws it again, or can't be shown here: then it sends the texts.
+char unshown[TEXT_PICTURE_KEY]="";
+std::uint64_t unshown_at=0;
 // A person's text: a label, or the picture the core drew of a text the console's font lacks, tinted like it.
 // before: words of ours that stay a label, the picture follows them. width: the room for both, when the
 // style's box can be too wide for it: the picture is then smaller.
@@ -1457,9 +1462,11 @@ template<class Colour> // an Ink, or a Color no theme changes
 bool put_text(Builder& b,void* label,void* picture,const char* text,Rect r,const Colour& c,const char* before="",float width=0,float size=0){
     const bool named=text[0]==TEXT_PICTURE_MARK;
     b.set_text(label,named?before:text);
-    if(!named||!picture)return false;
+    if(!named)return false;
     char p[160];path(p,sizeof p,kTexts,text+1);
-    if(!b.set_image(picture,p))return false; // it would still show an earlier text
+    if(!picture||!b.set_image(picture,p)){ // it would still show an earlier text
+        std::snprintf(unshown,sizeof unshown,"%.16s",text+1);
+        return false;}
     float taken=0;
     for(const char* w=before;*w;++w){
         const auto c1=static_cast<unsigned char>(*w);
@@ -1593,13 +1600,14 @@ const char* room_action(){
     return rooms.error[0]&&!std::strcmp(rooms.joining,chat.rooms[rooms.sel].chan)?TN("Retry"):TN("Join");
 }
 
-// The core lists the user as "You" among the names.
+// The core lists the user as "You", before the others.
 void own_name(const char* names,char* out,std::size_t cap){
     std::size_t n=0;out[0]=0;
+    const bool other=*names==' ';names+=other; // the core's sign that this "You" is somebody's name
     while(*names){
         const char* end=std::strstr(names,", ");
         const int len=int(end?end-names:std::ptrdiff_t(std::strlen(names)));
-        const bool me=len==3&&!std::strncmp(names,"You",3);
+        const bool me=!n&&!other&&len==3&&!std::strncmp(names,"You",3);
         const int wrote=std::snprintf(out+n,cap-n,"%.*s%s",me?64:len,me?tr("You"):names,end?", ":"");
         if(wrote<0||std::size_t(wrote)>=cap-n)return;
         n+=std::size_t(wrote);names+=len+(end?2:0);
@@ -2246,6 +2254,7 @@ void render(Builder& b){
 }  // namespace
 
 void reset(){
+    unshown[0]=0;unshown_at=sent_at=0;
     rooms=Rooms{};room_layout=false;chat.nrooms=chat.room_offset=chat.room_live=0;chat.room_total=-1;
     chat.room_focus[0]=0;
     rooms_after=last_join_seq=chat.join_seq=0;chat.join_room[0]=chat.room_error[0]=0;chat.call_state='-';
@@ -3241,6 +3250,10 @@ void on_tick(std::uint64_t frame,Builder& b){
         pill_w=width_from+(pill_width()-width_from)*e;
         b.set_rect(tab_on,{pill_x,kStripY+4,pill_w,56});}
     if(reveal&&open&&!--reveal)render(b); // the content, laid out by now
+    if(unshown[0]&&frame>=unshown_at&&frame>=sent_at+20&&!combo_save&&!audio_pick.active){
+        unshown[0]=0;unshown_at=frame+120;
+        render(b); // sets it again when the picture still fails
+        if(unshown[0]){char command[32];std::snprintf(command,sizeof command,"plain %s",unshown);send_command(b,command);}}
     poll_live_io(b);
     if(!open&&st.state!='x'&&st.live[0]&&!live_io_in_flight&&!live_want_pending&&live_retry_at&&frame_now>=live_retry_at)
         place_live(b);

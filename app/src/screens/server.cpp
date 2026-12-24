@@ -47,15 +47,6 @@ constexpr float kChannelY = 858.0f;
 constexpr float kChannelW = 420.0f;
 constexpr float kChannelH = 120.0f;
 
-std::string initial_of(const std::string &name)
-{
-    if (name.empty())
-        return "?";
-    const unsigned char c = static_cast<unsigned char>(name[0]);
-    const std::size_t n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-    return name.substr(0, n);
-}
-
 } // namespace
 
 void Server::open(const std::string &guild_id)
@@ -181,7 +172,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
         return;
 
     // Header.
-    art_circle(list, ink_, g->art, initial_of(g->name), kMargin + kIconR, kIconCy, kIconR, g->icon_url);
+    art_circle(list, ink_, g->art, initial(g->name), kMargin + kIconR, kIconCy, kIconR, g->icon_url);
     list.ring(kMargin + kIconR, kIconCy, kIconR + 3.0f, 3.0f, kLine);
     const float tx = kMargin + kIconR * 2.0f + 32.0f;
     const float title_w = kRight - voice_dock(list, ink_, s, 46.0f, 64.0f, kRight) - 24.0f - tx;

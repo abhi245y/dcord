@@ -121,6 +121,7 @@ class Client
     void update_health(); // worker scheduling and queued reruns
 
     void poll_chat();
+    void show_language(int choice);
     void poll_voice();
     bool poll_events(); // false: the core did not answer
     void poll_mentions();

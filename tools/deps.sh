@@ -83,12 +83,10 @@ fetch https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip \
 unpack_zip "$deps/sqlite-amalgamation-3500400.zip" "$sqlite_sha" "$deps/src/sqlite-amalgamation-3500400"
 
 # HarfBuzz, the app's pin (app/tools/build-deps.sh): the overlay's text pictures (src/text_picture.cpp).
-if [[ ! -d $deps/src/harfbuzz-11.2.1 ]]; then
-    hb_sha=093714c8548a285094685f0bdc999e202d666b59eeb3df2ff921ab68b8336a49
-    fetch https://github.com/harfbuzz/harfbuzz/releases/download/11.2.1/harfbuzz-11.2.1.tar.xz \
-        "$hb_sha" "$deps/harfbuzz-11.2.1.tar.xz"
-    unpack_tar J "$deps/harfbuzz-11.2.1.tar.xz" "$hb_sha" "$deps/src/harfbuzz-11.2.1"
-fi
+hb_sha=093714c8548a285094685f0bdc999e202d666b59eeb3df2ff921ab68b8336a49
+fetch https://github.com/harfbuzz/harfbuzz/releases/download/11.2.1/harfbuzz-11.2.1.tar.xz \
+    "$hb_sha" "$deps/harfbuzz-11.2.1.tar.xz"
+unpack_tar J "$deps/harfbuzz-11.2.1.tar.xz" "$hb_sha" "$deps/src/harfbuzz-11.2.1"
 
 # nlohmann/json, the app's pin (app/tools/build-deps.sh): for the host test of its JSON reading.
 mkdir -p "$deps/src/nlohmann"

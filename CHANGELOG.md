@@ -34,6 +34,8 @@ the Spanish translation and for building the way texts are looked up (#108).
 ### Changed
 
 - Cards, buttons and message bubbles now have soft shadows, in every theme.
+- Grey and coloured text in the in-game overlay was darker than intended on the PS5. It now shows
+  the right colours, so it is a bit brighter and easier to read, in the default look too.
 
 ## [0.8.2-alpha.1] - 2026-12-06
 

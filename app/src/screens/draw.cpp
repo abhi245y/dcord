@@ -48,14 +48,17 @@ std::uint32_t texture(const std::vector<std::uint32_t> &set, discord::ArtIndex a
     return set[static_cast<std::size_t>(((art % n) + n) % n)];
 }
 
+} // namespace
+
 std::string initial(const std::string &name)
 {
-    // ponytail: first byte only; a non-ASCII first letter shows as its lead byte's glyph until
-    // names go through the shaper (gfx::Shaper) like message text.
-    return name.empty() ? std::string("?") : std::string(1, static_cast<char>(std::toupper(name[0])));
+    if (name.empty())
+        return "?";
+    std::size_t end = 1;
+    while (end < name.size() && (static_cast<unsigned char>(name[end]) & 0xc0) == 0x80)
+        ++end;
+    return hui::ui::upper(name.substr(0, end));
 }
-
-} // namespace
 
 void chevron(DrawList &list, float x, float cy, Color c)
 {
@@ -279,7 +282,13 @@ std::string status_line(const discord::User &u)
 float fit_size(const hui::ui::FontRef &font, const std::string &text, float size, float max_width)
 {
     const float wide = font.measure(text, size);
-    return wide <= max_width ? size : std::max(size * 0.7f, size * max_width / wide);
+    if (wide <= max_width)
+        return size;
+    size = std::max(size * 0.7f, size * 0.98f * max_width / wide); // widths do not shrink evenly: fit() would still cut it
+#ifdef HUI_BOX_LOG
+    gfx::log_unfit('S', size, text);
+#endif
+    return size;
 }
 
 // Cuts text to max_width with an ellipsis.
@@ -292,7 +301,17 @@ std::string fit(const hui::ui::FontRef &font, const std::string &text, float siz
                       std::to_string(static_cast<int>(size * 4)) + '|' + std::to_string(static_cast<int>(max_width)) +
                       '|' + text;
     if (const auto found = memo.find(key); found != memo.end())
+    {
+#ifdef HUI_BOX_LOG
+        if (found->second != text)
+            gfx::log_unfit('C', size, text);
+#endif
         return found->second;
+    }
+#ifdef HUI_BOX_LOG
+    if (font.measure(text, size) > max_width)
+        gfx::log_unfit('C', size, text);
+#endif
     if (memo.size() > 4096) // ponytail: dropped wholesale; an LRU if it churns
         memo.clear();
     std::string out;

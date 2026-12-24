@@ -2264,6 +2264,15 @@ int main(){
         line("\x1f""aa0","\x1f""aa1");
         assert(!open&&pic(talk_pic[0],"tx/aa1.png")&&pic(talk_shadow_pic[0],"tx/aa1.png")&&!w(talk_name[0])->text[0]&&!w(talk_shadow[0])->text[0]);
         assert(!w(talk_pic[1])->visible&&!w(title_pic)->visible&&w(talk_shadow_pic[0])->tint.r==0);
+        // One it can't show: the core hears which, after a command of the user's, and again until it shows.
+        image_fails=true;const std::uint64_t at=frame_now+1000;on_tick(at,b);
+        line("\x1f""0123456789abcdef","\x1f""0123456789abcdef");
+        send_command(b,"mute");on_tick(at+5,b);assert(!std::strcmp(sent,"mute"));
+        on_tick(at+30,b);assert(!std::strcmp(sent,"plain 0123456789abcdef"));
+        sent[0]=0;on_tick(at+60,b);assert(!sent[0]);
+        on_tick(at+160,b);assert(!std::strcmp(sent,"plain 0123456789abcdef"));
+        sent[0]=0;image_fails=false;on_tick(at+300,b);sent[0]=0;on_tick(at+500,b);assert(!sent[0]&&!unshown[0]);
+        line("\x1f""aa0","\x1f""aa1");
         assert(w(talk_pic[0])->r.x==w(talk_name[0])->r.x&&w(talk_pic[0])->r.y==w(talk_name[0])->r.y&&w(talk_pic[0])->r.w==160);
         on_gesture(oui::Gesture::Chord,b);
         on_chat("H\t-\t\t\t\t\t0\t\t0\nC\t2\t555\t123\t\x1f""aa9\t\x1f""aa2\nU\t11\t\tNilo\t-\t100\t0\t1\nU\t12\t\t\x1f""aa3\t-\t100\t0\t0\n"

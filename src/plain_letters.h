@@ -56,9 +56,11 @@ static inline uint32_t plain_letter(uint32_t c)
 }
 
 // Copies UTF-8 text with its styled letters made plain, cut between letters at cap. Never longer
-// than the text, so out may be the text itself. Broken bytes are copied as they are.
+// than the text, so out may be the text itself. Broken bytes are copied as they are. A text of
+// nothing but decorations stays as it is: a name is never empty.
 static inline void plain_letters(const char *in, char *out, size_t cap)
 {
+    const char *const text = in;
     size_t n = 0;
     while (*in) {
         const unsigned char *b = (const unsigned char *)in;
@@ -84,6 +86,14 @@ static inline void plain_letters(const char *in, char *out, size_t cap)
             for (int i = 0; i < from; i++)
                 out[n++] = in[i];
         in += from;
+    }
+    if (n == 0 && in != text && *in == 0) { // out is untouched, also when it is the text
+        while (text[n] && n + 1 < cap) {
+            out[n] = text[n];
+            n++;
+        }
+        while (n > 0 && ((unsigned char)text[n] & 0xc0) == 0x80)
+            n--; // not inside a letter
     }
     if (cap)
         out[n] = 0;

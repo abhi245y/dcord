@@ -1701,7 +1701,7 @@ static void test_rooms(void)
     d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":\"12047\"}");
     chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
     assert(chat_room_page("12047", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && !offset);
-    assert(live == 1025 && page[0].ours && !strcmp(page[0].names, "You"));
+    assert(live == 1025 && page[0].ours && page[0].you && !page[0].unnamed && !strcmp(page[0].names, "You"));
     d = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":null}");
     chat_dispatch("VOICE_STATE_UPDATE", d);cJSON_Delete(d);
     assert(chat_room_page("", "12047", &offset, page, OVERLAY_ROOMS, &total, &live) == 8 && offset == 2040);

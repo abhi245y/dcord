@@ -1762,7 +1762,7 @@ void Chat::draw_channel_list(const discord::Snapshot &s, DrawList &list) const
     // The server: its icon and name.
     const discord::Guild *g = discord::find_guild(s, guild_id_);
     const std::string name = g ? g->name : std::string();
-    art_circle(list, ink_, g ? g->art : 0, name.substr(0, 1), card.x + 64.0f, card.y + 66.0f, 36.0f,
+    art_circle(list, ink_, g ? g->art : 0, initial(name), card.x + 64.0f, card.y + 66.0f, 36.0f,
                g ? g->icon_url : std::string());
     ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, name, 34.0f, card.w - 140.0f), card.x + 118.0f,
              card.y + 78.0f, 34.0f, kText);

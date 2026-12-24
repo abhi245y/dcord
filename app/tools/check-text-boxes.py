@@ -7,11 +7,32 @@ Reads the .boxes file beside each picture: every text and filled shape in drawin
   overlaps   another text on the same surface,
   under      is under a pill or button drawn later,
   leaves     the card, button or row it starts in,
-  offscreen  the screen.
+  offscreen  the screen,
+or a text of ours (from the .po files; not a name or a message) that is
+  cut        with an ellipsis,
+  small      drawn smaller than %d px to fit.
 Exit code 1 when there is one. A list that scrolls, or a card over a page, is not one.
 """
+import re
 import sys
 from pathlib import Path
+
+READABLE = 18  # px on a 1080p television
+__doc__ %= READABLE
+
+
+def ours():
+    found = set()
+    for po in (Path(__file__).parent / "i18n" / "po").glob("*.po"):
+        for text in re.findall(r'^msg(?:id|id_plural|str|str\[\d\]) "(.+)"$', po.read_text(encoding="utf-8"), re.M):
+            found.add(text.replace('\\"', '"').replace("\\n", " "))
+    return found
+
+
+OURS = ours()
+# Texts with a name or number in them. Cut they are fine when the name is long: only its first 24 letters count.
+FILLED = re.compile("|".join(re.sub(r"\\\{\d\\\}", "(?:.{1,24}?)", re.escape(t))
+                             for t in sorted(OURS) if re.search(r"\{\d\}", t) and re.search(r"\w{3}", re.sub(r"\{\d\}", "", t))))
 
 
 def read(path):
@@ -32,7 +53,9 @@ def inside(a, b, slack=1.0):
 
 
 def problems(raw):
-    found = []
+    found = [("cut" if k == "C" else "small", text, "at %.0f px" % size) for k, _, _, size, _, text in raw
+             if (text in OURS or FILLED.fullmatch(text)) and (k == "C" or k == "S" and size < READABLE)]
+    raw = [r for r in raw if r[0] in "TR"]
     # A shape is what its clip leaves of it.
     items = [(k, b if k == "T" else shared(b, c), a, size, c, text) for k, b, a, size, c, text in raw]
     texts = []
@@ -91,7 +114,11 @@ def main(folders):
             sys.exit("no .boxes files in %s" % folder)
         for path in files:
             for kind, text, note in problems(read(path)):
-                seen.setdefault((folder.name, kind, text[:60], note[:70]), []).append(path.stem)
+                seen.setdefault((str(folder), kind, text[:60], note[:70]), []).append(path.stem)
+    # The same text cut in every language is the pictures' sample data, not a translation.
+    for key in [k for k in seen if k[1] == "cut" and len(folders) > 1 and all((str(Path(f)), *k[1:]) in seen for f in folders)]:
+        seen[key] = None
+    seen = {k: v for k, v in seen.items() if v}
     for (folder, kind, text, note), places in seen.items():
         print("%s  %-9s %r  %s  [%s%s]" % (folder, kind, text, note, places[0], " +%d" % (len(places) - 1) if len(places) > 1 else ""))
     print("%d problems" % len(seen))

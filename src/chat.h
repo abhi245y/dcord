@@ -31,6 +31,7 @@ int chat_call_active(const char *channel_id);
 typedef struct {
     char guild[21], chan[21], server[64], name[64], names[96], icon[40]; // icon: the server's or group's picture hash
     int count, ours, owned; // owned: in a server of yours
+    int you, unnamed; // you: names starts with "You", which is you; unnamed: name is ours, not Discord's
 } chat_room;
 // Empty connectable voice channels follow in server/name order. Both counts are global.
 // Offset moves only if the optional focused channel has moved outside the page.

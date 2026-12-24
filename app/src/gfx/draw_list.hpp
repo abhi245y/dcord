@@ -129,6 +129,16 @@ struct Run
 #ifdef HUI_BOX_LOG
 // PC pictures only: every text and filled shape drawn, one line each, for tools/check-text-boxes.py.
 inline std::string *box_log = nullptr;
+// A text that did not fit: C is cut with an ellipsis, S is drawn smaller, at this size.
+inline void log_unfit(char kind, float size, std::string_view text)
+{
+    if (box_log == nullptr)
+        return;
+    *box_log += std::string(1, kind) + "\t0\t0\t0\t0\t1\t" + std::to_string(size) + "\t0\t0\t0\t0\t";
+    for (const char ch : text)
+        *box_log += ch == '\n' || ch == '\t' ? ' ' : ch;
+    *box_log += '\n';
+}
 #endif
 
 class DrawList
