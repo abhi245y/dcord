@@ -8,13 +8,12 @@
 #include "../../../src/text_picture.h"
 // The Discord call overlay, laid out from the approved mockups (docs/overlay-plan.md,
 // .impeccable/mocks/overlay/a-dock.png and c-glance.png; their 1672 px measures x 1.148).
-// LIVE pill and trimmed card: tmp/mockups/live-pill-demo.html, at 1920x1080:
-//  - the independent LIVE pill: flush in its chosen corner while live and the panel is
-//    closed, with broadcast icon, duration, viewers and mic status (shared Tuned preset height).
+//  - the live badge: while live and the panel is closed, at the middle of the bottom or top edge.
+//    A notch grows out of the edge and says so, then sinks back to a red light that swells from it.
 //  - the talking-only card (C): up to three talkers, avatars, rings, names and bars;
-//    no empty card. Its own corner has 31/34 px edge insets. When both share a corner,
-//    the card sits 14 px inward from the pill. Bottom cards grow upward, the ones at the middle
-//    of a side both ways. At the middle of the top or bottom: only their pictures, in one row.
+//    no empty card. 31/34 px edge insets; at the badge's place the card sits 14 px
+//    inward from the notch, all the time while live. Bottom cards grow upward, the ones at the
+//    middle of a side both ways. At the middle of the top or bottom: only their pictures, in one row.
 //  - the call panel (A): holding Options or custom buttons opens it on the right edge: the call and
 //    its timer, four scrolling people (three with controls) and four tiles (Mute, Deafen,
 //    Go Live, Leave). D-pad or stick: Up from tiles selects a person, skipping You.
@@ -78,16 +77,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string_view>
-#include "live_pill.hpp"
-#include <fcntl.h>
 #include <sys/stat.h>
-#include <unistd.h>
-#ifndef LIVE_PILL_DIR
-#define LIVE_PILL_DIR "/user/data/dcord/overlay/pill"
-#endif
-#ifndef OVERLAY_BUILD
-#define OVERLAY_BUILD 0ULL // Host tests/previews; workers supply the source hash.
-#endif
 
 namespace oui { namespace app {
 
@@ -142,6 +132,11 @@ constexpr CardLayout kCards[]={
 // Card position (kCardPlaces): the corners, the middle of the left and right, of the top and bottom.
 constexpr int kPlaceSides=4,kPlaceAcross=6;
 constexpr float kAcrossStep=58; // from one picture to the next in the row
+// The live badge (kBadgePlaces: 0 top, 1 bottom, as the card's places from kPlaceAcross on), px
+// and frames. The light is high enough to stay in sight where a TV cuts the outermost pixels.
+constexpr float kNotchH=50,kNotchSide=44,kNotchWord=54,kNotchPad=20; // a side is the curve from the edge
+constexpr float kLightW=340,kLightH=30,kBarH=10; // the light's picture with its glow; the light itself
+constexpr int kLiveGrow=22,kLiveHold=300;
 
 // The mini settings (src/settings_model.h), by slot: the order the core sends them in.
 constexpr int kSettingCount=SETTINGS_SLOTS;
@@ -157,7 +152,7 @@ constexpr auto kSettingDefaults=[]{
 constexpr int kInput=SETTING_INPUT,kOutput=SETTING_OUTPUT; // dynamic call devices, sharing the choice widgets
 constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconnect
 constexpr int kBluetooth=SETTING_BLUETOOTH; // Bluetooth on or off (the adapter)
-constexpr int kPillCorner=11,kCardCorner=12;
+constexpr int kBadgePlace=11,kCardCorner=12;
 constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=SETTING_COMBO;
 constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19,kTheme=20,kMenu=21;
 // The numbers above and in the list must mean the same setting, and each number only one.
@@ -167,7 +162,7 @@ static_assert([]{
         if(uses!=1)return false;}
     return true;}(),"a settings number is missing or used twice");
 constexpr bool slot_is(int slot,const char* key){return std::string_view(kSettings[std::size_t(slot)].key)==key;}
-static_assert(slot_is(kPillCorner,"overlay_pill_corner")&&slot_is(kCardCorner,"overlay_card_corner")&&
+static_assert(slot_is(kBadgePlace,"overlay_pill_corner")&&slot_is(kCardCorner,"overlay_card_corner")&&
               slot_is(kHeadsetVolume,"headset_volume")&&slot_is(kOpenMode,"overlay_open")&&slot_is(kOpenCombo,"overlay_combo")&&
               slot_is(kCardStyle,"overlay_card_style")&&slot_is(kCardOpacity,"overlay_card_opacity")&&
               slot_is(kChatAudio,"voice_chat_audio")&&slot_is(kTheme,"theme")&&slot_is(kMenu,"overlay_menu"));
@@ -350,38 +345,12 @@ constexpr int kSlide=8;
 // The talking card.
 void* card=nullptr;
 int card_style=-1,card_rows=0; // the plate's picture; a row across is negative
-// LIVE pill: the lab's Tuned model, raster and layout. No sliced background art.
-namespace pill=pill_lab;
-void *live_background=nullptr,*live_icon=nullptr,*live_time=nullptr,*live_eye=nullptr,*live_count=nullptr,*live_mic=nullptr;
-void *live_time_probes[10]{},*live_count_probes[10]{};
-int live_time_len=0,live_count_len=0,live_probe_wait=0;
-float live_time_w=0,live_count_w=0;
-int live_ready_corner=-1;float live_ready_width=-1;
-int live_req_corner=-1;float live_req_width=-1;
-bool live_background_ready=false,live_io_in_flight=false;
-std::uint64_t live_retry_at=0,live_retry_delay=60;
-constexpr std::uint64_t kLiveRetryMin=60,kLiveRetryMax=960;
-char live_image_path[200]{};
-// Bounded single-slot SPSC handoff for LIVE pill PNG generation (UI thread never writes files).
-struct LiveRasterReq {
-    std::uint64_t gen=0;
-    int corner=0,width_half=0;
-    float width=0;
-    pill::Shape shape{};
-};
-struct LiveRasterRes {
-    std::uint64_t gen=0;
-    int corner=0;
-    float width=0;
-    bool ok=false;
-    char path[200]{};
-};
-std::atomic<int> live_io_state{0}; // 0 idle (UI owns), 1 queued (worker owns), 2 done (UI owns)
-LiveRasterReq live_io_req{};
-LiveRasterRes live_io_res{};
-std::uint64_t live_want_gen=0;
-bool live_want_pending=false;
-LiveRasterReq live_want_req{};
+// The live badge, back to front.
+void *live_plate=nullptr,*live_light=nullptr,*live_disc=nullptr,*live_waves=nullptr,*live_word=nullptr;
+bool live_was=false,live_new=false;std::uint64_t live_from=0; // the frame the notch began to grow
+int live_place=-1; // the edge its pictures are drawn for
+bool live_lit=false; // the light's picture loaded: without it the notch stays open
+float live_said=-1,live_word_w=110; // how solid the words are, and their measured width
 void* talk_avatar[kTalkRows]={}; void* talk_ring[kTalkRows]={}; void* talk_name[kTalkRows]={}; void* talk_shadow_pic[kTalkRows]={}; void* talk_pic[kTalkRows]={};
 void* talk_shadow[kTalkRows]={}; void* talk_bars[kTalkRows]={};
 // The mini settings.
@@ -2003,151 +1972,52 @@ int render_people(Builder& b,bool on){
     return slots;
 }
 
-// ponytail: files from older builds are not swept (one ~80 KB PNG per corner/width per build);
-// a sweep needs opendir/readdir/unlink, which no worker has run in ShellUI yet.
-// Runs on the background worker thread only (pump_io), never on ShellUI's UI thread.
-bool live_raster_io(const LiveRasterReq& req,char (&out)[200]){
-    out[0]=0;
-#ifndef LIVE_PILL_HOST
-    (void)::mkdir("/user/data/dcord",0700);
-    (void)::mkdir("/user/data/dcord/overlay",0700);
-#endif
-    (void)::mkdir(LIVE_PILL_DIR,0700);
-    // Use existing open(O_NOFOLLOW)+fstat imports instead of lstat/fdopen/errno.
-    const int dir_fd=::open(LIVE_PILL_DIR,O_RDONLY|O_NONBLOCK|O_NOFOLLOW);
-    if(dir_fd<0)return false;
-    struct stat directory{};
-    const bool is_dir=::fstat(dir_fd,&directory)==0&&S_ISDIR(directory.st_mode);
-    ::close(dir_fd);
-    if(!is_dir)return false;
-    char next[200],temp[208];
-    // Half-pixel units preserve the exact layout width in a bounded integer key.
-    const int n=std::snprintf(next,sizeof next,"%s/%016llx_%d_%d.png",LIVE_PILL_DIR,
-        (unsigned long long)OVERLAY_BUILD,req.corner,req.width_half);
-    if(n<0||std::size_t(n)>=sizeof next)return false;
-    struct stat info{};
-    const int existing=::open(next,O_RDONLY|O_NONBLOCK|O_NOFOLLOW);
-    if(existing>=0){
-        const bool valid=::fstat(existing,&info)==0&&S_ISREG(info.st_mode)&&info.st_size>0;
-        ::close(existing);
-        if(!valid)return false;
-        std::snprintf(out,sizeof out,"%s",next);return true;
-    }
-    if(::stat(next,&info)==0)return false; // symlink or non-openable entry at destination
-    const int t=std::snprintf(temp,sizeof temp,"%s.tmp",next);
-    if(t<0||std::size_t(t)>=sizeof temp)return false;
-    FILE* f=std::fopen(temp,"wbx");
-    if(!f){
-        // Only remove a stale regular temp file; reject pre-existing symlinks/FIFOs/dirs.
-        const int stale=::open(temp,O_RDONLY|O_NONBLOCK|O_NOFOLLOW);
-        if(stale<0)return false;
-        const bool regular=::fstat(stale,&info)==0&&S_ISREG(info.st_mode);
-        ::close(stale);
-        if(!regular||std::remove(temp)!=0)return false;
-        f=std::fopen(temp,"wbx");
-        if(!f)return false;
-    }
-    struct stat opened{};
-    bool ok=::fstat(fileno(f),&opened)==0&&S_ISREG(opened.st_mode);
-    if(ok)ok=pill::png(f,req.shape);
-    if(std::fflush(f)!=0)ok=false;
-    if(std::fclose(f)!=0)ok=false;
-    if(ok)ok=std::rename(temp,next)==0;
-    if(!ok){std::remove(temp);return false;}
-    std::snprintf(out,sizeof out,"%s",next);return true;
-}
-void poll_live_io(Builder& b){
-    if(live_io_state.load(std::memory_order_acquire)==2){
-        const LiveRasterRes res=live_io_res;
-        live_io_state.store(0,std::memory_order_release);
-        if(res.gen==live_want_gen){
-            live_io_in_flight=false;
-            if(res.ok&&live_background&&b.set_image(live_background,res.path)){
-                live_ready_corner=res.corner;live_ready_width=res.width;
-                live_background_ready=true;live_retry_at=0;live_retry_delay=kLiveRetryMin;
-                std::snprintf(live_image_path,sizeof live_image_path,"%s",res.path);
-            }else{
-                live_ready_corner=-1;live_ready_width=-1;
-                live_background_ready=false;
-                live_retry_at=frame_now+live_retry_delay;
-                live_retry_delay=live_retry_delay*2>kLiveRetryMax?kLiveRetryMax:live_retry_delay*2;
-            }
-            const bool live_on=!open&&st.state!='x'&&st.live[0];
-            show(b,live_background,live_on&&live_background_ready);
-        }
-    }
-    if(live_want_pending&&live_io_state.load(std::memory_order_acquire)==0){
-        live_io_req=live_want_req;
-        live_want_pending=false;
-        live_io_state.store(1,std::memory_order_release);
-    }
-}
-Color pill_color(pill::Id r,pill::Id g,pill::Id b,pill::Id a){
-    const auto c=pill::ink(r,g,b,a);return {c.r,c.g,c.b,c.a};
+// The live badge at this moment: 1 is the open notch, 0 the light that stays.
+float live_open(){
+    const float t=float(frame_now-live_from),grow=t/kLiveGrow,shrink=live_lit?(t-kLiveHold)/kLiveGrow:0;
+    const auto ease=[](float k){k=k<0?0:k>1?1:k;return 1-(1-k)*(1-k)*(1-k);};
+    return ease(grow)-ease(shrink);
 }
 void place_live(Builder& b){
-    const auto layout=pill::layout(st.set[kPillCorner],pill::get(pill::InsetX),pill::get(pill::InsetY),live_time_w,live_count_w);
-    const bool key_changed=layout.corner!=live_req_corner||layout.background.w!=live_req_width;
-    if(key_changed){
-        live_req_corner=layout.corner;live_req_width=layout.background.w;
-        live_retry_at=0;live_retry_delay=kLiveRetryMin;
-    }
-    const bool need_raster=live_background&&
-        (!live_background_ready||layout.corner!=live_ready_corner||layout.background.w!=live_ready_width);
-    if(need_raster&&(key_changed||(!live_io_in_flight&&!live_want_pending&&frame_now>=live_retry_at))){
-        // Keep the previous background shown until the new PNG replaces it: no flicker.
-        live_want_req=LiveRasterReq{++live_want_gen,layout.corner,int(layout.background.w*2),layout.background.w,
-            pill::shape(layout.background.w,layout.divider_x,layout.corner)};
-        live_want_pending=true;
-        live_io_in_flight=true;
-    }else if(key_changed&&live_io_in_flight){
-        // Returning to the already-ready key cancels an obsolete in-flight response.
-        ++live_want_gen;live_want_pending=false;live_io_in_flight=false;
-    }
-    poll_live_io(b);
-    // Raster failure must not hide native labels/icons or display an old-corner shape.
-    show(b,live_background,live_background_ready);
-    if(live_background)b.set_rect(live_background,layout.background);
-    if(live_icon)b.set_rect(live_icon,layout.live);
-    b.set_rect(live_time,layout.time);
-    if(live_eye)b.set_rect(live_eye,layout.eye);
-    b.set_rect(live_count,layout.count);
-    if(live_mic)b.set_rect(live_mic,layout.mic);
+    const int place=st.set[kBadgePlace];
+    const float measured=b.text_width(live_word); // a word's label is laid out a frame or two later
+    if(measured>0&&measured<400)live_word_w=measured;
+    const float notch=kNotchWord+live_word_w+kNotchPad,wide=notch+2*kNotchSide;
+    const auto from_edge=[&](float y,float height){return place?1080-y-height:y;};
+    const bool opening=float(frame_now-live_from)<kLiveHold;
+    const float k=live_open(),calm=opening?0:1-k; // the notch widens and flattens into the light's shape
+    const float h=opening?kNotchH*k:kBarH+(kNotchH-kBarH)*k,w=kLightW+(wide-kLightW)*k;
+    b.set_rect(live_plate,{(1920-w)/2,from_edge(0,h),w,h});
+    b.set_tint(live_plate,{16/255.f,17/255.f,19/255.f,0.92f*(calm>0.5f?2-2*calm:1)}); // the light comes first
+    b.set_rect(live_light,{(1920-kLightW)/2,from_edge(0,kLightH),kLightW,kLightH});
+    b.set_tint(live_light,{1,1,1,0.9f*(calm<0.5f?2*calm:1)}); // steady and a little dimmed: it stays for hours
+    const float middle=from_edge(h/2,0),left=(1920-notch)/2; // of what the notch says
+    b.set_rect(live_disc,{left+16,middle-14,28,28});b.set_rect(live_waves,{left+16,middle-14,28,28});
+    b.set_rect(live_word,{left+kNotchWord,middle-14,400,36}); // a label's text sits 4 px above its box's middle
+    const float said=h>kNotchH-10?(h-kNotchH+10)/10:0; // gone before the notch gets too flat for it
+    b.set_tint(live_disc,{242/255.f,63/255.f,67/255.f,said});b.set_tint(live_waves,{1,1,1,said});
+    if(said!=live_said)b.set_text_style(live_word,21,1,{1,1,1,said},0);
+    live_said=said;
 }
 
 void render(Builder& b){
     const bool in_call=st.state=='c'||st.state=='j';
 
-    // Independent LIVE pill; card mode never gates it. Both hide under the panel.
-    const bool live_on=!open&&st.state!='x'&&st.live[0];
-    b.set_text(live_time,st.live);
-    char viewers[16];std::snprintf(viewers,sizeof viewers,"%d",int(pill::clamp(float(st.viewers),0,9999)));
-    b.set_text(live_count,viewers);
-    const int time_len=int(std::strlen(st.live)),count_len=int(std::strlen(viewers));
-    if(time_len!=live_time_len||count_len!=live_count_len){
-        live_time_len=time_len;live_count_len=count_len;
-        // Same ten widest-digit probes as the lab, including proportional fonts where
-        // 0 is wider than 8. Never remeasure an actual ticking timer in width mode 0.
-        for(int digit=0;digit<10;digit++){
-            char t[16]{},c[16]{};
-            for(int i=0;i<time_len&&i<15;i++)t[i]=st.live[i]==':'?':':char('0'+digit);
-            for(int i=0;i<count_len&&i<15;i++)c[i]=char('0'+digit);
-            b.set_text(live_time_probes[digit],t);b.set_text(live_count_probes[digit],c);
+    // The live badge; the card's mode never gates it. Going live, or being live again after a
+    // break, opens the notch. The panel hides the badge and does not start it over.
+    const bool live=st.state!='x'&&st.live[0],live_on=live&&!open;
+    if(live&&!live_was){live_from=frame_now;live_new=true;live_place=-1;}
+    live_was=live;
+    if(live_on){
+        const int place=st.set[kBadgePlace];
+        if(place!=live_place||!live_lit){ // not in place_live: a missing picture is asked for with the next news, not every frame
+            live_place=place;
+            if(!art(b,live_plate,place?"live_notch_bottom":"live_notch_top"))live_place=-1; // the other edge's: ask again
+            live_lit=art(b,live_light,place?"live_light_bottom":"live_light_top");
         }
-        live_time_w=pill::snap(pill::get(pill::FontSize)*.70f*time_len);
-        live_count_w=pill::snap(pill::get(pill::FontSize)*.70f*count_len);
-        live_probe_wait=3;
+        b.set_text(live_word,tr("You're live"));place_live(b);
     }
-    if(live_on)place_live(b);
-    if(live_mic){
-        art(b,live_mic,st.me=='o'?"mic":"mic_off");
-        b.set_tint(live_mic,st.me=='o'?pill_color(pill::MicR,pill::MicG,pill::MicB,pill::MicAlpha):
-            pill_color(pill::MutedR,pill::MutedG,pill::MutedB,pill::MicAlpha));
-    }
-    void* const live_parts[]={live_icon,live_time,live_eye,live_count,live_mic};
-    for(void* w:live_parts)show(b,w,live_on);
-    show(b,live_background,live_on&&live_background_ready);
-    for(int i=0;i<10;i++){show(b,live_time_probes[i],live_on);show(b,live_count_probes[i],live_on);}
+    for(void* w:{live_plate,live_light,live_disc,live_waves,live_word})show(b,w,live_on);
 
     // C: "Always" lists the call (talkers first, as the core sends them).
     const bool always=st.set[3]==2;
@@ -2167,7 +2037,7 @@ void render(Builder& b){
     const float cw=layout.width+(across&&talking?kAcrossStep*(talking-1):0);
     const float ch=layout.padding+layout.step*(across?1:talking);
     const float cx=across?std::round((1920-cw)/2):at%2?1920-31-cw:31;
-    const float inset=live_on&&at==st.set[kPillCorner]?pill::get(pill::Height)+14:34;
+    const float inset=live_on&&at==kPlaceAcross+st.set[kBadgePlace]?kNotchH+14:34;
     const float cy=at<2||at==kPlaceAcross?inset:at<kPlaceSides||across?1080-inset-ch:std::round((1080-ch)/2);
     const int plate_rows=across?-talking:talking;
     const bool plate=card&&card_on&&opacity<4;
@@ -2299,17 +2169,8 @@ void reset(){
     kb_field=kb_input=kb_pages=kb_hl=kb_destination=kb_measure=kb_bar=nullptr;kb_blink=kb_hold=0;kb_shown[0]=0;kb_style=-1;
     title_is_pic=false;dock=dock_mid=dock_end=title=title_pic=clock=timer=timer_probe=tile_sub=tile_focus=rule=nullptr;std::snprintf(timer_shown,sizeof timer_shown,"\x01");probe_wait=0;timer_w=0;
     theme=0;for(Worn& wear:worn)wear=Worn{};
-    pill::preset(2);
-    card=live_background=live_icon=live_time=live_eye=live_count=live_mic=nullptr;
+    card=live_plate=live_light=live_disc=live_waves=live_word=nullptr;live_was=live_new=live_lit=false;live_from=0;live_place=-1;live_said=-1;live_word_w=110;
     card_style=-1;card_rows=0;
-    for(void*& w:live_time_probes)w=nullptr;
-    for(void*& w:live_count_probes)w=nullptr;
-    live_time_len=live_count_len=live_probe_wait=0;live_time_w=live_count_w=0;
-    live_ready_corner=-1;live_ready_width=-1;live_req_corner=-1;live_req_width=-1;
-    live_background_ready=false;live_io_in_flight=false;live_retry_at=0;live_retry_delay=kLiveRetryMin;
-    live_image_path[0]=0;
-    live_io_state.store(0,std::memory_order_relaxed);live_io_req=LiveRasterReq{};live_io_res=LiveRasterRes{};
-    live_want_gen=0;live_want_pending=false;live_want_req=LiveRasterReq{};
     for(int i=0;i<kRows;i++)row_bg[i]=row_avatar[i]=row_ring[i]=row_name[i]=row_icon[i]=nullptr;
     for(int i=0;i<kTiles;i++)tile[i]=tile_icon[i]=tile_label[i]=nullptr;
     for(int i=0;i<4;i++)hint_icon[i]=hint_text[i]=nullptr;
@@ -2317,7 +2178,6 @@ void reset(){
 }
 
 bool build(Builder& b){
-    pill::preset(2);
     // A: the panel, back to front.
     dock=image(b,{kDockX,kDockY,kDockW,40},"dock_top");
     dock_mid=image(b,{kDockX,kDockY+40,kDockW,kDockH-80},"dock_mid");
@@ -2382,21 +2242,9 @@ bool build(Builder& b){
     for(void* w:set_name)if(!w)return false;
     for(void* w:drop_word)if(!w)return false;
 
-    // LIVE pill, independent of the talking card (placed in place_live).
-    live_background=b.add_image(at,"");live_icon=image(b,at,"golive");
-    const float live_size=pill::get(pill::FontSize);const int live_weight=int(pill::get(pill::FontWeight));
-    const auto live_ink=pill_color(pill::TextR,pill::TextG,pill::TextB,pill::TextAlpha);
-    live_time=label(b,at,live_size,live_weight,live_ink,int(pill::get(pill::TimeAlign)));
-    live_eye=image(b,at,"eye");live_count=label(b,at,live_size,live_weight,live_ink,1);
-    live_mic=image(b,at,"mic");
-    if(live_icon)b.set_tint(live_icon,pill_color(pill::LiveR,pill::LiveG,pill::LiveB,pill::LiveAlpha));
-    if(live_eye)b.set_tint(live_eye,pill_color(pill::EyeR,pill::EyeG,pill::EyeB,pill::EyeAlpha));
-    for(int i=0;i<10;i++){
-        live_time_probes[i]=label(b,{0,0,512,96},live_size,live_weight,Color{1,1,1,0});
-        live_count_probes[i]=label(b,{0,0,256,96},live_size,live_weight,Color{1,1,1,0});
-        if(!live_time_probes[i]||!live_count_probes[i])return false;
-    }
-    b.set_text_valign(live_time,2);b.set_text_valign(live_count,2);
+    // The live badge (place_live).
+    live_plate=image(b,at,"live_notch_bottom");live_light=image(b,at,"live_light_bottom");
+    live_disc=image(b,at,"live_disc");live_waves=image(b,at,"golive");live_word=label(b,at,21,1,Color{1,1,1,0});
 
     // C: the talking-only card.
     card=b.add_image(at,"");
@@ -2450,7 +2298,7 @@ bool build(Builder& b){
     kb_bar=image(b,at,"kb_caret");tint(b,kb_bar,kAccent);
 
     // Text is the overlay's job; pictures may be missing on a firmware without ImageBox.
-    if(!title||!timer||!tile_sub||!live_time||!live_count)return false;
+    if(!title||!timer||!tile_sub||!live_word)return false;
     for(void* w:row_name)if(!w)return false;
     for(void* w:tile_label)if(!w)return false;
     for(void* w:talk_name)if(!w)return false;
@@ -3268,20 +3116,9 @@ void on_tick(std::uint64_t frame,Builder& b){
         unshown[0]=0;unshown_at=frame+120;
         render(b); // sets it again when the picture still fails
         if(unshown[0]){char command[32];std::snprintf(command,sizeof command,"plain %s",unshown);send_command(b,command);}}
-    poll_live_io(b);
-    if(!open&&st.state!='x'&&st.live[0]&&!live_io_in_flight&&!live_want_pending&&live_retry_at&&frame_now>=live_retry_at)
-        place_live(b);
-    if(live_probe_wait&&!open&&st.state!='x'&&st.live[0]&&!--live_probe_wait){
-        float tw=0,cw=0;
-        for(int i=0;i<10;i++){
-            const float t=b.text_width(live_time_probes[i]),c=b.text_width(live_count_probes[i]);
-            if(std::isfinite(t)&&t>tw&&t<400)tw=t;
-            if(std::isfinite(c)&&c>cw&&c<200)cw=c;
-        }
-        if(tw>0)live_time_w=pill::snap(tw+.5f);
-        if(cw>0)live_count_w=pill::snap(cw+.5f);
-        place_live(b);
-    }
+    if(live_new){live_new=false;live_from=frame_now;} // a scene's first feed comes before its first frame
+    const std::uint64_t live_age=frame_now-live_from;
+    if(live_was&&!open&&(live_age<=kLiveGrow||(live_age>=kLiveHold&&live_age<=kLiveHold+kLiveGrow)))place_live(b);
     if(probe_wait&&open&&!--probe_wait){ // the widest timer text, laid out by now
         const float w=b.text_width(timer_probe);
         if(w>0){
@@ -3296,14 +3133,6 @@ void on_tick(std::uint64_t frame,Builder& b){
         render(b);}
 }
 
-bool pump_io(){
-    if(live_io_state.load(std::memory_order_acquire)!=1)return false;
-    live_io_res.ok=live_raster_io(live_io_req,live_io_res.path);
-    live_io_res.gen=live_io_req.gen;
-    live_io_res.corner=live_io_req.corner;
-    live_io_res.width=live_io_req.width;
-    live_io_state.store(2,std::memory_order_release);
-    return true;
-}
+bool pump_io(){return false;} // nothing to do in the background
 
 }}  // namespace oui::app

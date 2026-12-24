@@ -188,7 +188,7 @@ int main(void)
     assert(prefs_set("overlay_card_opacity", -1) == -1 && prefs_set("overlay_card_opacity", 5) == -1);
     assert(prefs_set("overlay_card_style", 2) == 0 && prefs_set("overlay_card_opacity", 4) == 0);
     assert(prefs_get("overlay_card_corner") == 1 && prefs_set("overlay_card_corner", 8) == -1); // four corners, four middles
-    assert(prefs_set("overlay_card_corner", 7) == 0 && prefs_set("overlay_pill_corner", 4) == -1);
+    assert(prefs_set("overlay_card_corner", 7) == 0 && prefs_set("overlay_pill_corner", 2) == -1);
     assert(prefs_get("language") == LANGUAGE_AUTOMATIC && prefs_set("language", LANGUAGE_COUNT) == -1);
     assert(prefs_set("language", LANGUAGE_COUNT - 1) == 0 && prefs_set("language", LANGUAGE_AUTOMATIC) == 0);
     assert(!cv_usb_audio_enabled() && prefs_get("overlay") == 1);
@@ -210,6 +210,13 @@ int main(void)
         assert(prefs_set("overlay_load_on_start", 0) == 0);
         prefs_load(old_dir, 2);
         assert(prefs_get("overlay_load_on_start") == 0); // turning it off sticks
+        // The live badge once had four corners: only the old top left stays at the top.
+        for (int corner = 0; corner < 4; corner++) {
+            f = fopen(old_file, "w");
+            assert(f && fprintf(f, "overlay_pill_corner %d\n", corner) > 0 && fclose(f) == 0);
+            prefs_load(old_dir, 2);
+            assert(prefs_get("overlay_pill_corner") == (corner == 0 ? 0 : 1));
+        }
         unlink(old_file);
         rmdir(old_dir);
         prefs_load(directory, 1);

@@ -8,8 +8,7 @@ audio transport live in [the engine](../core/README.md).
 - `overlay_ui.hpp`: the `oui::Builder` API and callbacks.
 - `overlay_app.cpp`: selects the UI at compile time.
 - `discord_app.inc`: the normal call panel, settings, Chat, Mentions and keyboard.
-- `live_pill.hpp`: shared live-status drawing.
-- `pill_lab.inc` and `pill_lab_model.hpp`: optional standalone pill editor.
+- `pill_lab.inc`, `pill_lab_model.hpp` and `live_pill.hpp`: optional standalone pill editor.
 - `demo_app.inc`: a small UI used by engine host tests, not the shipped app.
 
 ## Callback contract
