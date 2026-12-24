@@ -63,6 +63,7 @@ int main()
     assert(stall.ring.available() > Mixer::kVoiceKeep); // still there while the voice goes on
     stall.run(2, false);
     assert(stall.ring.available() <= Mixer::kVoiceKeep + 960);
+    assert(stall.ring.available() >= Mixer::kVoiceKeep - 960 - 256); // and no more than that is left out
     assert(stall.said == stall.heard);
 
     std::printf("PASS: app voice buffer: an hour of drift (at most %zu ms waiting) and a stall, no word cut\n",
