@@ -17,13 +17,18 @@ const View=React.forwardRef((p,ref)=>{const el=React.useRef();
  return h('div',{ref:el,className:'v'+(p.focusable?' f':''),tabIndex:p.focusable?0:undefined,'data-id':p.testID,'aria-label':p.accessibilityLabel,style:css(p.style),onFocus:p.onFocus?e=>{e.stopPropagation();p.onFocus()}:undefined,onClick:p.onPress?e=>{e.stopPropagation();p.onPress()}:undefined,onKeyDown:key},p.children)});
 const FS={Size4XSmall:15,Size3XSmall:18,Size2XSmall:21,SizeXSmall:24,SizeSmall:27,SizeNormal:30,SizeLarge:36}; // the PS5's own, from its log; its letters are about 4% narrower than Adwaita Sans
 const Text=p=>{const f=flat(p.style).fontSize;if(!Object.values(FS).includes(f))throw Error('Unsupported fontSize: '+f);const n=p.numberOfLines;return h('div',{className:n===1?'t':'t w',style:{...css(p.style),fontSize:f*.97,...(n>1?{display:'-webkit-box',WebkitLineClamp:n,WebkitBoxOrient:'vertical',overflow:'hidden'}:{})}},p.children)};
-const Image=p=>h('img',{src:p.source.uri.replace('/user/data/dcord/menu/','../../assets/').replace('/user/data/dcord/overlay/av/','../../assets/').replace(/^.user.data.dcord.overlay.tx.(.*)\.png$/,(_,id)=>tx[id]),style:css(p.style)});
+const Image=p=>h('img',{src:p.source.uri.replace('/user/data/dcord/menu/','../../assets/').replace('/user/data/dcord/overlay/av/','../../assets/').replace(/^.user.data.dcord.overlay.tx.(.*)\.png$/,(_,id)=>tx[id]),style:{position:'relative',...css(p.style)}});
 const TextInput=React.forwardRef((p,ref)=>h('input',{ref,onFocus:e=>{e.stopPropagation();p.onFocus&&p.onFocus()},style:css(p.style),placeholder:p.placeholder,'data-id':p.testID,defaultValue:p.defaultValue,onChange:e=>p.onChangeText(e.target.value),onKeyDown:e=>{if(e.key==='Enter')p.onSubmitEditing()}}));
  const Selectable=()=>null;
 const PopupMenuPS=p=>{const r=React.useRef();React.useEffect(()=>{r.current.children[p.initialFocusItem.itemIndex].focus()},[]);
  return h('div',{ref:r,className:'menu',style:{position:'absolute',right:0,top:200,background:'#2b3032',zIndex:9,padding:8,minWidth:280},onKeyDown:e=>{e.stopPropagation();if(e.key==='Escape'){p.onRequestClose();p.onClose()}}},p.contextItems.map((c,i)=>h('div',{key:i,tabIndex:0,'data-id':'opt'+i,style:{height:70,fontSize:28},onKeyDown:e=>{if(e.key==='Enter'){e.stopPropagation();p.onItemSelect({nativeEvent:{position:i}});p.onRequestClose({});p.onClose({})}}},(c.props.checked?'\u2713 ':'')+c.props.label)))};
 const jsx={jsx:(t,p,k)=>h(t,k===undefined?p:{...p,key:k}),jsxs:(t,p,k)=>h(t,k===undefined?p:{...p,key:k})};
-const RNmod={View,Text,Image,TextInput,StyleSheet:{create:x=>x},FontSizePS:FS,FocusLayerPS:View,PopupMenuPS,MenuListItemPS:{Selectable},findNodeHandle:x=>x};
+// The dock button in the sizes of Sony's own styles: a 56 wide button, the 48 wide icon in its middle, in a view that the
+// PS5 squeezes to the 48 of the box around it (a browser would not), so 50% there is not the button's middle. Selected, Sony draws a white circle as wide as the button and turns the icon dark.
+const Button=p=>h('div',{style:{...css(p.style),display:'flex',borderRadius:28,background:p.selected?'#fff':'none'}},h('img',{id:'dock-icon',src:p.icon.uri.replace('/user/data/dcord/menu/','../../assets/'),style:{...css(p.iconSize),filter:p.selected?'brightness(.12)':'none'}}));
+globalThis.dock=selected=>{const e=document.createElement('div');e.id='dock';e.style.cssText='position:fixed;inset:0;background:#0b0f10;zoom:4';document.body.append(e);const c={display:'flex',justifyContent:'center',alignItems:'center'};
+ globalThis.dockRoot=createRoot(e);dockRoot.render(h('div',{style:{...c,position:'absolute',left:26,top:26,width:48,height:48}},h('div',{style:{position:'relative',width:48,height:56}},dockProps.getIcon({style:{...c,width:56,height:56},iconSize:{width:48,height:48},icon:dockProps.icon,selected}))))};
+const RNmod={View,Text,Image,TextInput,StyleSheet:{create:x=>x},FontSizePS:FS,FocusLayerPS:View,PopupMenuPS,Button,MenuListItemPS:{Selectable},findNodeHandle:x=>x};
 const ReactMod={...React};
 globalThis.base_dll={c:{r:{exports:ReactMod},j:{exports:jsx}}};
 globalThis.__dcordRequire={c:{1:{exports:RNmod}}};
@@ -58,7 +63,7 @@ globalThis.XMLHttpRequest=class{open(m,u){this.m=m;this.u=u}setRequestHeader(){}
  if(p==='/api/menu/messages')extra={status:200,messages:all.slice(Math.max(0,end-30),end),more:end>30,oldest:all[Math.max(0,end-30)].id,last:all[Math.max(0,end-1)].id,newest:all[all.length-1].id,unread:false};
  if(p==='/api/send')all.push({id:String(+all[all.length-1].id+1),name:'Me',icon:'',text:b.content,at:Date.now()/1000,self:true,mention:false});
  this.readyState=4;this.status=this.m==='POST'&&p!=='/api/send'&&p!=='/api/menu/text'?202:200;this.responseText=JSON.stringify(p==='/api/menu/text'?extra:this.m==='POST'?{status:200,body:{id:'20'}}:{...f,language:menuWords.language,theme:menuWords.theme,colors:this.u.includes('settings=1')?menuWords.colors:undefined,words:this.u.includes('settings=1')?menuWords.words:undefined,settings:this.u.includes('settings=1')?globalThis.settingsList:undefined,...extra});this.onreadystatechange()},20)}};
-globalThis.StockButton=function(p){return h('div',{id:'popup',style:{position:'absolute',left:67,bottom:178,width:p.menuWidth||652,height:p.menuHeight,maxHeight:810,background:'#2e3331'}},h(React.Fragment,{},globalThis.__open===false?null:p.getMenu({})))};
+globalThis.StockButton=function(p){globalThis.dockProps=p;return h('div',{id:'popup',style:{position:'absolute',left:67,bottom:178,width:p.menuWidth||652,height:p.menuHeight,maxHeight:810,background:'#2e3331'}},h(React.Fragment,{},globalThis.__open===false?null:p.getMenu({})))};
 globalThis.start=()=>{ // sniff ControlButton exactly as Control Center would
  base_dll.c.j.exports.jsx(StockButton,{label:'x',icon:'y',getMenu(){}});
  globalThis.root=createRoot(document.getElementById('root'));root.render(h(__dcordPanel.DcordControl,{}))};
