@@ -1093,10 +1093,14 @@ int main(){
     }
     // Without its picture the light could not show: the notch stays open and keeps saying it.
     live_feed(0,0,1,1,"","",0);
-    missing="live_light";live_feed(0,0,1,1,"","0:01",0);
-    tick_to(kLiveHold+kLiveGrow+300);
+    missing="live_light";refused=0;live_feed(0,0,1,1,"","0:01",0);
+    tick_to(kLiveHold+kLiveGrow+300);assert(refused==1); // the frames never ask for it
     assert(w(live_plate)->r.y==1080-kNotchH&&w(live_word)->ink.a==1&&w(live_word)->visible);
     assert(w(live_plate)->visible&&w(live_plate)->tint.a>0.9f&&ends(w(live_plate)->path,"live_notch_bottom.png"));
+    // It loads with later news, the edge unchanged: the light takes over.
+    live_feed(0,0,1,1,"","0:07",0);assert(refused==2);
+    missing="";live_feed(0,0,1,1,"","0:08",0);
+    assert(ends(w(live_light)->path,"live_light_bottom.png")&&w(live_light)->tint.a>=0.8f&&w(live_plate)->r.y==1080-kBarH&&w(live_word)->ink.a==0);
     // Moved to the other edge while live, and that edge's notch loads only at the next news.
     missing="live_notch_top";live_feed(0,0,0,1,"","0:02",0);
     missing="";live_feed(0,0,0,1,"","0:03",0);
