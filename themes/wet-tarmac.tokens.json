@@ -1,7 +1,7 @@
 {
   "$description": "Rainy blue-black with violet reflections.",
   "$extensions": {
-    "io.github.dcord": { "id": 21, "name": "Wet Tarmac", "group": "Colour blends", "mode": "dark", "art": ["ripples", "lights"] }
+    "io.github.dcord": { "id": 21, "name": "Wet Tarmac", "group": "Colour blends", "mode": "dark" }
   },
   "page": {
     "$type": "gradient",

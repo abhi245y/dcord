@@ -1,7 +1,7 @@
 {
   "$description": "Charcoal and coral: Dcord's own look, and the default.",
   "$extensions": {
-    "io.github.dcord": { "id": 0, "name": "Dcord", "group": "Dcord", "mode": "dark", "art": [ "paintings", "paintings" ] }
+    "io.github.dcord": { "id": 0, "name": "Dcord", "group": "Dcord", "mode": "dark" }
   },
   "role": {
     "$type": "color",

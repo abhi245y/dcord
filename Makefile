@@ -366,14 +366,14 @@ $(HOST_BUILD)/png-decode-test: tests/png_decode.c src/png_circle.c src/png_circl
 
 # The themes: token files, contrast and the generated header, then the overlay's art in them.
 .PHONY: theme-test
-theme-test: $(HOST_BUILD)/overlay-paint-test $(HOST_BUILD)/painter-test
+theme-test: $(HOST_BUILD)/overlay-paint-test $(HOST_BUILD)/pictures-test
 	python3 -B tools/themes.py check
 	./$(HOST_BUILD)/overlay-paint-test
-	./$(HOST_BUILD)/painter-test
+	./$(HOST_BUILD)/pictures-test
 test: theme-test
-$(HOST_BUILD)/painter-test: tests/painter.cpp app/src/app/painter.cpp app/src/app/painter.hpp src/themes.h
+$(HOST_BUILD)/pictures-test: tests/pictures.cpp app/src/discord/pictures.hpp app/src/discord/model.hpp
 	@mkdir -p $(@D)
-	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -O2 -Wall -Wextra -Werror -Iapp/src tests/painter.cpp app/src/app/painter.cpp -o $@
+	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g -Iapp/src -isystem .deps/src tests/pictures.cpp -o $@ $(HOST_LDFLAGS)
 $(HOST_BUILD)/overlay-paint-test: tests/overlay_paint.c src/overlay_paint.c src/overlay_paint.h src/png_circle.c src/png_circle.h src/themes.h $(wildcard app/assets/overlay/ink/*.png) $(patsubst %.c,$(HOST_BUILD)/%.o,$(ZLIB_SRC))
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(ZLIB) -o $@ tests/overlay_paint.c src/overlay_paint.c src/png_circle.c $(patsubst %.c,$(HOST_BUILD)/%.o,$(ZLIB_SRC)) -lm $(HOST_LDFLAGS)
@@ -595,18 +595,18 @@ $(HOST_BUILD)/client-core-connection-test: tests/client_core_connection.cpp app/
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_CXXFLAGS) -std=c++17 -Wall -Wextra -Werror -Iapp/src -isystem .deps/src -o $@ $< $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/client-core-launch-test: tests/client_core_launch.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/core_connection.hpp app/src/discord/request.hpp app/src/platform/ps5/sce_module.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp $(I18N_TEST_SRC)
+$(HOST_BUILD)/client-core-launch-test: tests/client_core_launch.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/pictures.hpp app/src/discord/model.hpp app/src/discord/core_connection.hpp app/src/discord/request.hpp app/src/platform/ps5/sce_module.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Wno-unknown-pragmas -Wno-missing-field-initializers \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/client-num-test: tests/client_num.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/read_state.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp $(I18N_TEST_SRC)
+$(HOST_BUILD)/client-num-test: tests/client_num.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/pictures.hpp app/src/discord/model.hpp app/src/discord/read_state.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp app/src/discord/login_error.hpp app/src/discord/health.cpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/golive_setup.hpp $(I18N_TEST_SRC)
+$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/pictures.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp app/src/discord/login_error.hpp app/src/discord/health.cpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/golive_setup.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Wno-unknown-pragmas -Wno-missing-field-initializers \

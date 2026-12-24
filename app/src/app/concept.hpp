@@ -63,6 +63,9 @@ struct ArtSet
 {
     std::vector<std::uint32_t> avatars; // square scenes behind an initial
     std::vector<std::uint32_t> scenes;  // wide scenes for rooms and servers
+    // Any theme but the default has one canvas instead, which screens draw pieces of
+    // (discord/pictures.hpp). small: half the size, for small circles; textures have no mipmaps.
+    std::uint32_t canvas = 0, canvas_small = 0;
     // The baked Unicode emoji (assets/art/emoji.png, discord/emoji.hpp), one cell each.
     std::uint32_t emoji = 0;
     int emoji_w = 0, emoji_h = 0;

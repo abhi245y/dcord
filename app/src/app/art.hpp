@@ -14,15 +14,13 @@
 namespace hui::app
 {
 
-inline constexpr int kAvatarArt = 12; // assets/art/avatar-00.jpg ...
-inline constexpr int kSceneArt = 8;   // assets/art/scene-00.jpg ...
-
 // The emoji, and room for the stock pictures: Stock fills them in. Screens draw a flat
 // placeholder where a texture is still 0.
 ArtSet load_art(gfx::Renderer &renderer, const std::string &dir);
 
-// The stock avatars and scenes of a theme: painted in its colours (app/painter.hpp), or for the
-// default theme read from assets/art. A few threads make them, each frame uploads one at most.
+// The stock pictures of a theme: one large canvas, assets/art/canvas-<theme id>.webp, or for the
+// default theme its paintings, assets/art/scene-00.jpg and avatar-00.jpg on. A few threads read
+// them, each frame uploads one at most.
 class Stock
 {
   public:
