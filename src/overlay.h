@@ -10,6 +10,7 @@
 #include <time.h>
 #include "usb_headset.h"
 #include "chat.h"
+#include "cJSON.h"
 
 void overlay_init(void);     // starts the feed thread; once, at startup
 void overlay_shutdown(void); // the core is quitting: the overlay hides (it stays loaded)
@@ -35,6 +36,16 @@ typedef struct {
     char connected[18];
     char addr[4][18], name[4][40];
 } overlay_headset;
+// The file stem of a picture in OVERLAY_DIR/av, "" when there is none (yet): a missing one is
+// fetched in the background. kind is Discord's folder for it: "avatars" (id: the user),
+// "icons" (the server) or "channel-icons" (the group). hash "": a user's default picture.
+void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap);
+// A text of the menu as pictures, one a line: [{"file", its stem in OVERLAY_DIR/tx, "width"}], drawn
+// before this returns. They are size * 9 / 5 high. NULL: not possible.
+enum { MENU_TEXT_LINES = 20 };
+// account: overlay_text_account() when the request came; after a sign-out nothing is kept for it.
+unsigned overlay_text_account(void);
+cJSON *overlay_text_pictures(unsigned account, const char *text, int size, int bold, int rgb, int width, int lines);
 // Whether the card mode allows a glance; independent of Go Live. Exposed for the selftest.
 int overlay_glance_enabled(int mode, int talking);
 
@@ -43,6 +54,7 @@ int overlay_glance_enabled(int mode, int talking);
 int overlay_line(char *out, int cap, char state, char me, int glance, const char *live, int viewers,
                  const char *call, const char *timer, const char *quality, const char *settings,
                  const overlay_headset *bt, const overlay_person *people, int count, const char *audio);
+void overlay_own_status(char *line, int cap, char status); // adds it to a built line, see overlay.c
 
 // Appended connected-device lists; names use percent-escaped UTF-8 bytes (ASCII wire).
 // Effective directional owners name choice 0; NULL/unknown owners show plain Automatic.
@@ -88,6 +100,7 @@ typedef struct {
 } overlay_roster;
 typedef struct {
     char id[24], author[24], ahash[40], avatar[64], name[48], time[12], text[160];
+    time_t at; // when set, the feed writes the time from it: "5:12 PM", 24 hours, or "3d"
     int mine; // mentions the account
 } overlay_msg;
 typedef struct {
@@ -107,6 +120,7 @@ typedef struct {
     int account_epoch; // account reset marker for transient worker state
     int rev; // Open chat commands so far: the feed changes with each, so the overlay hears of a repeat
     overlay_msg msgs[OVERLAY_MSGS];
+    int clock24; // every language but English
     int nmsg; // oldest first
     overlay_mention men[OVERLAY_MENTIONS];
     int nmen; // newest first

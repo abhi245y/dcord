@@ -293,6 +293,13 @@ mkdir -p "$app/assets"
 cp "$root/../overlay/build/dcord-overlay-service.elf" "$app/assets/dcord-overlay.elf"
 cp "$root/../overlay/build/dcord-overlay-restart.elf" "$app/assets/dcord-overlay-restart.elf"
 cp "$root/../overlay/build/dcord-overlay.build" "$app/assets/dcord-overlay.build"
+# The Control Center menu, from current sources too.
+make -C "$root/../control-center" all PS5_PAYLOAD_SDK="$root/../.deps/ps5-payload-sdk"
+[[ -s $root/../control-center/dist/dcord-control-center.elf ]] || {
+    echo "Control Center menu missing: run make in control-center/ first" >&2
+    exit 1
+}
+cp "$root/../control-center/dist/dcord-control-center.elf" "$app/assets/dcord-control-center.elf"
 # Build the helper from current sources on every packaging path, including direct app builds.
 # GPL-3.0-only: ship separately with its license, never linked into the core.
 make -C "$root/.." capture

@@ -47,7 +47,7 @@ void* class_widget=nullptr,*class_panel=nullptr,*class_label=nullptr,*class_font
 void* class_application=nullptr,*class_scene=nullptr;
 Method* method_append=nullptr,*method_find=nullptr,*method_font_ctor=nullptr;
 // Pictures (optional: without them the overlay has panels and text only).
-void* class_image=nullptr,*class_asset=nullptr;Method* method_asset_ctor=nullptr;
+void* class_image=nullptr,*class_asset=nullptr;Method* method_asset_ctor=nullptr,*method_asset_dispose=nullptr;
 Method* method_text_width=nullptr; // Label.GetTextWidth(): where the keyboard's caret goes
 std::atomic<Update> original{nullptr};
 std::atomic<PadCall> pad_original{nullptr};
@@ -115,9 +115,9 @@ char last_text[text_limit]{};                // UI thread only
 char last_chat[chat_limit]{};                // UI thread only
 float ui_screen_w=1920,ui_screen_h=1080;     // UI thread only
 struct WidgetSlot{std::uint32_t handle=0,asset=0;bool label=false;char path[200]{};};
-// Bounded pool: Discord UI uses 209 widgets including the button recorder.
-// 224 slots cost about 38 KB plus at most 448 pinned handles.
-constexpr std::uint32_t widget_limit=224;
+// Bounded pool: Discord UI uses 247 widgets including the button recorder.
+// 256 slots cost about 54 KB plus at most 512 pinned handles.
+constexpr std::uint32_t widget_limit=256;
 WidgetSlot widget_slots[widget_limit];       // UI thread only, app-facing ids
 static_assert(std::atomic<Update>::is_always_lock_free&&std::atomic<PadCall>::is_always_lock_free&&
     std::atomic<ShareCall>::is_always_lock_free&&std::atomic<std::uint64_t>::is_always_lock_free);
@@ -360,6 +360,13 @@ void free_handle(std::uint32_t& handle){
     const std::uint32_t h=handle;
     handle=0; // unpublish before freeing: single owner, no UAF or double-free
     if(h)fn<void(*)(std::uint32_t)>(GcFree)(h);
+}
+// A picture no widget shows any more. Only dropped, its memory stays until the garbage collector
+// runs, which does not see how big a picture is. The engine counts who else uses the same file.
+void asset_release(std::uint32_t& handle){
+    void* asset=handle&&method_asset_dispose?fn<void*(*)(std::uint32_t)>(GcTarget)(handle):nullptr;
+    if(asset){bool ok=false;void* exception=nullptr;invoke_ex(method_asset_dispose,asset,nullptr,ok,&exception);}
+    free_handle(handle);
 }
 void slot_release(std::uint32_t id){
     if(!id||id>widget_limit)return;
@@ -735,7 +742,7 @@ bool engine_set_image(void*,void* widget,const char* path){
         if(!pin||!ok){describe_exception("ImageAsset",exception);if(pin)fn<void(*)(std::uint32_t)>(GcFree)(pin);return false;}
         asset=fn<void*(*)(std::uint32_t)>(GcTarget)(pin);}
     if(!prop_set(class_image,box,"Image",asset)){if(pin)fn<void(*)(std::uint32_t)>(GcFree)(pin);return false;}
-    free_handle(slot->asset);
+    asset_release(slot->asset);
     slot->asset=pin;
     if(std::strlen(path)<sizeof slot->path)std::snprintf(slot->path,sizeof slot->path,"%s",path);
     else slot->path[0]=0;
@@ -1166,11 +1173,13 @@ bool resolve_update_methods(){
         class_image=fn<void*(*)(void*,const char*,const char*)>(ClassFromName)(pui,"Sce.PlayStation.PUI.UI2","ImageBox");
         class_asset=fn<void*(*)(void*,const char*,const char*)>(ClassFromName)(pui,"Sce.PlayStation.PUI","ImageAsset");
         method_asset_ctor=class_asset?method_taking(class_asset,".ctor","System.String"):nullptr;
+        method_asset_dispose=class_asset?method_inherited(class_asset,"Dispose",0):nullptr;
+        if(method_asset_dispose&&!signature(method_asset_dispose,true,0,kind_void))method_asset_dispose=nullptr;
         describe_types();
         if(!validate_uicolor_abi())return false;
         void* core=image("/system_ex/common_ex/lib/Sce.PlayStation.Core.dll");
         if(!validate_paddata_abi(method(core,"Sce.PlayStation.Core.Input","GamePad","GetData",1)))return false;
-        note("PICTURES image=%p asset=%p ctor=%p",class_image,class_asset,method_asset_ctor);
+        note("PICTURES image=%p asset=%p ctor=%p dispose=%p",class_image,class_asset,method_asset_ctor,method_asset_dispose);
         Method* remove_scene=fn<Method*(*)(void*,const char*,int)>(MethodFromName)(class_scene,"RemoveFromSuperScene",0);
         if(!method_append||!font_ctor||!remove_scene||
            !signature(method_append,true,1,kind_void)||!signature(font_ctor,true,3,kind_void)||

@@ -15,6 +15,7 @@
 #include "screens/home.hpp"
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
+#include "core/i18n.hpp"
 
 namespace screens
 {
@@ -72,13 +73,13 @@ const char *group_name(FriendGroup g)
     switch (g)
     {
     case FriendGroup::voice:
-        return "In voice";
+        return T("In voice");
     case FriendGroup::online:
-        return "Online";
+        return T("Online");
     case FriendGroup::away:
-        return "Away";
+        return T("Away");
     case FriendGroup::offline:
-        return "Offline";
+        return T("Offline");
     }
     return "";
 }
@@ -293,9 +294,9 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
 
     const Rect empty{kMargin, kPageTop + 10.0f, kRowWidth, 200.0f};
     if (tab_ == HomeTab::friends && items.empty())
-        empty_note(list, ink_, empty, "No friends yet", "Friends you add on Discord show up here.");
+        empty_note(list, ink_, empty, T("No friends yet"), T("Friends you add on Discord show up here."));
     else if (tab_ == HomeTab::mentions && items.empty())
-        empty_note(list, ink_, empty, "No mentions", "Messages that mention you show up here.");
+        empty_note(list, ink_, empty, T("No mentions"), T("Messages that mention you show up here."));
     else if (tab_ == HomeTab::friends)
     {
         for (const Section &section : friend_sections(s))
@@ -329,9 +330,9 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             const bool joinable = !u.voice_room.empty();
             const float bw = joinable ? (r.w - 3 * 20.0f) * 0.5f : r.w - 40.0f;
             const Rect message{r.x + 20.0f, r.y + r.h - 76.0f, bw, 56.0f};
-            pill_button(list, ink_, message, "Message", false, false);
+            pill_button(list, ink_, message, T("Message"), false, false);
             if (joinable)
-                pill_button(list, ink_, {message.x + bw + 20.0f, message.y, bw, 56.0f}, "Join", focused, true);
+                pill_button(list, ink_, {message.x + bw + 20.0f, message.y, bw, 56.0f}, T("Join"), focused, true);
         }
     }
     else if (tab_ == HomeTab::servers)
@@ -351,19 +352,22 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             const float icy = r.y + kBannerH + 8.0f;
             list.circle(icx, icy, 60.0f, kRaised);
             art_circle(list, ink_, g.art + 2, g.name.substr(0, 1), icx, icy, 54.0f, g.icon_url);
-            ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, g.name, 31.0f, r.w - 250.0f), r.x + 148.0f,
+            const float badge = g.unread > 0 ? count_badge_width(ink_, g.unread, 44.0f) + 30.0f : 0.0f;
+            ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, g.name, 31.0f, r.w - 174.0f - badge), r.x + 148.0f,
                      r.y + kBannerH + 52.0f, 31.0f, kText);
             int live = 0;
             for (const discord::Room &room : s.live_rooms)
                 live += !room.guild_id.empty() && room.guild_id == g.id ? 1 : 0;
             // Member presence is not tracked per server yet; the member count stands in.
-            const std::string line = std::to_string(live) + (live == 1 ? " live room · " : " live rooms · ") +
-                                     (g.online > 0 ? std::to_string(g.online) + " online"
-                                                   : compact(g.members) + " members");
-            const float badge = g.unread > 0 ? count_badge_width(ink_, g.unread, 44.0f) + 30.0f : 0.0f;
-            list.circle(r.x + 156.0f, r.y + kBannerH + 88.0f, 6.0f, kOnline);
-            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 23.0f, r.w - 196.0f - badge),
-                     r.x + 172.0f, r.y + kBannerH + 96.0f, 23.0f, kDim);
+            const std::string line = (live > 0 ? Tn("{0} live room", "{0} live rooms", live) + " · " : std::string()) +
+                                     (g.online > 0 ? Tn("{0} online", "{0} online", g.online)
+                                                   : Tn("{0} member", "{0} members", g.members, compact(g.members)));
+            const float line_x = live > 0 ? 172.0f : 148.0f; // the dot marks a live room
+            if (live > 0)
+                list.circle(r.x + 156.0f, r.y + kBannerH + 88.0f, 6.0f, kOnline);
+            const float line_size = fit_size(ink_.fonts.regular, line, 23.0f, r.w - line_x - 24.0f - badge);
+            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, line_size, r.w - line_x - 24.0f - badge),
+                     r.x + line_x, r.y + kBannerH + 96.0f, line_size, kDim);
             if (g.unread > 0)
                 count_badge(list, ink_, g.unread, r.x + r.w - 26.0f, r.y + kBannerH + 66.0f, 44.0f);
         }
@@ -373,8 +377,8 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
         int unread = 0;
         for (const discord::Mention &m : s.mentions)
             unread += m.unread ? 1 : 0;
-        row_label(list, ink_, kPageTop + kSectionLabel - 22.0f - scroll, "Mentions",
-                  unread > 0 ? std::to_string(unread) + " unread" : std::string(), true);
+        row_label(list, ink_, kPageTop + kSectionLabel - 22.0f - scroll, T("Mentions"),
+                  unread > 0 ? Tn("{0} unread", "{0} unread", unread) : std::string(), true);
         for (std::size_t i = 0; i < items.size(); ++i)
         {
             Rect r = items[i].rect;
@@ -404,7 +408,7 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
                      gfx::Align::right);
             const Rect jump{r.x + r.w - 150.0f, r.cy() - 28.0f, 126.0f, 56.0f};
             list.rounded_rect(jump, 28.0f, focused ? kAccent : kRaisedHigh);
-            ui::text(list, ink_.fonts.semibold, "Jump", jump.cx(), jump.cy() + 9.0f, 25.0f, focused ? kOnAccent : kText,
+            ui::text(list, ink_.fonts.semibold, T("Jump"), jump.cx(), jump.cy() + 9.0f, 25.0f, focused ? kOnAccent : kText,
                      gfx::Align::center);
             list.pop_opacity();
         }

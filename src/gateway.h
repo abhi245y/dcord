@@ -28,6 +28,10 @@ static inline int gateway_next_wait(int last)
     return last * 2 < 15 ? last * 2 : 15;
 }
 
+// Sets your Discord status: online, idle, dnd or invisible. -1 for anything else. Any thread;
+// the gateway thread sends it within about a second. Until then the status set elsewhere stays.
+int gateway_set_status(const char *status);
+
 // Ask for live events of a guild (op 37), as the web client does when one is opened.
 // Callable from any thread; the gateway thread sends it within about a second.
 int gateway_subscribe(const char *guild_id);

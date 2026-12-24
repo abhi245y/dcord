@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "app/concept.hpp"
+#include "core/i18n.hpp"
 #include "screens/style.hpp"
 #include "discord/model.hpp"
 #include "gfx/draw_list.hpp"
@@ -71,6 +72,8 @@ std::string ago(std::int64_t now_ms, std::int64_t then_ms);
 
 // Cuts text to max_width with an ellipsis, on whole UTF-8 letters.
 std::string fit(const hui::ui::FontRef &font, const std::string &text, float size, float max_width);
+// The size at which text fits max_width, down to 70% of size: translations run longer than English.
+float fit_size(const hui::ui::FontRef &font, const std::string &text, float size, float max_width);
 
 // "In voice", the activity, "Away", "Do not disturb" or "Online".
 std::string status_line(const discord::User &user);
@@ -131,7 +134,7 @@ void sticker_picture(DrawList &list, const Ink &ink, const discord::Sticker &sti
 // A yes-or-no question over a dimmed screen: Cross does it (yes is its label), Circle cancels.
 // NULL no makes a taller notice with one Cross action; the caller blocks Back input.
 void confirm_card(DrawList &list, const Ink &ink, const std::string &title, const std::string &text,
-                  const char *yes, const char *no = "Cancel");
+                  const char *yes, const char *no = T("Cancel"));
 // Home's top right, left of the headset badge: the in-game overlay is on in Settings but
 // not loaded (it loads once per home screen start). Returns its width, 0 when not shown.
 float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h);

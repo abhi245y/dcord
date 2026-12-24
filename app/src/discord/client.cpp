@@ -37,6 +37,8 @@
 
 #include "discord/json_log.hpp"
 #include "discord/read_state.hpp"
+#include "../../../src/languages.h"
+#include "core/i18n.hpp"
 
 namespace discord
 {
@@ -474,7 +476,7 @@ struct CoreLauncher
         }
         if (!loaded)
         {
-            error = "Dcord core file is missing, unreadable, or too big. Reinstall Dcord.";
+            error = TN("Dcord core file is missing, unreadable, or too big. Reinstall Dcord.");
             return false;
         }
 
@@ -483,7 +485,7 @@ struct CoreLauncher
         const std::size_t sent = attempted ? upload(elf, upload_deadline) : 0;
         const bool complete = !elf.empty() && sent == elf.size();
         if (attempted)
-            error = complete ? "" : "Could not send the Dcord core to elfldr (port 9021). Check that the loader is running.";
+            error = complete ? "" : TN("Could not send the Dcord core to elfldr (port 9021). Check that the loader is running.");
         if (complete)
         {
             unconfirmed_candidate = true;
@@ -834,19 +836,19 @@ Message message_from(const json &m, const std::string &me_id)
     // Messages without text of their own: say what they are.
     const int type = clamp_num(num(m, "type", 0.0), 0);
     if (type == 7)
-        out.content = "joined the server. \xF0\x9F\x91\x8B";
+        out.content = T("joined the server. \xF0\x9F\x91\x8B");
     else if (type == 6)
-        out.content = "pinned a message.";
+        out.content = T("pinned a message.");
     else if (type >= 8 && type <= 11)
-        out.content = "boosted the server.";
+        out.content = T("boosted the server.");
     else if (type == 3)
-        out.content = "started a call. \xF0\x9F\x93\x9E";
+        out.content = T("started a call. \xF0\x9F\x93\x9E");
     else if (type == 1 || type == 2)
-        out.content = type == 1 ? "added someone to the group." : "left the group.";
+        out.content = type == 1 ? T("added someone to the group.") : T("left the group.");
     else if (type == 4 || type == 5)
-        out.content = "changed the name or icon.";
+        out.content = T("changed the name or icon.");
     else if (type == 18)
-        out.content = "started a thread.";
+        out.content = T("started a thread.");
     if (m.contains("sticker_items") && m["sticker_items"].is_array())
         for (const json &st : m["sticker_items"])
             if (st.is_object() && !text(st, "id").empty())
@@ -855,7 +857,7 @@ Message message_from(const json &m, const std::string &me_id)
     if (out.content.empty() && m.contains("embeds") && m["embeds"].is_array() && !m["embeds"].empty())
     {
         const std::string title = text(m["embeds"][0], "title");
-        out.content = title.empty() ? std::string("[Embed]") : "[Embed: " + title + "]";
+        out.content = title.empty() ? std::string(T("[Embed]")) : Tf("[Embed: {0}]", {title});
     }
     // A forwarded message carries its text in a snapshot of the original.
     if (out.content.empty() && m.contains("message_snapshots") && m["message_snapshots"].is_array() &&
@@ -863,11 +865,11 @@ Message message_from(const json &m, const std::string &me_id)
     {
         const json &original = m["message_snapshots"][0]["message"];
         const std::string text_of = readable(text(original, "content"), original);
-        out.content = "\xE2\x86\xAA Forwarded" + (text_of.empty() ? std::string() : ": " + text_of);
+        out.content = T("\xE2\x86\xAA Forwarded") + (text_of.empty() ? std::string() : ": " + text_of);
     }
     if (out.content.empty() && out.attachments.empty() && out.stickers.empty() &&
         !(m.contains("attachments") && !m["attachments"].empty()))
-        out.content = type != 0 ? "[Discord notice]" : "[A message this app cannot show yet]";
+        out.content = type != 0 ? T("[Discord notice]") : T("[A message this app cannot show yet]");
     if (m.contains("author") && m["author"].is_object())
     {
         out.author_id = text(m["author"], "id");
@@ -1110,7 +1112,7 @@ void apply_tree(Snapshot &s, const json &t)
                         conv.type = type;
                         conv.channel_id = ch.id;
                         conv.guild_id = guild.id;
-                        conv.title = mentions > 0 ? "@you in #" + ch.name : "#" + ch.name;
+                        conv.title = mentions > 0 ? Tf("@you in {0}", {"#" + ch.name}) : "#" + ch.name;
                         conv.preview = guild.name;
                         conv.time_ms = snowflake_ms(last);
                         conv.unread = mentions;
@@ -1171,7 +1173,7 @@ void apply_tree(Snapshot &s, const json &t)
                 u.presence = presence_of(text(*p, "status"));
                 u.activity = text(*p, "activity");
                 if (!u.activity.empty())
-                    u.activity = "Playing " + u.activity;
+                    u.activity = Tf("Playing {0}", {u.activity});
             }
             const auto room = in_room.find(id);
             if (room != in_room.end() && rooms.count(room->second))
@@ -1219,7 +1221,7 @@ void apply_tree(Snapshot &s, const json &t)
                 for (const std::string &id : ids)
                     if (users.count(id) && !users[id].name.empty())
                         name += (name.empty() ? "" : ", ") + users[id].name;
-            conv.title = name.empty() ? std::string("Direct message") : name;
+            conv.title = name.empty() ? std::string(T("Direct message")) : name;
             if (conv.type == 1 && !ids.empty())
             {
                 conv.user_id = ids.front();
@@ -1227,7 +1229,7 @@ void apply_tree(Snapshot &s, const json &t)
             }
             const auto [has_unread, mentions] = read_of(conv.channel_id, last);
             conv.unread = has_unread ? std::max(1, mentions) : 0;
-            conv.preview = has_unread ? "New messages" : "Direct message";
+            conv.preview = has_unread ? T("New messages") : T("Direct message");
             recent.push_back(std::move(conv));
         }
 
@@ -1619,7 +1621,7 @@ void Client::poll_health(bool recheck)
         snapshot_.health = Health{};
         snapshot_.health.valid = true;
         snapshot_.health.checks.push_back(
-            {"checks", HealthStatus::block, "Dcord couldn't run its checks. Restart Dcord.", "restart"});
+            {"checks", HealthStatus::block, TN("Dcord couldn't run its checks. Restart Dcord."), "restart"});
     }
     // A press during this HTTP request, or a rerun to retry, keeps the checks running.
     if (health_recheck_ || health_retry_post_)
@@ -1748,7 +1750,7 @@ void Client::poll_state()
             std::lock_guard<std::mutex> lock(mutex_);
             snapshot_.connection = Connection::starting;
             snapshot_.waiting_title.clear();
-            snapshot_.status_message = "Port 9041 is used by another program. Restart the console.";
+            snapshot_.status_message = TN("Port 9041 is used by another program. Restart the console.");
             snapshot_.core_error = snapshot_.status_message;
             ready_ = false;
             publish();
@@ -1770,11 +1772,11 @@ void Client::poll_state()
         const bool updating = (replaced_core_ || replacing_core_) && monotonic_ms() - replaced_ms_ < 60000;
         snapshot_.connection = decision.reconnecting && !signing_out_ && !updating ? Connection::reconnecting
                                                                                       : Connection::starting;
-        snapshot_.waiting_title = signing_out_ ? "Signing out…" : updating ? "Updating…" : "";
-        snapshot_.status_message = signing_out_ ? "Back to the QR code in a moment."
-                                   : updating    ? "Starting the new Dcord core."
-                                   : been_ready_ ? "Restarting the Dcord core."
-                                                 : "Starting the Dcord core...";
+        snapshot_.waiting_title = signing_out_ ? T("Signing out…") : updating ? T("Updating…") : "";
+        snapshot_.status_message = signing_out_ ? T("Back to the QR code in a moment.")
+                                   : updating    ? T("Starting the new Dcord core.")
+                                   : been_ready_ ? T("Restarting the Dcord core.")
+                                                 : T("Starting the Dcord core...");
         // Only a launcher failure explains a silent core; a relaunch in progress is no error.
         snapshot_.core_error = g_core_launcher.error;
         ready_ = false;
@@ -1794,7 +1796,7 @@ void Client::poll_state()
         update.version = text(u, "version");
         update.installed = text(u, "installed");
         update.notes = text(u, "notes");
-        update.error = text(u, "error");
+        update.error = text(u, "error"); // English: compared to tell a new failure; T() where drawn
         update.check_error = text(u, "check_error");
         update.previous = text(u, "previous");
         update.done = clamp_num<std::int64_t>(num(u, "done", 0.0), 0);
@@ -1838,8 +1840,8 @@ void Client::poll_state()
     {
         core_connection_.restart();
         snapshot_.connection = Connection::starting;
-        snapshot_.waiting_title = "Updating…";
-        snapshot_.status_message = "Starting the new Dcord core.";
+        snapshot_.waiting_title = T("Updating…");
+        snapshot_.status_message = T("Starting the new Dcord core.");
         ready_ = false;
         publish();
         return;
@@ -1857,8 +1859,8 @@ void Client::poll_state()
         // Whether a call keeps the old core is not known yet: wait for /api/voice rather than
         // show Home on the old core and pull it away a second later.
         snapshot_.connection = Connection::starting;
-        snapshot_.waiting_title = "Updating…";
-        snapshot_.status_message = "Starting the new Dcord core.";
+        snapshot_.waiting_title = T("Updating…");
+        snapshot_.status_message = T("Starting the new Dcord core.");
         publish();
         return;
     }
@@ -1874,8 +1876,8 @@ void Client::poll_state()
             core_connection_.restart(); // enter startup once; retries must not renew fast polling
         }
         snapshot_.connection = Connection::starting;
-        snapshot_.waiting_title = "Updating…";
-        snapshot_.status_message = "Starting the new Dcord core.";
+        snapshot_.waiting_title = T("Updating…");
+        snapshot_.status_message = T("Starting the new Dcord core.");
         ready_ = false;
         publish();
         if (now < replacement_retry_ms_)
@@ -1883,7 +1885,7 @@ void Client::poll_state()
         replacement_retry_ms_ = now + 2000;
         lock.unlock();
         hui::sys::log("[CLIENT] the running core is %s, this app bundles %s: replacing it",
-                      theirs.empty() ? "an older one" : theirs.c_str(), mine.c_str());
+                      theirs.empty() ? T("an older one") : theirs.c_str(), mine.c_str());
         const Reply quit = http(port_, "POST", "/api/quit");
         if (quit.status == 200 || quit.status == 202)
         {
@@ -1911,9 +1913,8 @@ void Client::poll_state()
     {
         snapshot_.waiting_title.clear();
         snapshot_.connection = Connection::starting;
-        snapshot_.status_message = "This app needs core API " + std::to_string(kApiVersionMin) + "-" +
-                                   std::to_string(kApiVersionMax) + ", the running core has " +
-                                   std::to_string(api) + ". Update both to the same release.";
+        snapshot_.status_message = Tf("This app needs core API {0}, the running core has {1}. Update both to the same release.",
+                                      {std::to_string(kApiVersionMin) + "-" + std::to_string(kApiVersionMax), std::to_string(api)});
         snapshot_.core_error = snapshot_.status_message;
         ready_ = false;
         publish();
@@ -1963,8 +1964,8 @@ void Client::poll_state()
     if (s == "stopped") // Discord ended the session for good: say why, not a spinner
     {
         snapshot_.connection = Connection::starting;
-        snapshot_.status_message = text(state, "note").empty() ? "Discord closed the session. Quit and start the app again."
-                                                                : text(state, "note");
+        snapshot_.status_message = text(state, "note").empty() ? T("Discord closed the session. Quit and start the app again.")
+                                                                : hui::i18n::tr(text(state, "note"));
         ready_ = false;
         publish();
         return;
@@ -1973,8 +1974,8 @@ void Client::poll_state()
     {
         // The old core still ending its calls; the new one not at the QR yet.
         snapshot_.connection = Connection::starting;
-        snapshot_.waiting_title = "Signing out…";
-        snapshot_.status_message = "Back to the QR code in a moment.";
+        snapshot_.waiting_title = T("Signing out…");
+        snapshot_.status_message = T("Back to the QR code in a moment.");
         publish();
         return;
     }
@@ -2037,7 +2038,8 @@ void refresh_mentions(Snapshot &s);
 void Client::poll_chat()
 {
     chat_dirty_ = false; // before asking: an event during the request asks again
-    const long long held = chat_version_;
+    const int language = hui::i18n::language();
+    const long long held = language == chat_language_ ? chat_version_.load() : -1; // labels are translated as built
     const Reply reply = http(port_, "GET", held >= 0 ? "/api/chat?v=" + std::to_string(held) : "/api/chat", {},
                              kChatMax);
     last_chat_ms_ = monotonic_ms();
@@ -2073,11 +2075,16 @@ void Client::poll_chat()
         }
         next = snapshot_;
         chat_version_ = clamp_num<long long>(num(tree, "version", -1.0), -1);
+        if (language != chat_language_)
+            last_mentions_ms_ = 0; // their "@you in #…" is translated as built, too
+        chat_language_ = language;
     }
     apply_tree(next, tree);
     refresh_mentions(next);
     std::lock_guard<std::mutex> lock(mutex_);
     // What the events thread changed meanwhile is newer than the copy: carry it over.
+    // ponytail: labels in loaded messages ("[Embed]", "left the group.") keep the language they came in
+    // until the chat loads again; keep the message type and translate at draw if that matters.
     next.messages = std::move(snapshot_.messages);
     next.notices = std::move(snapshot_.notices);
     next.history_start = std::move(snapshot_.history_start);
@@ -2133,7 +2140,7 @@ void Client::poll_voice()
         voice.ping_ms = clamp_num(num(v, "ping_ms", 0.0), 0);
         voice.secure = flag(v, "secure", false);
         voice.since_ms = clamp_num<std::int64_t>(num(v, "since_ms", 0.0), 0);
-        voice.error = text(v, "error");
+        voice.error = hui::i18n::tr(text(v, "error"));
         voice.controller = text(v, "controller");
         voice.controller_available = flag(v, "controller_available", false);
         voice.output_tv = text(v, "output") != "controller";
@@ -2159,7 +2166,7 @@ void Client::poll_voice()
         if (v.contains("broadcast") && v["broadcast"].is_object())
         {
             voice.broadcast = text(v["broadcast"], "state");
-            voice.broadcast_error = text(v["broadcast"], "error");
+            voice.broadcast_error = hui::i18n::tr(text(v["broadcast"], "error"));
             voice.replug = text(v["broadcast"], "controller");
             voice.backend = text(v["broadcast"], "backend");
             voice.encoder = text(v["broadcast"], "encoder");
@@ -2174,7 +2181,7 @@ void Client::poll_voice()
                 voice.encoder != "refused" && voice.encoder != "stuck") voice.encoder.clear();
             voice.paired = flag(v["broadcast"], "paired", false);
             voice.pair_state = text(v["broadcast"], "pair_state");
-            voice.pair_error = text(v["broadcast"], "pair_error");
+            voice.pair_error = hui::i18n::tr(text(v["broadcast"], "pair_error"));
             voice.pair_console = text(v["broadcast"], "pair_console");
             voice.pair_user = text(v["broadcast"], "pair_user");
             voice.pair_since = clamp_num<std::int64_t>(num(v["broadcast"], "pair_since", 0.0), 0);
@@ -2258,6 +2265,7 @@ void Client::poll_voice()
             prefs.bt_handsfree = num(p, "bt_handsfree", 0.0) != 0.0;
             prefs.overlay = num(p, "overlay", 1.0) != 0.0;
             prefs.overlay_load_on_start = num(p, "overlay_load_on_start", 1.0) != 0.0;
+            prefs.control_center = num(p, "control_center", 1.0) != 0.0;
             prefs.overlay_glance = clamp_num(num(p, "overlay_glance", 1.0), 1, 0, 2);
             prefs.overlay_pill_corner = clamp_num(num(p, "overlay_pill_corner", 1.0), 1, 0, 3);
             prefs.overlay_card_corner = clamp_num(num(p, "overlay_card_corner", 1.0), 1, 0, 3);
@@ -2268,6 +2276,9 @@ void Client::poll_voice()
             prefs.overlay_card_style = clamp_num(num(p, "overlay_card_style", 0.0), 0, 0, 2);
             prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
             prefs.theme = clamp_num(num(p, "theme", 0.0), 0, 0, 255); // an id this build lacks shows the default
+            prefs.has_language = p.contains("language"); // a core from before the setting still runs a call
+            prefs.language = clamp_num(num(p, "language", 0.0), 0, 0, int(LANGUAGE_COUNT)) % LANGUAGE_COUNT; // unknown: 0
+            hui::i18n::set_choice(prefs.language);
         }
         snapshot_.overlay_state =
             v.contains("overlay") && v["overlay"].is_object() ? text(v["overlay"], "state") : std::string();
@@ -2293,7 +2304,7 @@ void Client::poll_voice()
             bt.enabled = flag(b, "enabled", false);
             bt.on = flag(b, "on", false);
             bt.state = text(b, "state");
-            bt.message = text(b, "message");
+            bt.message = text(b, "message"); // English: Settings compares it, and translates it to draw
             bt.adapter = text(b, "adapter");
             if (b.contains("headset") && b["headset"].is_object())
             {
@@ -2428,8 +2439,8 @@ bool Client::poll_events()
                                 n.place += " · #" + c.name;
                     }
                 n.text = !m.content.empty()       ? plain_text(m)
-                         : !m.stickers.empty()    ? "sent a sticker: " + m.stickers.front().name
-                         : !m.attachments.empty() ? "sent an attachment"
+                         : !m.stickers.empty()    ? Tf("sent a sticker: {0}", {m.stickers.front().name})
+                         : !m.attachments.empty() ? T("sent an attachment")
                                                   : plain_text(m);
                 snapshot_.notices.push_back(std::move(n));
                 if (snapshot_.notices.size() > 8)
@@ -2545,10 +2556,10 @@ void Client::poll_mentions()
             for (const Channel &c : g.channels)
                 if (c.id == mention.channel_id)
                 {
-                    where = "@you in #" + c.name + " · " + g.name;
+                    where = T("@you in #") + c.name + " · " + g.name;
                     mention.unread = c.unread > 0;
                 }
-        mention.context = where.empty() ? std::string("@you") : where;
+        mention.context = where.empty() ? std::string(T("@you")) : where;
         snapshot_.mentions.push_back(mention);
     }
     refresh_mentions(snapshot_);
@@ -2840,8 +2851,8 @@ void Client::handle(const Request &request)
             else
                 snapshot_.activation = Activation::error;
             snapshot_.activation_error = reply.status == 409 && !reply.body.empty() ? reply.body
-                                         : reply.status <= 0 ? "Dcord core is not responding."
-                                                             : "Dcord couldn't activate the user.";
+                                         : reply.status <= 0 ? TN("Dcord core is not responding.")
+                                                             : TN("Dcord couldn't activate the user.");
         }
         publish();
         break;
@@ -2882,7 +2893,7 @@ void Client::handle(const Request &request)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ++snapshot_.relay_pick_reply;
-            snapshot_.relay_pick_error = reply.status == 202 ? "" : "Couldn’t load the overlay. Try again.";
+            snapshot_.relay_pick_error = reply.status == 202 ? "" : T("Couldn’t load the overlay. Try again.");
             publish();
         }
         last_voice_ms_ = 0;
@@ -2918,6 +2929,7 @@ void Client::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_); // shown at once, not at the next poll
             if (request.content != "golive_h265")
                 snapshot_.prefs.set(request.content, request.value);
+            hui::i18n::set_choice(snapshot_.prefs.language);
             publish();
         }
         const Reply reply = http(port_, "POST", "/api/prefs", json{{request.content, request.value}}.dump());
@@ -2944,7 +2956,7 @@ void Client::handle(const Request &request)
         if (reply.status != 202) // in a call, low space...: the offer shows why
         {
             const json r = json::parse(reply.body, nullptr, false);
-            start_error_ = r.is_object() && !text(r, "error").empty() ? text(r, "error") : "The update did not start.";
+            start_error_ = r.is_object() && !text(r, "error").empty() ? text(r, "error") : TN("The update did not start.");
         }
         break;
     }
@@ -2965,11 +2977,11 @@ void Client::handle(const Request &request)
         if (reply.status != 200)
         {
             if (reply.status == 502)
-                snapshot_.sign_out_error = "Could not reach Discord to sign out. You are still signed in; try again.";
+                snapshot_.sign_out_error = T("Could not reach Discord to sign out. You are still signed in; try again.");
             else if (reply.status <= 0)
-                snapshot_.sign_out_error = "Dcord core is not responding. Try again.";
+                snapshot_.sign_out_error = T("Dcord core is not responding. Try again.");
             else
-                snapshot_.sign_out_error = "Could not sign out. Try again.";
+                snapshot_.sign_out_error = T("Could not sign out. Try again.");
             publish();
             break;
         }
@@ -2978,8 +2990,8 @@ void Client::handle(const Request &request)
         last_voice_ms_ = 0;
         ++account_;
         snapshot_.reinstall_needed = reinstall;
-        snapshot_.waiting_title = "Signing out…";
-        snapshot_.status_message = "Back to the QR code in a moment.";
+        snapshot_.waiting_title = T("Signing out…");
+        snapshot_.status_message = T("Back to the QR code in a moment.");
         ready_ = false;
         been_ready_ = false; // the core going away is the sign-out, not a drop
         signing_out_ = true;

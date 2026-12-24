@@ -37,9 +37,13 @@
 #include "controller_voice.h"
 #include "broadcast.h"
 #include "prefs.h"
+#include "settings_help_lookup.h"
+#include "settings_model.h"
 #include "usb_headset.h"
 #include "build_config.h"
 #include "headset.h"
+#include "languages.h"
+#include "menu_words.inc"
 #include "game_audio.h"
 #include "overlay.h"
 #include "rp_activate.h"
@@ -476,6 +480,18 @@ static void api_dm(int c, const char *body)
     reply_rest(c, rest("POST", "/users/@me/channels", json));
 }
 
+// Your Discord status: {status: online | idle | dnd | invisible}.
+static void api_status(int c, const char *body)
+{
+    cJSON *in = cJSON_Parse(body ? body : "");
+    const int r = gateway_set_status(cJSON_GetStringValue(cJSON_GetObjectItem(in, "status")));
+    cJSON_Delete(in);
+    if (r == 0)
+        reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
+    else
+        reply(c, "400 Bad Request", "text/plain", "status", 6);
+}
+
 // Voice (docs/voice-api.md). Each refusal is kept for GET /api/voice ("refused") and
 // the next accepted command clears it.
 static void reply_ok(int c)
@@ -899,6 +915,328 @@ static void api_prefs(int c, const char *body)
         refuse(c, "400 Bad Request", "Unknown setting or value out of range.");
 }
 
+// The menu joins a room it listed: {guild ("" for a group call), channel}. Checked again here.
+static void api_menu_join(int c, const char *body)
+{
+    cJSON *in = cJSON_Parse(body ? body : "");
+    const char *guild = cJSON_GetStringValue(cJSON_GetObjectItem(in, "guild"));
+    const char *channel = body_channel(c, in);
+    if (channel) {
+        const char *why = NULL;
+        if (!guild || (*guild && !is_id(guild)))
+            refuse(c, "400 Bad Request", "That server id is not valid.");
+        else if ((why = web_join_room(guild, channel, 1)))
+            refuse(c, "409 Conflict", why);
+        else
+            reply_ok(c);
+    }
+    cJSON_Delete(in);
+}
+
+static const char *broadcast_state(void)
+{
+    const char *b = bc_state(), *st = stream_state();
+    if (strcmp(st, "error") == 0 || strcmp(b, "error") == 0)
+        return "error";
+    if (strcmp(b, "live") == 0 && strcmp(st, "live") == 0)
+        return "live";
+    return strcmp(b, "off") == 0 && strcmp(st, "off") == 0 ? "off" : "starting";
+}
+
+// The quick settings the menu shows (settings_model.h), by group, with the text of every
+// value. The values are "prefs" in GET /api/menu; POST /api/prefs changes them.
+static cJSON *menu_settings_json(void)
+{
+    static const char *const types[] = {"toggle", "choice", "slider", "choice", ""}; // a stepper is a list there
+    cJSON *o = cJSON_CreateArray();
+    for (int g = 0; g < SETTING_GROUPS; g++) {
+        cJSON *group = cJSON_CreateObject(), *rows = cJSON_AddArrayToObject(group, "rows");
+        cJSON_AddStringToObject(group, "title", kSettingGroups[g]);
+        for (int i = 0; i < SETTINGS_COUNT; i++) {
+            const struct setting_def *d = kSettingDefs + i;
+            if ((int)d->group != g || !(d->where & SETTING_PANEL) || d->type == SETTING_SPECIAL)
+                continue;
+            const char *help = setting_help_text(d->key);
+            cJSON *r = cJSON_CreateObject(), *labels = cJSON_AddArrayToObject(r, "labels");
+            cJSON_AddStringToObject(r, "key", d->key);
+            cJSON_AddStringToObject(r, "title", d->title);
+            cJSON_AddStringToObject(r, "help", help ? help : "");
+            cJSON_AddStringToObject(r, "type", types[d->type]);
+            cJSON_AddNumberToObject(r, "min", d->min);
+            for (int v = d->min; v <= d->max; v++) {
+                char text[64];
+                setting_text(d, v, text, sizeof text);
+                cJSON_AddItemToArray(labels, cJSON_CreateString(text));
+            }
+            cJSON_AddItemToArray(rows, r);
+        }
+        cJSON_AddItemToArray(o, group);
+    }
+    return o;
+}
+
+// GET /api/menu: what the Control Center menu draws. The call as in GET /api/voice, with its
+// names and people (you first), how many rooms there are, and with ?rooms=1 the rooms, with
+// settings=1 the list of settings.
+// ponytail: 300 rooms, those with people first; page it when somebody has more.
+#define MENU_ROOMS 300
+#define MENU_PEOPLE 100 // a voice room holds 99
+static void room_picture(const chat_room *r, char *out, size_t cap)
+{
+    out[0] = 0;
+    if (r->icon[0])
+        overlay_picture(r->guild[0] ? "icons" : "channel-icons", r->guild[0] ? r->guild : r->chan, r->icon, out, cap);
+}
+
+// Fetches a row's picture and takes the three fields that named it back out.
+static void row_pictures(cJSON *list)
+{
+    cJSON *r;
+    char icon[128];
+    cJSON_ArrayForEach(r, list)
+    {
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItem(r, "kind")),
+                   *art = cJSON_GetStringValue(cJSON_GetObjectItem(r, "art")),
+                   *hash = cJSON_GetStringValue(cJSON_GetObjectItem(r, "icon"));
+        icon[0] = 0;
+        // Everybody has a picture (Discord's own when they set none); servers and groups may not.
+        if (kind && art && *art && hash && (*hash || strcmp(kind, "avatars") == 0))
+            overlay_picture(kind, art, hash, icon, sizeof icon);
+        cJSON_DeleteItemFromObject(r, "kind");
+        cJSON_DeleteItemFromObject(r, "art");
+        cJSON_ReplaceItemInObject(r, "icon", cJSON_CreateString(icon));
+    }
+}
+
+// Pictures of people in the open chat that were not here yet when its messages were loaded.
+// list: "id_hash,id_hash"; answers {id: picture} for those that are here now.
+static cJSON *faces_json(char *list)
+{
+    cJSON *o = cJSON_CreateObject();
+    char icon[128];
+    for (char *next, *id = list; id && *id; id = next) {
+        if ((next = strchr(id, ',')) != NULL) *next++ = 0;
+        char *hash = strchr(id, '_');
+        if (!hash) continue;
+        *hash++ = 0;
+        if (!is_id(id)) continue;
+        overlay_picture("avatars", id, hash, icon, sizeof icon); // checks the hash
+        if (icon[0]) cJSON_AddStringToObject(o, id, icon);
+    }
+    return o;
+}
+
+// What else the open page of the menu needs: chats=1 the chats, friends and servers,
+// guild= a server's text channels, chat= the newest message of the open chat, and
+// faces= pictures of people in it.
+static void menu_add_page(cJSON *o, const char *query)
+{
+    char id[32], newest[32];
+    cJSON_AddNumberToObject(o, "waiting", chat_menu_waiting());
+    if (query_get(query, "chats", id, sizeof id) == 0 && strcmp(id, "1") == 0) {
+        cJSON *chats = chat_menu_chats(), *list;
+        cJSON_ArrayForEach(list, chats) row_pictures(list);
+        if (chats)
+            cJSON_AddItemToObject(o, "chats", chats);
+    }
+    if (query_get(query, "guild", id, sizeof id) == 0 && is_id(id)) {
+        cJSON *list = chat_menu_channels(id);
+        row_pictures(list);
+        cJSON_AddStringToObject(o, "guild", id);
+        cJSON_AddItemToObject(o, "channels", list);
+    }
+    if (query_get(query, "chat", id, sizeof id) == 0 && is_id(id)) {
+        chat_newest(id, newest, sizeof newest);
+        cJSON_AddStringToObject(o, "chat", id);
+        cJSON_AddStringToObject(o, "newest", newest);
+        char who[640]; // the menu asks for eight at a time
+        if (query_get(query, "faces", who, sizeof who) == 0)
+            cJSON_AddItemToObject(o, "faces", faces_json(who));
+    }
+}
+
+// POST /api/menu/text {"texts": [{"text", "size", "bold", "color", "width", "lines"}]}: texts the
+// console's font lacks, as pictures. {"texts": [[{"file", "width"}...] or null]}, in the same order.
+static void api_menu_text(int c, const char *body)
+{
+    const unsigned account = overlay_text_account();
+    cJSON *in = cJSON_Parse(body ? body : ""), *one, *out = cJSON_CreateObject(), *all = cJSON_AddArrayToObject(out, "texts");
+    int n = 0;
+    cJSON_ArrayForEach(one, cJSON_GetObjectItem(in, "texts"))
+    {
+        const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(one, "text"));
+        const int64_t size = json_int(one, "size", 0), color = json_int(one, "color", -1),
+                      width = json_int(one, "width", 0), lines = json_int(one, "lines", 0);
+        cJSON *made = NULL;
+        if (++n <= 32 && text && text[0] && size >= 10 && size <= 40 && color >= 0 && color <= 0xffffff && width >= size &&
+            width <= 1400 && lines >= 1 && lines <= MENU_TEXT_LINES)
+            made = overlay_text_pictures(account, text, (int)size, cJSON_IsTrue(cJSON_GetObjectItem(one, "bold")), (int)color, (int)width, (int)lines);
+        cJSON_AddItemToArray(all, made ? made : cJSON_CreateNull());
+    }
+    cJSON_Delete(in);
+    reply_json(c, cJSON_PrintUnformatted(out));
+    cJSON_Delete(out);
+}
+
+// GET /api/menu/messages?channel=&guild=&before=: thirty messages, the oldest first, as plain
+// text. status: Discord's answer. The overlay's Chat tab does not follow, unlike /api/messages.
+#define MENU_MESSAGES 30
+static void api_menu_messages(int c, const char *query)
+{
+    char channel[32], guild[32], before[32], path[128], newest[32], me[32] = "", icon[128];
+    if (query_get(query, "channel", channel, sizeof channel) != 0 || !is_id(channel)) {
+        reply(c, "400 Bad Request", "text/plain", "channel", 7);
+        return;
+    }
+    if (query_get(query, "guild", guild, sizeof guild) == 0 && is_id(guild))
+        gateway_subscribe(guild);
+    const int older = query_get(query, "before", before, sizeof before) == 0 && is_id(before);
+    snprintf(path, sizeof path, "/channels/%s/messages?limit=%d%s%s", channel, MENU_MESSAGES, older ? "&before=" : "",
+             older ? before : "");
+    const int unread = chat_newest(channel, newest, sizeof newest); // before asking: a later one is fetched again
+    chat_me_id(me, sizeof me);
+    http_response res = rest("GET", path, NULL);
+    cJSON *in = res.status == 200 ? cJSON_Parse(res.body) : NULL, *m;
+    free(res.body);
+    chat_msg *msg = malloc(sizeof *msg);
+    cJSON *o = cJSON_CreateObject(), *list = cJSON_AddArrayToObject(o, "messages");
+    const int good = cJSON_IsArray(in) && msg;
+    cJSON_AddNumberToObject(o, "status", good || res.status != 200 ? res.status : 502);
+    cJSON_AddStringToObject(o, "newest", newest);
+    cJSON_AddBoolToObject(o, "unread", unread);
+    const int got = good ? cJSON_GetArraySize(in) : 0;
+    cJSON_AddBoolToObject(o, "more", got == MENU_MESSAGES);
+    m = cJSON_GetArrayItem(in, got - 1);
+    const char *oldest = cJSON_GetStringValue(cJSON_GetObjectItem(m, "id")); // may be one that is not listed
+    cJSON_AddStringToObject(o, "oldest", good && oldest ? oldest : "");
+    const char *last = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(in, 0), "id"));
+    cJSON_AddStringToObject(o, "last", good && last ? last : ""); // read up to here
+    for (int i = 0; i < got; i++) { // the newest first: theirs are the pictures needed first
+        if (!chat_msg_read(cJSON_GetArrayItem(in, i), msg))
+            continue;
+        overlay_picture("avatars", msg->author, msg->avatar, icon, sizeof icon);
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "who", msg->author);
+        cJSON_AddStringToObject(r, "hash", msg->avatar);
+        cJSON_AddStringToObject(r, "id", msg->id);
+        cJSON_AddStringToObject(r, "name", msg->name);
+        cJSON_AddStringToObject(r, "icon", icon);
+        cJSON_AddStringToObject(r, "text", msg->text);
+        cJSON_AddNumberToObject(r, "at", (double)msg->at);
+        cJSON_AddBoolToObject(r, "self", strcmp(msg->author, me) == 0);
+        cJSON_AddBoolToObject(r, "mention", msg->mine);
+        cJSON_InsertItemInArray(list, 0, r);
+    }
+    free(msg);
+    cJSON_Delete(in);
+    char *s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    reply_json(c, s);
+}
+
+static char *menu_json(int with_rooms, int with_settings, const char *query)
+{
+    char *s = voice_state_json();
+    cJSON *call = cJSON_Parse(s ? s : "");
+    free(s);
+    chat_room *rooms = malloc(MENU_ROOMS * sizeof *rooms);
+    chat_person *people = calloc(MENU_PEOPLE, sizeof *people);
+    cJSON *o = cJSON_CreateObject();
+    if (!call || !rooms || !people || !o) {
+        cJSON_Delete(call);
+        cJSON_Delete(o);
+        free(rooms);
+        free(people);
+        return NULL;
+    }
+    cJSON_AddItemToObject(o, "call", call);
+    cJSON_AddStringToObject(call, "live", broadcast_state());
+    cJSON_AddNumberToObject(call, "viewers", stream_viewers());
+    const char *state = cJSON_GetStringValue(cJSON_GetObjectItem(call, "state")),
+               *channel = cJSON_GetStringValue(cJSON_GetObjectItem(call, "channel"));
+    if (!state || strcmp(state, "idle") == 0 || strcmp(state, "error") == 0 || !channel)
+        channel = "";
+    char name[64], server[64], avatar[128];
+    const int others = chat_call_people(channel, name, sizeof name, server, people + 1, MENU_PEOPLE - 1, people);
+    cJSON_AddStringToObject(call, "name", name);
+    cJSON_AddStringToObject(call, "server", server);
+    cJSON *list = cJSON_AddArrayToObject(call, "people");
+    for (int i = 0; *channel && i <= others; i++) {
+        if (!people[i].id[0])
+            continue;
+        const voice_person local = voice_people_get(people[i].id);
+        overlay_picture("avatars", people[i].id, people[i].avatar, avatar, sizeof avatar);
+        cJSON *p = cJSON_CreateObject();
+        cJSON_AddStringToObject(p, "id", people[i].id);
+        cJSON_AddStringToObject(p, "name", people[i].name);
+        cJSON_AddBoolToObject(p, "self", i == 0);
+        cJSON_AddStringToObject(p, "avatar", avatar);
+        cJSON_AddBoolToObject(p, "mute", people[i].muted); // their own mic
+        cJSON_AddBoolToObject(p, "deaf", people[i].deaf);
+        cJSON_AddNumberToObject(p, "volume", local.volume); // here only
+        cJSON_AddBoolToObject(p, "silenced", local.muted);
+        cJSON_AddItemToArray(list, p);
+    }
+    int offset = 0, total, live;
+    const int n = chat_room_page(channel, NULL, &offset, rooms, MENU_ROOMS, &total, &live);
+    cJSON_AddBoolToObject(o, "ready", n >= 0); // signed in, and the account has arrived
+    cJSON_AddNumberToObject(o, "rooms_total", total);
+    cJSON_AddNumberToObject(o, "rooms_live", live);
+    // The call's picture: its server's, its group's, or the friend's.
+    char icon[128] = "";
+    chat_person who[3];
+    for (int i = 0; *channel && i < n; i++)
+        if (strcmp(rooms[i].chan, channel) == 0)
+            room_picture(rooms + i, icon, sizeof icon);
+    if (*channel && chat_dm_friend(channel, who))
+        overlay_picture("avatars", who->id, who->avatar, icon, sizeof icon);
+    cJSON_AddStringToObject(call, "icon", icon);
+    // With the rooms: each server's and group's once, by its id.
+    cJSON *icons = with_rooms ? cJSON_AddObjectToObject(o, "icons") : NULL;
+    for (int i = 0; icons && i < n; i++) {
+        const char *id = rooms[i].guild[0] ? rooms[i].guild : rooms[i].chan;
+        if (cJSON_GetObjectItem(icons, id))
+            continue;
+        room_picture(rooms + i, icon, sizeof icon);
+        cJSON_AddStringToObject(icons, id, icon);
+    }
+    list = with_rooms ? cJSON_AddArrayToObject(o, "rooms") : NULL;
+    for (int i = 0; list && i < n; i++) {
+        cJSON *r = cJSON_CreateObject();
+        cJSON_AddStringToObject(r, "guild", rooms[i].guild);
+        cJSON_AddStringToObject(r, "channel", rooms[i].chan);
+        cJSON_AddStringToObject(r, "server", rooms[i].server);
+        cJSON_AddStringToObject(r, "name", rooms[i].name);
+        cJSON_AddStringToObject(r, "names", rooms[i].names);
+        cJSON_AddNumberToObject(r, "count", rooms[i].count);
+        cJSON_AddBoolToObject(r, "owned", rooms[i].owned);
+        cJSON *faces = cJSON_AddArrayToObject(r, "faces"); // the first three, without you
+        const int seated = rooms[i].count ? chat_room_people(rooms[i].chan, who, 3) : 0;
+        for (int k = 0; k < seated; k++) {
+            overlay_picture("avatars", who[k].id, who[k].avatar, avatar, sizeof avatar);
+            cJSON *f = cJSON_CreateObject();
+            cJSON_AddStringToObject(f, "name", who[k].name);
+            cJSON_AddStringToObject(f, "avatar", avatar);
+            cJSON_AddItemToArray(faces, f);
+        }
+        cJSON_AddItemToArray(list, r);
+    }
+    free(rooms);
+    free(people);
+    cJSON_AddItemToObject(o, "prefs", prefs_json());
+    const int language = console_language();
+    cJSON_AddNumberToObject(o, "language", language); // the menu asks for the words again when it changes
+    if (with_settings) {
+        cJSON_AddItemToObject(o, "settings", menu_settings_json());
+        if (language >= LANGUAGE_FIRST_TRANSLATED)
+            cJSON_AddItemToObject(o, "words", cJSON_CreateRaw(kMenuWords[language - LANGUAGE_FIRST_TRANSLATED]));
+    }
+    menu_add_page(o, query);
+    s = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    return s;
+}
+
 // GET /api/voice: the call, plus the controller audio, the pick and the broadcast.
 static char *voice_json(void)
 {
@@ -932,14 +1270,9 @@ static char *voice_json(void)
                                            ? "controller" : !strcmp(owner, "usb_headset") ? "usb_headset"
                                            : !strcmp(owner, "bluetooth") ? "bluetooth" : "tv");
     // One state for the app: the picture (broadcast.c) and Discord's side (stream.c).
-    const char *b = bc_state(), *st = stream_state();
-    int failed = strcmp(st, "error") == 0 || strcmp(b, "error") == 0;
     cJSON *bc = cJSON_AddObjectToObject(o, "broadcast");
-    cJSON_AddStringToObject(bc, "state", failed ? "error"
-                                         : strcmp(b, "live") == 0 && strcmp(st, "live") == 0 ? "live"
-                                         : strcmp(b, "off") == 0 && strcmp(st, "off") == 0   ? "off"
-                                                                                           : "starting");
-    cJSON_AddStringToObject(bc, "error", strcmp(st, "error") == 0 ? stream_error() : bc_error());
+    cJSON_AddStringToObject(bc, "state", broadcast_state());
+    cJSON_AddStringToObject(bc, "error", strcmp(stream_state(), "error") == 0 ? stream_error() : bc_error());
     cJSON_AddNumberToObject(bc, "viewers", stream_viewers());
     // Pairings: every console user, the one Go Live runs as, and the last pairing's state.
     rp_user users[RP_MAX_USERS];
@@ -1117,8 +1450,11 @@ void web_app_close_tick(void)
 // The line is among the headers: body text cannot impersonate one.
 static const char *header_line(const char *req, const char *body, const char *line)
 {
-    const char *at = strstr(req, line);
-    return at && at < body ? at : NULL;
+    // Names in any case: the console's own web runtime sends them in lower case.
+    size_t n = strlen(line);
+    for (const char *at = req; (at = strstr(at, "\r\n")) && at + 2 < body; at += 2)
+        if (strncasecmp(at, line, n) == 0) return at;
+    return NULL;
 }
 
 // Host, when sent, names this console: loopback, localhost or the address it was reached on.
@@ -1289,7 +1625,8 @@ static void handle(int c, int local)
     // LAN, with the key, for tests from a PC.
     if (!local && strncmp(path, "/api/", 5) == 0 && strcmp(path, "/api/state") != 0 &&
         strcmp(path, "/api/quit") != 0 &&
-        !(CORE_LAN && (strncmp(path, "/api/bt", 7) == 0 || strcmp(path, "/api/prefs") == 0))) {
+        !(CORE_LAN && (strncmp(path, "/api/bt", 7) == 0 || strcmp(path, "/api/prefs") == 0 ||
+                        strcmp(path, "/api/status") == 0))) {
         reply(c, "403 Forbidden", "text/plain", "local only", 10);
         return;
     }
@@ -1309,7 +1646,8 @@ static void handle(int c, int local)
         return;
     }
     int entered = 1;
-    if (local && native && keyed) {
+    // The Control Center menu is not the app: it says nothing about the app being open.
+    if (local && native && keyed && !header_line(req, body, "\r\nX-Dcord-Menu: 1\r\n")) {
         app_seen = time(NULL);
         log_app_activity();
         app_front = !header_line(req, body, "\r\nX-App-Front: 0\r\n");
@@ -1366,8 +1704,21 @@ static void handle(int c, int local)
         api_ack(c, body);
     } else if (post && strcmp(path, "/api/react") == 0) {
         api_react(c, body);
+    } else if (post && strcmp(path, "/api/status") == 0) {
+        api_status(c, body);
     } else if (post && strcmp(path, "/api/dm") == 0) {
         api_dm(c, body);
+    } else if (get && strcmp(path, "/api/menu") == 0) {
+        char rooms[4] = "", list[4] = "";
+        query_get(query, "rooms", rooms, sizeof rooms);
+        query_get(query, "settings", list, sizeof list);
+        reply_json(c, menu_json(strcmp(rooms, "1") == 0, strcmp(list, "1") == 0, query));
+    } else if (get && strcmp(path, "/api/menu/messages") == 0) {
+        api_menu_messages(c, query);
+    } else if (post && strcmp(path, "/api/menu/text") == 0) {
+        api_menu_text(c, body);
+    } else if (post && strcmp(path, "/api/menu/join") == 0) {
+        api_menu_join(c, body);
     } else if (get && strcmp(path, "/api/voice") == 0) {
         reply_json(c, voice_json());
     } else if (post && strcmp(path, "/api/voice/relay_pick") == 0) { // before the /api/voice/ prefix

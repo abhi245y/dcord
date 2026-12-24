@@ -42,7 +42,12 @@ CHIAKI := third_party/chiaki-ng
 CHIAKI_SRC := $(wildcard $(CHIAKI)/src/*.c) $(CHIAKI)/src/remote/rudp.c $(CHIAKI)/src/remote/rudpsendbuffer.c \
 	$(CHIAKI)/gen/takion.pb.c $(addprefix third_party/nanopb/,pb_common.c pb_encode.c pb_decode.c) \
 	$(wildcard third_party/gf-complete/src/*.c) $(wildcard third_party/jerasure/src/*.c)
-PS5_ONLY_SRC = $(CHIAKI_SRC) $(DS5)/ds5_usb.c $(DS5)/ds5_usb_owner.c $(SBC_SRC)
+PS5_ONLY_SRC = $(CHIAKI_SRC) $(DS5)/ds5_usb.c $(DS5)/ds5_usb_owner.c $(SBC_SRC) $(TEXT_C)
+# The overlay's text pictures (src/text_picture.h): the app's text layout, HarfBuzz and zlib's deflate.
+HARFBUZZ := $(or $(wildcard .deps/src/harfbuzz-11.2.1),$(wildcard app/.deps/src/harfbuzz-11.2.1),.deps/src/harfbuzz-11.2.1)
+TEXT_C := app/src/third_party/stb/truetype.c $(addprefix .deps/src/zlib-1.3.2/,deflate.c trees.c)
+TEXT_CXX := src/text_picture.cpp app/src/gfx/font.cpp app/src/gfx/shaper.cpp $(HARFBUZZ)/src/harfbuzz.cc
+TEXT_FLAGS := -Isrc -Iapp/src -I$(HARFBUZZ)/src -I.deps/src/zlib-1.3.2 -DHB_NO_MT
 # The Bluetooth headset (console only): BlueV's stack (third_party/bluev, C++) and ours (src/bt).
 BLUEV := third_party/bluev
 BLUEV_CXX := $(shell find $(BLUEV)/src/core $(BLUEV)/src/platform -name '*.cpp' | sort) $(wildcard src/bt/*.cpp)
@@ -124,7 +129,8 @@ PS5_CFLAGS += -Ibuild
 HOST_CFLAGS += -Ibuild
 
 PS5_OBJ = $(patsubst %.c,build/ps5/%.o,$(APP_SRC) $(PS5_ONLY_SRC) $(PS5_DAVE_SRC) src/platform/entropy_ps5.c src/platform/kernel_1423_shim.c build/ca_bundle.c $(DEP_SRC)) \
-	$(patsubst %.cpp,build/ps5/%.o,$(BLUEV_CXX) src/usb_headset.cpp)
+	$(patsubst %.cpp,build/ps5/%.o,$(BLUEV_CXX) src/usb_headset.cpp) \
+	$(patsubst %,build/ps5/%.o,$(basename $(TEXT_CXX)))
 HOST_OBJ = $(patsubst %.c,$(HOST_BUILD)/%.o,$(APP_SRC) src/headset_stub.c src/usb_headset_stub.c $(HOST_DAVE_SRC) build/ca_bundle.c $(DEP_SRC))
 
 .PHONY: all deps dave ffmpeg host test deploy stop clean release capture capture-test controller-audio-test FORCE
@@ -154,6 +160,9 @@ release:
 	$(MAKE) -C overlay clean
 	$(MAKE) -C overlay PS5_PAYLOAD_SDK=$(abspath $(SDK)) all
 	$(MAKE) -C overlay test
+	$(MAKE) -C control-center clean
+	$(MAKE) -C control-center PS5_PAYLOAD_SDK=$(abspath $(SDK)) all
+	$(MAKE) -C control-center test
 	cd app && RELEASE=1 $(MAKE)
 	rm -rf dist && mkdir -p dist
 	cp build/dcord.elf dist/dcord-core-v$(VERSION).elf
@@ -194,6 +203,11 @@ build/ps5/%.o: %.c
 	@mkdir -p $(@D)
 	@PS5_PAYLOAD_SDK=$(abspath $(SDK)) $(PS5_CC) $(if $(filter .deps/% third_party/%,$<),-w) $(PS5_CFLAGS) -MMD -MP -c $< -o $@
 
+$(patsubst %,build/ps5/%.o,$(basename $(TEXT_CXX))): PS5_CXXFLAGS += $(TEXT_FLAGS)
+build/ps5/%.o: %.cc
+	@mkdir -p $(@D)
+	@PS5_PAYLOAD_SDK=$(abspath $(SDK)) $(PS5_CXX) -w $(PS5_CXXFLAGS) -MMD -MP -c $< -o $@
+
 build/ps5/%.o: %.cpp
 	@mkdir -p $(@D)
 	@PS5_PAYLOAD_SDK=$(abspath $(SDK)) $(PS5_CXX) $(if $(filter third_party/%,$<),-w) $(PS5_CXXFLAGS) -MMD -MP -c $< -o $@
@@ -210,7 +224,7 @@ $(HOST_BUILD)/%.o: %.c
 	@mkdir -p $(@D)
 	@$(HOST_CC) $(if $(filter .deps/%,$<),-w) $(HOST_CFLAGS) $(if $(filter src/% tests/%,$<),-Werror) -MMD -MP -c $< -o $@
 
-test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BUILD)/app-path-test $(HOST_BUILD)/login-error-test $(HOST_BUILD)/health-model-test $(HOST_BUILD)/tls-resolver-test $(HOST_BUILD)/bt-radio-test $(HOST_BUILD)/bt-storage-test $(HOST_BUILD)/aacp-decoder-test $(HOST_BUILD)/bt-session-test $(HOST_BUILD)/overlay-launch-test $(HOST_BUILD)/app-mic-owner-test $(HOST_BUILD)/sce-module-test $(HOST_BUILD)/mic-owner-test $(HOST_BUILD)/relay-mic-test $(HOST_BUILD)/png-decode-test $(HOST_BUILD)/sdp-server-test $(HOST_BUILD)/data-logs-test $(HOST_BUILD)/aacp-control-test $(HOST_BUILD)/selftest $(HOST_BUILD)/overlay-account-test $(HOST_BUILD)/controller-holds-test \
+test: $(HOST_BUILD)/text-picture-test $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUILD)/core-key-path-test $(HOST_BUILD)/app-path-test $(HOST_BUILD)/login-error-test $(HOST_BUILD)/health-model-test $(HOST_BUILD)/tls-resolver-test $(HOST_BUILD)/bt-radio-test $(HOST_BUILD)/bt-storage-test $(HOST_BUILD)/aacp-decoder-test $(HOST_BUILD)/bt-session-test $(HOST_BUILD)/overlay-launch-test $(HOST_BUILD)/app-mic-owner-test $(HOST_BUILD)/sce-module-test $(HOST_BUILD)/mic-owner-test $(HOST_BUILD)/relay-mic-test $(HOST_BUILD)/png-decode-test $(HOST_BUILD)/sdp-server-test $(HOST_BUILD)/data-logs-test $(HOST_BUILD)/aacp-control-test $(HOST_BUILD)/selftest $(HOST_BUILD)/overlay-account-test $(HOST_BUILD)/controller-holds-test \
 		$(HOST_BUILD)/browser-storage-test $(HOST_BUILD)/web-lan-test $(HOST_BUILD)/health-test $(HOST_BUILD)/remote-auth-test $(HOST_BUILD)/client-read-state-test $(HOST_BUILD)/client-core-connection-test $(HOST_BUILD)/client-num-test $(HOST_BUILD)/gif-frames-test \
 		$(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/bt-bounds-test $(HOST_BUILD)/crash-hook-test $(HOST_BUILD)/release-test $(HOST_BUILD)/usb-headset-rescue-test $(HOST_BUILD)/client-core-launch-test $(HOST_BUILD)/app-overlay-prompt-test \
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
@@ -244,6 +258,7 @@ test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUIL
 	./$(HOST_BUILD)/health-model-test
 	./$(HOST_BUILD)/selftest
 	./$(HOST_BUILD)/overlay-account-test
+	./$(HOST_BUILD)/text-picture-test
 	./$(HOST_BUILD)/overlay-launch-test
 	./$(HOST_BUILD)/pcm-clients-test
 	./$(HOST_BUILD)/headset-volume-test
@@ -293,6 +308,20 @@ test: $(HOST_BUILD)/rp-activate-test $(HOST_BUILD)/console-user-test $(HOST_BUIL
 # Controller audio: ownership, preference persistence, and physical-input forwarding.
 controller-audio-test:
 	$(MAKE) -C tools/vpad-probe test HOST_CC="$(HOST_CC)"
+
+# The app's translations (T()), linked into host tests that build app sources.
+I18N_TEST_SRC = app/src/core/i18n.cpp app/src/core/i18n_tables.cpp
+
+# The language lookup, and that no text is untranslated or stale.
+test: i18n-test
+i18n-test: $(HOST_BUILD)/i18n-test
+	python3 app/tools/i18n/gen.py --check
+	./$(HOST_BUILD)/i18n-test
+.PHONY: i18n-test
+
+$(HOST_BUILD)/i18n-test: tests/i18n.cpp $(I18N_TEST_SRC) app/src/core/i18n.hpp app/src/core/i18n_tables.hpp src/languages.h src/plain_letters.h
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_SAN_FLAGS) -std=c++20 -Wall -Wextra -Werror -g -Iapp/src -o $@ $< $(I18N_TEST_SRC) $(HOST_LDFLAGS)
 
 test: $(HOST_BUILD)/pad-user-test
 
@@ -470,7 +499,7 @@ $(HOST_BUILD)/controller-holds-test: tests/controller_holds.c src/controller_voi
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_CFLAGS) -Werror -o $@ $< -lpthread $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/themes.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
+$(HOST_BUILD)/controller-prefs-test: tests/controller_prefs.c src/controller_voice.h src/prefs.c src/prefs.h src/settings_model.h src/themes.h src/languages.h src/voice_people.c src/voice_people.h $(CJSON)/cJSON.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -I$(CJSON) -o $@ tests/controller_prefs.c src/prefs.c src/voice_people.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS) -Wl,--wrap=fsync,--wrap=open
 
@@ -478,8 +507,17 @@ $(HOST_BUILD)/overlay-launch-test: tests/overlay_launch.c src/overlay_launch.inc
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) tests/overlay_launch.c -lpthread $(HOST_LDFLAGS) -o $@
 
+$(HOST_BUILD)/harfbuzz.o: $(HARFBUZZ)/src/harfbuzz.cc
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -w -O1 -DHB_NO_MT -c -o $@ $<
+TEXT_TEST_C := app/src/third_party/stb/truetype.c app/src/third_party/stb/image.c $(ZLIB_SRC) $(ZLIB)/deflate.c $(ZLIB)/trees.c
+$(HOST_BUILD)/text-picture-test: tests/text_picture.cpp $(filter-out $(HARFBUZZ)/%,$(TEXT_CXX)) $(HOST_BUILD)/harfbuzz.o $(patsubst %.c,$(HOST_BUILD)/%.o,$(TEXT_TEST_C)) \
+		src/text_picture.h src/plain_letters.h app/src/gfx/font.hpp app/src/gfx/shaper.hpp
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -g -O1 $(TEXT_FLAGS) -o $@ $(filter %.cpp %.o,$^) -lm $(HOST_LDFLAGS)
+
 OVERLAY_ACCOUNT_TEST_FLAGS = $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -Isrc -I$(CJSON) $(OPUS_INCLUDES) $(HOST_DAVE_INC)
-$(HOST_BUILD)/overlay-account-test: tests/overlay_account.c src/overlay.c src/overlay.h src/app_path.c src/app_path.h $(CJSON)/cJSON.c
+$(HOST_BUILD)/overlay-account-test: tests/overlay_account.c src/overlay.c src/overlay.h src/text_picture.h src/app_path.c src/app_path.h $(CJSON)/cJSON.c
 	@mkdir -p $(@D)
 	$(HOST_CC) $(OVERLAY_ACCOUNT_TEST_FLAGS) -MM -MP -MT $@ tests/overlay_account.c src/app_path.c $(CJSON)/cJSON.c > $@.d.tmp && mv $@.d.tmp $@.d
 	$(HOST_CC) $(OVERLAY_ACCOUNT_TEST_FLAGS) -o $@ tests/overlay_account.c src/app_path.c $(CJSON)/cJSON.c -lpthread $(HOST_LDFLAGS)
@@ -552,27 +590,27 @@ $(HOST_BUILD)/client-core-connection-test: tests/client_core_connection.cpp app/
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_CXXFLAGS) -std=c++17 -Wall -Wextra -Werror -Iapp/src -isystem .deps/src -o $@ $< $(HOST_LDFLAGS)
 
-$(HOST_BUILD)/client-core-launch-test: tests/client_core_launch.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/core_connection.hpp app/src/discord/request.hpp app/src/platform/ps5/sce_module.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp
+$(HOST_BUILD)/client-core-launch-test: tests/client_core_launch.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/core_connection.hpp app/src/discord/request.hpp app/src/platform/ps5/sce_module.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Wno-unknown-pragmas -Wno-missing-field-initializers \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $<
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/client-num-test: tests/client_num.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/read_state.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp
+$(HOST_BUILD)/client-num-test: tests/client_num.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/read_state.hpp app/src/discord/login_error.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $<
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp app/src/discord/login_error.hpp app/src/discord/health.cpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/golive_setup.hpp
+$(HOST_BUILD)/client-session-test: tests/client_session.cpp app/src/discord/client.cpp app/src/discord/client.hpp app/src/discord/model.hpp app/src/discord/sample.cpp app/src/discord/sample.hpp app/src/discord/login_error.hpp app/src/discord/health.cpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/golive_setup.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -pthread -ffunction-sections -fdata-sections \
 		-Wno-unknown-pragmas -Wno-missing-field-initializers \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< app/src/discord/sample.cpp app/src/discord/health.cpp
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< app/src/discord/sample.cpp app/src/discord/health.cpp $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/ime-reset-test: tests/ime_reset.cpp app/src/platform/ps5/ime.cpp app/src/platform/ps5/ime.hpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/app/concept.hpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp
+$(HOST_BUILD)/ime-reset-test: tests/ime_reset.cpp app/src/platform/ps5/ime.cpp app/src/platform/ps5/ime.hpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/app/concept.hpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< app/src/screens/chat.cpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< app/src/screens/chat.cpp app/src/screens/emoji_picker.cpp app/src/core/save_file.cpp $(I18N_TEST_SRC)
 
 $(HOST_BUILD)/gif-frames-test: tests/gif_frames.cpp app/src/discord/gif.hpp
 	@mkdir -p $(@D)
@@ -581,7 +619,7 @@ $(HOST_BUILD)/gif-frames-test: tests/gif_frames.cpp app/src/discord/gif.hpp
 GOLIVE_SETUP_SUPPORT = app/src/screens/theme.cpp app/src/core/save_file.cpp app/src/screens/golive_setup.cpp app/src/screens/pair_pin.cpp
 GOLIVE_SETUP_HEADERS = app/src/screens/golive_setup.hpp app/src/screens/pair_pin.hpp app/src/discord/golive_setup.hpp
 
-$(HOST_BUILD)/golive-setup-test: tests/golive_setup.cpp $(GOLIVE_SETUP_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/model.hpp app/src/discord/request.hpp app/src/core/settings.hpp app/src/core/settings.cpp
+$(HOST_BUILD)/golive-setup-test: tests/golive_setup.cpp $(GOLIVE_SETUP_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/model.hpp app/src/discord/request.hpp app/src/core/settings.hpp app/src/core/settings.cpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $(filter %.cpp,$^)
@@ -589,22 +627,22 @@ $(HOST_BUILD)/golive-setup-test: tests/golive_setup.cpp $(GOLIVE_SETUP_SUPPORT) 
 AUDIO_SETTINGS_TEST_SUPPORT = app/src/screens/theme.cpp app/src/screens/theme_picker.cpp app/src/screens/pair_pin.cpp app/src/core/save_file.cpp app/src/core/version.cpp \
 	app/src/ui/theme.cpp app/src/ui/components/component.cpp app/src/ui/components/scroll_area.cpp
 
-$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp
+$(HOST_BUILD)/audio-settings-test: tests/audio_settings.cpp src/settings_help.h src/settings_help_lookup.h overlay/src/app/overlay_buttons.hpp app/src/screens/settings.cpp app/src/screens/settings.hpp app/src/discord/model.hpp app/src/discord/audio_devices.hpp $(AUDIO_SETTINGS_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(AUDIO_SETTINGS_TEST_SUPPORT)
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(AUDIO_SETTINGS_TEST_SUPPORT) $(I18N_TEST_SRC)
 
-$(HOST_BUILD)/call-audio-test: tests/call_audio.cpp app/src/screens/voice.cpp app/src/screens/voice.hpp app/src/discord/audio_devices.hpp app/src/discord/model.hpp app/src/discord/golive_health.hpp
+$(HOST_BUILD)/call-audio-test: tests/call_audio.cpp app/src/screens/voice.cpp app/src/screens/voice.hpp app/src/discord/audio_devices.hpp app/src/discord/model.hpp app/src/discord/golive_health.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $<
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(I18N_TEST_SRC)
 
 APP_OVERLAY_PROMPT_TEST_SUPPORT = $(GOLIVE_SETUP_SUPPORT) app/src/screens/system_check.cpp app/src/discord/health.cpp
 
-$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp
+$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT)
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(I18N_TEST_SRC)
 
 # Recent navigation and chat actions (fonts and lookups faked).
 CHAT_ACTIONS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/discord/emoji.cpp \
@@ -613,10 +651,10 @@ CHAT_ACTIONS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/discord/emoji.cpp
 
 # The themes reach every screen through style.hpp.
 $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/app-overlay-prompt-test $(HOST_BUILD)/chat-actions-test: src/themes.h app/src/screens/style.hpp app/src/screens/theme_picker.hpp
-$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/screens/home.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT)
+$(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/screens/home.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT) $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
-		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(CHAT_ACTIONS_TEST_SUPPORT)
+		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(CHAT_ACTIONS_TEST_SUPPORT) $(I18N_TEST_SRC)
 
 $(HOST_BUILD)/browser-storage-test: tests/browser_storage.c src/browser_storage.c \
 		$(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(SQLITE)/sqlite3.c $(wildcard $(MBED)/library/*.c))

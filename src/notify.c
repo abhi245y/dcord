@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "languages.h"
 #include "log.h"
 #include "prefs.h"
 
@@ -134,6 +135,15 @@ typedef struct {
 int sceKernelSendNotificationRequest(int, notify_request *, size_t, int);
 int sceSystemServiceParamGetInt(int, int *);
 
+int console_language(void)
+{
+    const int choice = prefs_get("language");
+    if (choice != LANGUAGE_AUTOMATIC)
+        return choice;
+    int sce = -1; // system parameter 1: the language in the console's settings
+    return sceSystemServiceParamGetInt(1, &sce) == 0 ? language_of_console(sce) : LANGUAGE_ENGLISH;
+}
+
 static int local_hour(void)
 {
     int zone = 0, summer = 0; // the console's time zone, as the app reads it
@@ -252,6 +262,12 @@ static int local_hour(void)
     struct tm tm;
     localtime_r(&t, &tm);
     return tm.tm_hour;
+}
+
+int console_language(void) // no console here to follow
+{
+    const int choice = prefs_get("language");
+    return choice != LANGUAGE_AUTOMATIC ? choice : LANGUAGE_ENGLISH;
 }
 
 void notify_system(const char *context, const char *text, const char *icon)

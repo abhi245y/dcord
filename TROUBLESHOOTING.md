@@ -182,8 +182,8 @@ installing is safe; it also drops the Roll back.
 ## Logs
 
 Share only `/data/dcord/logs/`, including previous logs. Core logs are `core.log` and
-`core.prev.log`. Overlay logs are `overlay-loader.log` and `overlay-worker.log`, with
-`.prev.log` backups; Go Live logs are `capture.log` and `capture.prev.log`. The app's own
+`core.prev.log`. Overlay logs are `overlay-loader.log` and `overlay-worker.log`, and the
+Control Center menu's are `menu-loader.log` and `menu-worker.log`, all with `.prev.log` backups; Go Live logs are `capture.log` and `capture.prev.log`. The app's own
 log is in its sandbox while it runs: `/mnt/sandbox/PPSA99072_000/download0/spt/app.log`.
 
 Never share other files from `/data/dcord/`. The private directory `/data/dcord/`

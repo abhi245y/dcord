@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "../src/languages.h"
 #include "../src/prefs.h"
 #include "../src/themes.h"
 #include "../src/voice_people.h"
@@ -185,6 +186,8 @@ int main(void)
     assert(prefs_set("overlay_card_style", -1) == -1 && prefs_set("overlay_card_style", 3) == -1);
     assert(prefs_set("overlay_card_opacity", -1) == -1 && prefs_set("overlay_card_opacity", 5) == -1);
     assert(prefs_set("overlay_card_style", 2) == 0 && prefs_set("overlay_card_opacity", 4) == 0);
+    assert(prefs_get("language") == LANGUAGE_AUTOMATIC && prefs_set("language", LANGUAGE_COUNT) == -1);
+    assert(prefs_set("language", LANGUAGE_COUNT - 1) == 0 && prefs_set("language", LANGUAGE_AUTOMATIC) == 0);
     assert(!cv_usb_audio_enabled() && prefs_get("overlay") == 1);
     assert(prefs_get("golive_h265") == 0);
     assert(prefs_set("golive_h265", -1) == -1 && prefs_set("golive_h265", 2) == -1);

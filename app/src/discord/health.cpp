@@ -8,6 +8,7 @@
 #include <limits>
 #include <utility>
 
+#include "core/i18n.hpp"
 #include "discord/json_log.hpp"
 
 namespace discord
@@ -127,30 +128,30 @@ bool checks_running(const Health &health)
 std::string health_check_title(const std::string &id)
 {
     if (id == "core")
-        return "Dcord core";
+        return TN("Dcord core");
     if (id == "console_user")
-        return "Console account";
+        return TN("Console account");
     if (id == "install")
-        return "App files";
+        return TN("App files");
     if (id == "clock")
-        return "Date and time";
+        return TN("Date and time");
     if (id == "network")
-        return "Internet and Discord";
+        return TN("Internet and Discord");
     if (id == "storage")
-        return "Saving sign-in";
+        return TN("Saving sign-in");
     if (id == "voice")
-        return "Call audio";
+        return TN("Call audio");
     if (id == "sound")
-        return "Sound in Dcord";
+        return TN("Sound in Dcord");
     if (id == "overlay")
-        return "Overlay";
+        return TN("Overlay");
     if (id == "headset")
-        return "Headset";
+        return TN("Headset");
     if (id == "golive")
-        return "Go Live";
+        return TN("Go Live");
     if (id == "checks")
-        return "System checks";
-    return id.empty() ? "System check" : id;
+        return TN("System checks");
+    return id.empty() ? TN("System check") : id;
 }
 
 HealthCheck core_health_check(bool health_valid, const std::string &core_error)

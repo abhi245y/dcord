@@ -34,6 +34,9 @@ Text chat, voice calls, Go Live and an in-game overlay, on a jailbroken PS5.
       mute button and the PS menu's mic toggle are always in sync.
 - [x] **Go Live**: stream your game into the call through the console's own encoder.
 - [x] **In-game overlay**: call controls, who is talking, chat and settings, on top of any game.
+- [x] **Languages**: menus, overlay and Control Center menu in English, Spanish, French, German,
+      Italian, Brazilian Portuguese, Polish, Russian and Turkish. Dcord follows your PS5's language
+      by default. Chat messages are not translated.
 - [x] **Notifications** for DMs and mentions, and **"Playing"** status with the game's icon.
 - [x] **Self-updating**: signed updates from this repo's releases, with roll back.
 

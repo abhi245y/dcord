@@ -98,6 +98,9 @@ static const struct SettingHelp kSettingHelp[] = {
     {"reload_overlay", "Reload overlay",
      "Reloads the home screen to load the overlay again. Use it if the overlay stops responding. "
      "A running game keeps running."},
+    {"control_center", "Control Center menu",
+     "Adds a Dcord icon to Control Center for your call, rooms, messages, streaming and settings. "
+     "It appears about 15 seconds after Dcord starts. It works even when Overlay is off."},
     {"record_combo", "Record button combo",
      "Hold 2 or more buttons together for 2 seconds to make them the overlay button. Holding "
      "Circle alone cancels."},
@@ -127,6 +130,10 @@ static const struct SettingHelp kSettingHelp[] = {
     // Sounds and controls
     {"ui_volume", "Navigation sounds", "Sounds for moving around, selecting and going back."},
     {"sfx_volume", "Notification sounds", "Sounds for calls, banners and other alerts."},
+    {"language", "Language",
+     "The language used for Dcord's menus and overlay. Automatic uses the PS5's own language, or English "
+     "if it isn't available. Changes take effect right away, with no restart. Chat messages aren't "
+     "translated, and PS5 notifications stay in English for now."},
     {"reduced_motion", "Reduce motion", "Fewer and shorter animations."},
     {"swap_confirm", "Swap Cross and Circle", "Circle selects and Cross goes back, as on some PS5 setups."},
 

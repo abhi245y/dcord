@@ -178,8 +178,24 @@ static void test_chat(void)
     cJSON_AddItemToObject(ready, "read_state", cJSON_Parse(
         "{\"entries\":[{\"id\":\"11\"},{\"id\":\"20\",\"mention_count\":null},"
         "{\"id\":\"14\",\"mention_count\":3}]}"));
+    cJSON_AddItemToObject(ready, "sessions", cJSON_Parse(
+        "[{\"session_id\":\"ps5\",\"status\":\"unknown\"},{\"session_id\":\"pc\",\"status\":\"dnd\"}]"));
     chat_dispatch("READY", ready);
     cJSON_Delete(ready);
+    // Your own status: Discord's "all" session wins, one that only says "unknown" changes nothing.
+    assert(chat_own_status() == 'd');
+    static const struct { const char *sessions; char want; } own[] = {
+        {"[{\"session_id\":\"pc\",\"status\":\"online\"},{\"session_id\":\"all\",\"status\":\"idle\"}]", 'i'},
+        {"[{\"session_id\":\"ps5\",\"status\":\"unknown\"}]", 'i'}, {"[]", 'i'},
+        {"[{\"session_id\":\"a\",\"status\":\"\"},{\"session_id\":\"b\",\"status\":\"idle\"},{\"session_id\":\"c\",\"status\":\"online\"}]", 'o'},
+        {"[{\"session_id\":\"ps5\",\"status\":\"invisible\"}]", 'n'},
+        {"[{\"session_id\":\"ps5\",\"status\":\"online\"}]", 'o'}};
+    for (size_t i = 0; i < sizeof own / sizeof *own; i++) {
+        cJSON *sessions = cJSON_Parse(own[i].sessions);
+        chat_dispatch("SESSIONS_REPLACE", sessions);
+        cJSON_Delete(sessions);
+        assert(chat_own_status() == own[i].want);
+    }
     // R20-17: current server text targets, permission/category filtering, DM fallback, pages.
     chat_target destinations[4];int target_total = 0;
     int nt = chat_target_page("12", "", 0, destinations, 4, &target_total);
@@ -1204,6 +1220,14 @@ static void test_overlay_line(void)
     assert(!overlay_glance_enabled(1, 0));
     overlay_line(line, sizeof line, 'c', 'm', overlay_glance_enabled(1, 0), "18:42", 3, "R", "", "", "", &none, p, 0, "");
     assert(strcmp(line, "3|c|m|0|18:42|3|R||||0~~|") == 0);
+    // Your Discord status: a second letter after "me", never past the buffer.
+    overlay_own_status(line, sizeof line, 0);
+    assert(strcmp(line, "3|c|m|0|18:42|3|R||||0~~|") == 0);
+    overlay_own_status(line, sizeof line, 'd');
+    assert(strcmp(line, "3|c|md|0|18:42|3|R||||0~~|") == 0);
+    overlay_own_status(line, (int)strlen(line) + 1, 'i');
+    overlay_own_status(line, 0, 'i');
+    assert(strcmp(line, "3|c|md|0|18:42|3|R||||0~~|") == 0);
     // More than fits: whole people only.
     overlay_person many[40];
     for (int i = 0; i < 40; i++) {
@@ -1877,6 +1901,24 @@ static void test_overlay_feed(void)
     c.ntargets = c.target_total = 0;
     n = overlay_chat_feed(feed, sizeof feed, &c, 1000);
     assert(strstr(feed, "\nP\t0\t0\t1\n"));c.targets_loaded = 0;
+    // A time is written as the feed is: today's by the clock, older ones by age.
+    {
+        const time_t sent = 1700000000;
+        struct tm tm;
+        char want[24];
+        c.msgs[0].at = sent;
+        localtime_r(&sent, &tm);
+        overlay_clock(want, sizeof want, &tm);
+        overlay_chat_feed(feed, sizeof feed, &c, sent + 86399);
+        assert(strstr(feed, want));
+        c.clock24 = 1;
+        strftime(want, sizeof want, "\t%H:%M\t", &tm);
+        overlay_chat_feed(feed, sizeof feed, &c, sent + 86399);
+        assert(strstr(feed, want));
+        overlay_chat_feed(feed, sizeof feed, &c, sent + 3 * 86400);
+        assert(strstr(feed, "\t3d\t") && !strstr(feed, want));
+        c.clock24 = 0;
+    }
     // Text is cut between characters, never inside one.
     snprintf(om.text, sizeof om.text, "abc"); // then two-byte characters: the 120th byte is inside one
     for (int i = 0; i < 70; i++)

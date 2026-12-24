@@ -86,6 +86,9 @@ Top-level project license: AGPL-3.0-or-later (see LICENSE in this directory).
 - In-game overlay (assets/dcord-overlay.elf, assets/dcord-overlay-restart.elf):
   Dcord's code is AGPL-3.0-or-later; vendored shellui-loader keeps
   GPL-3.0-or-later (combined under GPLv3 section 13).
+- Control Center menu (assets/dcord-control-center.elf): Dcord's code is
+  AGPL-3.0-or-later and GPL-3.0-or-later; vendored shellui-loader keeps
+  GPL-3.0-or-later (combined under GPLv3 section 13).
 - Capture helper (assets/dcord-capture.elf): separate GPL-3.0-only process;
   license shipped at assets/dcord-capture-LICENSE.txt.
 - Realtek Bluetooth firmware (firmware/rtl8761bu_fw.bin): license shipped at

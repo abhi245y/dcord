@@ -46,6 +46,8 @@ typedef struct {
     int reconnect; // set by handlers: leave the read loop
     char game[128]; // the game Discord shows for this session ("" none)
     char cover[512]; // ... and its picture (playing_cover)
+    const char *status; // the status Discord has from us
+    int64_t presence_next; // monotonic ms: no picked status before it
     int64_t game_check; // monotonic ms of the next look at the console's game
     char seen[128]; // the game in front, kept across reconnects for this account
     int64_t since; // when it was first seen: Discord shows the time played
@@ -138,6 +140,7 @@ static void on_dispatch(gateway *g, const char *t, cJSON *d)
         snprintf(g->resume_url, sizeof g->resume_url, "%s", url ? url : "");
         g->game[0] = g->cover[0] = 0; // IDENTIFY sent no activities
         g->game_check = 0;
+        g->status = NULL;
         status_user(name, cJSON_GetArraySize(cJSON_GetObjectItem(d, "guilds")),
                     cJSON_GetArraySize(cJSON_GetObjectItem(d, "private_channels")));
         status_state("ready");
@@ -357,11 +360,29 @@ static int send_voice_state(gateway *g, const voice_op4 *v)
 
 // Discord's "Playing <game>": a look every 15 s, op 3 only on a change (Discord allows
 // 5 presence updates per 20 s). A RESUME keeps the session's presence; READY starts none.
+// The status picked on the console; "unknown" keeps the one set elsewhere.
+static const char *_Atomic picked_status = "unknown";
+
+int gateway_set_status(const char *status)
+{
+    static const char *const known[] = {"online", "idle", "dnd", "invisible"};
+    for (size_t i = 0; status && i < sizeof known / sizeof *known; i++)
+        if (strcmp(status, known[i]) == 0) {
+            picked_status = known[i];
+            return 0;
+        }
+    return -1;
+}
+
 // The cover arrives a look or two after the name, and is sent then.
 static int send_game(gateway *g)
 {
     int64_t now = now_ms();
-    if (now < g->game_check)
+    const char *status = picked_status;
+    if (!g->status)
+        g->status = "unknown"; // as IDENTIFY sent it
+    // A picked status does not wait for the next look, but Discord takes 5 updates in 20 s at most.
+    if (now < g->game_check && (status == g->status || now < g->presence_next))
         return 0;
     g->game_check = now + 15000;
     char title[16], name[128] = "", cover[512] = "";
@@ -373,10 +394,12 @@ static int send_game(gateway *g)
         snprintf(g->seen, sizeof g->seen, "%s", name);
         g->since = (int64_t)time(NULL) * 1000;
     }
-    if (strcmp(name, g->game) == 0 && strcmp(cover, g->cover) == 0)
+    if (strcmp(name, g->game) == 0 && strcmp(cover, g->cover) == 0 && strcmp(status, g->status) == 0) {
+        g->status = status;
         return 0;
+    }
     cJSON *d = cJSON_CreateObject();
-    cJSON_AddStringToObject(d, "status", "unknown"); // as IDENTIFY: the status set elsewhere stays
+    cJSON_AddStringToObject(d, "status", status);
     cJSON_AddNumberToObject(d, "since", 0);
     cJSON *acts = cJSON_AddArrayToObject(d, "activities");
     if (name[0]) {
@@ -394,11 +417,13 @@ static int send_game(gateway *g)
         cJSON_AddItemToArray(acts, a);
     }
     cJSON_AddFalseToObject(d, "afk");
-    LOG("gateway: playing %s", name[0] ? name : "nothing");
+    LOG("gateway: playing %s, status %s", name[0] ? name : "nothing", status);
+    g->presence_next = now + 4000;
     int r = send_json(g, op_msg(OP_PRESENCE, d));
     if (r == 0) { // record what we sent only once it left; a failed send retries next poll
         snprintf(g->game, sizeof g->game, "%s", name);
         snprintf(g->cover, sizeof g->cover, "%s", cover);
+        g->status = status;
     }
     return r;
 }
@@ -460,6 +485,7 @@ static void note_unreachable(void)
 int gateway_run(const char *token)
 {
     gateway g = {.token = token, .seq = -1};
+    picked_status = "unknown"; // another account keeps its own
     int backoff = 1, attempt = 0;
     for (;;) {
         int code = run_connection(&g);

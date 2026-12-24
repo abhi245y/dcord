@@ -83,6 +83,7 @@ static void (*fake_msg_sink)(const char *type, cJSON *d, int mention) = NULL;
 static int fake_sink_sets = 0;
 static void (*fake_http_hook)(void) = NULL;
 
+int console_language(void) { return 1; } // English
 void log_printf(const char *fmt, ...)
 {
     (void)fmt;
@@ -95,6 +96,7 @@ void chat_set_message_sink(void (*sink)(const char *type, cJSON *d, int mention)
         fake_sink_sets++;
 }
 
+char chat_own_status(void) { return 0; }
 int chat_me_id(char *out, size_t cap)
 {
     if (!fake_me[0])
@@ -320,6 +322,71 @@ static void lc_fake_notify(const char *title, const char *body)
     assert(title && body && strstr(body, "5 seconds"));
     lc_notify_calls++;
 }
+static int mn_launches, mn_count, mn_gave_up, mn_launch_ok;
+static int mn_launch(void) { mn_launches++; return mn_launch_ok; }
+static int mn_unproven(void) { return mn_count; }
+static int mn_clear_fails;
+static int mn_clear(void) { if (mn_clear_fails) return 0; mn_count = 0; return 1; }
+static void mn_give_up(void) { mn_gave_up++; }
+static const menu_lifecycle_ops mn_ops = {mn_launch, mn_unproven, mn_clear, mn_give_up};
+static void menu_loads_itself(void)
+{
+    menu_lifecycle m = {0};
+    mn_launch_ok = 1;
+    // Waits for the overlay, then for the system UI to settle; loads once.
+    menu_lifecycle_step(&m, 1000, 1, 0, 1, &mn_ops);
+    menu_lifecycle_step(&m, 60000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 74000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 0);
+    menu_lifecycle_step(&m, 75000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 77000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 1);
+    mn_count = 1; // its loader counted
+    menu_lifecycle_step(&m, 79000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 108000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 1);
+    menu_lifecycle_step(&m, 109000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 0 && mn_launches == 1); // it stayed
+    // The home screen started again: back after it settled, no reload asked for.
+    menu_lifecycle_step(&m, 200000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 215000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 2);
+    // Refused every time (this home screen had one): further and further apart.
+    for (uint64_t t = 217000; t < 215000 + 60000 * 7; t += 2000)
+        menu_lifecycle_step(&m, t, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 4);
+    // An upload that failed did not load anything: again in 10 s.
+    m = (menu_lifecycle){0};
+    mn_launches = mn_launch_ok = 0;
+    for (uint64_t t = 1000; t <= 26000; t += 1000)
+        menu_lifecycle_step(&m, t, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 2);
+    // A core that started again waits for the overlay: that proves nothing about the menu. And a
+    // count that could not be cleared is cleared later.
+    m = (menu_lifecycle){0};
+    mn_count = 1;
+    menu_lifecycle_step(&m, 1000, 1, 1, 1, &mn_ops);
+    menu_lifecycle_step(&m, 3000, 1, 1, 1, &mn_ops);
+    assert(mn_count == 1);
+    mn_clear_fails = 1;
+    menu_lifecycle_step(&m, 31000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 1 && !m.proven);
+    mn_clear_fails = 0;
+    menu_lifecycle_step(&m, 33000, 1, 1, 0, &mn_ops);
+    assert(mn_count == 0 && m.proven);
+    // Two loads that never stayed, also across a restart of the console: no third one.
+    m = (menu_lifecycle){0};
+    mn_launches = 0;
+    mn_count = 2;
+    menu_lifecycle_step(&m, 1000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 16000, 1, 0, 0, &mn_ops);
+    assert(mn_launches == 0 && mn_gave_up == 1);
+    // Off, then on again: a new try.
+    menu_lifecycle_step(&m, 18000, 0, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 20000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 35000, 1, 0, 0, &mn_ops);
+    assert(mn_count == 0 && mn_launches == 1 && mn_gave_up == 1);
+}
 static const overlay_lifecycle_ops lc_ops = {
     .launch = lc_fake_launch,
     .stop_service = lc_fake_stop,
@@ -329,6 +396,19 @@ static const overlay_lifecycle_ops lc_ops = {
     .outdated = lc_fake_outdated,
     .notify = lc_fake_notify,
 };
+
+static int picture_asked;
+static int picture_later(const char *text, int style, const char *key)
+{
+    picture_asked++;
+    assert(!strcmp(text, "എടാ വാ") && style == TEXT_CHAT && strlen(key) == 16);
+    return 0;
+}
+static int picture_now(const char *text, int style, const char *key)
+{
+    (void)text, (void)style, (void)key;
+    return 1;
+}
 
 int main(void)
 {
@@ -545,6 +625,83 @@ int main(void)
     char error_feed[OVERLAY_FEED_MAX];
     overlay_chat_feed(error_feed, sizeof error_feed, &chat_state, 0);
     assert(strstr(error_feed, "Send failed: HTTP 403 (channel 800)"));
+
+    // A text the console has no letters for is sent as its picture's name once that is ready.
+    static overlay_chat scripts = {.nmsg = 2};
+    snprintf(scripts.msgs[0].id, sizeof scripts.msgs[0].id, "1");
+    snprintf(scripts.msgs[0].name, sizeof scripts.msgs[0].name, "Mira");
+    snprintf(scripts.msgs[0].text, sizeof scripts.msgs[0].text, "എടാ വാ");
+    snprintf(scripts.msgs[1].id, sizeof scripts.msgs[1].id, "2");
+    snprintf(scripts.msgs[1].name, sizeof scripts.msgs[1].name, "\x1f" "0123456789abcdef");
+    snprintf(scripts.msgs[1].text, sizeof scripts.msgs[1].text, "Привет 你好 สวัสดี مرحبا 안녕 日本 🎮");
+    text_picture = picture_later;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(strstr(error_feed, "എടാ വാ") && picture_asked == 1 && !strchr(error_feed, TEXT_PICTURE_MARK));
+    text_picture = picture_now;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    char key[TEXT_PICTURE_KEY], other[TEXT_PICTURE_KEY], field[24];
+    assert(text_picture_key("എടാ വാ", TEXT_CHAT, key) && text_picture_key("എടാ വാ", TEXT_MENTION, other) && strcmp(key, other));
+    snprintf(field, sizeof field, "\t%c%s\n", TEXT_PICTURE_MARK, key);
+    assert(strstr(error_feed, field) && strstr(error_feed, "Mira") && strstr(error_feed, "Привет 你好 สวัสดี مرحبا 안녕 日本 🎮"));
+    // The open mention: its lines' pictures, nothing while they are drawn, its text when they cannot be.
+    scripts.nmen = 1;
+    snprintf(scripts.men[0].id, sizeof scripts.men[0].id, "901");
+    snprintf(scripts.men[0].text, sizeof scripts.men[0].text, "രാത്രി\n9 മണിക്ക്");
+    snprintf(scripts.reader_id, sizeof scripts.reader_id, "901");
+    reader_pictures = reader_ready;
+    assert(overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0) > 0 && !strstr(error_feed, "\nB\t"));
+    assert(!strcmp(reader_page.text, "രാത്രി 9 മണിക്ക്") && !reader_page.state);
+    snprintf(kept[3].key, sizeof kept[3].key, "0123456789abcdef");
+    kept[3].width = 1;
+    snprintf(reader_page.lines, sizeof reader_page.lines, "\x1f" "0123456789abcdef" "\x1f" "0123456789abcdef");
+    reader_page.state = 1;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(strstr(error_feed, "\nB\t901\t\x1f" "0123456789abcdef" "\x1f" "0123456789abcdef\n") && kept[3].used == kept_clock);
+    kept[3].key[0] = 0; // it made way for others: drawn again
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(!strstr(error_feed, "\nB\t") && !reader_page.state);
+    reader_page.state = -1;
+    overlay_chat_feed(error_feed, sizeof error_feed, &scripts, 0);
+    assert(strstr(error_feed, "\nB\t901\tരാത്രി 9 മണിക്ക്\n"));
+    reader_pictures = NULL;
+    // Names in the call and the rooms, and on the state line for the card and the call's title.
+    static overlay_chat names = {.rooms_loaded = 1, .nrooms = 3, .room_total = 3, .room_live = 3, .call = {.channel = "77", .count = 1}};
+    snprintf(names.call.server, sizeof names.call.server, "Server");
+    snprintf(names.call.name, sizeof names.call.name, "രാത്രി");
+    snprintf(names.call.people[0].person.id, sizeof names.call.people[0].person.id, "5");
+    snprintf(names.call.people[0].person.name, sizeof names.call.people[0].person.name, "അഭി");
+    const char *const in_room[] = {"Mira, You, You, അഭി", "അഭി", "Mira, You, Theo"};
+    for (int i = 0; i < 3; i++) {
+        chat_room *r = names.rooms + i;
+        snprintf(r->guild, sizeof r->guild, "1");
+        snprintf(r->chan, sizeof r->chan, "%d", 10 + i);
+        snprintf(r->server, sizeof r->server, "%s", i ? "Server" : "സെർവർ");
+        snprintf(r->name, sizeof r->name, "%s", i ? "Room" : "മുറി");
+        snprintf(r->names, sizeof r->names, "%s", in_room[i]);
+        r->count = i ? 3 : 5;
+    }
+    assert(overlay_chat_feed(error_feed, sizeof error_feed, &names, 0) > 0);
+    char keys[6][TEXT_PICTURE_KEY], want[200];
+    assert(text_picture_key("രാത്രി", TEXT_ROOM, keys[0]) && text_picture_key("അഭി", TEXT_PERSON, keys[1]) &&
+           text_picture_key("സെർവർ", TEXT_SERVER, keys[2]) && text_picture_key("മുറി", TEXT_ROOM, keys[3]) &&
+           text_picture_key(TEXT_PICTURE_LTR "Mira" TEXT_PICTURE_LTR ", You" TEXT_PICTURE_LTR ", അഭി" TEXT_PICTURE_LTR " +2", TEXT_PEOPLE, keys[4]) && text_picture_key(TEXT_PICTURE_LTR "അഭി", TEXT_PEOPLE, keys[5]));
+    snprintf(want, sizeof want, "\tServer\t\x1f%s\nU\t5\t\t\x1f%s\t", keys[0], keys[1]);
+    assert(strstr(error_feed, want));
+    snprintf(want, sizeof want, "\nR\t1\t10\t5\t\x1f%s\t\x1f%s\tYou, \x1f%s\n", keys[2], keys[3], keys[4]);
+    assert(strstr(error_feed, want));
+    snprintf(want, sizeof want, "\nR\t1\t11\t3\tServer\tRoom\t\x1f%s\n", keys[5]);
+    assert(strstr(error_feed, want) && strstr(error_feed, "\tRoom\tMira, You, Theo\n"));
+    const overlay_headset no_headset = {0};
+    overlay_person two[2] = {{.id = "5", .name = "അഭി", .flag = 't'}, {.id = "6", .name = "Mi|ra", .flag = '-'}};
+    overlay_line(error_feed, sizeof error_feed, 'c', 'o', 1, "", 0, "മുറി", "1:00", "", "", &no_headset, two, 2, "");
+    assert(text_picture_key("മുറി", TEXT_CALL, keys[0]) && text_picture_key("അഭി", TEXT_CARD, keys[1]));
+    snprintf(want, sizeof want, "|0|\x1f%s|1:00|", keys[0]);
+    assert(strstr(error_feed, want));
+    snprintf(want, sizeof want, "|5~~\x1f%s~t,6~~Mi ra~-", keys[1]);
+    assert(strstr(error_feed, want));
+    text_picture = NULL;
+    overlay_line(error_feed, sizeof error_feed, 'c', 'o', 1, "", 0, "മുറി", "1:00", "", "", &no_headset, two, 2, "");
+    assert(strstr(error_feed, "|മുറി|") && strstr(error_feed, "~അഭി~t"));
     fake_http_status = 0;
     post_thread(outgoing_new("800", "transport failure"));
     assert(strstr(chat_state.send_error, "request failed"));
@@ -908,6 +1065,8 @@ int main(void)
         *strrchr(text_path, '/') = 0;
         assert(!rmdir(text_path));
     }
+
+    menu_loads_itself();
 
     // 12. R14-11: toggle-off keeps stop_service(); toggle-on after a stop in the same ShellUI
     //     session calls the 5 s reload path once; first enable, startup, and account switch do not.

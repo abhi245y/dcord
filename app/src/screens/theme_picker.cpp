@@ -22,6 +22,9 @@ using hui::Direction;
 namespace
 {
 
+// The names of the theme groups (src/themes.h) that need translating, for tools/i18n/gen.py.
+[[maybe_unused]] constexpr const char *kGroups[] = {TN("Solid"), TN("Colour blends")};
+
 constexpr float kFrameW = 1120.0f, kFrameH = kFrameW * 9.0f / 16.0f, kFrameY = 122.0f;
 
 // One row of small pages, a wider gap between groups.
@@ -226,12 +229,12 @@ void ThemePicker::draw(DrawList &list, const Ink &ink, int saved) const
     const theme_data &focused = theme_at(at_);
     paint_page(list);
     const float name_w = ui::text(list, ink.fonts.display, focused.name, kMargin, kTitleBaseline, kTitleSize, kText);
-    ui::text(list, ink.fonts.regular, theme_in_order(at_) == saved ? "In use" : focused.light ? "Light theme" : "Dark theme",
+    ui::text(list, ink.fonts.regular, theme_in_order(at_) == saved ? T("In use") : focused.light ? T("Light theme") : T("Dark theme"),
              kMargin + name_w + 28.0f, kTitleBaseline, 26.0f, kDim);
 
     // The name of the screen in the preview, and where Left and Right lead.
     const float cy = kFrameY + kFrameH + 34.0f;
-    const char *page = kPreviewPages[static_cast<std::size_t>(page_)];
+    const char *page = T(kPreviewPages[static_cast<std::size_t>(page_)]);
     const float half = ink.fonts.semibold.measure(page, 24.0f) * 0.5f;
     ui::text(list, ink.fonts.semibold, page, 960.0f, cy + 8.0f, 24.0f, above_ ? kText : kDim, gfx::Align::center);
     if (page_ > 0)
@@ -253,7 +256,7 @@ void ThemePicker::draw(DrawList &list, const Ink &ink, int saved) const
         int last = i;
         while (last + 1 < THEME_COUNT && !heads_group(last + 1))
             ++last;
-        const char *name = theme_at(i).group;
+        const char *name = T(theme_at(i).group);
         const float end = kStrip.x + offset_of(kStrip, last) + kStrip.w - scroll_.value - ink.fonts.semibold.measure(name, 22.0f);
         const float x = std::min(std::max(kStrip.x, kStrip.x + offset_of(kStrip, i) - scroll_.value), end);
         if (x < 1920.0f && end > 0.0f)
@@ -261,15 +264,17 @@ void ThemePicker::draw(DrawList &list, const Ink &ink, int saved) const
         i = last + 1;
     }
 
-    const ui::Hint hints[] = {{ui::Button::l1, "Switch group", ui::Button::r1}, {ui::Button::cross, "Keep theme"}, {ui::Button::circle, "Cancel"}};
+    const ui::Hint hints[] = {{ui::Button::l1, T("Switch group"), ui::Button::r1}, {ui::Button::cross, T("Keep theme")}, {ui::Button::circle, T("Cancel")}};
     ui::HintLayout layout;
     layout.size = 34.0f;
     layout.text_size = 23.0f;
     layout.cy = kHintsBaseline;
     layout.item_gap = 38.0f;
-    ui::draw_hints(list, ink.fonts, hint_glyphs(), hints, 3, 1920.0f - kMargin, true, layout);
-    ui::text(list, ink.fonts.regular, fit(ink.fonts.regular, setting_help_text("theme"), 22.0f, 1180.0f), kMargin,
-             kHintsBaseline + 8.0f, 22.0f, kDim);
+    const float room = 1920.0f - 2.0f * kMargin - 48.0f -
+                       ui::draw_hints(list, ink.fonts, hint_glyphs(), hints, 3, 1920.0f - kMargin, true, layout);
+    const char *english = setting_help_text("theme"), *about = T(english);
+    const float size = fit_size(ink.fonts.regular, about, 22.0f, room);
+    ui::text(list, ink.fonts.regular, fit(ink.fonts.regular, about, size, room), kMargin, kHintsBaseline + 8.0f, size, kDim);
 }
 
 } // namespace screens
