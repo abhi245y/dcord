@@ -13,6 +13,7 @@
 
 #include <cJSON.h>
 
+#include "account_status.h"
 #include "chat.h"
 #include "log.h"
 #include "playing.h"
@@ -125,6 +126,8 @@ static void drop_session(gateway *g)
     g->seq = -1;
 }
 
+static void follow_status(const cJSON *settings);
+
 static void on_dispatch(gateway *g, const char *t, cJSON *d)
 {
     chat_dispatch(t, d);
@@ -141,6 +144,7 @@ static void on_dispatch(gateway *g, const char *t, cJSON *d)
         g->game[0] = g->cover[0] = 0; // IDENTIFY sent no activities
         g->game_check = 0;
         g->status = NULL;
+        follow_status(cJSON_GetObjectItem(d, "user_settings_proto")); // it may have changed while we were away
         status_user(name, cJSON_GetArraySize(cJSON_GetObjectItem(d, "guilds")),
                     cJSON_GetArraySize(cJSON_GetObjectItem(d, "private_channels")));
         status_state("ready");
@@ -157,6 +161,12 @@ static void on_dispatch(gateway *g, const char *t, cJSON *d)
         g->ready = 1;
         status_attempt(0);
         LOG("gateway: RESUMED");
+    } else if (strcmp(t, "USER_SETTINGS_PROTO_UPDATE") == 0) {
+        const cJSON *s = cJSON_GetObjectItem(d, "settings");
+        if (json_int(s, "type", 0) == 1) // the general ones; private, so never logged
+            follow_status(cJSON_GetObjectItem(s, "proto"));
+        status_event();
+        LOG("gateway: %s s=%lld", t, (long long)g->seq);
     } else if (strcmp(t, "VOICE_STATE_UPDATE") == 0) {
         LOG("gateway: VOICE_STATE_UPDATE %s mute=%d", cJSON_GetObjectItem(d, "guild_id") &&
             !cJSON_IsNull(cJSON_GetObjectItem(d, "guild_id")) ? "guild" : "call",
@@ -363,15 +373,40 @@ static int send_voice_state(gateway *g, const voice_op4 *v)
 // The status picked on the console; "unknown" keeps the one set elsewhere.
 static const char *_Atomic picked_status = "unknown";
 
-int gateway_set_status(const char *status)
+static account_status newest; // what the account was last seen with, also while nothing is picked
+static pthread_mutex_t picked_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// Our own saves and Discord's events arrive in any order: an older one is no news. -1: not taken.
+static int take_status(const account_status *s, unsigned session, int ours)
 {
-    static const char *const known[] = {"online", "idle", "dnd", "invisible"};
-    for (size_t i = 0; status && i < sizeof known / sizeof *known; i++)
-        if (strcmp(status, known[i]) == 0) {
-            picked_status = known[i];
-            return 0;
+    int r = -1;
+    pthread_mutex_lock(&picked_lock);
+    if (s->status && session == chat_session()) {
+        if (!s->version || s->version >= newest.version) {
+            // ponytail: one without a version counts as new; ask Discord again if they turn out to come late
+            newest.status = s->status;
+            if (s->version)
+                newest.version = s->version;
         }
-    return -1;
+        r = s->status == newest.status ? 0 : -1;
+        if (r == 0 && (ours || strcmp(picked_status, "unknown") != 0))
+            picked_status = s->status;
+    }
+    pthread_mutex_unlock(&picked_lock);
+    return r;
+}
+
+int gateway_set_status(const account_status *s, unsigned session)
+{
+    return take_status(s, session, 1);
+}
+
+// Another device chose a status for the account. A session that says one of its own would go on
+// saying it, so ours follows once it does; "unknown" is Discord's to fill in.
+static void follow_status(const cJSON *settings)
+{
+    const account_status s = account_status_read(cJSON_GetStringValue(settings));
+    take_status(&s, chat_session(), 0);
 }
 
 // The cover arrives a look or two after the name, and is sent then.
@@ -485,7 +520,10 @@ static void note_unreachable(void)
 int gateway_run(const char *token)
 {
     gateway g = {.token = token, .seq = -1};
+    pthread_mutex_lock(&picked_lock);
     picked_status = "unknown"; // another account keeps its own
+    newest = (account_status){0};
+    pthread_mutex_unlock(&picked_lock);
     int backoff = 1, attempt = 0;
     for (;;) {
         int code = run_connection(&g);
