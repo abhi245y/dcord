@@ -80,8 +80,9 @@ The icon disappears after a few seconds. Turn the switch on again to bring it ba
 - You cannot use reactions in the menu.
 - Some names show empty boxes because the PS5 font does not have fancy letters.
 - So far, the menu has only been tested on firmware 13.00.
-- This version of the menu has not been tested together with nexHEN yet, which is another
-  homebrew tool that adds its own icon to the Control Center.
+- The menu was tested with nexHEN v1.10 on firmware 13.00. Both icons work whether you load
+  nexHEN before or after the menu. Other versions of nexHEN have not been tested.
+- Hindi, Malayalam and Hebrew text shows as boxes in the menu.
 
 ## If the icon isn't there
 
