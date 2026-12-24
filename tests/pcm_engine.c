@@ -3122,6 +3122,21 @@ static void app_exit_handoff(void)
     close(relay);relay_read();attached = 0;route_picks(0, 0);
 }
 
+// The app on screen gets silence in pauses too: its buffer would run dry and start 60 ms late.
+static void app_pause_clock(void)
+{
+    attached = 1;mute = 1;deaf = system_mute = 0;route_picks(1, 1);
+    int app = accept_pair(3);app_controls();
+    uint8_t wire[4 + OUT_FRAME_BYTES];
+    while (recv(app, wire, sizeof wire, MSG_DONTWAIT) > 0) {}
+    for (int gap = 0; gap < 5; ++gap) {
+        play();
+        assert(test_recv_deadline(app, wire, sizeof wire, MSG_WAITALL) == sizeof wire && wire[0] == 'P');
+        for (size_t i = 4; i < sizeof wire; ++i) assert(wire[i] == 0);
+    }
+    close(app);read_mic();attached = 0;route_picks(0, 0);
+}
+
 // Authenticated RTP through the real receive path; no elapsed wall time or engine thread.
 static void missing_key_packet(int fd, uint32_t ssrc)
 {
@@ -3380,6 +3395,7 @@ int main(void)
     producer_versions();
     wave3_admission();
     app_exit_handoff();
+    app_pause_clock();
     selected_input_levels();
     universal_mute();
     speech_onsets();

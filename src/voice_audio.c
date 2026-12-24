@@ -1736,8 +1736,8 @@ static void play(void)
         pthread_mutex_unlock(&ext_mu);
         st_out_bytes += sizeof out;
         st_mixed++;
-    } else if (output_fd >= 0 && (any || (output_owner == ROUTE_APP && output_fd == relay_client.fd))) {
-        // Keep the relay clock running between speech bursts; otherwise every
+    } else if (output_fd >= 0 && (any || output_owner == ROUTE_APP)) {
+        // Keep the relay's and the app's clock running between speech bursts; otherwise every
         // pause drains its jitter buffer and loses the next speech onset.
         if (output_owner == ROUTE_CONTROLLER) // Only the controller worker; PS5 app output uses system volume.
             headset_volume_apply(&controller_volume, out, VAU_FRAME, 2, prefs_get("headset_volume"));
