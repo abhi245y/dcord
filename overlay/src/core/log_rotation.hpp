@@ -8,7 +8,7 @@
 namespace overlay {
 constexpr off_t log_limit=1024*1024;
 // Called before each append; all callers flush or close after each line.
-// Shared logs/ sinks (overlay-loader/overlay-worker) and optional USB logs each keep
+// Shared logs/ sinks (overlay-loader/overlay-worker, menu-loader/menu-worker) and optional USB logs each keep
 // one backup, replacing .log with .prev.log. Runtime files never enter logs/.
 inline FILE* rotate_log(FILE* file,const char* filename){
     if(!file||!filename||!filename[0])return file;

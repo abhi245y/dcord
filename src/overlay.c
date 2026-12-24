@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -29,6 +30,7 @@
 #include "chat.h"
 #include "headset.h"
 #include "prefs.h"
+#include "settings_model.h"
 #include "stream.h"
 #include "http.h"
 #include "log.h"
@@ -168,6 +170,17 @@ done:
         at += audio_len;
     }
     return at;
+}
+
+// Your Discord status, a second letter in the "me" field ("3|c|od|..."): o, i(dle), d(nd) or
+// n (invisible). The in-game overlay reads the first letter only; the Control Center menu both.
+void overlay_own_status(char *line, int cap, char status)
+{
+    const int len = (int)strlen(line);
+    if (!status || len < 5 || len + 2 > cap)
+        return;
+    memmove(line + 6, line + 5, (size_t)len - 4);
+    line[5] = status;
 }
 
 // Trailing audio field: out_vid.out_pid.in_vid.in_pid;in:selected:choice.vid.pid~name,...;out:selected:...
@@ -901,12 +914,23 @@ static int to_memory(void *user, const void *data, size_t len)
     return 1;
 }
 
-// One missing avatar per call (a download is a fraction of a second): fetched, cut round and
-// kept under its key. A failed one waits a minute.
-static void fetch_avatars(const chat_person *people, int count)
+// Pictures that could not be fetched wait a minute. Under avatar_mu.
+static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
+enum { FAILED = 512 }; // more than a minute of failed downloads
+static char failed[FAILED][64];
+static time_t failed_at[FAILED];
+static int cooling(const char *key)
 {
-    static char failed[16][64];
-    static time_t failed_at[16];
+    for (int f = 0; f < FAILED; f++)
+        if (strcmp(failed[f], key) == 0 && time(NULL) - failed_at[f] < 60)
+            return 1;
+    return 0;
+}
+
+// One missing avatar per call (a download is a fraction of a second): fetched, cut round and
+// kept under its key. Returns 0 when there was nothing to fetch.
+static int fetch_avatars(const chat_person *people, int count, const char *kind)
+{
     for (int i = 0; i < count; i++) {
         char key[64], path[160], url[200];
         if (!avatar_key(&people[i], key, sizeof key))
@@ -915,13 +939,13 @@ static void fetch_avatars(const chat_person *people, int count)
         struct stat st;
         if (stat(path, &st) == 0)
             continue;
-        int skip = 0;
-        for (int f = 0; f < 16; f++)
-            skip |= strcmp(failed[f], key) == 0 && time(NULL) - failed_at[f] < 60;
+        pthread_mutex_lock(&avatar_mu);
+        const int skip = cooling(key);
+        pthread_mutex_unlock(&avatar_mu);
         if (skip)
             continue;
         if (people[i].avatar[0])
-            snprintf(url, sizeof url, "https://cdn.discordapp.com/avatars/%s/%s.png?size=%d", people[i].id,
+            snprintf(url, sizeof url, "https://cdn.discordapp.com/%s/%s/%s.png?size=%d", kind, people[i].id,
                      people[i].avatar, AVATAR_PX);
         else
             snprintf(url, sizeof url, "https://cdn.discordapp.com/embed/avatars/%s.png", strrchr(key, 'e') + 1);
@@ -938,24 +962,33 @@ static void fetch_avatars(const chat_person *people, int count)
         if (!ok) {
             remove(tmp);
             static int next;
+            pthread_mutex_lock(&avatar_mu);
             snprintf(failed[next], sizeof failed[next], "%s", key);
             failed_at[next] = time(NULL);
-            next = (next + 1) % 16;
-            LOG("overlay: avatar %s not fetched", key);
+            next = (next + 1) % FAILED;
+            pthread_mutex_unlock(&avatar_mu);
+            LOG("overlay: picture %s/%s not fetched", kind, key);
         }
-        return; // one per call
+        return 1; // one per call
     }
+    return 0;
 }
 
 // The avatars the call shows, for avatar_thread: downloads stay off the feed's loop, which
 // writes the beat every second (a slow download made the overlay think the core was gone).
-static pthread_mutex_t avatar_mu = PTHREAD_MUTEX_INITIALIZER;
 static chat_person avatar_want[OVERLAY_PEOPLE];
 static int avatar_count;
 // The chat's and the mentions' authors, and a DM's person (chat_tick).
 #define EXTRA_PEOPLE (OVERLAY_MSGS + OVERLAY_MENTIONS + 2)
 static chat_person extra_want[EXTRA_PEOPLE];
 static int extra_count;
+// Pictures the Control Center menu asked for (overlay_picture), first come first served.
+// What does not fit is asked for again a second later.
+static struct {
+    chat_person who; // avatar: the picture's hash
+    const char *kind;
+} wanted[64];
+static int wanted_count;
 
 // Only avatar_thread performs artwork I/O. Launch waits for a complete sync, up to 30 s.
 static void sync_runtime_assets(void);
@@ -978,6 +1011,8 @@ static void *avatar_thread(void *arg)
 {
     (void)arg;
     static chat_person people[OVERLAY_PEOPLE], extra[EXTRA_PEOPLE];
+    mkdir(OVERLAY_DIR, 0755); // the menu can ask before the feed has made them
+    mkdir(OVERLAY_DIR "/av", 0755);
     while (!feed_wait_ms(0)) {
         sync_runtime_assets();
         pthread_mutex_lock(&avatar_mu);
@@ -985,13 +1020,66 @@ static void *avatar_thread(void *arg)
         memcpy(people, avatar_want, sizeof people);
         memcpy(extra, extra_want, sizeof extra);
         pthread_mutex_unlock(&avatar_mu);
-        fetch_avatars(people, count);
-        fetch_avatars(extra, more);
+        fetch_avatars(people, count, "avatars");
+        fetch_avatars(extra, more, "avatars");
+        for (int fetched = 0; !fetched;) {
+            chat_person one;
+            pthread_mutex_lock(&avatar_mu);
+            const int left = wanted_count;
+            const char *kind = left ? wanted[0].kind : NULL;
+            if (left) {
+                one = wanted[0].who;
+                memmove(wanted, wanted + 1, (size_t)--wanted_count * sizeof *wanted);
+            }
+            pthread_mutex_unlock(&avatar_mu);
+            if (!left)
+                break;
+            fetched = fetch_avatars(&one, 1, kind);
+        }
         if (feed_wait_ms(200))
             break;
     }
     feed_mark_exited(&avatar_exited);
     return NULL;
+}
+
+static void overlay_avatar(const chat_person *p, char *out, size_t cap)
+{
+    char path[160];
+    struct stat sb;
+    if (avatar_key(p, out, cap)) {
+        snprintf(path, sizeof path, OVERLAY_DIR "/av/%s.png", out);
+        if (stat(path, &sb) != 0)
+            out[0] = 0;
+    }
+}
+
+void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap)
+{
+    static const char *const kinds[] = {"avatars", "icons", "channel-icons"};
+    size_t k = 0;
+    while (k < sizeof kinds / sizeof *kinds && strcmp(kinds[k], kind) != 0) k++;
+    out[0] = 0;
+    if (k == sizeof kinds / sizeof *kinds)
+        return;
+    kind = kinds[k]; // the queue keeps it after the caller's own text is gone
+    chat_person p = {0};
+    char key[64];
+    snprintf(p.id, sizeof p.id, "%s", id);
+    snprintf(p.avatar, sizeof p.avatar, "%s", hash);
+    overlay_avatar(&p, out, cap);
+    if (out[0] || !avatar_key(&p, key, sizeof key))
+        return;
+    pthread_mutex_lock(&avatar_mu);
+    int i = 0;
+    while (i < wanted_count && strcmp(wanted[i].who.id, p.id) != 0)
+        i++;
+    if (i == wanted_count && i < (int)(sizeof wanted / sizeof *wanted) && !cooling(key)) {
+        wanted[i].who = p;
+        wanted[i].kind = kind;
+        wanted_count++;
+    }
+    pthread_mutex_unlock(&avatar_mu);
 }
 
 static overlay_roster cur_call; // compose to chat_tick, both on the feed thread
@@ -1034,11 +1122,7 @@ static void compose(char *line, int cap, time_t *live_since)
         overlay_person *p = &m->person;
         snprintf(p->id, sizeof p->id, "%s", people[i].id);
         snprintf(p->name, sizeof p->name, "%s", people[i].name);
-        char key[64], path[160];
-        avatar_key(&people[i], key, sizeof key);
-        snprintf(path, sizeof path, OVERLAY_DIR "/av/%s.png", key);
-        struct stat sb;
-        snprintf(p->avatar, sizeof p->avatar, "%s", stat(path, &sb) == 0 ? key : "");
+        overlay_avatar(&people[i], p->avatar, sizeof p->avatar);
         m->self = i == 0;
         p->flag = m->self ? (me == 'o' ? '-' : me) : people[i].deaf ? 'd' : people[i].muted ? 'm' : '-';
         const voice_person saved = voice_people_get(p->id);
@@ -1080,13 +1164,11 @@ static void compose(char *line, int cap, time_t *live_since)
     bc_profile(&w, &h, &fps);
     char quality[24];
     snprintf(quality, sizeof quality, "%dp \xc2\xb7 %d fps", h, fps);
-    // The mini settings' values, in the order discord_app.inc reads them.
-    // No golive_method slot: hardware encoder only; retain all existing slot indexes.
-    static const char *const keys[] = {"golive_quality", "mic_gain",     "call_volume",   "overlay_glance",
-                                       "overlay_pos",    "overlay_hold", "notify_dm",     "notify_server",
-                                       "notify_system",  "quiet_hours",  "bt_handsfree",
-                                       "overlay_pill_corner", "overlay_card_corner", "headset_volume", "overlay_open", "overlay_combo",
-                                       "overlay_card_style", "overlay_card_opacity"};
+    // The quick settings' values by slot, the order discord_app.inc reads them in.
+#define KEY(group, key, title, type, min, max, def, names, scale, unit, slot, where) [slot] = #key,
+#define NO_KEY(...)
+    static const char *const keys[] = {SETTINGS_MODEL(KEY, NO_KEY)};
+    _Static_assert(sizeof keys / sizeof *keys == SETTINGS_SLOTS, "a slot is missing or used twice");
     char settings[96];
     int n = 0;
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
@@ -1121,8 +1203,9 @@ static void compose(char *line, int cap, time_t *live_since)
         prefs_get("speaker"), prefs_get("microphone"), prefs_get("usb_out_vid"), prefs_get("usb_out_pid"),
         prefs_get("usb_in_vid"), prefs_get("usb_in_pid"), speaker.effective, microphone.effective);
     cJSON_Delete(hs);
-    overlay_line(line, cap - 1, state, me, glance, live, live[0] ? stream_viewers() : 0, call, timer, quality, settings,
+    overlay_line(line, cap - 2, state, me, glance, live, live[0] ? stream_viewers() : 0, call, timer, quality, settings,
                  &bt, shown, count, outdated() ? "" : audio);
+    overlay_own_status(line, cap, chat_own_status());
     // The beat: a digit after the state ("3|c7|...") that changes every second, so the line is
     // rewritten while the core lives; the overlay goes inert when it stops (crash, kill).
     const size_t len = strlen(line);
@@ -1274,7 +1357,7 @@ void overlay_account_reset(void)
     outgoing_drop_stale(next_gen);
 #ifdef __PROSPERO__
     pthread_mutex_lock(&avatar_mu);
-    avatar_count = 0;
+    avatar_count = wanted_count = 0;
     extra_count = 0;
     pthread_mutex_unlock(&avatar_mu);
 #endif
@@ -2050,6 +2133,85 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
     }
 }
 
+// The Control Center menu lives in the system UI like the overlay, but needs no reload to load:
+// whenever it is not there (the PS5 or the home screen started again) it is loaded once more.
+// Its loader counts every load it begins and only a menu that stayed clears the count, so a menu
+// that takes the console down with it is not loaded a third time.
+#define MENU_SETTLE_MS 15000 // the system UI has started, and nexHEN is done with it
+#define MENU_PROVEN_MS 30000
+#define MENU_MAX_TRIES 2
+typedef struct {
+    uint64_t down_since, up_since, next;
+    int tries, proven, silent;
+    int gone; // the home screen process whose end was seen
+} menu_lifecycle;
+
+typedef struct {
+    int (*launch)(void);
+    int (*unproven)(void); // loads begun since the last one that stayed
+    int (*clear)(void); // 0: try again
+    int (*installed)(void); // the menu itself runs, not only its worker
+    int (*gone)(void); // the process of the last load when that has ended, else 0
+    void (*give_up)(void);
+} menu_lifecycle_ops;
+
+static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up, int wait, const menu_lifecycle_ops *ops)
+{
+    if (!on) {
+        if (ops->unproven())
+            ops->clear(); // turning it on again is a new try
+        *m = (menu_lifecycle){0};
+        return;
+    }
+    if (up) {
+        m->down_since = 0;
+        if (!m->up_since) {
+            m->up_since = now;
+            LOG("menu: loaded");
+        }
+        if (!m->proven && now - m->up_since >= MENU_PROVEN_MS) {
+            if (!ops->installed()) { // its load keeps counting
+                if (!m->silent)
+                    LOG("menu: loaded, but it did not start (see menu-worker.log)");
+                m->silent = 1;
+            } else if (ops->clear()) {
+                m->proven = 1;
+                LOG("menu: stayed loaded");
+            }
+        }
+        if (now - m->up_since >= 600000)
+            m->tries = 0;
+        return;
+    }
+    if (m->up_since)
+        LOG("menu: gone after %llu s, the home screen restarted", (unsigned long long)(now - m->up_since) / 1000);
+    m->up_since = 0;
+    m->proven = m->silent = 0;
+    if (wait) {
+        m->down_since = 0;
+        return;
+    }
+    const int gone = ops->gone();
+    if (gone && gone != m->gone) { // a new home screen: the waits were for the one before
+        m->gone = gone;
+        m->next = m->down_since = 0;
+        m->tries = 0;
+    }
+    if (!m->down_since)
+        m->down_since = now;
+    if (now - m->down_since < MENU_SETTLE_MS || now < m->next)
+        return;
+    const int unproven = ops->unproven();
+    if (unproven >= MENU_MAX_TRIES) {
+        ops->give_up();
+        return;
+    }
+    // Longer and longer: the loader refuses a home screen that already had one.
+    const int sent = ops->launch();
+    LOG("menu: %s (try %d, %d not proven)", sent ? "loader sent" : "loader not sent, again in 10 s", m->tries + 1, unproven);
+    m->next = now + (sent ? 60000ULL << (m->tries < 5 ? m->tries++ : 5) : 10000);
+}
+
 #endif
 
 #ifdef __PROSPERO__
@@ -2250,17 +2412,18 @@ static void run_command(const char *what)
     else if (strncmp(what, "chat ", 5) == 0)
         open_chat(what + 5); // a mention's Open chat
     else if (strncmp(what, "set ", 4) == 0) {
-        // Only mini settings are writable through cmd.bin. Card style and opacity are app-only.
-        static const char *const allowed[] = {"golive_quality", "mic_gain",     "call_volume",   "overlay_glance",
-                                              "overlay_pos",    "overlay_hold", "notify_dm",     "notify_server",
-                                              "notify_system",  "quiet_hours",  "bt_handsfree",
-                                              "overlay_pill_corner", "overlay_card_corner", "headset_volume",
-                                              "speaker", "microphone", "usb_out_vid", "usb_out_pid", "usb_in_vid", "usb_in_pid", "overlay_open", "overlay_combo"};
+        // Only quick settings are writable through cmd.bin, and what Input and Output set.
+        static const char *const allowed[] = {"speaker",     "microphone", "usb_out_vid",
+                                              "usb_out_pid", "usb_in_vid", "usb_in_pid"};
         char key[32];
         int value = 0, known = 0;
-        if (sscanf(what + 4, "%31s %d", key, &value) == 2)
+        if (sscanf(what + 4, "%31s %d", key, &value) == 2) {
             for (size_t i = 0; i < sizeof allowed / sizeof *allowed; i++)
                 known |= strcmp(key, allowed[i]) == 0;
+            for (int i = 0; i < SETTINGS_COUNT; i++)
+                known |= kSettingDefs[i].slot >= 0 && !(kSettingDefs[i].where & SETTING_KEEP) &&
+                         strcmp(key, kSettingDefs[i].key) == 0;
+        }
         r = known ? prefs_set(key, value) : -1;
         if (known && r == 0 && strcmp(key, "golive_quality") == 0)
             why = "from the next Go Live";
@@ -2348,6 +2511,42 @@ static void sync_runtime_assets(void)
     }
 }
 
+#define MENU_DIR "/data/dcord/menu"
+// The worker holds this lock for as long as the system UI it is in runs.
+static int menu_running(void)
+{
+    const int fd = open(MENU_DIR "/worker.lock", O_RDONLY);
+    if (fd < 0)
+        return 0; // not there or not ours to see: its loader refuses a second one
+    const int busy = flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    close(fd);
+    return busy;
+}
+static int menu_unproven(void)
+{
+    int32_t n = 0;
+    size_t got = 0;
+    return read_regular_file(MENU_DIR "/loads.bin", &n, sizeof n, &got, 0) && got == sizeof n ? n : 0;
+}
+// status.bin and attempt.bin: control-center/src/protocol.hpp.
+#define MENU_MAGIC 0x444350414E454C32ULL
+static int menu_installed(void)
+{
+    struct { uint64_t signature, token, at_ms; int32_t state; } s;
+    size_t got = 0;
+    return read_regular_file(MENU_DIR "/status.bin", &s, sizeof s, &got, 0) && got == sizeof s &&
+           s.signature == MENU_MAGIC && s.state == 2; // Reloaded
+}
+static int menu_gone(void)
+{
+    struct { uint64_t signature; int32_t pid, reserved; } a;
+    size_t got = 0;
+    if (!read_regular_file(MENU_DIR "/attempt.bin", &a, sizeof a, &got, 0) || got != sizeof a || a.signature != MENU_MAGIC || a.pid <= 0)
+        return 0;
+    return kill(a.pid, 0) != 0 && errno == ESRCH ? a.pid : 0;
+}
+static int menu_clear(void) { return unlink(MENU_DIR "/loads.bin") == 0 || errno == ENOENT; }
+
 #include "overlay_launch.inc"
 
 // The running overlay is from another build than the app's (an update came): its build id
@@ -2371,6 +2570,44 @@ static int outdated(void)
     }
     const uint64_t bundled = strtoull(want, NULL, 16);
     return running_build && bundled && running_build != bundled;
+}
+
+static void menu_give_up(void)
+{
+    LOG("menu: did not stay loaded twice, turning it off (see menu-loader.log and menu-worker.log)");
+    if (prefs_set("control_center", 0) == 0)
+        notify_system("Dcord",
+                      "The Control Center menu failed to load twice, so Dcord turned it off. You can turn it on in Dcord's "
+                      "Settings, under Overlay.", NULL);
+}
+static void menu_tick(const overlay_lifecycle *lc)
+{
+    static uint64_t next;
+    static menu_lifecycle m;
+    static int was = -1;
+    const uint64_t now = mono_ms();
+    if (now < next)
+        return;
+    next = now + 2000;
+    const int on = prefs_get("control_center") == 1;
+    if (on != was) { // a loaded menu takes its icon away while this file is there
+        mkdir(MENU_DIR, 0755);
+        const int fd = on ? -1 : open(MENU_DIR "/off", O_WRONLY | O_CREAT, 0644);
+        if (fd >= 0)
+            close(fd);
+        if (on ? unlink(MENU_DIR "/off") == 0 || errno == ENOENT : fd >= 0) {
+            LOG("menu: turned %s", on ? "on" : "off");
+            was = on;
+        }
+    }
+    // The overlay goes first: it may reload the home screen at its start or for an update.
+    int wait = launch_state(NULL) || lc->reload_at;
+    if (!wait && prefs_get("overlay") == 1)
+        wait = running() ? !lc->auto_reloaded && now - lc->started < 60000 && outdated() : now - lc->started < 60000;
+    static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_installed, menu_gone, menu_give_up};
+    // ponytail: a menu from before an app update stays until the home screen restarts; it takes
+    // any core's answers. Reload it here once that stops being true.
+    menu_lifecycle_step(&m, now, on, menu_running(), wait, &ops);
 }
 
 const char *overlay_state(void)
@@ -2425,6 +2662,7 @@ static void *feed(void *arg)
         pthread_mutex_unlock(&chat_mu);
         overlay_lifecycle_step(&lc, mono_ms(), gen, prefs_get("overlay") == 1,
                                prefs_get("overlay_load_on_start") == 1, running(), launch_state(NULL), &ops);
+        menu_tick(&lc);
         // Apply edits before taking this tick's snapshot, including when the call has no chat.
         // Any other seq is a new command: the overlay's come from the console's uptime clock,
         // which starts over at a reboot (newer ones were smaller and were all ignored).
@@ -2489,6 +2727,11 @@ void overlay_account_reset(void)
     chat_set_token("");
 }
 #endif
+
+void overlay_picture(const char *kind, const char *id, const char *hash, char *out, size_t cap)
+{
+    snprintf(out, cap, "%s/%s_%s", kind, id, hash); // for the tests: what would be fetched
+}
 
 const char *overlay_state(void)
 {

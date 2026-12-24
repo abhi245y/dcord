@@ -63,6 +63,7 @@ with zipfile.ZipFile(path) as z:
     for need in ("eboot.bin", "sce_sys/param.json", "assets/dcord.elf", "assets/ps5-discord.elf", "version.txt",
                  "LICENSE", "THIRD_PARTY_NOTICES.txt",
                  "assets/dcord-overlay.elf", "assets/dcord-overlay-restart.elf", "assets/dcord-overlay.build",
+                 "assets/dcord-control-center.elf",
                  "assets/dcord-capture.elf", "assets/dcord-capture-LICENSE.txt", "assets/controller-audio.elf",
                  "firmware/rtl8761bu_fw.bin", "firmware/LICENCE.rtlwifi_firmware.txt"):
         entry = "PPSA99072/" + need

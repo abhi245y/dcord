@@ -15,7 +15,7 @@ static std::string contents(const std::string& name){
 }
 int main(){
     char directory[]="/tmp/overlay-log-test-XXXXXX";assert(mkdtemp(directory));
-    const char* names[]={"overlay-worker","overlay-loader","dcord-overlay-resolve","dcord-overlay-observe",
+    const char* names[]={"overlay-worker","overlay-loader","menu-worker","menu-loader","dcord-overlay-resolve","dcord-overlay-observe",
         "dcord-overlay-widget","dcord-overlay-input","dcord-overlay-restart",
         "dcord-overlay-service","dcord-overlay-audioprobe"};
     assert(!rotate_log(nullptr,"/missing/optional.log"));

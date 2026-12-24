@@ -342,6 +342,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row("Live badge position", "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
             toggle_row("Load when Dcord starts", "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
             reload,
+            toggle_row("Control Center menu", "", "control_center", s.prefs.control_center),
         };
     }
     case 5:
