@@ -94,7 +94,8 @@ typedef struct {
     double swap;        // chance that a packet comes after the next one
     double twice;       // chance that a packet comes twice
     double ppm;         // the friend's clock against ours
-    double stall_ms, stall_every_s; // our engine wakes up this late about this often
+    double stall_ms, stall_every_s; // our engine wakes up this late about this often. Shows what a
+                                    // pile of packets does; how the player bridges the wait is not measured
     int pauses;         // the friend stops sending between sentences
 } scenario;
 

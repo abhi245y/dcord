@@ -987,20 +987,10 @@ static void test_audio(void)
     assert(built == 12 + 3 + 20);
     assert(vau_open_packet(NULL, key, sealed, built, got, sizeof got, &rtp, NULL) == 3 && rtp.ssrc == 9 && rtp.silence);
 
-    // Playback: two frames to start, the oldest drops when full; the mixer adds and limits.
-    vau_fifo *f = calloc(1, sizeof *f);
-    assert(f);
+    // The mixer adds and limits (the friends' buffers have tests/voice_jitter.c).
     int16_t one[2 * VAU_FRAME], two[2 * VAU_FRAME], mixed[2 * VAU_FRAME];
     for (int i = 0; i < 2 * VAU_FRAME; i++)
         one[i] = 1000, two[i] = -300;
-    vau_fifo_push(f, one);
-    assert(vau_fifo_pop(f, mixed) == 0); // not primed yet
-    vau_fifo_push(f, one);
-    assert(vau_fifo_pop(f, mixed) == 1 && mixed[0] == 1000);
-    for (int i = 0; i < VAU_FIFO + 2; i++)
-        vau_fifo_push(f, two);
-    assert(f->count == VAU_FIFO);
-    free(f);
     int32_t acc[2 * VAU_FRAME] = {0};
     vau_mix_add(acc, one, 100);
     vau_mix_add(acc, one, 100);

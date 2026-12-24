@@ -177,6 +177,14 @@ const char *engine_overlay_state(void) {
     return observed;
 }
 
+// 20 ms of a friend's voice, decoded already, for the next play().
+static void hear(peer *p, const int16_t *stereo)
+{
+    assert(peer_listen(p) && p->jitter->have <= VAU_JITTER_MAX);
+    memcpy(p->jitter->pcm + 2 * p->jitter->have, stereo, 4 * VAU_FRAME);
+    p->jitter->have += VAU_FRAME;
+}
+
 static int fail_voice_thread_create, voice_thread_create_failures;
 int voice_test_thread_create(pthread_t *thread, const pthread_attr_t *attr,
                              void *(*entry)(void *), void *context)
@@ -787,10 +795,10 @@ static void split_routes(void)
             for (unsigned i = 0; i < sizeof frame / sizeof frame[0]; ++i)
                 frame[i] = 1000;
             peers[0].used = 1;
-            vau_fifo_push(&peers[0].fifo, frame);
-            vau_fifo_push(&peers[0].fifo, frame);
+            hear(&peers[0], frame);
+            hear(&peers[0], frame);
             play();
-            memset(&peers[0], 0, sizeof peers[0]);
+            peer_free(&peers[0]);
             int16_t received[2 * VAU_FRAME];
             if (routes[out].owner == ROUTE_APP || routes[out].owner == ROUTE_CONTROLLER) {
                 int fd = routes[out].owner == ROUTE_APP ? app : usb;
@@ -2958,20 +2966,20 @@ static void person_playback(void)
     for (int i = 0; i < 2; i++) {
         peers[i].used = 1;
         strcpy(peers[i].user, i ? "22" : "11");
-        vau_fifo_push(&peers[i].fifo, pcm);
-        vau_fifo_push(&peers[i].fifo, pcm);
+        hear(&peers[i], pcm);
+        hear(&peers[i], pcm);
     }
     play();
     assert(ext_out.count == VAU_FRAME && ext_out.rx[0][0] == -500 && ext_out.rx[0][1] == 500);
     assert(voice_people_set("22", -1, 1, NULL) == 0);
     voice_limiter.gain = 0.5f;
     play();
-    assert(!peers[0].fifo.count && !peers[1].fifo.count);
+    assert(!peers[0].jitter->have && !peers[1].jitter->have);
     assert(ext_out.count == 2 * VAU_FRAME && voice_limiter.gain > 0.5f);
     for (int i = VAU_FRAME; i < 2 * VAU_FRAME; i++)
         assert(!ext_out.rx[i][0] && !ext_out.rx[i][1]);
     voice_limiter.gain = 0;
-    memset(peers, 0, sizeof peers);
+    peers_clear();
     vau_ext_release(VAU_EXT_BT);
     assert(voice_people_set("11", 100, 0, NULL) == 0);
     assert(voice_people_set("22", 100, 0, NULL) == 0);
@@ -2990,7 +2998,7 @@ static void wave3_audio_lifetime(void)
     relay_client.fd = fds[0];external_select();
     attached = 1;mute = 1;deaf = 0;
     int16_t pcm[2 * VAU_FRAME];memset(pcm, 0x11, sizeof pcm);
-    peers[0].used = 1;peers[0].fifo.primed = 1;vau_fifo_push(&peers[0].fifo, pcm);
+    peers[0].used = 1;hear(&peers[0], pcm);
     play();
     uint8_t wire[4 + sizeof pcm];
     assert(test_recv_deadline(fds[1], wire, sizeof wire, MSG_WAITALL) == sizeof wire && wire[0] == 'P');
@@ -3000,7 +3008,7 @@ static void wave3_audio_lifetime(void)
         assert(wire[0] == 'P');
         for (size_t i = 4; i < sizeof wire; ++i) assert(wire[i] == 0);
     }
-    peers[0].fifo.primed = 1;vau_fifo_push(&peers[0].fifo, pcm);play();
+    hear(&peers[0], pcm);play();
     assert(test_recv_deadline(fds[1], wire, sizeof wire, MSG_WAITALL) == sizeof wire);
     assert(wire[4] || wire[5]); // Next onset has no new priming gate in the core.
     const uint8_t telemetry[12] = {1,0,0,0,2,0,0,0,3,0,0,0};
@@ -3009,10 +3017,10 @@ static void wave3_audio_lifetime(void)
     // R6-4: deafen clears queued output and peer PCM without losing SSRC mapping.
     partial_fd = fds[0];partial_left = 0;
     out_push(pcm);out_flush();out_push(pcm);
-    peers[0].ssrc = 42;vau_fifo_push(&peers[0].fifo, pcm);
+    peers[0].ssrc = 42;hear(&peers[0], pcm);
     ext_out.count = 10;
     vau_set_flags(1, 1);
-    assert(!out_len && !ext_out.count && !peers[0].fifo.count);
+    assert(!out_len && !ext_out.count && !peers[0].jitter->have);
     assert(peers[0].used && peers[0].ssrc == 42);
     assert(relay_tx_len == 16 && relay_tx[0] == 'C' && !(relay_tx[1] & 1));
     vau_set_flags(1, 0);
@@ -3196,32 +3204,27 @@ static void network_counters(void)
     ARRIVES(65534, 10u, opus, n);
     ARRIVES(65535, 11u, opus, n);
     ARRIVES(1, 13u, opus, n); // 0 is missing, across the wrap
-    assert(st_net.lost == 1 && !st_net.late && !st_net.twice && st_net.queue_max == 3);
-    ARRIVES(0, 12u, opus, n); // it was only late
-    assert(!st_net.lost && st_net.late == 1);
     ARRIVES(1, 13u, opus, n);
-    assert(st_net.twice == 1 && !st_net.cut && !st_net.holes);
-    for (int i = 0; i < 6; i++) play(); // five frames, then dry
-    ARRIVES(1, 13u, opus, n); // doubled again: does not hide the hole
-    assert(st_net.twice == 2 && !st_net.holes);
+    assert(st_net.voices.queue_max == 4 && st_net.voices.twice == 1);
+    for (int i = 0; i < 12; i++) play(); // four packets, 100 ms of invented sound, silence
+    assert(st_net.voices.lost == 1 && st_net.voices.repaired + st_net.voices.concealed == 6 && !st_net.voices.holes);
+    ARRIVES(0, 12u, opus, n);
+    assert(st_net.voices.late == 1);
     ARRIVES(2, 14u, opus, n);
-    assert(st_net.holes == 1); // the word goes on: that was a hole
+    assert(st_net.voices.holes == 1); // the word goes on: that was a hole
     ARRIVES(3, 15u, silence, 3);
-    for (int i = 0; i < 3; i++) play();
-    ARRIVES(4, 16u, opus, n);
-    assert(st_net.holes == 1); // after the silence frame it is a pause
-    for (unsigned i = 5; i < 12; i++) ARRIVES(i, 12u + i, opus, n);
-    assert(st_net.cut == 2 && st_net.queue_max == VAU_FIFO);
+    for (int i = 0; i < 12; i++) play();
+    ARRIVES(4, 20u, opus, n);
+    assert(st_net.voices.holes == 1 && st_net.voices.repaired + st_net.voices.concealed == 6); // a pause is no hole
     ARRIVES(5000, 9u, opus, n); // the friend's app started again
-    assert(!st_net.lost && st_net.late == 1);
-    ARRIVES(5002, 11u, opus, n);
-    assert(st_net.lost == 1);
-    stats_clear(); // the next five seconds
-    ARRIVES(5004, 13u, opus, n);
-    ARRIVES(5001, 10u, opus, n); // lost in the line before: this line keeps its own loss
-    assert(st_net.lost == 1 && st_net.late == 1);
-    ARRIVES(5003, 12u, opus, n);
-    assert(!st_net.lost && st_net.late == 2);
+    assert(st_net.voices.lost == 1 && st_net.voices.late == 1 && peers[0].jitter->waiting == 1);
+    // The first one comes back with another ssrc (a rejoin): nothing old is played, nothing is lost.
+    pthread_mutex_unlock(&mu);
+    vau_map_ssrc(100, "123");
+    pthread_mutex_lock(&mu);
+    assert(!peers[0].jitter->waiting && !peers[0].jitter->started);
+    ARRIVES(5001, 10u, opus, n); // the old ssrc belongs to nobody now
+    assert(!peers[0].jitter->waiting);
     // A receiver report about our voice: 25 of 256 lost, jitter 480 samples.
     uint8_t report[32] = {0x81, 201, 0, 7, 0, 0, 0, 1, 0, 0, 0, 42, 25};
     report[22] = 480 >> 8, report[23] = 480 & 0xff;
@@ -3232,9 +3235,11 @@ static void network_counters(void)
     packet[size - 5] ^= 1;
     assert(send(fds[1], packet, size, 0) == (ssize_t)size);
     rx();
-    assert(st_net.ours.reports == 1 && st_net.reports_bad == 1 && st_nopeer == strangers);
+    assert(st_net.ours.reports == 1 && st_net.reports_bad == 1 && st_nopeer == strangers + 1);
     pthread_mutex_unlock(&mu);
     #undef ARRIVES
+    vau_forget_user("123");
+    assert(!peers[0].used && !peers[0].jitter && !peers[0].dec);
     vau_detach();
     close(fds[0]);
     close(fds[1]);

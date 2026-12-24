@@ -10,13 +10,13 @@
 #include <opus.h>
 
 #include "voice_audio_format.h"
+#include "voice_jitter.h"
 #define VAU_FRAME 960 // samples per channel in one 20 ms frame
 #define VAU_RTP_PT 0x78 // Opus payload type in RTP
 #define VAU_PORT 9042
 #define VAU_USB_PORT 9045 // Authenticated USB PCM role; replies "OK" after accepting its key.
 #define VOICE_RELAY_PORT 9046 // Authenticated, framed SceShellUI audio transport.
 #define VAU_ID 32 // user id buffer, snowflake plus NUL
-#define VAU_FIFO 6 // decoded frames kept per speaker (~120 ms)
 #define VAU_MAX_PKT 1500
 #define VAU_PREROLL_FRAMES 10 // 200 ms of PCM before the VAD opens
 #define VAU_PENDING_FRAMES 30 // at most 600 ms, including pre-roll, awaiting SPEAKING
@@ -57,14 +57,6 @@ size_t vau_build_packet(DAVEEncryptorHandle enc, const uint8_t key[32], uint32_t
 typedef enum { VAU_NOT_VOICE, VAU_BAD_KEY, VAU_BAD_RTP, VAU_BAD_DAVE, VAU_BAD_DAVE_PLAIN, VAU_REFUSALS } vau_refusal;
 size_t vau_open_packet(DAVEDecryptorHandle dec, const uint8_t key[32], const uint8_t *pkt, size_t n,
                        uint8_t *out, size_t cap, vau_rtp *rtp, vau_refusal *why);
-
-// Per-speaker playback queue of decoded stereo frames: starts after two frames, drops the oldest.
-typedef struct {
-    int16_t pcm[VAU_FIFO][2 * VAU_FRAME];
-    int head, count, primed;
-} vau_fifo;
-void vau_fifo_push(vau_fifo *f, const int16_t *stereo);
-int vau_fifo_pop(vau_fifo *f, int16_t *stereo); // 1 when a frame came out
 
 // Mix: sum speakers into acc (2 * VAU_FRAME samples), then limit with 1 dB headroom.
 void vau_mix_add(int32_t *acc, const int16_t *stereo, int percent);
