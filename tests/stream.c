@@ -1290,8 +1290,34 @@ static void test_video_codecs(void)
     ws_sent_count = 0;
 }
 
+// Wireless capture sends 20 ms of sound per packet, Remote Play 10: the time stamps follow.
+static void test_sound_step(void)
+{
+    static const uint8_t ten[] = {0xf4, 0xff, 0xfe}, twenty[] = {0xfc, 0xff, 0xfe};
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) == 0);
+    conn *c = calloc(1, sizeof *c);
+    assert(c);
+    c->udp = sv[0];
+    c->media_ok = 1;
+    c->t0 = mono_ms();
+    c->ts_a = 48000 * 60; // ahead of the clock
+    media = c;
+    on_audio(ten, sizeof ten);
+    assert(c->ts_a == 48000 * 60 + 480);
+    on_audio(twenty, sizeof twenty);
+    assert(c->ts_a == 48000 * 60 + 480 + 960 && c->sent_audio == 2);
+    on_audio(ten, 0);
+    assert(c->ts_a == 48000 * 60 + 480 + 960 && c->sent_audio == 2);
+    media = NULL;
+    free(c);
+    close(sv[0]);
+    close(sv[1]);
+}
+
 int main(void)
 {
+    test_sound_step();
     test_video_cache_tags();
     test_video_codecs();
     test_r1_4_golive_and_getters();

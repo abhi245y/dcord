@@ -13,7 +13,7 @@
 typedef struct {
     // Remote Play's threads; copy and return. video: one Annex-B access unit.
     void (*video)(const uint8_t *annexb, size_t n, int keyframe);
-    void (*audio)(const uint8_t *opus, size_t n); // 48 kHz stereo Opus, 10 ms per frame
+    void (*audio)(const uint8_t *opus, size_t n); // 48 kHz stereo Opus, 10 or 20 ms per frame
 } bc_sink;
 
 void bc_set_sink(const bc_sink *sink); // NULL: frames are only counted

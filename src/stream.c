@@ -25,6 +25,7 @@
 #include <unistd.h>
 
 #include <dave/dave.h>
+#include <opus.h>
 #include "broadcast.h"
 #include "capture_proto.h"
 #include "log.h"
@@ -739,6 +740,9 @@ static unsigned video_stop(pthread_t thread)
 
 static void on_audio(const uint8_t *opus, size_t n)
 {
+    const int samples = opus_packet_get_nb_samples(opus, (opus_int32)n, 48000); // 10 or 20 ms
+    if (samples <= 0)
+        return;
     pthread_mutex_lock(&mlock);
     conn *c = media;
     if (c && c->media_ok) {
@@ -762,7 +766,7 @@ static void on_audio(const uint8_t *opus, size_t n)
             send_rtp(c, PT_OPUS, c->audio_ssrc, c->seq_a++, c->ts_a, 0, 0, p, m);
             c->sent_audio++;
         }
-        c->ts_a += 480; // 10 ms at 48 kHz
+        c->ts_a += (uint32_t)samples;
     }
     pthread_mutex_unlock(&mlock);
 }
