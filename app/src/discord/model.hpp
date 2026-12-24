@@ -455,7 +455,7 @@ struct Prefs
     int overlay_glance = 1;    // its talking card: 0 off, 1 while someone talks, 2 always
     int overlay_pos = 0;       // legacy position, retained for older overlays
     int overlay_pill_corner = 1; // 0 top left, 1 top right, 2 bottom left, 3 bottom right
-    int overlay_card_corner = 1; // independent talking-card corner; same order
+    int overlay_card_corner = 1; // the speaker card: the corners, the middle of the left, right, top, bottom
     bool overlay_menu = true;  // the menu the overlay button opens; the rest of the overlay stays
     bool has_overlay_menu = true; // false: an older core, which refuses the setting
     int overlay_open = 0;      // 0 hold Options, 1 custom buttons

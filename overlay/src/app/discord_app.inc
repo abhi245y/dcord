@@ -13,7 +13,8 @@
 //    closed, with broadcast icon, duration, viewers and mic status (shared Tuned preset height).
 //  - the talking-only card (C): up to three talkers, avatars, rings, names and bars;
 //    no empty card. Its own corner has 31/34 px edge insets. When both share a corner,
-//    the card sits 14 px inward from the pill. Bottom cards grow upward.
+//    the card sits 14 px inward from the pill. Bottom cards grow upward, the ones at the middle
+//    of a side both ways. At the middle of the top or bottom: only their pictures, in one row.
 //  - the call panel (A): holding Options or custom buttons opens it on the right edge: the call and
 //    its timer, four scrolling people (three with controls) and four tiles (Mute, Deafen,
 //    Go Live, Leave). D-pad or stick: Up from tiles selects a person, skipping You.
@@ -59,7 +60,7 @@
 //   state  c in a call, j joining, - none, x the core quit (nothing opens)
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
-//   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity,
+//   settings  kSettings values, dot-separated; slots 16 and 17 are card style and opacity (not in this menu),
 //             18 is Bitrate (panel only), 19 is Chat audio to headphones, 20 is Theme (app only),
 //             21 is Overlay menu: 0 keeps this menu shut, the card, the badge and the call audio stay
 //             extra slots ignored; missing slots keep defaults
@@ -138,6 +139,9 @@ constexpr CardLayout kCards[]={
     {"glance_c",240,16,52,12,46,66,162},
     {"glance_a",72,16,56,10,52,0,0},
 };
+// Card position (kCardPlaces): the corners, the middle of the left and right, of the top and bottom.
+constexpr int kPlaceSides=4,kPlaceAcross=6;
+constexpr float kAcrossStep=58; // from one picture to the next in the row
 
 // The mini settings (src/settings_model.h), by slot: the order the core sends them in.
 constexpr int kSettingCount=SETTINGS_SLOTS;
@@ -169,7 +173,7 @@ static_assert(slot_is(kPillCorner,"overlay_pill_corner")&&slot_is(kCardCorner,"o
               slot_is(kChatAudio,"voice_chat_audio")&&slot_is(kTheme,"theme")&&slot_is(kMenu,"overlay_menu"));
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
-constexpr int kSettingRows=6,kOptions=6,kSliders=3;
+constexpr int kSettingRows=6,kOptions=8,kAudioOptions=6,kSliders=3;
 struct Tab { const char* name; float w; int rows[kSettingRows]; int count; };
 constexpr auto kTabs=[]{
     // One tab a group, its rows in the list's order. The names are short so all fit the strip.
@@ -188,7 +192,8 @@ static_assert([]{for(const Tab& t:kTabs)if(!t.count)return false;return true;}()
 static_assert([]{for(const setting_def& d:kSettingDefs)if(d.type==SETTING_CHOICE&&!(d.names&&d.names[d.max-d.min]))return false;return true;}(),"a choice without names");
 static_assert([]{for(const setting_def& d:kSettingDefs)if((d.where&SETTING_OVERLAY)&&d.type==SETTING_CHOICE&&d.max-d.min>=kOptions)return false;return true;}(),"more choices than kOptions");
 static_assert([]{for(int g=0;g<SETTING_GROUPS;g++){int n=0;for(const setting_def& d:kSettingDefs)n+=d.group==g&&(d.where&SETTING_OVERLAY)&&d.type==SETTING_SLIDER;if(n>kSliders)return false;}return true;}(),"more sliders in a tab than kSliders");
-constexpr float kTabGap=4,kTabY=150,kItemY=214,kItemH=62,kItemStep=70,kOptionH=48;
+constexpr float kTabGap=4,kTabY=150,kItemY=214,kItemH=62,kItemStep=70;
+constexpr float option_h(int count){return count>6?288.f/count:48;} // a long list takes no more room than six
 enum class Kind{choice,toggle,slider,stepper,action};
 const setting_def& row_def(int s){
     for(const setting_def& d:kSettingDefs)if(d.slot==s)return d;
@@ -241,7 +246,7 @@ struct Chat : RoomPage {
 // The route names the core sends in English; audio_label translates them.
 [[maybe_unused]] constexpr const char* kRouteNames[]={TN("Automatic"),TN("TV / Controller"),TN("USB controller")};
 struct AudioOption { int choice=0,vid=0,pid=0; char name[40]="Automatic"; };
-struct AudioList { int count=1,selected=0; AudioOption options[kOptions]; };
+struct AudioList { int count=1,selected=0; AudioOption options[kAudioOptions]; };
 struct State {
     char state='-', me='o';
     bool glance=false;
@@ -344,7 +349,7 @@ float pill_x=-1,pill_from=0,pill_w=99,width_from=99; int slide_t=99; // the high
 constexpr int kSlide=8;
 // The talking card.
 void* card=nullptr;
-int card_style=-1,card_rows=0;
+int card_style=-1,card_rows=0; // the plate's picture; a row across is negative
 // LIVE pill: the lab's Tuned model, raster and layout. No sliced background art.
 namespace pill=pill_lab;
 void *live_background=nullptr,*live_icon=nullptr,*live_time=nullptr,*live_eye=nullptr,*live_count=nullptr,*live_mic=nullptr;
@@ -564,7 +569,7 @@ void parse_audio(const char* text,State& s){
         q=colon+1;
         AudioList next;next.count=0;
         int index=0;
-        while(q<end&&index<kOptions){
+        while(q<end&&index<kAudioOptions){
             const char* entry=q;
             const char* last=static_cast<const char*>(std::memchr(q,',',std::size_t(end-q)));
             if(!last)last=end;
@@ -878,10 +883,10 @@ const char* automatic_route(const char* name){
 }
 // An audio route's name in the chosen language: "Automatic (DAC)" keeps the device.
 const char* audio_label(const AudioOption& option,int slot){
-    static char labels[kOptions][96];
+    static char labels[kAudioOptions][96];
     const char* name=option.name;
     const char* route=option.choice==0?automatic_route(name):nullptr;
-    if(!route||slot<0||slot>=kOptions)return option.choice<=2?tr(name):name; // above 2: a device's own name
+    if(!route||slot<0||slot>=kAudioOptions)return option.choice<=2?tr(name):name; // above 2: a device's own name
     std::snprintf(labels[slot],sizeof labels[slot],"%s (%s)",tr("Automatic"),route);
     return labels[slot];
 }
@@ -1054,7 +1059,7 @@ float settings_end(){
     if(settings_help){char lines[20][512]={};int titles=0;const int count=help_content(lines,titles);
         return kItemY+count*34+titles*6+24;}
     float end=kItemY+kItemStep*(rows_in(t)-1)+kItemH;
-    if(expanded){const char* names[kOptions];int current=0;end+=20+kOptionH*choices(setting_at(t,row),names,current);}
+    if(expanded){const char* names[kOptions];int current=0;const int count=choices(setting_at(t,row),names,current);end+=20+option_h(count)*count;}
     if(tab==2&&!expanded&&recording){
         char lines[8][160]={};const int n=combo_lines(lines);
         return kItemY+n*32;
@@ -1094,7 +1099,7 @@ void render_settings(Builder& b){
     // The rows, the open one's choices under it pushing the rest down.
     const char* names[kOptions];int current=0,count=0;
     if(expanded)count=choices(setting_at(t,row),names,current);
-    const float drop_h=expanded?12+kOptionH*count+8:0;
+    const float each=option_h(count),drop_h=expanded?12+each*count+8:0;
     int slider=0;
     for(int i=0;i<kSettingRows;i++){
         const bool used=settings&&!settings_help&&!recording&&i<rows_in(t);
@@ -1131,14 +1136,14 @@ void render_settings(Builder& b){
     // The inline choices.
     const float dy=kItemY+kItemStep*row+kItemH+6;
     if(expanded){
-        char bg[24];std::snprintf(bg,sizeof bg,"dropdown_%d",count<2?2:count);
+        char bg[24];std::snprintf(bg,sizeof bg,"dropdown_%d",count<2?2:count>6?6:count);
         art(b,drop_bg,bg);
-        b.set_rect(drop_bg,{kRowX+20,dy,kRowW-20,12+kOptionH*count});
-        b.set_rect(drop_on,{kRowX+28,dy+6+kOptionH*option,kRowW-36,44});
-        b.set_rect(drop_check,{kRowX+kRowW-48,dy+6+kOptionH*current+10,24,24});
+        b.set_rect(drop_bg,{kRowX+20,dy,kRowW-20,12+each*count});
+        b.set_rect(drop_on,{kRowX+28,dy+6+each*option,kRowW-36,each-4});
+        b.set_rect(drop_check,{kRowX+kRowW-48,dy+6+each*current+(each-28)/2,24,24});
         tint(b,drop_check,current==option?kOnAccent:kStrong);
         for(int j=0;j<count;j++){
-            b.set_rect(drop_word[j],{kRowX+48,dy+6+kOptionH*j+6,kRowW-120,34});
+            b.set_rect(drop_word[j],{kRowX+48,dy+6+each*j+each/8,kRowW-120,34});
             text_style(b,drop_word[j],21,3,j==option?kOnAccent:kStrong,0);
             b.set_text(drop_word[j],names[j]);}}
     show(b,drop_bg,settings&&expanded);show(b,drop_on,settings&&expanded);
@@ -1146,7 +1151,7 @@ void render_settings(Builder& b){
     for(int j=0;j<kOptions;j++)show(b,drop_word[j],settings&&expanded&&j<count);
     const bool note=settings&&nitro_choice();
     if(note){
-        const float ny=dy+12+kOptionH*count+12;
+        const float ny=dy+12+each*count+12;
         b.set_rect(nitro_note[0],{kRowX+22,ny,kRowW-44,30});
         b.set_rect(nitro_note[1],{kRowX+22,ny+32,kRowW-44,30});
         const char* const nitro=tr("Needs Nitro or a boosted server");
@@ -2146,7 +2151,9 @@ void render(Builder& b){
 
     // C: "Always" lists the call (talkers first, as the core sends them).
     const bool always=st.set[3]==2;
-    const int style=st.set[kCardStyle],opacity=st.set[kCardOpacity];
+    const int at=st.set[kCardCorner],opacity=st.set[kCardOpacity];
+    const bool across=at>=kPlaceAcross;
+    const int style=across?2:st.set[kCardStyle]; // the row has no room for names
     const CardLayout& layout=kCards[style];
     const bool names=layout.name_w>0,shadow=names&&opacity>=3;
     int talking=0;bool talks[kTalkRows]={};const char* said[kTalkRows]={};
@@ -2157,22 +2164,23 @@ void render(Builder& b){
             talks[talking]=st.people[i].flag=='t';
             ++talking;}
     const bool card_on=!open&&in_call&&st.glance&&st.set[3]!=0&&talking>0;
-    const float ch=layout.padding+layout.step*talking;
-    const int corner=st.set[kCardCorner];
-    const float cx=corner%2?1920-31-layout.width:31;
-    const float inset=live_on&&corner==st.set[kPillCorner]?pill::get(pill::Height)+14:34;
-    const float cy=corner<2?inset:1080-inset-ch;
+    const float cw=layout.width+(across&&talking?kAcrossStep*(talking-1):0);
+    const float ch=layout.padding+layout.step*(across?1:talking);
+    const float cx=across?std::round((1920-cw)/2):at%2?1920-31-cw:31;
+    const float inset=live_on&&at==st.set[kPillCorner]?pill::get(pill::Height)+14:34;
+    const float cy=at<2||at==kPlaceAcross?inset:at<kPlaceSides||across?1080-inset-ch:std::round((1080-ch)/2);
+    const int plate_rows=across?-talking:talking;
     const bool plate=card&&card_on&&opacity<4;
-    if(plate&&(card_style!=style||card_rows!=talking)){
-        char bg[24];std::snprintf(bg,sizeof bg,"%s_%d",layout.art,talking);
-        if(art(b,card,bg)){card_style=style;card_rows=talking;}
+    if(plate&&(card_style!=style||card_rows!=plate_rows)){
+        char bg[24];std::snprintf(bg,sizeof bg,"%s_%d",across&&talking>1?"glance_row":layout.art,talking);
+        if(art(b,card,bg)){card_style=style;card_rows=plate_rows;}
     }
-    if(card)b.set_rect(card,{cx,cy,layout.width,ch});
+    if(card)b.set_rect(card,{cx,cy,cw,ch});
     if(plate)b.set_tint(card,{1,1,1,1-0.25f*opacity});
-    show(b,card,plate&&card_style==style&&card_rows==talking);
+    show(b,card,plate&&card_style==style&&card_rows==plate_rows);
     for(int i=0;i<kTalkRows;i++){
-        const float c=cy+(layout.padding+layout.step)/2+layout.step*i;
-        const float x=cx+layout.ring_x,d=layout.ring_size;
+        const float c=cy+(layout.padding+layout.step)/2+(across?0:layout.step*i);
+        const float x=cx+layout.ring_x+(across?kAcrossStep*i:0),d=layout.ring_size;
         b.set_rect(talk_avatar[i],{x+3,c-d/2+3,d-6,d-6});
         b.set_rect(talk_ring[i],{x,c-d/2,d,d});
         if(names)b.set_rect(talk_name[i],{cx+layout.name_x,c-18,layout.name_w,36});

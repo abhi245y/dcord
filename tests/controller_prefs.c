@@ -187,6 +187,8 @@ int main(void)
     assert(prefs_set("overlay_card_style", -1) == -1 && prefs_set("overlay_card_style", 3) == -1);
     assert(prefs_set("overlay_card_opacity", -1) == -1 && prefs_set("overlay_card_opacity", 5) == -1);
     assert(prefs_set("overlay_card_style", 2) == 0 && prefs_set("overlay_card_opacity", 4) == 0);
+    assert(prefs_get("overlay_card_corner") == 1 && prefs_set("overlay_card_corner", 8) == -1); // four corners, four middles
+    assert(prefs_set("overlay_card_corner", 7) == 0 && prefs_set("overlay_pill_corner", 4) == -1);
     assert(prefs_get("language") == LANGUAGE_AUTOMATIC && prefs_set("language", LANGUAGE_COUNT) == -1);
     assert(prefs_set("language", LANGUAGE_COUNT - 1) == 0 && prefs_set("language", LANGUAGE_AUTOMATIC) == 0);
     assert(!cv_usb_audio_enabled() && prefs_get("overlay") == 1);

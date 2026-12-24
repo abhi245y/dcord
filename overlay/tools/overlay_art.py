@@ -436,6 +436,8 @@ def draw_all():
         rounded("glance_%d" % n, 315, 28 + 60 * n, 18, GLANCE)
         rounded("glance_c_%d" % n, 240, 16 + 52 * n, 16, GLANCE)
         rounded("glance_a_%d" % n, 72, 16 + 56 * n, 18, GLANCE)
+    for n in (2, 3):  # one row across, at the middle of the top or bottom
+        rounded("glance_row_%d" % n, 14 + 58 * n, 72, 18, GLANCE)
     ring("ring_small", 56, 3, RING)
     icon("eye", eye)
     # Icons: white, tinted where they are used.

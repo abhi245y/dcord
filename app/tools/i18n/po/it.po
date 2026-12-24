@@ -239,6 +239,9 @@ msgstr "Il Bluetooth non è disponibile."
 msgid "Bottom left"
 msgstr "In basso a sinistra"
 
+msgid "Bottom middle"
+msgstr "In basso al centro"
+
 msgid "Bottom right"
 msgstr "In basso a destra"
 
@@ -374,8 +377,8 @@ msgstr "Scegli un tema di colore per Dcord."
 msgid "Choose from 38 colour themes for the app and the overlay."
 msgstr "Scegli tra 38 temi di colore per l'app e l'overlay."
 
-msgid "Choose what appears on the speaker card."
-msgstr "Scegli cosa appare sulla scheda di chi parla."
+msgid "Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars."
+msgstr "Scegli cosa appare sulla scheda di chi parla. In alto e in basso al centro, mostra sempre solo gli avatar."
 
 msgid "Choose which alerts show banners and when to mute them."
 msgstr "Scegli quali avvisi mostrano un banner e quando silenziarli."
@@ -1141,6 +1144,12 @@ msgstr "Sensibilità microfono"
 
 msgid "Microphone volume"
 msgstr "Volume microfono"
+
+msgid "Middle left"
+msgstr "Al centro a sinistra"
+
+msgid "Middle right"
+msgstr "Al centro a destra"
 
 msgid "Move"
 msgstr "Muovi"
@@ -2150,6 +2159,9 @@ msgstr "Attiva/disattiva"
 msgid "Top left"
 msgstr "In alto a sinistra"
 
+msgid "Top middle"
+msgstr "In alto al centro"
+
 msgid "Top right"
 msgstr "In alto a destra"
 
@@ -2354,8 +2366,8 @@ msgstr "Dove si trova il codice sorgente di Dcord."
 msgid "Where the live badge sits while you stream."
 msgstr "Dove sta il badge diretta mentre trasmetti."
 
-msgid "Where the speaker card sits on screen."
-msgstr "Dove sta la scheda di chi parla sullo schermo."
+msgid "Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row."
+msgstr "Dove sta la scheda di chi parla sullo schermo. In alto e in basso al centro, mostra solo gli avatar, in una riga."
 
 msgid "Where you hear the call. Automatic picks for you. TV / Controller uses the PS5's own audio: the TV, or headphones in the controller."
 msgstr "Dove senti la chiamata. Automatico sceglie per te. TV / Controller usa l'audio della PS5: la TV o le cuffie nel controller."
@@ -2861,6 +2873,10 @@ msgid "Automatic"
 msgstr "Auto"
 
 msgctxt "overlay"
+msgid "Avatar only"
+msgstr "Solo avatar"
+
+msgctxt "overlay"
 msgid "Back"
 msgstr "Indietro"
 
@@ -2883,6 +2899,10 @@ msgstr "Bluetooth no"
 msgctxt "overlay"
 msgid "Bottom left"
 msgstr "Basso sx"
+
+msgctxt "overlay"
+msgid "Bottom middle"
+msgstr "Basso centro"
 
 msgctxt "overlay"
 msgid "Bottom right"
@@ -2949,6 +2969,10 @@ msgid "Close"
 msgstr "Chiudi"
 
 msgctxt "overlay"
+msgid "Compact"
+msgstr "Compatta"
+
+msgctxt "overlay"
 msgid "Couldn’t join"
 msgstr "Accesso fallito"
 
@@ -3011,6 +3035,10 @@ msgstr "Come server"
 msgctxt "overlay"
 msgid "From "
 msgstr "Da "
+
+msgctxt "overlay"
+msgid "Full"
+msgstr "Completa"
 
 msgctxt "overlay"
 msgid "Go Live"
@@ -3171,6 +3199,10 @@ msgstr "Nessun messaggio"
 msgctxt "overlay"
 msgid "No rooms available"
 msgstr "Nessuna stanza"
+
+msgctxt "overlay"
+msgid "None"
+msgstr "Nessuno"
 
 msgctxt "overlay"
 msgid "None paired"
@@ -3363,6 +3395,10 @@ msgstr "Alterna"
 msgctxt "overlay"
 msgid "Top left"
 msgstr "Alto sx"
+
+msgctxt "overlay"
+msgid "Top middle"
+msgstr "Alto centro"
 
 msgctxt "overlay"
 msgid "Top right"

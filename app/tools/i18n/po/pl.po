@@ -239,6 +239,9 @@ msgstr "Bluetooth jest niedostępny."
 msgid "Bottom left"
 msgstr "Lewy dolny róg"
 
+msgid "Bottom middle"
+msgstr "Dół na środku"
+
 msgid "Bottom right"
 msgstr "Prawy dolny róg"
 
@@ -374,8 +377,8 @@ msgstr "Wybierz motyw kolorystyczny dla Dcord."
 msgid "Choose from 38 colour themes for the app and the overlay."
 msgstr "Wybierz jeden z 38 motywów kolorystycznych dla aplikacji i nakładki."
 
-msgid "Choose what appears on the speaker card."
-msgstr "Wybierz, co ma być na karcie mówiącego."
+msgid "Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars."
+msgstr "Wybierz, co ma być na karcie mówiącego. Na środku u góry i u dołu widać na niej zawsze tylko awatary."
 
 msgid "Choose which alerts show banners and when to mute them."
 msgstr "Wybierz, które alerty mają wyświetlać banery i kiedy je wyciszać."
@@ -1141,6 +1144,12 @@ msgstr "Czułość mikrofonu"
 
 msgid "Microphone volume"
 msgstr "Głośność mikrofonu"
+
+msgid "Middle left"
+msgstr "Lewy środek"
+
+msgid "Middle right"
+msgstr "Prawy środek"
 
 msgid "Move"
 msgstr "Ruch"
@@ -2150,6 +2159,9 @@ msgstr "Przełącz"
 msgid "Top left"
 msgstr "Lewy górny róg"
 
+msgid "Top middle"
+msgstr "Góra na środku"
+
 msgid "Top right"
 msgstr "Prawy górny róg"
 
@@ -2354,8 +2366,8 @@ msgstr "Gdzie znajduje się kod źródłowy Dcord."
 msgid "Where the live badge sits while you stream."
 msgstr "Gdzie jest znacznik Na żywo podczas transmisji."
 
-msgid "Where the speaker card sits on screen."
-msgstr "Gdzie na ekranie jest karta mówiącego."
+msgid "Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row."
+msgstr "Gdzie na ekranie jest karta mówiącego. Na środku u góry i u dołu widać na niej tylko awatary, w jednym rzędzie."
 
 msgid "Where you hear the call. Automatic picks for you. TV / Controller uses the PS5's own audio: the TV, or headphones in the controller."
 msgstr "Gdzie słychać rozmowę. Automatycznie wybiera za ciebie. TV / kontroler używa dźwięku PS5: TV lub słuchawek w kontrolerze."
@@ -2874,6 +2886,10 @@ msgid "Automatic"
 msgstr "Auto"
 
 msgctxt "overlay"
+msgid "Avatar only"
+msgstr "Tylko awatar"
+
+msgctxt "overlay"
 msgid "Back"
 msgstr "Wstecz"
 
@@ -2896,6 +2912,10 @@ msgstr "Bluetooth wył."
 msgctxt "overlay"
 msgid "Bottom left"
 msgstr "Lewy dół"
+
+msgctxt "overlay"
+msgid "Bottom middle"
+msgstr "Dół środek"
 
 msgctxt "overlay"
 msgid "Bottom right"
@@ -2962,6 +2982,10 @@ msgid "Close"
 msgstr "Ukryj"
 
 msgctxt "overlay"
+msgid "Compact"
+msgstr "Kompaktowy"
+
+msgctxt "overlay"
 msgid "Couldn’t join"
 msgstr "Nie dołączono"
 
@@ -3024,6 +3048,10 @@ msgstr "Jak serwer"
 msgctxt "overlay"
 msgid "From "
 msgstr "Od "
+
+msgctxt "overlay"
+msgid "Full"
+msgstr "Pełny"
 
 msgctxt "overlay"
 msgid "Go Live"
@@ -3184,6 +3212,10 @@ msgstr "Brak wiadomości"
 msgctxt "overlay"
 msgid "No rooms available"
 msgstr "Brak pokojów"
+
+msgctxt "overlay"
+msgid "None"
+msgstr "Brak"
 
 msgctxt "overlay"
 msgid "None paired"
@@ -3376,6 +3408,10 @@ msgstr "Przełącz"
 msgctxt "overlay"
 msgid "Top left"
 msgstr "Lewa góra"
+
+msgctxt "overlay"
+msgid "Top middle"
+msgstr "Góra środek"
 
 msgctxt "overlay"
 msgid "Top right"

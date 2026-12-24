@@ -41,6 +41,11 @@ SETTINGS_CONST char *const kBitrates[] = {"Auto",      "2 Mbit/s",  "3 Mbit/s", 
                                           "15 Mbit/s", "16 Mbit/s", "17 Mbit/s", "18 Mbit/s", "19 Mbit/s", "20 Mbit/s"};
 SETTINGS_CONST char *const kCardModes[] = {"Off", "When talking", "Always"};
 SETTINGS_CONST char *const kCorners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+// The corners first, as above: an overlay from before the others takes them for Bottom right.
+SETTINGS_CONST char *const kCardPlaces[] = {"Top left", "Top right", "Bottom left", "Bottom right",
+                                            "Middle left", "Middle right", "Top middle", "Bottom middle"};
+SETTINGS_CONST char *const kCardStyles[] = {"Full", "Compact", "Avatar only"};
+SETTINGS_CONST char *const kCardOpacities[] = {"100%", "75%", "50%", "25%", "None"};
 SETTINGS_CONST char *const kPlaces[] = {"Top right", "Top left", "Bottom right", "Bottom left", "Middle right", "Middle left"};
 SETTINGS_CONST char *const kOpenModes[] = {"Hold Options", "Custom buttons"};
 SETTINGS_CONST char *const kServer[] = {"Off", "Follow server", "All messages"};
@@ -68,7 +73,9 @@ enum { SETTING_BLUETOOTH = -2, SETTING_INPUT = -3, SETTING_OUTPUT = -4, SETTING_
     SPECIAL(OVERLAY, "record_combo",       "Record combo",       SETTING_COMBO,  OVERLAY) \
     SETTING(OVERLAY, overlay_hold,         "Button hold time",   STEPPER, 0, 12, 3,  NULL,       0,  "s", 5,  BOTH) \
     SETTING(OVERLAY, overlay_glance,       "Speaker card",       CHOICE,  0, 2,  1,  kCardModes, 0,  "",  3,  BOTH) \
-    SETTING(OVERLAY, overlay_card_corner,  "Card position",      CHOICE,  0, 3,  1,  kCorners,   0,  "",  12, BOTH) \
+    SETTING(OVERLAY, overlay_card_style,   "Card style",         CHOICE,  0, 2,  0,  kCardStyles, 0, "",  16, PANEL_KEEP) \
+    SETTING(OVERLAY, overlay_card_opacity, "Background opacity", CHOICE,  0, 4,  0,  kCardOpacities, 0, "", 17, PANEL_KEEP) \
+    SETTING(OVERLAY, overlay_card_corner,  "Card position",      CHOICE,  0, 7,  1,  kCardPlaces, 0, "",  12, BOTH) \
     SETTING(OVERLAY, overlay_pill_corner,  "Badge position",     CHOICE,  0, 3,  1,  kCorners,   0,  "",  11, BOTH) \
     SETTING(ALERTS,  notify_dm,            "DMs and mentions",   TOGGLE,  0, 1,  1,  kOnOff,     0,  "",  6,  BOTH) \
     SETTING(ALERTS,  notify_server,        "Server messages",    CHOICE,  0, 2,  1,  kServer,    0,  "",  7,  BOTH) \
@@ -78,11 +85,9 @@ enum { SETTING_BLUETOOTH = -2, SETTING_INPUT = -3, SETTING_OUTPUT = -4, SETTING_
     /* No row: an old position, the recorded buttons, and what only the app changes. */ \
     SETTING(OVERLAY, overlay_pos,          "Position",           CHOICE,  0, 5,  0,  kPlaces,    0,  "",  4,  NONE) \
     SETTING(OVERLAY, overlay_combo,        "Custom buttons",     SLIDER,  0, 1048575, 0, NULL,   0,  "",  15, NONE) \
-    SETTING(OVERLAY, overlay_card_style,   "Card style",         SLIDER,  0, 2,  0,  NULL,       0,  "",  16, NONE_KEEP) \
-    SETTING(OVERLAY, overlay_card_opacity, "Background opacity", SLIDER,  0, 4,  0,  NULL,       0,  "",  17, NONE_KEEP) \
     SETTING(OVERLAY, theme,                "Theme",              SLIDER,  0, THEME_COUNT - 1, 0, NULL, 0, "", 20, NONE_KEEP)
 // clang-format on
-enum { SETTING_NONE = 0, SETTING_NONE_KEEP = SETTING_KEEP };
+enum { SETTING_NONE = 0, SETTING_NONE_KEEP = SETTING_KEEP, SETTING_PANEL_KEEP = SETTING_PANEL | SETTING_KEEP };
 
 struct setting_def {
     enum setting_group group;

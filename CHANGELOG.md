@@ -32,6 +32,10 @@ All notable changes to this project are documented here. The format follows
   In the app, right-to-left messages start at the right side.
 - **Control Center menu**: A new Dcord icon in the PS5 Control Center opens a menu for your
   call, rooms, messages, streaming and settings without leaving your game. It is on by default.
+- **Speaker card positions**: The card can now sit in the middle of any side. At the top and bottom
+  middle it shows only avatars, side by side in one row.
+- **Speaker card in the Control Center menu**: You can now change Card style and Background opacity
+  from Dcord's menu in the PS5 Control Center, not only in the app.
 - **Menu logs**: The menu writes `menu-loader.log` and `menu-worker.log`, which are next to the
   overlay's logs.
 
