@@ -995,7 +995,6 @@ static unsigned text_account; // counts sign-outs: a text of the account before 
 // which may not know pictures. Then its texts are sent as they are.
 static unsigned feed_account;
 static int feed_plain;
-static int not_shown; // times the overlay could not show a picture that is there; from the third on it gets texts
 
 // Its width, or 0: there is none.
 static int picture_kept(const char *key)
@@ -1045,6 +1044,8 @@ static int reader_ready(const char *text, const char *key, char *out, int cap)
 #endif
 
 #ifdef __PROSPERO__
+static int not_shown; // times the overlay could not show a picture that is there; from the third on it gets texts
+
 static int speaking(cJSON *ids, const char *id)
 {
     cJSON *v;

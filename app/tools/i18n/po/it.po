@@ -2844,7 +2844,7 @@ msgstr "DM e menzioni"
 
 msgctxt "overlay"
 msgid "Deafen"
-msgstr "No audio"
+msgstr "Spegni audio"
 
 msgctxt "overlay"
 msgid "Direct message"
@@ -2984,7 +2984,7 @@ msgstr "Centro dx"
 
 msgctxt "overlay"
 msgid "Mute"
-msgstr "Muto"
+msgstr "Spegni mic"
 
 msgctxt "overlay"
 msgid "Mute for me"
@@ -3236,7 +3236,7 @@ msgstr "Attiva audio"
 
 msgctxt "overlay"
 msgid "Unmute"
-msgstr "Riattiva"
+msgstr "Accendi mic"
 
 msgctxt "overlay"
 msgid "Voice"
