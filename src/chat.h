@@ -5,12 +5,13 @@
 #include <time.h>
 
 void chat_set_token(const char *token);
-void chat_token(char *out, size_t cap); // a copy: "" once the session is reset
+unsigned chat_token(char *out, size_t cap); // a copy: "" once the session is reset; returns chat_session()
 // The JSON body of a new message in channel_id (content, nonce, tts false, flags 0, mobile_network_type;
 // nonce, sticker and reply_to optional, NULL to leave out). Caller frees. Shared by the web API and the overlay.
 char *chat_message_json(const char *channel_id, const char *content, const char *nonce, const char *sticker,
                         const char *reply_to);
 void chat_reset(void);        // the account is gone (another console user's is next)
+unsigned chat_session(void);  // another number after each chat_reset
 
 // Every gateway dispatch: READY builds the account, the rest keep it current
 // (presence, voice states, read state, DMs) and feed the message event ring.
@@ -98,3 +99,5 @@ cJSON *chat_menu_channels(const char *guild_id); // the server's text channels, 
 int chat_menu_waiting(void);                     // how many messages wait: mentions and unread direct chats
 // The channel's newest message ("" when it has none), and whether it is unread.
 int chat_newest(const char *channel_id, char *out, size_t cap);
+// Another number after a message was edited or deleted in the channel chat_newest was last asked for.
+unsigned chat_edits(void);

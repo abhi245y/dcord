@@ -96,11 +96,11 @@ const talk = { status: 200, chats: {
   friends: ["Al", "Bob", "Cy", "Dee", "Eve", "Fay", "Gus", "Hal", "Ida"].map((name, i) => ({ id: String(i + 1), name, icon: "", chat: name === "Bob" ? "20" : "", status: ["online", "idle", "dnd"][i] || "offline", game: i ? "" : "Chess" })),
   servers: [{ id: "10", name: "Big Server", icon: "10_beef", channels: 14, unread: true, mentions: 1 }] },
   channels: Array.from({ length: 14 }, (_, i) => recent(String(600 + i), "room-" + i, { guild: "10", server: "Big Server", category: i < 2 ? "" : "Group " + (i >> 1) })),
-  all: { 20: lines(131, 200) }, sent: [], reads: 0, unread: true };
+  all: { 20: lines(131, 200) }, sent: [], reads: 0, unread: true, edits: 0 };
 const page = (q) => {
   const all = talk.all[q.get("channel")] || [], end = q.get("before") ? all.findIndex((m) => m.id === q.get("before")) : all.length;
   const part = all.slice(Math.max(0, end - 30), end); talk.reads++;
-  return talk.status === 200 ? { status: 200, messages: part.filter((m) => !m.hidden), more: end > 30, oldest: part[0]?.id || "", last: part.at(-1)?.id || "", newest: talk.newest || all.at(-1)?.id || "", unread: talk.unread } : { status: talk.status, messages: [], newest: "", oldest: "", more: false, unread: false };
+  return talk.status === 200 ? { status: 200, messages: part.filter((m) => !m.hidden), more: end > 30, oldest: part[0]?.id || "", last: part.at(-1)?.id || "", edits: talk.edits, newest: talk.newest || all.at(-1)?.id || "", unread: talk.unread } : { status: talk.status, messages: [], newest: "", oldest: "", more: false, unread: false };
 };
 class FakeXhr {
   headers = {}; readyState = 0;
@@ -126,7 +126,7 @@ class FakeXhr {
     else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; this.responseText = JSON.stringify({ status: 200 }); }
     else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists ? settings : undefined, waiting: 2,
       chats: file.includes("chats=1") ? talk.chats : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
-      ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "" } : {}) });
+      ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "", edits: talk.edits } : {}) });
     else if (fake.refuse) { this.status = 409; this.responseText = fake.refuse; }
     else {
       const b = JSON.parse(body); this.status = 202; fake.posts.push([file, b]);
@@ -512,9 +512,25 @@ talk.all[20].push(lines(203, 203)[0]); wait(3); assert.equal(nav.cursor, "msg-20
 screen(); nav.refocus = false; screen(); assert.equal(nav.refocus, false); talk.all[20].splice(-2, 1); wait(15); talk.newest = "x"; wait(3); screen(); assert.equal(nav.refocus, true, "a deleted message moves the rows");
 talk.all[20].splice(-1, 0, lines(202, 202)[0]); nav.cursor = "compose"; nav.refocus = false; talk.newest = "y"; wait(3); screen(); assert.equal(nav.refocus, false); assert.equal(nav.cursor, "compose"); talk.newest = ""; wait(3);
 
+// An edited message shows its new text and a deleted one goes, with no new message to say so.
+{ const all = talk.all[20], at = all.length - 2, old = all[at]; all[at] = { ...old, text: "Edited now" }; talk.edits++; wait(3); assert.ok(screen().text.includes("Edited now"));
+  all.splice(at, 1); talk.edits++; wait(3); assert.ok(!screen().text.includes("Edited now")); const n = talk.reads; wait(3); assert.equal(talk.reads, n, "asked for once"); all.splice(at, 0, old); talk.edits++; wait(3); }
+
 // Writing: once, to the chat it was typed in, and never lost.
 const box = () => { let found; (function walk(el) { if (Array.isArray(el)) return el.forEach(walk); if (!el || typeof el !== "object") return; if (el.type === "TextInput") found = el.props; walk(el.props.children); })(renderTree(btnEl.props.getMenu(), stateStore)); return found; };
 press("send"); assert.equal(talk.sent.length, 0, "nothing to send");
+// Another account signs in: the menu goes home and the draft is gone.
+fake.menu.me = "1"; wait(1); box().onChangeText("from the first account"); wait(1); screen(); assert.equal(box().defaultValue, "from the first account"); assert.equal(nav.view, "chat");
+fake.menu.me = "2"; wait(1); assert.equal(nav.view, "home"); press("chat"); wait(1); press("chat-20"); screen(); assert.equal(box().defaultValue, "");
+// Signed out for a moment: off the screen, but the same account gets its draft back.
+box().onChangeText("still mine"); fake.menu.me = ""; wait(1); assert.equal(nav.view, "home"); fake.menu.me = "2"; wait(1); press("chat"); wait(1); press("chat-20"); screen(); assert.equal(box().defaultValue, "still mine"); box().onChangeText("");
+// The oldest message of a short chat goes too.
+{ const all = talk.all[20]; talk.all[20] = lines(901, 903); wait(3); press("back"); press("chat-20"); wait(3); assert.ok(screen().text.includes(talk.all[20][0].text)); const gone = talk.all[20].shift(); talk.edits++; wait(3); assert.ok(!screen().text.includes(gone.text));
+  // Also one behind messages that are not listed.
+  talk.all[20] = lines(801, 835); press("back"); press("chat-20"); wait(3); talk.all[20][4].hidden = talk.all[20][5].hidden = true; talk.all[20].splice(6, 1); talk.edits++; wait(3);
+  const seen = []; for (let i = 0; i < 40 && nav.cursor !== "older"; i++) { const t = screen().tap, ids = Object.keys(t).filter((k) => k === "older" || k.startsWith("msg-")); if (t[nav.cursor].onUpKeyDown) t[nav.cursor].onUpKeyDown({}); else nav.cursor = ids[ids.indexOf(nav.cursor) - 1]; seen.push(nav.cursor); } assert.ok(seen.includes("msg-808") && !seen.includes("msg-807"), seen.join());
+  talk.all[20] = all; press("back"); press("chat-20"); wait(3); }
+
 box().onChangeText("hello there "); fake.held = []; box().onSubmitEditing(); press("send"); box().onSubmitEditing();
 assert.equal(talk.sent.length, 1, "pressed three times, sent once"); assert.deepEqual({ ...talk.sent[0], nonce: 0 }, { channel: "20", content: "hello there", nonce: 0 }); assert.match(talk.sent[0].nonce, /^\d{10,25}$/); assert.ok(screen().text.includes("Sending\u2026"));
 let held = fake.held; fake.held = null; held.forEach((f) => f()); assert.equal(box().defaultValue, ""); assert.equal(nav.cursor, "compose");

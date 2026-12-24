@@ -75,12 +75,15 @@ The icon disappears after a few seconds. Turn the switch on again to bring it ba
 - If the home screen restarts, the icon comes back by itself.
 - Input, Output and Record combo are not in the menu. Use the overlay or the app for
   Input and Output. Record combos in the overlay only.
+- The Rooms page lists up to 300 rooms, with rooms that have people in them first. Use the app
+  or the overlay to see the rest.
 - You cannot use reactions in the menu.
 - Names and messages in scripts such as Malayalam, Hindi or Hebrew are drawn by Dcord and
   can be read. Some decorative letters and symbols in names can still show as empty boxes.
 - So far, the menu has only been tested on firmware 13.00.
-- This version of the menu has not been tested together with nexHEN yet, which is another
-  homebrew tool that adds its own icon to the Control Center.
+- The menu was tested with nexHEN v1.10 on firmware 13.00. Both icons work whether you load
+  nexHEN before or after the menu. Other versions of nexHEN have not been tested.
+- Hindi, Malayalam and Hebrew text shows as boxes in the menu.
 
 ## If the icon isn't there
 

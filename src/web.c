@@ -220,17 +220,22 @@ static void reply_json(int c, char *j)
 
 // Proxy a Discord REST call; the UI gets {"status":N,"body":<Discord JSON>}.
 // One REST call; a 429 is retried once after the wait Discord names, if short.
+// An answer that comes after the account changed is dropped (as if none came): it is the old account's.
 static http_response rest(const char *method, const char *path, const char *json)
 {
     char token[256];
-    chat_token(token, sizeof token);
+    const unsigned session = chat_token(token, sizeof token);
     http_response res = http_request(method, path, json, token);
     const double wait = ratelimit_retry_after(&res, 5.0);
-    if (wait > 0) {
+    if (wait > 0 && session == chat_session()) {
         LOG("rate limited on %s %.*s, retrying in %.2f s", method, (int)strcspn(path, "?#"), path, wait);
         free(res.body);
         usleep((useconds_t)(wait * 1e6) + 50000);
-        res = http_request(method, path, json, token);
+        res = session == chat_session() ? http_request(method, path, json, token) : (http_response){.status = -1};
+    }
+    if (session != chat_session()) {
+        free(res.body);
+        res = (http_response){.status = -1};
     }
     return res;
 }
@@ -1049,6 +1054,7 @@ static void menu_add_page(cJSON *o, const char *query)
         chat_newest(id, newest, sizeof newest);
         cJSON_AddStringToObject(o, "chat", id);
         cJSON_AddStringToObject(o, "newest", newest);
+        cJSON_AddNumberToObject(o, "edits", chat_edits());
         char who[640]; // the menu asks for eight at a time
         if (query_get(query, "faces", who, sizeof who) == 0)
             cJSON_AddItemToObject(o, "faces", faces_json(who));
@@ -1093,7 +1099,9 @@ static void api_menu_messages(int c, const char *query)
     const int older = query_get(query, "before", before, sizeof before) == 0 && is_id(before);
     snprintf(path, sizeof path, "/channels/%s/messages?limit=%d%s%s", channel, MENU_MESSAGES, older ? "&before=" : "",
              older ? before : "");
+    const unsigned session = chat_session();
     const int unread = chat_newest(channel, newest, sizeof newest); // before asking: a later one is fetched again
+    const unsigned edits = chat_edits();
     chat_me_id(me, sizeof me);
     http_response res = rest("GET", path, NULL);
     cJSON *in = res.status == 200 ? cJSON_Parse(res.body) : NULL, *m;
@@ -1103,6 +1111,7 @@ static void api_menu_messages(int c, const char *query)
     const int good = cJSON_IsArray(in) && msg;
     cJSON_AddNumberToObject(o, "status", good || res.status != 200 ? res.status : 502);
     cJSON_AddStringToObject(o, "newest", newest);
+    cJSON_AddNumberToObject(o, "edits", edits);
     cJSON_AddBoolToObject(o, "unread", unread);
     const int got = good ? cJSON_GetArraySize(in) : 0;
     cJSON_AddBoolToObject(o, "more", got == MENU_MESSAGES);
@@ -1129,13 +1138,14 @@ static void api_menu_messages(int c, const char *query)
     }
     free(msg);
     cJSON_Delete(in);
-    char *s = cJSON_PrintUnformatted(o);
+    char *s = session != chat_session() ? NULL : cJSON_PrintUnformatted(o); // names and pictures of two accounts
     cJSON_Delete(o);
     reply_json(c, s);
 }
 
 static char *menu_json(int with_rooms, int with_settings, const char *query)
 {
+    const unsigned session = chat_session();
     char *s = voice_state_json();
     cJSON *call = cJSON_Parse(s ? s : "");
     free(s);
@@ -1180,6 +1190,9 @@ static char *menu_json(int with_rooms, int with_settings, const char *query)
     int offset = 0, total, live;
     const int n = chat_room_page(channel, NULL, &offset, rooms, MENU_ROOMS, &total, &live);
     cJSON_AddBoolToObject(o, "ready", n >= 0); // signed in, and the account has arrived
+    char me[32] = "";
+    chat_me_id(me, sizeof me);
+    cJSON_AddStringToObject(o, "me", me);
     cJSON_AddNumberToObject(o, "rooms_total", total);
     cJSON_AddNumberToObject(o, "rooms_live", live);
     // The call's picture: its server's, its group's, or the friend's.
@@ -1232,7 +1245,7 @@ static char *menu_json(int with_rooms, int with_settings, const char *query)
             cJSON_AddItemToObject(o, "words", cJSON_CreateRaw(kMenuWords[language - LANGUAGE_FIRST_TRANSLATED]));
     }
     menu_add_page(o, query);
-    s = cJSON_PrintUnformatted(o);
+    s = session == chat_session() ? cJSON_PrintUnformatted(o) : NULL; // half of one account, half of the next
     cJSON_Delete(o);
     return s;
 }

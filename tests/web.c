@@ -270,7 +270,7 @@ void web_ga_tv_app_ready(void)
 http_response http_request(const char *, const char *, const char *, const char *);
 static int declining, decline_requests;
 static const char *menu_body; // what Discord answers to the menu
-static int menu_status;
+static int menu_status, menu_switch;
 static char menu_path[160];
 static pthread_mutex_t drain_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t drain_cv = PTHREAD_COND_INITIALIZER;
@@ -290,6 +290,8 @@ http_response web_http_request(const char *method, const char *path, const char 
     if (menu_body) {
         assert(!strcmp(method, "GET"));
         snprintf(menu_path, sizeof menu_path, "%s", path);
+        if (menu_switch) chat_reset();
+        menu_switch = 0;
         return (http_response){.status = menu_status, .body = strdup(menu_body)};
     }
     if (!declining) return http_request(method, path, json, token);
@@ -1614,6 +1616,22 @@ static void menu_chats(const char *key)
     cJSON_Delete(o);
     o = menu_get(key, "?chat=20&faces=2_b0b,x_1,77,5_", menu); // their pictures, once here
     assert(!strcmp(text_of(cJSON_GetObjectItem(o, "faces"), "2"), "avatars/2_b0b") && cJSON_GetArraySize(cJSON_GetObjectItem(o, "faces")) == 2);
+    cJSON_Delete(o);
+    // An edit or a deletion in the open chat is a reason to ask again, elsewhere it is not.
+    const unsigned was = chat_edits();
+    const char *const changes[] = {"MESSAGE_UPDATE", "MESSAGE_DELETE", "MESSAGE_DELETE_BULK", "MESSAGE_CREATE", "MESSAGE_ACK"};
+    for (int i = 0; i < 10; i++) {
+        p = cJSON_Parse(i % 2 ? "{\"id\":\"501\",\"channel_id\":\"21\"}" : "{\"id\":\"501\",\"channel_id\":\"20\"}");
+        chat_dispatch(changes[i / 2], p);
+        cJSON_Delete(p);
+    }
+    assert(chat_edits() == was + 3);
+    o = menu_get(key, "?chat=20", menu);
+    assert(json_int(o, "edits", -1) == (int)was + 3 && !strcmp(text_of(o, "me"), "1"));
+    cJSON_Delete(o);
+    menu_switch = 1; // the account changes while Discord answers: that answer is nobody's
+    o = menu_messages("channel=20");
+    assert(cJSON_IsNull(o));
     cJSON_Delete(o);
     menu_status = 403; // Discord's refusal, not the core's
     menu_body = "{\"message\":\"Missing Access\"}";
