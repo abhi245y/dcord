@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#ifdef HUI_BOX_LOG
+#include <cstdio>
+#endif
 
 namespace hui::gfx
 {
@@ -129,6 +132,22 @@ void DrawList::set_color(float *out, Color c) const
     set4(out, c.r, c.g, c.b, c.a * opacity_);
 }
 
+#ifdef HUI_BOX_LOG
+void DrawList::log_box(char kind, const Rect &r, float alpha, float size, std::string_view text) const
+{
+    if (box_log == nullptr)
+        return;
+    const Rect t = apply(r), c = clips_.empty() ? Rect{0.0f, 0.0f, 1920.0f, 1080.0f} : clips_.back();
+    char line[200];
+    std::snprintf(line, sizeof(line), "%c\t%.1f\t%.1f\t%.1f\t%.1f\t%.2f\t%.1f\t%.1f\t%.1f\t%.1f\t%.1f\t", kind, t.x, t.y,
+                  t.x + t.w, t.y + t.h, alpha * opacity_, size * transform_.scale, c.x, c.y, c.x + c.w, c.y + c.h);
+    *box_log += line;
+    for (const char ch : text)
+        *box_log += ch == '\n' || ch == '\t' ? ' ' : ch;
+    *box_log += '\n';
+}
+#endif
+
 void DrawList::rounded_rect(const Rect &r, float radius, Color fill)
 {
     gradient_rect(r, radius, fill, fill);
@@ -136,6 +155,9 @@ void DrawList::rounded_rect(const Rect &r, float radius, Color fill)
 
 void DrawList::gradient_rect(const Rect &r, float radius, Color top, Color bottom)
 {
+#ifdef HUI_BOX_LOG
+    log_box('R', r, std::min(top.a, bottom.a), 0.0f, {});
+#endif
     Instance &i = append(0);
     const Rect t = apply(r);
     set4(i.rect, t.x, t.y, t.w, t.h);
@@ -294,6 +316,10 @@ float DrawList::text(const Font &font, std::uint32_t font_texture, std::string_v
 {
     glyph_scratch_.clear();
     const float width = font.layout(text, x, baseline, size, align, glyph_scratch_, tracking);
+#ifdef HUI_BOX_LOG
+    const float left = align == Align::left ? x : align == Align::center ? x - width * 0.5f : x - width;
+    log_box('T', {left, baseline - size * 0.72f, width, size * 0.92f}, color.a, size, text);
+#endif
     // A font handle names a slot the shader samples by itself: such glyphs
     // join the current run. Any other texture is bound per run, as images are.
     // A glyph from a fallback face brings that face's atlas and spread.

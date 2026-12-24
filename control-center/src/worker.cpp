@@ -106,6 +106,10 @@ void hook_step_log(const char* step) {
 void publish_status(State st, int err = 0, bool reload_queued = false) {
     static std::atomic_flag busy = ATOMIC_FLAG_INIT;
     while (busy.test_and_set(std::memory_order_acquire)) usleep(1000);
+    if (g_status.state == State::Failed) { // for good: a menu that was starting meanwhile is not one that works
+        busy.clear(std::memory_order_release);
+        return;
+    }
     if (st == State::Reloaded) g_status.control_center_injected++;
     if (st == State::Ready && g_status.control_center_injected) st = State::Reloaded; // it was quicker
     g_status.signature = kMagic;
@@ -115,7 +119,7 @@ void publish_status(State st, int err = 0, bool reload_queued = false) {
     if (err) g_status.error_code = err;
     if (st == State::Ready || g_status.control_center_injected) g_status.run_script_hooked = 1;
     if (reload_queued) g_status.reload_queued = 1;
-    (void)write_pod(kWorkerDir, "status.bin", g_status);
+    (void)write_pod(kWorkerDir, "status.bin", g_status, false); // on the JS thread: no wait for the disk
     busy.clear(std::memory_order_release);
 }
 
@@ -238,9 +242,7 @@ void run_script_detour(void* executor, void* bundle) {
     }
 
     if (is_control_center) {
-        if (eval_script(executor, "panel.js", dcord_panel_js, "dcord://panel.js")) {
-            publish_status(State::Reloaded);
-        }
+        eval_script(executor, "panel.js", dcord_panel_js, "dcord://panel.js");
     }
 }
 
@@ -282,6 +284,7 @@ void console_log_detour(void* message, int level, void* error, void* userarg) {
             if (std::strcmp(buf, "[dcord] key") == 0) return answer_pull("/user/data/dcord/overlay/control.key", "__dcordKey");
             if (std::strncmp(buf, "[dcord]", 7) == 0) {
                 log_line("JS: %s", buf);
+                if (std::strncmp(buf, "[dcord] panel active", 20) == 0) publish_status(State::Reloaded); // panel.js's last line
             }
         }
     }
@@ -305,6 +308,23 @@ void app_update_detour(void* self) {
     }
 }
 
+// Undoes what a hook that could not be finished left behind: our patch, and a page's protection.
+// What cannot be taken out only calls the original (g_off).
+void take_out(const char* label, overlay::Hook& h) {
+    if (!overlay::remove_hook(h, sym<overlay::ProtectionQuery>(QueryProtection)))
+        log_line("%s: not restored (installed=%d)", label, h.installed ? 1 : 0);
+    overlay::discard_uninstalled_hook(h, sym<overlay::MunmapCall>(TargetMunmap));
+}
+
+void* start_failed(int code) {
+    g_off.store(true);
+    take_out("Application.Update", g_update_hook);
+    take_out("RunScript", g_run_script_hook);
+    take_out("ConsoleLog", g_console_log_hook);
+    publish_status(State::Failed, code);
+    return nullptr;
+}
+
 bool install_one_hook(const char* label, overlay::Hook& h, void* target, void* replacement) {
     auto query = sym<overlay::ProtectionQuery>(QueryProtection);
     auto mprot = sym<overlay::MprotectCall>(TargetMprotect);
@@ -313,11 +333,12 @@ bool install_one_hook(const char* label, overlay::Hook& h, void* target, void* r
     log_line("prepare_hook %s at %p", label, target);
     if (!overlay::prepare_hook(h, target, replacement, query, mprot, do_mmap, do_munmap, hook_step_log, &g_pool)) {
         log_line("prepare_hook failed for %s at %p", label, target);
+        take_out(label, h);
         return false;
     }
     log_line("install_hook %s (moved=%zu chained=%zu)", label, h.length, h.chained);
     if (!overlay::install_hook(h, query)) {
-        overlay::discard_uninstalled_hook(h, do_munmap);
+        take_out(label, h);
         log_line("install_hook failed for %s at %p", label, target);
         return false;
     }
@@ -393,16 +414,15 @@ extern "C" void* elf_main(void*) {
         return nullptr;
     }
 
-    void* run_addr = resolve_method_addr("RunScript", find_method_in_hierarchy(exec_class, "RunScript", 1));
-    if (!run_addr || !install_one_hook("RunScript", g_run_script_hook, run_addr, reinterpret_cast<void*>(&run_script_detour))) {
-        publish_status(State::Failed, 5);
-        return nullptr;
-    }
-    bool reload_queued = false;
+    // First, because the menu has no key and no state without it.
+    void* log_addr = resolve_method_addr("ConsoleLog", find_method_in_hierarchy(exec_class, "ConsoleLog", 4));
+    if (!log_addr || !install_one_hook("ConsoleLog", g_console_log_hook, log_addr, reinterpret_cast<void*>(&console_log_detour)))
+        return start_failed(6);
 
-    if (void* log_addr = resolve_method_addr("ConsoleLog", find_method_in_hierarchy(exec_class, "ConsoleLog", 4))) {
-        (void)install_one_hook("ConsoleLog", g_console_log_hook, log_addr, reinterpret_cast<void*>(&console_log_detour));
-    }
+    void* run_addr = resolve_method_addr("RunScript", find_method_in_hierarchy(exec_class, "RunScript", 1));
+    if (!run_addr || !install_one_hook("RunScript", g_run_script_hook, run_addr, reinterpret_cast<void*>(&run_script_detour)))
+        return start_failed(5);
+    bool reload_queued = false;
 
     if (rn_common && pui_img) {
         if (void* sm_class = class_from(rn_common, "ReactNative.Vsh.Common", "ReactApplicationSceneManager")) {
@@ -425,15 +445,16 @@ extern "C" void* elf_main(void*) {
     if (reload_queued) g_reload_pending.store(true);
 
     // Turned off or on in Settings: the Control Center alone starts again, without or with the menu.
+    // Where we cannot start it, the change waits until the console does.
     char off_path[256];
-    const bool can_switch = reload_queued && join_path(off_path, sizeof off_path, kWorkerDir, "off");
+    const bool can_switch = join_path(off_path, sizeof off_path, kWorkerDir, "off");
     for (;;) {
         sleep(2);
         if (!can_switch) continue;
         const bool off = access(off_path, F_OK) == 0;
         if (g_off.exchange(off) != off) {
-            log_line("menu turned %s", off ? "off" : "on");
-            g_reload_pending.store(true);
+            log_line("menu turned %s%s", off ? "off" : "on", reload_queued ? "" : ", from the next start of the Control Center");
+            if (reload_queued) g_reload_pending.store(true);
         }
     }
     return nullptr;

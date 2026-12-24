@@ -347,7 +347,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row(T("Live badge position"), "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
             toggle_row(T("Load when Dcord starts"), "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
             reload,
-            toggle_row("Control Center menu", "", "control_center", s.prefs.control_center),
+            toggle_row(T("Control Center menu"), "", "control_center", s.prefs.control_center),
         };
     }
     case 5:
@@ -1688,14 +1688,16 @@ void SettingsScreen::draw_bt(const discord::Snapshot &s, DrawList &list, float a
         const bool connected = !linking && d.addr == b.addr;
         const Rect r{card.x + 56.0f, card.y + 180.0f + i * 84.0f, card.w - 112.0f, 72.0f};
         list.rounded_rect(r, kCardRadius, kRaisedHigh);
-        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, d.name.empty() ? d.addr : d.name, 28.0f, r.w - 300.0f),
+        const char *state = connecting ? (d.paired ? T("Connecting…") : T("Pairing…"))
+                            : connected ? T("Connected") : d.paired ? T("Paired") : T("New");
+        const float state_right = r.x + r.w - (connecting ? 68.0f : 28.0f);
+        ui::text(list, ink_.fonts.semibold,
+                 fit(ink_.fonts.semibold, d.name.empty() ? d.addr : d.name, 28.0f,
+                     state_right - ink_.fonts.regular.measure(state, 24.0f) - 24.0f - (r.x + 28.0f)),
                  r.x + 28.0f, r.cy() + 10.0f, 28.0f, kText);
         if (connecting)
             spinner(list, r.x + r.w - 40.0f, r.cy(), 12.0f, animation_time);
-        ui::text(list, ink_.fonts.regular, connecting ? (d.paired ? T("Connecting…") : T("Pairing…"))
-                                          : connected ? T("Connected") : d.paired ? T("Paired") : T("New"),
-                 r.x + r.w - (connecting ? 68.0f : 28.0f),
-                 r.cy() + 9.0f, 24.0f, connected ? kOnline : kDim, gfx::Align::right);
+        ui::text(list, ink_.fonts.regular, state, state_right, r.cy() + 9.0f, 24.0f, connected ? kOnline : kDim, gfx::Align::right);
         if (focused_idx >= 0 && i == focused_idx)
             focus_outline(list, r, kCardRadius, 1.0f);
     }
@@ -1729,15 +1731,18 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
     for (const discord::RemotePlayUser &u : v.rp_users)
         if (u.id == target_)
             who = u.name;
-    ui::text(list, ink_.fonts.display, pair_ == Pair::users || who.empty() ? T("Go Live pairing") : Tf("Go Live as {0}", {who}),
-             card.x + 56.0f, card.y + 92.0f, 50.0f, kText);
+    const std::string title = pair_ == Pair::users || who.empty() ? T("Go Live pairing") : Tf("Go Live as {0}", {who});
+    const float title_size = fit_size(ink_.fonts.display, title, 50.0f, card.w - 112.0f);
+    ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, title, title_size, card.w - 112.0f), card.x + 56.0f,
+             card.y + 92.0f, title_size, kText);
     const float left = card.x + 58.0f, width = card.w - 116.0f;
 
     std::vector<ui::Hint> hints;
     if (pair_ == Pair::users)
     {
-        ui::text(list, ink_.fonts.regular, T("Each console user pairs once. Go Live runs as the one marked."), left,
-                 card.y + 146.0f, 25.0f, kDim);
+        const char *about = T("Each console user pairs once. Go Live runs as the one marked.");
+        ui::text(list, ink_.fonts.regular, about, left, card.y + 146.0f,
+                 fit_size(ink_.fonts.regular, about, 25.0f, width), kDim);
         const int n = static_cast<int>(v.rp_users.size());
         constexpr int kVisible = 4;
         const int focused = n > 0 ? std::clamp(user_at_, 0, n - 1) : 0;
@@ -1750,10 +1755,12 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
             const Rect r{card.x + 56.0f, card.y + 180.0f + (i - first) * 104.0f, card.w - 112.0f, 90.0f};
             list.push_opacity(u.paired || (u.account && u.on_screen) ? 1.0f : 0.45f);
             list.rounded_rect(r, kCardRadius, kRaisedHigh);
-            ui::text(list, ink_.fonts.semibold,
-                     u.name + (u.dummy ? std::string("  · ") + T("Go Live dummy") : "") +
-                         (u.on_screen ? std::string("  · ") + T("on screen") : ""),
-                     r.x + 28.0f, r.y + 40.0f, 28.0f, kText);
+            const float line_w = r.w - (u.id == v.rp_use ? 268.0f : 56.0f); // up to the tag, if it has one
+            const std::string name = u.name + (u.dummy ? std::string("  · ") + T("Go Live dummy") : "") +
+                                     (u.on_screen ? std::string("  · ") + T("on screen") : "");
+            const float name_size = fit_size(ink_.fonts.semibold, name, 28.0f, line_w);
+            ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, name, name_size, line_w), r.x + 28.0f, r.y + 40.0f,
+                     name_size, kText);
             const std::string line =
                 !u.account ? (u.dummy ? T("Not activated.")
                                       : T("No PSN account: Remote Play cannot pair this user."))
@@ -1763,13 +1770,15 @@ void SettingsScreen::draw_pair(const discord::Snapshot &s, DrawList &list, float
                 : u.dummy                  ? T("Paired · Remote Play fallback, your controller stays yours")
                 : u.on_screen              ? T("Paired · controller on USB, with voice")
                                            : T("Paired · your controller stays yours, no voice in games");
-            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 22.0f, r.w - 300.0f), r.x + 28.0f,
-                     r.y + 72.0f, 22.0f, kDim);
+            const float line_size = fit_size(ink_.fonts.regular, line, 22.0f, line_w);
+            ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, line_size, line_w), r.x + 28.0f,
+                     r.y + 72.0f, line_size, kDim);
             if (u.id == v.rp_use)
             {
                 const Rect tag{r.x + r.w - 220.0f, r.cy() - 22.0f, 196.0f, 44.0f};
                 list.rounded_rect(tag, 22.0f, kAccent);
-                ui::text(list, ink_.fonts.semibold, T("Go Live"), tag.cx(), tag.cy() + 8.0f, 22.0f, kOnAccent,
+                ui::text(list, ink_.fonts.semibold, T("Go Live"), tag.cx(), tag.cy() + 8.0f,
+                         fit_size(ink_.fonts.semibold, T("Go Live"), 22.0f, tag.w - 32.0f), kOnAccent,
                          gfx::Align::center);
             }
             list.pop_opacity();

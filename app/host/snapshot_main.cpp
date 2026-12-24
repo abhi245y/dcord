@@ -10,6 +10,8 @@
 // HUI_STRIP=<from>,<to> it instead writes every frame of the switch between
 // two designs (for reviewing the transition).
 //
+// HUI_BOXES_ONLY=1 writes only the .boxes files, for tools/check-text-boxes.py.
+//
 // HUI_REEL=<dir> records instead of photographing: every third simulated frame
 // is piped to ffmpeg, which writes animated WebP clips into <dir>.
 //   HUI_REEL_SPLIT=1   one clip per tour picture (the Theme Lab: one per theme)
@@ -411,8 +413,18 @@ int main(int argc, char **argv)
     {
         if (!pictures.empty() && pictures.find("," + name + ",") == std::string::npos)
             return;
+        std::string boxes;
+        hui::gfx::box_log = &boxes;
         shell.compose(renderer);
-            shaper.upload(renderer.batch());
+        hui::gfx::box_log = nullptr;
+        if (FILE *file = std::fopen((output + "/" + name + ".boxes").c_str(), "w"))
+        {
+            std::fwrite(boxes.data(), 1, boxes.size(), file);
+            std::fclose(file);
+        }
+        shaper.upload(renderer.batch());
+        if (std::getenv("HUI_BOXES_ONLY") != nullptr) // for tools/check-text-boxes.py: no pictures
+            return;
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glClearColor(0, 0, 0, 1);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -471,6 +483,17 @@ int main(int argc, char **argv)
         step(hui::Direction::none, hui::action_bit(hui::Action::back));
         step(hui::Direction::up);
         snapshot = ready;
+        // "tight": as much text side by side as there can be, for tools/check-text-boxes.py.
+        snapshot.mention_count = 120;
+        snapshot.overlay_state = "stopped";
+        snapshot.bt.state = "connecting";
+        settle();
+        render("00-home-tight");
+        snapshot.voice.muted = true;
+        snapshot.voice.room_name = "Friday Night Raid Planning and Leftovers";
+        settle();
+        render("00-home-tight-call");
+        snapshot = ready;
 
         step(hui::Direction::none, hui::action_bit(hui::Action::menu));
         for (int i = 0; i < 3; ++i) step(hui::Direction::down); // Go Live
@@ -501,6 +524,11 @@ int main(int argc, char **argv)
         voice.rp_users = {{"00000200", "Dcord_live_dummy", false, false, false, "", 0, false}};
         capture_setup("wrong-name");
         voice.rp_users.clear();
+        voice.encoder_failed = true;
+        snapshot.activation = discord::Activation::restore_failed;
+        capture_setup("restore-failed");
+        voice.encoder_failed = false;
+        snapshot.activation = discord::Activation::idle;
         dummy.exists = true;
         dummy.id = "00000200";
         capture_setup("activate");
@@ -833,6 +861,41 @@ int main(int argc, char **argv)
                 step(hui::Direction::none, back);
                 for (int press = 0; press < 3; ++press) step(hui::Direction::left);
                 snapshot = before_golive;
+            }
+            if (tour.capture() == "01-Dcord-voice-audio" || tour.capture() == "01-Dcord-dm-actions")
+            {
+                const auto before = snapshot;
+                const bool chat = tour.capture() == "01-Dcord-dm-actions";
+                const auto step = [&](hui::Direction nav, std::uint32_t pressed = 0) {
+                    hui::InputFrame input;
+                    input.connected = true;
+                    input.nav = nav;
+                    input.pressed = pressed;
+                    shell.update(input, kDt);
+                };
+                const auto confirm = hui::action_bit(hui::Action::confirm);
+                if (chat) // the message as mine: Delete, asked once more
+                {
+                    for (auto &[channel, list] : snapshot.messages)
+                        for (auto &message : discord::edit_messages(snapshot, channel))
+                            message.author_id = snapshot.me.id;
+                    for (int i = 0; i < 3; ++i) step(hui::Direction::down);
+                    step(hui::Direction::none, confirm);
+                }
+                else
+                {
+                    snapshot.voice.muted = snapshot.voice.deafened = true;
+                    snapshot.voice.broadcast = "live";
+                    snapshot.bt.name = "WH-1000XM5 Wireless Noise Cancelling";
+                    snapshot.prefs.speaker = snapshot.prefs.microphone = 3;
+                }
+                render(tour.capture() + "-tight");
+                snapshot = before;
+                if (chat) // out of the menu and in again, as the tour left it
+                {
+                    step(hui::Direction::none, hui::action_bit(hui::Action::back));
+                    step(hui::Direction::none, confirm);
+                }
             }
             if (tour.capture() == "01-Dcord-settings-overlay-dropdown")
                 settings_dropdown_captured = true;

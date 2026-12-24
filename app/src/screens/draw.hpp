@@ -100,16 +100,16 @@ void hang_up(DrawList &list, float cx, float cy, float s, Color c);
 // "In Raid Night · 12", "Call with Theo", "Connecting…": the call in a few words.
 std::string voice_status(const discord::Voice &voice);
 // The pill at the top right of every screen while in voice: room, count, muted.
-// Returns its width, 0 when not in voice.
-float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, float y, float h);
+// Returns its width, at most room; 0 when not in voice.
+float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, float y, float h, float room);
 // The paired Bluetooth headset, its right edge at right: a round badge (lit with a green dot
-// when connected, grey when not) that widens into "Connecting headset…" (open 0..1).
+// when connected, grey when not) that widens into "Connecting headset…" (open 0..1) if room allows.
 void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt, float right, float y, float h,
-                   float open, float t);
+                   float open, float t, float room);
 // Headphones, about 40 px across.
 void headphones(DrawList &list, float cx, float cy, Color c);
-// The same on a chat or server page: the room's faces too. Nothing while idle.
-void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &snapshot, float y, float h, float right);
+// The same on a chat or server page: the room's faces too. Returns its width, 0 while idle.
+float voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &snapshot, float y, float h, float right);
 
 // 213515 -> "213.5K": member counts of big servers.
 std::string compact(int n);
@@ -136,8 +136,9 @@ void sticker_picture(DrawList &list, const Ink &ink, const discord::Sticker &sti
 void confirm_card(DrawList &list, const Ink &ink, const std::string &title, const std::string &text,
                   const char *yes, const char *no = T("Cancel"));
 // Home's top right, left of the headset badge: the in-game overlay is on in Settings but
-// not loaded (it loads once per home screen start). Returns its width, 0 when not shown.
-float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h);
+// not loaded (it loads once per home screen start). Without room for the words, the icon alone.
+// Returns its width, 0 when not shown.
+float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h, float room);
 
 // An accent arc going round a quiet ring: something is under way (t: seconds, for the turn).
 void spinner(DrawList &list, float cx, float cy, float r, float t);

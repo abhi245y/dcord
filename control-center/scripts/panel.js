@@ -260,11 +260,26 @@
 
   // Values the core does not know yet: a slider that is still moving, and a status that
   // Discord has not confirmed.
-  var later = {}, statusAt = 0;
+  var later = {}, statusAt = 0, account = "", meNow = "";
   function fresh(id) { return !!later[id] || (id === "status" && Date.now() - statusAt < 8000); }
 
   function apply(d) {
     var c = d.call, p = d.prefs || {};
+    var me = d.me || "";
+    if (me !== meNow) { // signed out, or another account: nothing of the one before stays on screen
+      if (meNow) {
+        chat = join.room = state.chats = null;
+        state.rooms = [];
+        state.channels = [];
+        state.channelsOf = "";
+        drawings = {}; // the core deleted them, and draws nothing more of theirs
+        asks = [];
+        goHome();
+      }
+      if (me && account && me !== account) boxes = {}; // drafts come back only to who wrote them
+      account = me || account;
+      meNow = me;
+    }
     var had = state.connected;
     state.loaded = true;
     state.ready = d.ready === true;
@@ -300,7 +315,7 @@
     }
     if (chat && d.chat === chat.id && inChat()) {
       if (d.faces) chat.list.forEach(function (m) { m.icon = m.icon || d.faces[m.who] || ""; });
-      if (chat.newest !== null && d.newest !== chat.newest) chat.stale = true;
+      if (chat.newest !== null && version(d) !== chat.newest) chat.stale = true;
       if (chat.stale && Date.now() >= chat.next) loadChat();
     }
     for (var id in p) if (!fresh("pref-" + id)) state.prefs["pref-" + id] = p[id];
@@ -583,6 +598,9 @@
 
   function older(a, b) { return a.length !== b.length ? a.length < b.length : a < b; } // message ids
   function rowOf(m) { return "msg-" + m.id; }
+  // Changes with a new message, and with one edited or deleted.
+  // ponytail: only the newest thirty are asked for again; older ones on show keep their text until the chat is opened again.
+  function version(d) { return d.newest + "/" + d.edits; }
   // The newest messages, or with back = true those before the oldest one here.
   function loadChat(back) {
     var c = chat;
@@ -611,7 +629,7 @@
         return emit();
       }
       c.stale = c.sent !== sent; // sent since this was asked for: once more
-      c.newest = d.newest;
+      c.newest = version(d);
       c.next = now + 2000;
       merge(c, d, was);
       c.unread = d.unread ? d.last : ""; // read up to what is here, no further
@@ -635,7 +653,7 @@
     var ids = {}, now = d.messages, last = was.length ? rowOf(was[was.length - 1]) : "";
     now.forEach(function (m) { ids[m.id] = 1; });
     // Older ones stay when the two parts touch; otherwise something between them is missing.
-    var keep = was.some(function (m) { return ids[m.id]; }) ? was.filter(function (m) { return older(m.id, now[0].id); }) : [];
+    var keep = d.more && was.some(function (m) { return ids[m.id]; }) ? was.filter(function (m) { return older(m.id, d.oldest); }) : [];
     c.list = keep.concat(now);
     if (!keep.length) { c.more = d.more; c.oldest = d.oldest; }
     if (nav.view !== "chat") return;
@@ -650,13 +668,14 @@
 
   // Sent once: when no answer comes it may still have arrived, so only they can send it again.
   function sendDraft(c) {
-    var box = c && c.box, typed = box && box.typed;
+    var box = c && c.box, typed = box && box.typed, from = meNow;
     if (!c || box.sending || !c.canSend || !box.text.trim()) return;
     box.sending = true;
     box.error = "";
     api("POST", "/api/send", { channel: c.id, content: box.text.trim(), nonce: String(Date.now()) + Math.floor(100 + Math.random() * 900) }, function (http, d) {
-      var status = http === 200 && d ? d.status : 0;
+      var status = http === 200 && d && d.status > 0 ? d.status : 0;
       box.sending = false;
+      if (boxes[c.id] !== box) return; // another account by now
       var open = chat && chat.id === c.id; // perhaps opened again since
       if (status >= 200 && status < 300) {
         if (box.typed === typed) { box.text = ""; box.rev++; }
@@ -670,7 +689,7 @@
       var why = tr(!status ? "No answer. It may have been sent: check before you send it again." : status === 403 ? "You can't send messages here."
         : status === 429 ? "Too many messages. Wait a moment." : "Not sent. Try again.");
       box.error = why; // there until the next try
-      if (ui.open && !(open && inChat())) state.error = c.name + ": " + why;
+      if (ui.open && from === meNow && !(open && inChat())) state.error = c.name + ": " + why;
       log("send " + http + " " + status);
       emit();
     }, false, SLOW);
@@ -924,17 +943,19 @@
   var drawings = {}, asks = [], turn = 0;
   function ask(a) { if (asks.push(a) === 1) setTimeout(askDrawings, 0); }
   function askDrawings() {
-    var all = asks, ids = Object.keys(drawings).sort(function (a, b) { return drawings[b].seen - drawings[a].seen; }), kept = 0;
+    var all = asks, set = drawings, ids = Object.keys(drawings).sort(function (a, b) { return drawings[b].seen - drawings[a].seen; }), kept = 0;
     asks = [];
     ids.forEach(function (id) {
       kept += (drawings[id].lines || [0]).length;
       if (kept > 250 && (drawings[id].lines || drawings[id].failed)) delete drawings[id];
     });
     while (all.length) (function (some) {
-      api("POST", "/api/menu/text", { texts: some.map(function (a) { return a.ask; }) }, function (http, d) {
+      api("POST", "/api/menu/text", { me: meNow, texts: some.map(function (a) { return a.ask; }) }, function (http, d) {
+        if (set !== drawings) return; // another account, or closed since
         some.forEach(function (a, i) {
           a.lines = http === 200 && d && d.texts && d.texts[i] || null;
           a.failed = !a.lines && (http === 200 || !!a.again);
+          a.loaded = {};
           if (!a.lines && !a.failed) { a.again = true; ask(a); } // no answer: once more
         });
         emit();
@@ -966,6 +987,11 @@
     return h(RN.View, { accessibilityLabel: text, style: mix({ height: tall + pitch * ((a.lines || [0]).length - 1), marginBottom: pitch - tall, overflow: "hidden", flexShrink: 1 }, style) },
       (a.lines || []).map(function (line, i) {
         return h(RN.Image, { key: i, source: { uri: "/user/data/dcord/overlay/tx/" + line.file + ".png" }, style: { width: line.width, height: tall, marginBottom: pitch - tall },
+          onLoad: function () { // all there: if the core removes them later, that is a new time
+            if (a.lines !== shown) return;
+            a.loaded[i] = true; // by line: two equal messages share these pictures
+            if (Object.keys(a.loaded).length === shown.length) a.again = false;
+          },
           onError: function () { // the core removed it: drawn again, once
             if (a.lines !== shown || drawings[id] !== a) return;
             a.lines = null;
@@ -1971,5 +1997,6 @@
     getFunctionControl: findFunctionControl
   };
 
-  log("panel active (wrapped=" + wrappedCount + " req=" + (g.__dcordRequire ? "yes" : "no") + " cap=" + (g.__dcordCapture || "none") + " FC=" + (FunctionControlComp ? "ready" : "lazy") + ")");
+  // The worker reports the menu as loaded when it sees this line.
+  log((wrappedCount ? "panel active" : "ERROR: nothing to hook") + " (wrapped=" + wrappedCount + " req=" + (g.__dcordRequire ? "yes" : "no") + " cap=" + (g.__dcordCapture || "none") + " FC=" + (FunctionControlComp ? "ready" : "lazy") + ")");
 })(typeof globalThis !== "undefined" ? globalThis : this);

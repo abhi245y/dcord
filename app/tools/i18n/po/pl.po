@@ -2886,7 +2886,7 @@ msgstr "PW i wzmianki"
 
 msgctxt "overlay"
 msgid "Deafen"
-msgstr "Wyłącz dźwięk"
+msgstr "Wyłącz głos"
 
 msgctxt "overlay"
 msgid "Direct message"
@@ -3278,7 +3278,7 @@ msgstr "Kontroler USB"
 
 msgctxt "overlay"
 msgid "Undeafen"
-msgstr "Włącz dźwięk"
+msgstr "Włącz głos"
 
 msgctxt "overlay"
 msgid "Unmute"

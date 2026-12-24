@@ -48,9 +48,11 @@ void draw_sign_in(DrawList &list, const Ink &ink, const discord::Snapshot &s, fl
             ui::paragraph(list, ink.fonts.regular, T(s.login_note), status.x + 120.0f, status.y + 34.0f, 22.0f,
                           status.w - 150.0f, 28.0f, s.login_browser ? kDim : kAccentInk, 3, gfx::Align::left);
         else
-            ui::text(list, ink.fonts.regular,
-                     s.login_scanned ? T("Scanned. Approve the login on your phone.") : T("Waiting for scan…"),
-                     status.x + 120.0f, status.cy() + 12.0f, 33.0f, kDim);
+        {
+            const char *line = s.login_scanned ? T("Scanned. Approve the login on your phone.") : T("Waiting for scan…");
+            ui::text(list, ink.fonts.regular, line, status.x + 120.0f, status.cy() + 12.0f,
+                     fit_size(ink.fonts.regular, line, 33.0f, status.w - 150.0f), kDim);
+        }
     }
     if (!s.login_scanned) // mid-approval, Cross would throw the phone's login away
     {
@@ -122,7 +124,8 @@ void draw_waiting(DrawList &list, const Ink &ink, const discord::Snapshot &s, fl
                         : s.connection == discord::Connection::connecting   ? T("Connecting…")
                         : s.connection == discord::Connection::reconnecting ? T("Reconnecting…")
                                                                             : T("Starting…");
-    ui::text(list, ink.fonts.display, title, card.cx(), card.y + 236.0f, 50.0f, kText, gfx::Align::center);
+    ui::text(list, ink.fonts.display, title, card.cx(), card.y + 236.0f,
+             fit_size(ink.fonts.display, title, 50.0f, card.w - 60.0f), kText, gfx::Align::center);
     // The core's note says why Discord cannot be reached (no network, DNS down).
     const std::string line = !s.status_message.empty() ? T(s.status_message)
                              : !s.login_note.empty()    ? T(s.login_note)
@@ -141,7 +144,8 @@ void draw_reconnecting(DrawList &list, const Ink &ink, const discord::Snapshot &
     list.shadow(card, 28.0f, 50.0f, Color::rgb(0, 0.5f));
     list.rounded_rect(card, 28.0f, kRaised);
     spinner(list, card.cx(), card.y + 100.0f, 44.0f, time);
-    ui::text(list, ink.fonts.display, T("Reconnecting…"), card.cx(), card.y + 222.0f, 50.0f, kText, gfx::Align::center);
+    ui::text(list, ink.fonts.display, T("Reconnecting…"), card.cx(), card.y + 222.0f,
+             fit_size(ink.fonts.display, T("Reconnecting…"), 50.0f, card.w - 60.0f), kText, gfx::Align::center);
     // One line of what is wrong, one quiet line of progress: nothing to read twice.
     std::string line = !s.status_message.empty() ? T(s.status_message)
                        : !s.login_note.empty()   ? T(s.login_note)
@@ -162,7 +166,8 @@ void draw_reconnecting(DrawList &list, const Ink &ink, const discord::Snapshot &
         const Rect b{card.cx() - (setup ? 140.0f : 290.0f) + i * 300.0f, card.y + 370.0f, 280.0f, 66.0f};
         const bool on = i == focus;
         list.rounded_rect(b, 33.0f, on ? kAccent : kRaisedHigh);
-        ui::text(list, ink.fonts.semibold, labels[i], b.cx(), b.cy() + 9.0f, 26.0f, on ? kOnAccent : kText,
+        ui::text(list, ink.fonts.semibold, labels[i], b.cx(), b.cy() + 9.0f,
+                 fit_size(ink.fonts.semibold, labels[i], 26.0f, b.w - 40.0f), on ? kOnAccent : kText,
                  gfx::Align::center);
         if (on)
             focus_outline(list, b, 33.0f, 1.0f);

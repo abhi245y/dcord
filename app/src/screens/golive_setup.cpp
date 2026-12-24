@@ -186,33 +186,33 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     paint_page(list);
     ui::text(list, fonts.display, T("Set up Remote Play"), 104, 112, 66, kText);
     // Why this is needed, on every page.
-    ui::text(list, fonts.regular,
-             s.voice.encoder_failed
-                 ? T("Go Live can't use this PS5's encoder, so it streams through Remote Play as a second local user.")
-             : s.voice.encoder == "refused" && s.prefs.golive_method == 0
-                 ? T("The encoder didn't work, so Go Live can stream through Remote Play as a second local user.")
-             : s.prefs.golive_method == 1
-                 ? T("Go Live is set to Remote Play, which streams as a second local user.")
-                 : T("Go Live can stream through Remote Play as a second local user."),
-             104, 164, 30, kDim);
+    const char *why =
+        s.voice.encoder_failed
+            ? T("Go Live can't use this PS5's encoder, so it streams through Remote Play as a second local user.")
+        : s.voice.encoder == "refused" && s.prefs.golive_method == 0
+            ? T("The encoder didn't work, so Go Live can stream through Remote Play as a second local user.")
+        : s.prefs.golive_method == 1
+            ? T("Go Live is set to Remote Play, which streams as a second local user.")
+            : T("Go Live can stream through Remote Play as a second local user.");
+    ui::text(list, fonts.regular, why, 104, 164, fit_size(fonts.regular, why, 30, left + width - 104), kDim);
     rail(list, ink_, discord::setup_step(page_), show_restart_);
     float y = 354;
     int number = 0;
-    const auto heading = [&](std::string_view title) {
-        ui::text(list, fonts.display, title, left, 292, 48, kText);
+    const auto heading = [&](const char *title) {
+        ui::text(list, fonts.display, title, left, 292, fit_size(fonts.display, title, 48, width), kText);
     };
     // One numbered step; label, in bold, takes the place of the text's {0}.
     const auto action = [&](std::string_view text, const std::string &label = {}) {
-        ui::text(list, fonts.semibold, std::to_string(++number) + ".", left, y, 30, kDim);
         const std::size_t at = label.empty() ? std::string_view::npos : text.find("{0}");
+        const std::string before(text.substr(0, at)), bold = at == std::string_view::npos ? std::string() : T(label),
+            after = (at == std::string_view::npos ? std::string() : std::string(text.substr(at + 3))) + ".";
+        const float wide = fonts.regular.measure(before, 30) + fonts.semibold.measure(bold, 30) + fonts.regular.measure(after, 30);
+        const float size = 30 * std::min(1.0f, (width - 46) / wide);
+        ui::text(list, fonts.semibold, std::to_string(++number) + ".", left, y, 30, kDim);
         float x = left + 46;
-        x += ui::text(list, fonts.regular, text.substr(0, at), x, y, 30, kText);
-        if (at != std::string_view::npos)
-        {
-            x += ui::text(list, fonts.semibold, T(label), x, y, 30, kText);
-            x += ui::text(list, fonts.regular, text.substr(at + 3), x, y, 30, kText);
-        }
-        ui::text(list, fonts.regular, ".", x, y, 30, kText);
+        x += ui::text(list, fonts.regular, before, x, y, size, kText);
+        x += ui::text(list, fonts.semibold, bold, x, y, size, kText);
+        ui::text(list, fonts.regular, after, x, y, size, kText);
         y += 44;
     };
     const auto username = [&] {
@@ -328,7 +328,8 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
         const Rect button{left + 320 * i, 932, 300, 66};
         const bool on = !lock && i == focus_;
         list.rounded_rect(button, 33, on ? kAccent : kRaisedHigh);
-        ui::text(list, fonts.semibold, labels[i], button.cx(), button.cy() + 9, 26,
+        ui::text(list, fonts.semibold, labels[i], button.cx(), button.cy() + 9,
+                 fit_size(fonts.semibold, labels[i], 26, button.w - 40),
                  lock ? kFaint : on ? kOnAccent : kText, Align::center);
         if (on) focus_outline(list, button, 33, 1);
     }

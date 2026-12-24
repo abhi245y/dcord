@@ -270,7 +270,7 @@ void web_ga_tv_app_ready(void)
 http_response http_request(const char *, const char *, const char *, const char *);
 static int declining, decline_requests;
 static const char *menu_body; // what Discord answers to the menu
-static int menu_status;
+static int menu_status, menu_switch;
 static char menu_path[160];
 static pthread_mutex_t drain_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t drain_cv = PTHREAD_COND_INITIALIZER;
@@ -290,6 +290,8 @@ http_response web_http_request(const char *method, const char *path, const char 
     if (menu_body) {
         assert(!strcmp(method, "GET"));
         snprintf(menu_path, sizeof menu_path, "%s", path);
+        if (menu_switch) chat_reset();
+        menu_switch = 0;
         return (http_response){.status = menu_status, .body = strdup(menu_body)};
     }
     if (!declining) return http_request(method, path, json, token);
@@ -1522,10 +1524,13 @@ static cJSON *menu_messages(const char *query) { return menu_reply(api_menu_mess
 // Text as pictures: what is asked for reaches the drawing, in order, and nothing out of range does.
 static void menu_text(void)
 {
-    cJSON *o = menu_reply(api_menu_text, "{\"texts\":[{\"text\":\"abc\",\"size\":24,\"bold\":true,\"color\":16711935,\"width\":300,\"lines\":2},"
+    char me[32] = "", ask[1024];
+    chat_me_id(me, sizeof me);
+    snprintf(ask, sizeof ask, "{\"me\":\"%s\",%s", me, "\"texts\":[{\"text\":\"abc\",\"size\":24,\"bold\":true,\"color\":16711935,\"width\":300,\"lines\":2},"
         "{\"text\":\"\",\"size\":24,\"color\":0,\"width\":300,\"lines\":2},{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":300,\"lines\":21},"
         "{\"text\":\"a\",\"size\":41,\"color\":0,\"width\":300,\"lines\":1},{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":4294967596,\"lines\":1},"
         "{\"size\":24},7,{\"text\":\"last\",\"size\":10,\"color\":0,\"width\":10,\"lines\":1}]}");
+    cJSON *o = menu_reply(api_menu_text, ask);
     cJSON *all = cJSON_GetObjectItem(o, "texts");
     assert(cJSON_GetArraySize(all) == 8);
     for (int i = 1; i < 7; i++)
@@ -1534,6 +1539,13 @@ static void menu_text(void)
     assert(json_int(cJSON_GetArrayItem(cJSON_GetArrayItem(all, 0), 0), "width", 0) == 300);
     assert(strcmp(text_of(cJSON_GetArrayItem(cJSON_GetArrayItem(all, 7), 0), "file"), "last/10/0/000000/1") == 0);
     cJSON_Delete(o);
+    // Asked for by another account, or not said by whom: nothing is drawn.
+    for (int i = 0; i < 2; i++) {
+        snprintf(ask, sizeof ask, "{%s\"texts\":[{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":300,\"lines\":1}]}", i ? "\"me\":\"404\"," : "");
+        o = menu_reply(api_menu_text, ask);
+        assert(cJSON_IsNull(cJSON_GetArrayItem(cJSON_GetObjectItem(o, "texts"), 0)));
+        cJSON_Delete(o);
+    }
     o = menu_reply(api_menu_text, "no json");
     assert(cJSON_GetArraySize(cJSON_GetObjectItem(o, "texts")) == 0);
     cJSON_Delete(o);
@@ -1614,6 +1626,22 @@ static void menu_chats(const char *key)
     cJSON_Delete(o);
     o = menu_get(key, "?chat=20&faces=2_b0b,x_1,77,5_", menu); // their pictures, once here
     assert(!strcmp(text_of(cJSON_GetObjectItem(o, "faces"), "2"), "avatars/2_b0b") && cJSON_GetArraySize(cJSON_GetObjectItem(o, "faces")) == 2);
+    cJSON_Delete(o);
+    // An edit or a deletion in the open chat is a reason to ask again, elsewhere it is not.
+    const unsigned was = chat_edits();
+    const char *const changes[] = {"MESSAGE_UPDATE", "MESSAGE_DELETE", "MESSAGE_DELETE_BULK", "MESSAGE_CREATE", "MESSAGE_ACK"};
+    for (int i = 0; i < 10; i++) {
+        p = cJSON_Parse(i % 2 ? "{\"id\":\"501\",\"channel_id\":\"21\"}" : "{\"id\":\"501\",\"channel_id\":\"20\"}");
+        chat_dispatch(changes[i / 2], p);
+        cJSON_Delete(p);
+    }
+    assert(chat_edits() == was + 3);
+    o = menu_get(key, "?chat=20", menu);
+    assert(json_int(o, "edits", -1) == (int)was + 3 && !strcmp(text_of(o, "me"), "1"));
+    cJSON_Delete(o);
+    menu_switch = 1; // the account changes while Discord answers: that answer is nobody's
+    o = menu_messages("channel=20");
+    assert(cJSON_IsNull(o));
     cJSON_Delete(o);
     menu_status = 403; // Discord's refusal, not the core's
     menu_body = "{\"message\":\"Missing Access\"}";

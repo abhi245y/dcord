@@ -788,6 +788,7 @@ bool parse_chat(const char* feed,Chat& next){
 
 namespace {
 float fit_size(const char* text,float size,float width);
+float help_width(const char* text,float size);
 // The core's own word for a private chat, among server names that stay as they are.
 const char* place_text(const char* place){return std::strcmp(place,"Direct message")?place:tr("Direct message");}
 
@@ -795,6 +796,7 @@ const char* place_text(const char* place){return std::strcmp(place,"Direct messa
 // ends under whatever it holds: content_end is that, the rule and the hints follow it.
 float hint_w[4]={};
 const char* hint_word[4]={"","","",""};
+float hint_y=0;
 void hint_box(Builder& b,int i,const Rect& r){hint_w[i]=r.w;b.set_rect(hint_text[i],r);}
 void set_hint(Builder& b,int i,const char* word){
     hint_word[i]=tr(word);b.set_text(hint_text[i],hint_word[i]);}
@@ -803,9 +805,20 @@ void size_hints(Builder& b,const bool (&on)[4]){
     float size=21;
     for(int i=0;i<4;i++)if(on[i]){const float fit=fit_size(hint_word[i],21,hint_w[i]);if(fit<size)size=fit;}
     for(void* w:hint_text)text_style(b,w,size,3,kText,0);}
+// All four at once: longer words share the row by their length. English keeps its boxes.
+void share_hints(Builder& b){
+    if(language==LANGUAGE_ENGLISH)return;
+    float sum=0,x=1347;
+    for(const char* word:hint_word)sum+=help_width(word,21);
+    for(int i:{0,3,2,1}){
+        const bool chip=i==2;const float lead=chip?88:43,w=266*help_width(hint_word[i],21)/sum;
+        b.set_rect(hint_icon[i],{x,hint_y+(chip?5:1),chip?82.0f:37.0f,chip?28.0f:37.0f});
+        hint_box(b,i,{x+lead,hint_y+5,w,40});
+        x+=lead+w+20/3.0f;}}
 bool room_jump();
 void place(Builder& b,float tiles_top,float content_end){
     const float ry=content_end+32,hy=ry+28,bottom=hy+70;
+    hint_y=hy;
     b.set_rect(dock,{kDockX,kDockY,kDockW,40});
     b.set_rect(dock_mid,{kDockX,kDockY+40,kDockW,bottom-kDockY-80});
     b.set_rect(dock_end,{kDockX,bottom-40,kDockW,40});
@@ -2223,6 +2236,7 @@ void render(Builder& b){
     for(int i=0;i<4;i++){
         const bool on=open&&hints[i];
         show(b,hint_icon[i],on);show(b,hint_text[i],on);}
+    if(hints[0]&&hints[2]&&hints[3])share_hints(b);
     size_hints(b,hints);
     render_kb(b);
 }

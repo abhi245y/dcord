@@ -14,7 +14,7 @@ Adds a **Dcord** icon and menu to the PS5's own **Control Center** (`NPXS40003`)
 
 Instead, this payload uses the other RNPS extension mechanism `nexHEN` uses for HomeUI/Library folders:
 1. **Parent loader (`src/parent.cpp`)** extracts the embedded icons to `/data/dcord/menu/`, acquires the cooperative `/data/shellui-coord/pt.lock` lock, maps an RWX trampoline pool, and injects `dcord-panel-worker.elf` into `SceShellUI`.
-2. **ShellUI worker (`src/worker.cpp`)** hooks `ReactNative.JavaScriptCore.Executor.JSJavaScriptExecutor::RunScript` (plus `ConsoleLog`, `SetIconSource`, and a one-shot `Application.Update` to call `ReloadApp("NPXS40003")` on the UI thread).
+2. **ShellUI worker (`src/worker.cpp`)** hooks `ReactNative.JavaScriptCore.Executor.JSJavaScriptExecutor::RunScript` (plus `ConsoleLog` and a one-shot `Application.Update` to call `ReloadApp("NPXS40003")` on the UI thread).
    - Uses atomic 16-byte `lock cmpxchg16b` patching (`overlay/src/core/hook.hpp`, shared with the overlay) that recognizes and chains over `nexHEN`'s 13/14-byte `mov r11, addr; jmp r11; nop` detour — and relocates >=14 bytes so `nexHEN` can also load *after* this payload without `SIGILL`.
 3. **Control Center JS (`scripts/capture.js` + `scripts/panel.js`)** runs only when `BundlePath` matches `/NPXS40003/`:
    - Uses isolated `__dcord*` globals and `__dcordWrapped` JSX wrappers so `nexHEN`'s `__nexhen*` hooks remain untouched.

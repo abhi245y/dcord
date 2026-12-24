@@ -96,11 +96,11 @@ const talk = { status: 200, chats: {
   friends: ["Al", "Bob", "Cy", "Dee", "Eve", "Fay", "Gus", "Hal", "Ida"].map((name, i) => ({ id: String(i + 1), name, icon: "", chat: name === "Bob" ? "20" : "", status: ["online", "idle", "dnd"][i] || "offline", game: i ? "" : "Chess" })),
   servers: [{ id: "10", name: "Big Server", icon: "10_beef", channels: 14, unread: true, mentions: 1 }] },
   channels: Array.from({ length: 14 }, (_, i) => recent(String(600 + i), "room-" + i, { guild: "10", server: "Big Server", category: i < 2 ? "" : "Group " + (i >> 1) })),
-  all: { 20: lines(131, 200) }, sent: [], reads: 0, unread: true };
+  all: { 20: lines(131, 200) }, sent: [], reads: 0, unread: true, edits: 0 };
 const page = (q) => {
   const all = talk.all[q.get("channel")] || [], end = q.get("before") ? all.findIndex((m) => m.id === q.get("before")) : all.length;
   const part = all.slice(Math.max(0, end - 30), end); talk.reads++;
-  return talk.status === 200 ? { status: 200, messages: part.filter((m) => !m.hidden), more: end > 30, oldest: part[0]?.id || "", last: part.at(-1)?.id || "", newest: talk.newest || all.at(-1)?.id || "", unread: talk.unread } : { status: talk.status, messages: [], newest: "", oldest: "", more: false, unread: false };
+  return talk.status === 200 ? { status: 200, messages: part.filter((m) => !m.hidden), more: end > 30, oldest: part[0]?.id || "", last: part.at(-1)?.id || "", edits: talk.edits, newest: talk.newest || all.at(-1)?.id || "", unread: talk.unread } : { status: talk.status, messages: [], newest: "", oldest: "", more: false, unread: false };
 };
 class FakeXhr {
   headers = {}; readyState = 0;
@@ -118,7 +118,7 @@ class FakeXhr {
     else if (file.startsWith("/api/menu/messages")) this.responseText = JSON.stringify(page(new URL(this.url).searchParams));
     else if (file === "/api/send") { talk.sent.push(JSON.parse(body)); this.responseText = JSON.stringify({ status: talk.status, body: {} }); }
     else if (file === "/api/menu/text") {
-      assert.ok(body.length < 15000); const ask = JSON.parse(body).texts; talk.asked = [...(talk.asked || []), ...ask];
+      assert.ok(body.length < 15000); const ask = JSON.parse(body).texts; talk.from = JSON.parse(body).me; talk.asked = [...(talk.asked || []), ...ask];
       this.responseText = JSON.stringify({ texts: ask.map((t) => t.text.includes("broken") ? null : Array.from({ length: Math.min(t.lines, Math.ceil(t.text.length / 100)) }, (_, i) => ({ file: "p" + t.text.length + "-" + i, width: 90 }))) });
     }
     else if (file === "/api/dm") this.responseText = JSON.stringify({ status: talk.status, body: { id: "77" } });
@@ -126,7 +126,7 @@ class FakeXhr {
     else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; this.responseText = JSON.stringify({ status: 200 }); }
     else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists && !fake.bare ? settings : undefined, waiting: 2,
       chats: file.includes("chats=1") ? talk.chats : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
-      ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "" } : {}) });
+      ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "", edits: talk.edits } : {}) });
     else if (fake.refuse) { this.status = 409; this.responseText = fake.refuse; }
     else {
       const b = JSON.parse(body); this.status = 202; fake.posts.push([file, b]);
@@ -273,14 +273,14 @@ assert.ok(btnEl.props.icon.uri.endsWith("/dock.png"));
 const icon = () => path.basename(barEl.props.unfilteredFunctionControls[1].Component().props.icon.uri);
 const assets = new Set(fs.readdirSync(path.join(here, "../assets")));
 function screen() {
-  const found = { pictures: [], drawn: [], failing: [], text: [], tap: {}, back: null, square: null, picker: null };
+  const found = { pictures: [], drawn: [], failing: [], loaded: [], text: [], tap: {}, back: null, square: null, picker: null };
   (function walk(el) {
     if (Array.isArray(el)) return el.forEach(walk);
     if (typeof el === "string") return void found.text.push(el);
     if (!el || typeof el !== "object") return;
     if (el.type === "Text") assert.ok([24, 30].includes(el.props.style.fontSize), `unsupported fontSize ${el.props.style.fontSize}`);
     if (el.type === "Image") assert.ok(el.props.source.uri.startsWith("/user/data/dcord/overlay/av/") ? found.pictures.push(path.basename(el.props.source.uri)) : el.props.source.uri.startsWith("/user/data/dcord/overlay/tx/") ? found.drawn.push([path.basename(el.props.source.uri), el.props.style.width, el.props.style.height]) : assets.has(path.basename(el.props.source.uri)), `missing asset ${el.props.source.uri}`);
-    if (el.type === "Image" && el.props.onError) found.failing.push(el.props.onError);
+    if (el.type === "Image" && el.props.onError) { found.failing.push(el.props.onError); found.loaded.push(el.props.onLoad); }
     if (el.type === "PopupMenuPS") return void (found.picker = el.props);
     if (el.props.ref) el.props.ref({ focus() {} });
     if (el.props.focusable) found.tap[el.props.testID.replace("dcord-", "")] = el.props;
@@ -512,9 +512,25 @@ talk.all[20].push(lines(203, 203)[0]); wait(3); assert.equal(nav.cursor, "msg-20
 screen(); nav.refocus = false; screen(); assert.equal(nav.refocus, false); talk.all[20].splice(-2, 1); wait(15); talk.newest = "x"; wait(3); screen(); assert.equal(nav.refocus, true, "a deleted message moves the rows");
 talk.all[20].splice(-1, 0, lines(202, 202)[0]); nav.cursor = "compose"; nav.refocus = false; talk.newest = "y"; wait(3); screen(); assert.equal(nav.refocus, false); assert.equal(nav.cursor, "compose"); talk.newest = ""; wait(3);
 
+// An edited message shows its new text and a deleted one goes, with no new message to say so.
+{ const all = talk.all[20], at = all.length - 2, old = all[at]; all[at] = { ...old, text: "Edited now" }; talk.edits++; wait(3); assert.ok(screen().text.includes("Edited now"));
+  all.splice(at, 1); talk.edits++; wait(3); assert.ok(!screen().text.includes("Edited now")); const n = talk.reads; wait(3); assert.equal(talk.reads, n, "asked for once"); all.splice(at, 0, old); talk.edits++; wait(3); }
+
 // Writing: once, to the chat it was typed in, and never lost.
 const box = () => { let found; (function walk(el) { if (Array.isArray(el)) return el.forEach(walk); if (!el || typeof el !== "object") return; if (el.type === "TextInput") found = el.props; walk(el.props.children); })(renderTree(btnEl.props.getMenu(), stateStore)); return found; };
 press("send"); assert.equal(talk.sent.length, 0, "nothing to send");
+// Another account signs in: the menu goes home and the draft is gone.
+fake.menu.me = "1"; wait(1); box().onChangeText("from the first account"); wait(1); screen(); assert.equal(box().defaultValue, "from the first account"); assert.equal(nav.view, "chat");
+fake.menu.me = "2"; wait(1); assert.equal(nav.view, "home"); press("chat"); wait(1); press("chat-20"); screen(); assert.equal(box().defaultValue, "");
+// Signed out for a moment: off the screen, but the same account gets its draft back.
+box().onChangeText("still mine"); fake.menu.me = ""; wait(1); assert.equal(nav.view, "home"); fake.menu.me = "2"; wait(1); press("chat"); wait(1); press("chat-20"); screen(); assert.equal(box().defaultValue, "still mine"); box().onChangeText("");
+// The oldest message of a short chat goes too.
+{ const all = talk.all[20]; talk.all[20] = lines(901, 903); wait(3); press("back"); press("chat-20"); wait(3); assert.ok(screen().text.includes(talk.all[20][0].text)); const gone = talk.all[20].shift(); talk.edits++; wait(3); assert.ok(!screen().text.includes(gone.text));
+  // Also one behind messages that are not listed.
+  talk.all[20] = lines(801, 835); press("back"); press("chat-20"); wait(3); talk.all[20][4].hidden = talk.all[20][5].hidden = true; talk.all[20].splice(6, 1); talk.edits++; wait(3);
+  const seen = []; for (let i = 0; i < 40 && nav.cursor !== "older"; i++) { const t = screen().tap, ids = Object.keys(t).filter((k) => k === "older" || k.startsWith("msg-")); if (t[nav.cursor].onUpKeyDown) t[nav.cursor].onUpKeyDown({}); else nav.cursor = ids[ids.indexOf(nav.cursor) - 1]; seen.push(nav.cursor); } assert.ok(seen.includes("msg-808") && !seen.includes("msg-807"), seen.join());
+  talk.all[20] = all; press("back"); press("chat-20"); wait(3); }
+
 box().onChangeText("hello there "); fake.held = []; box().onSubmitEditing(); press("send"); box().onSubmitEditing();
 assert.equal(talk.sent.length, 1, "pressed three times, sent once"); assert.deepEqual({ ...talk.sent[0], nonce: 0 }, { channel: "20", content: "hello there", nonce: 0 }); assert.match(talk.sent[0].nonce, /^\d{10,25}$/); assert.ok(screen().text.includes("Sending\u2026"));
 let held = fake.held; fake.held = null; held.forEach((f) => f()); assert.equal(box().defaultValue, ""); assert.equal(nav.cursor, "compose");
@@ -542,6 +558,15 @@ box().onChangeText("kept"); talk.status = 500; press("send"); wait(3); talk.stat
   // A picture that is gone is drawn once more, then the label shows.
   talk.all[20].push({ ...lines(205, 205)[0], text: long }); wait(3); screen(); const gone = screen().failing; gone[0](); gone[1](); assert.equal(screen().drawn.length, 0); runTimers(0); assert.equal(talk.asked.length, 2);
   assert.equal(screen().drawn.length, 2); screen().failing[1](); runTimers(0); assert.equal(talk.asked.length, 2); assert.ok(screen().text.includes(long)); talk.all[20].pop(); wait(3);
+  // Drawn again and all of it seen: the next time it is gone, it is drawn again too.
+  { const again = "\u0d05".repeat(150), asked = () => talk.asked.length; talk.all[20].push({ ...lines(205, 205)[0], text: again }); wait(3); screen(); runTimers(0); const first = asked();
+    for (let i = 1; i < 4; i++) { screen().failing[0](); runTimers(0); assert.equal(asked(), first + i); screen().loaded.forEach((f) => f()); }
+    // Another account: what is on its way is dropped, and nothing drawn is kept.
+    assert.equal(talk.from, fake.menu.me); const me = fake.menu.me; screen().failing[0](); screen(); fake.held = []; runTimers(0); const late = fake.held; fake.held = null;
+    fake.menu.me = ""; wait(1); late.forEach((f) => f()); assert.equal(nav.view, "home"); fake.menu.me = me; wait(1); press("chat"); wait(1); press("chat-20"); const count = asked(); screen(); runTimers(0); assert.equal(asked(), count + 1, "drawn anew"); talk.all[20].pop(); wait(3); }
+  // One line loaded twice is not both lines: the second gives up as before.
+  { const two = "\u0d06".repeat(150), asked = () => talk.asked.length; talk.all[20].push({ ...lines(205, 205)[0], text: two }); wait(3); screen(); runTimers(0); const first = asked(); assert.equal(screen().drawn.length, 2);
+    screen().failing[1](); runTimers(0); assert.equal(asked(), first + 1); screen().loaded[0](); screen().loaded[0](); screen().failing[1](); runTimers(0); assert.equal(asked(), first + 1); assert.ok(screen().text.includes(two)); talk.all[20].pop(); wait(3); }
   s = say("broken \u05e9"); assert.ok(s.text.includes("broken \u05e9") && !s.drawn.length, "the label when it can't be drawn"); wait(3);
   assert.equal(say("\u0928".repeat(5000)).drawn.length, 2); assert.equal(talk.asked.at(-1).text.length, 400); wait(3);
   for (const plain of ["\u041f\u0440\u0438\u0432\u0435\u0442", "\u65e5\u672c\u8a9e", "\ud55c\uad6d\uc5b4", "\u0627\u0644\u0639\u0631\u0628\u064a\u0629", "\u0e44\u0e17\u0e22"]) { assert.ok(say(plain).text.includes(plain)); wait(3); } }
