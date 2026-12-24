@@ -2010,7 +2010,7 @@ void render(Builder& b){
     live_was=live;
     if(live_on){
         const int place=st.set[kBadgePlace];
-        if(place!=live_place){ // not in place_live: a missing picture is asked for with the next news, not every frame
+        if(place!=live_place||!live_lit){ // not in place_live: a missing picture is asked for with the next news, not every frame
             live_place=place;
             if(!art(b,live_plate,place?"live_notch_bottom":"live_notch_top"))live_place=-1; // the other edge's: ask again
             live_lit=art(b,live_light,place?"live_light_bottom":"live_light_top");
