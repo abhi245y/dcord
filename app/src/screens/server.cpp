@@ -184,14 +184,13 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
     art_circle(list, ink_, g->art, initial_of(g->name), kMargin + kIconR, kIconCy, kIconR, g->icon_url);
     list.ring(kMargin + kIconR, kIconCy, kIconR + 3.0f, 3.0f, kLine);
     const float tx = kMargin + kIconR * 2.0f + 32.0f;
-    const float title_w = s.voice.active() ? 1000.0f : 1600.0f;
+    const float title_w = kRight - voice_dock(list, ink_, s, 46.0f, 64.0f, kRight) - 24.0f - tx;
     ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, g->name, 60.0f, title_w), tx, kIconCy - 4.0f, 60.0f, kText);
     const std::vector<const discord::Channel *> chans = channels(*g);
     std::string sub = Tn("{0} member", "{0} members", g->members, compact(g->members));
     if (g->unread > 0)
         sub += " · " + Tn("{0} mention", "{0} mentions", g->unread);
     ui::text(list, ink_.fonts.regular, sub, tx, kIconCy + 44.0f, 27.0f, kDim);
-    voice_dock(list, ink_, s, 46.0f, 64.0f, kRight);
 
     // Banner.
     const Rect banner{kMargin, kBannerY, kRowWidth, kBannerH};

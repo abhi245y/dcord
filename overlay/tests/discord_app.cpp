@@ -1808,6 +1808,7 @@ int main(){
         live("L\t0\t1\t-\nR\t1\t+5\t2\tServer\tRoom\tBob\n");
         assert(shows("Finding rooms…"));
         on_tick(rooms.deadline,b);assert(shows("Couldn’t load rooms")&&shows("Retry"));
+        assert(hint_w[0]>=110); // alone beside the tabs: room for "Réessayer" and "Повторить"
         press(kCross);assert(shows("Finding rooms…"));
         live("L\t0\t0\t-\n");assert(shows("No rooms available")&&!w(hint_icon[0])->visible);
         assert(shows("No live calls or voice rooms to join.")&&w(dock_end)->r.y+40==436);
@@ -1822,6 +1823,7 @@ int main(){
         sent[0]=0;press(kCross);press(kCross|kPadRepeat);assert(!sent[0]);
         live(crew+refused);
         assert(shows("Room full")&&shows("Retry")&&!rooms.join_until);
+        assert(!room_jump()&&hint_w[0]>=110); // no fourth hint: the first takes its room
         press(kR1);press(kL1);deferred("");settle();
         fail_send=true;sent[0]=0;press(kCross);fail_send=false;
         assert(!rooms.join_until&&shows("Couldn’t join"));
@@ -2169,6 +2171,18 @@ int main(){
                         settings_help=true;assert(settings_end()+130<=kDockY+kDockH);settings_help=false;}
                 }
             }
+            // Chat and Rooms, four hints at once, in every combination of their words.
+            for(const char* first:{"Join","Retry","Type","Pick"})for(const char* fourth:{"Other","Live","Auto","Chats"})
+                for(const char* second:{"Close","Back"}){
+                    const char* const words[4]={first,second,"Tabs",fourth};const bool on[4]={true,true,true,true};
+                    for(int i=0;i<4;i++)set_hint(b,i,words[i]);
+                    share_hints(b);size_hints(b,on);
+                    for(int i=0;i<4;i++){const Widget* const one=w(hint_text[i]);
+                        if(one->size<=13.01f||help_width(one->text,one->size)>one->r.w+0.5f){
+                            std::fprintf(stderr,"language %d: hint '%s' does not fit\n",now,one->text);++too_long;}
+                        assert(one->r.x+one->r.w<=1850.5f);}}
+            for(const char* word:{"Mute","Unmute","Deafen","Undeafen","Go Live","Stop","Leave"})
+                if(help_width(tr(word),13)>kTileW-8){std::fprintf(stderr,"language %d: call button '%s' does not fit\n",now,tr(word));++too_long;}
             tab=row=0;recording=true;recorder.combo=0xfffff;
             {char lines[8][160]={};const int n=combo_lines(lines);assert(n>2);
              for(int i=0;i<n;i++)assert(lines[i][0]&&(static_cast<unsigned char>(lines[i][0])&0xc0)!=0x80);} // whole characters

@@ -901,7 +901,8 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
                             : c == kAudio ? T("Audio")
                             : c == kShare ? (v.broadcast == "live" || v.broadcast == "starting" ? T("Stop live") : T("Go Live"))
                                           : T("Leave");
-        ui::text(list, ink_.fonts.semibold, label, x, kCtrlY + kCtrlR + 50.0f, 26.0f, kText, gfx::Align::center);
+        ui::text(list, ink_.fonts.semibold, label, x, kCtrlY + kCtrlR + 50.0f,
+                 fit_size(ink_.fonts.semibold, label, 26.0f, kCtrlX[1] - kCtrlX[0] - 20.0f), kText, gfx::Align::center);
         list.pop_opacity();
         if (!target && focus_ == c)
             focus_outline(list, {x - kCtrlR - 6.0f, kCtrlY - kCtrlR - 6.0f, 2 * kCtrlR + 12.0f, 2 * kCtrlR + 12.0f},
@@ -977,10 +978,11 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             }
             else
             {
-                ui::text(list, ink_.fonts.regular, i == 0 ? T("Input device") : T("Output device"), r.x + 16.0f,
-                         r.cy() + 9.0f, 26.0f, kText);
+                const float label_w = ui::text(list, ink_.fonts.regular, i == 0 ? T("Input device") : T("Output device"),
+                                               r.x + 16.0f, r.cy() + 9.0f, 26.0f, kText);
                 ui::text(list, ink_.fonts.regular,
-                         fit(ink_.fonts.regular, discord::audio_device_shown(s, i == 0), 24.0f, 300.0f),
+                         fit(ink_.fonts.regular, discord::audio_device_shown(s, i == 0), 24.0f,
+                             r.w - 16.0f - label_w - 24.0f - 38.0f),
                          r.x + r.w - 38.0f, r.cy() + 9.0f, 24.0f, kDim, gfx::Align::right);
                 chevron(list, r.x + r.w - 22.0f, r.cy(), kDim);
             }

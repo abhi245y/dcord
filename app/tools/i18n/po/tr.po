@@ -2834,7 +2834,7 @@ msgstr "DM ve bahsetmeler"
 
 msgctxt "overlay"
 msgid "Deafen"
-msgstr "Sağırlaştır"
+msgstr "Sesi kapat"
 
 msgctxt "overlay"
 msgid "Direct message"
@@ -2974,7 +2974,7 @@ msgstr "Sağ orta"
 
 msgctxt "overlay"
 msgid "Mute"
-msgstr "Sustur"
+msgstr "Mik kapat"
 
 msgctxt "overlay"
 msgid "Mute for me"
@@ -3222,11 +3222,11 @@ msgstr "USB oyun kumandası"
 
 msgctxt "overlay"
 msgid "Undeafen"
-msgstr "Sağırlaştırmayı kaldır"
+msgstr "Sesi aç"
 
 msgctxt "overlay"
 msgid "Unmute"
-msgstr "Susturmayı kaldır"
+msgstr "Mik aç"
 
 msgctxt "overlay"
 msgid "Voice"

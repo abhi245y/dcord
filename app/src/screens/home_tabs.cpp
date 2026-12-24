@@ -399,7 +399,8 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
                 avatar(list, ink_, face, r.x + 106.0f, r.cy(), 40.0f);
                 const float nx = r.x + 168.0f;
                 const float nw = ui::text(list, ink_.fonts.semibold, author->name, nx, r.y + 44.0f, 25.0f, kText);
-                ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, m.context, 21.0f, r.w - 600.0f),
+                const float when_x = r.x + r.w - 220.0f - ink_.fonts.regular.measure(ago(s.now_ms, m.time_ms), 20.0f);
+                ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, m.context, 21.0f, when_x - 24.0f - (nx + nw + 18.0f)),
                          nx + nw + 18.0f, r.y + 44.0f, 21.0f, kDim);
             }
             ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, m.content, 29.0f, r.w - 520.0f), r.x + 168.0f,

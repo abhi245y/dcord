@@ -38,6 +38,10 @@ std::string Font::fit(std::string_view text, float, float, float) const
 {
     return std::string(text);
 }
+float Font::measure(std::string_view text, float size, float) const
+{
+    return static_cast<float>(text.size()) * size * 0.5f;
+}
 } // namespace hui::gfx
 
 namespace hui::ui
@@ -57,6 +61,7 @@ namespace screens
 void focus_outline(DrawList &, const Rect &, float, float) { ++g_focus_outlines; }
 void spinner(DrawList &, float, float, float, float) {}
 std::string fit(const hui::ui::FontRef &, const std::string &text, float, float) { return text; }
+float fit_size(const hui::ui::FontRef &, const std::string &, float size, float) { return size; }
 hui::ui::GlyphStyle hint_glyphs() { return {}; }
 
 struct SettingsTestAccess

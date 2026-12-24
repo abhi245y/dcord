@@ -358,11 +358,14 @@ void Home::draw_header(const discord::Snapshot &s, DrawList &list) const
             count_badge(list, ink_, s.mention_count, tx + tw + 12.0f + count_badge_width(ink_, s.mention_count), r.cy());
     }
 
-    const float voice_w = voice_pill(list, ink_, s.voice, kHeaderY, kHeaderH);
-    float right = 1920.0f - kMargin - voice_w - (voice_w > 0.0f ? 16.0f : 0.0f);
-    const float overlay_w = overlay_pill(list, ink_, s, right, kHeaderY, kHeaderH);
+    // Long tab names leave less for these: each keeps a round mark's width for the ones after it.
+    const float start = last.x + last.w + 6.0f + 24.0f, mark = kHeaderH + 16.0f;
+    float right = kRight;
+    const float voice_w = voice_pill(list, ink_, s.voice, kHeaderY, kHeaderH, right - start - 2.0f * mark);
+    right -= voice_w + (voice_w > 0.0f ? 16.0f : 0.0f);
+    const float overlay_w = overlay_pill(list, ink_, s, right, kHeaderY, kHeaderH, right - start - mark);
     right -= overlay_w + (overlay_w > 0.0f ? 16.0f : 0.0f);
-    headset_badge(list, ink_, s.bt, right, kHeaderY, kHeaderH, badge_open_, time_);
+    headset_badge(list, ink_, s.bt, right, kHeaderY, kHeaderH, badge_open_, time_, right - start);
 }
 
 void Home::draw_friends(const discord::Snapshot &s, DrawList &list) const

@@ -1166,12 +1166,14 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
         const float call_w = std::max(group ? profile.w : 170.0f,
                                       84.0f + ink_.fonts.semibold.measure(label, 26.0f) + 28.0f);
         const Rect call{(group ? kRight : profile.x - 16.0f) - call_w, profile.y, call_w, 64.0f};
+        // The call's state sits left of the buttons; the name gets what is left.
+        const float dock_w = voice_dock(list, ink_, s, kHeaderY, kHeaderH, call.x - 16.0f);
+        const float name_w = call.x - 16.0f - (dock_w > 0.0f ? dock_w + 24.0f : 8.0f) - (kMargin + 136.0f);
         if (group)
         {
             group_avatar(list, ink_, s, *group, kMargin + 56.0f, kHeaderY + 40.0f, 54.0f);
             const float x = kMargin + 136.0f;
-            const float width = s.voice.active() ? 620.0f : call.x - x - 24.0f;
-            ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, group->title, 56.0f, width), x,
+            ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, group->title, 56.0f, name_w), x,
                      kHeaderY + 50.0f, 56.0f, kText);
             ui::text(list, ink_.fonts.regular, Tn("{0} person", "{0} people", group->recipient_ids.size() + 1),
                      x, kHeaderY + 95.0f, 25.0f, kDim);
@@ -1179,8 +1181,9 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
         else if (const discord::User *other = dm_person(s))
         {
             avatar(list, ink_, *other, kMargin + 56.0f, kHeaderY + 40.0f, 54.0f);
-            ui::text(list, ink_.fonts.display, other->name, kMargin + 136.0f, kHeaderY + 50.0f, 56.0f, kText);
-            const std::string line = status_line(*other);
+            ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, other->name, 56.0f, name_w), kMargin + 136.0f,
+                     kHeaderY + 50.0f, 56.0f, kText);
+            const std::string line = fit(ink_.fonts.regular, status_line(*other), 25.0f, name_w - 28.0f);
             const Color dot = other->presence == discord::Presence::online ? kOnline
                               : other->presence == discord::Presence::idle ? kIdle
                               : other->presence == discord::Presence::dnd  ? kCoral
@@ -1188,14 +1191,12 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
             list.circle(kMargin + 146.0f, kHeaderY + 86.0f, 7.0f, dot);
             ui::text(list, ink_.fonts.regular, line, kMargin + 164.0f, kHeaderY + 95.0f, 25.0f, kDim);
         }
-        // Call (Square) and Profile (Options). The call's state sits to its left.
+        // Call (Square) and Profile (Options).
         const bool calling = s.voice.active() && s.voice.channel_id == channel_id_;
         list.rounded_rect(call, 32.0f, kRaised);
         ui::draw_button(list, ink_.fonts, hint_glyphs(), ui::Button::square, call.x + 40.0f, call.cy(), 34.0f);
         ui::text(list, ink_.fonts.semibold, label, call.x + 84.0f, call.cy() + 9.0f, 26.0f,
                  calling ? kOnline : kText);
-        if (s.voice.active())
-            voice_dock(list, ink_, s, kHeaderY, kHeaderH, call.x - 16.0f);
         if (group)
             return;
         list.rounded_rect(profile, 32.0f, kRaised);
@@ -1211,10 +1212,14 @@ void Chat::draw_header(const discord::Snapshot &s, DrawList &list) const
         if (c->id == channel_id_)
             channel_name = c->name;
     float x = left();
-    x += ui::text(list, ink_.fonts.display, g ? g->name : std::string(), x, 78.0f, 52.0f, kText);
+    const float dock_w = voice_dock(list, ink_, s, kHeaderY, kHeaderH, kRight);
+    // Up to 55% for the server, the rest for the channel.
+    const float title_w = kRight - (dock_w > 0.0f ? dock_w + 24.0f : 0.0f) - x;
+    const std::string guild = fit(ink_.fonts.display, g ? g->name : std::string(), 52.0f, title_w * 0.55f);
+    x += ui::text(list, ink_.fonts.display, guild, x, 78.0f, 52.0f, kText);
     x += ui::text(list, ink_.fonts.display, "  /  ", x, 78.0f, 52.0f, kFaint);
-    ui::text(list, ink_.fonts.display, "#" + channel_name, x, 78.0f, 52.0f, Color::rgb(0xb9bfdc));
-    voice_dock(list, ink_, s, kHeaderY, kHeaderH, kRight);
+    ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, "#" + channel_name, 52.0f, left() + title_w - x), x, 78.0f,
+             52.0f, Color::rgb(0xb9bfdc));
 }
 
 void Chat::draw_message(const discord::Snapshot &s, DrawList &list, const Row &row, const Rect &r, bool focused) const
@@ -1441,22 +1446,7 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
             if (c->id == channel_id_)
                 placeholder = "#" + c->name;
     }
-    // What waits to be sent (written, or emoji added), one line, emoji as pictures.
     const bool draft = !keys_.text().empty();
-    if (draft)
-    {
-        std::string raw = keys_.text();
-        std::replace(raw.begin(), raw.end(), '\n', ' ');
-        std::vector<discord::Emoji> emojis;
-        const std::string shown = fit(ink_.fonts.regular, discord::mark_emoji(raw, emojis), 28.0f, bar.w - 112.0f - 330.0f);
-        std::size_t next = 0;
-        draw_marked(list, ink_, ink_.fonts.regular, shown, bar.x + 112.0f, bar.cy() + 10.0f, 28.0f, kText, emojis,
-                    next);
-    }
-    else
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, Tf("Message {0}", {placeholder}), 28.0f, bar.w - 112.0f - 180.0f),
-                 bar.x + 112.0f, bar.cy() + 10.0f, 28.0f, kDim);
-
     ui::GlyphStyle glyphs = hint_glyphs();
     const ui::Hint type_hint[] = {{ui::Button::triangle, T("Type")}};
     const ui::Hint draft_hints[] = {{ui::Button::triangle, T("Edit")}, {ui::Button::r2, T("Send")}};
@@ -1473,6 +1463,22 @@ void Chat::draw_composer(const discord::Snapshot &s, DrawList &list) const
         list.rounded_rect({hx - 26.0f, bar.cy() - 20.0f, 2.0f, 40.0f}, 1.0f, kLine);
         hx -= 52.0f;
     }
+    const float text_w = hx - (bar.x + 112.0f); // what the hints leave
+
+    // What waits to be sent (written, or emoji added), one line, emoji as pictures.
+    if (draft)
+    {
+        std::string raw = keys_.text();
+        std::replace(raw.begin(), raw.end(), '\n', ' ');
+        std::vector<discord::Emoji> emojis;
+        const std::string shown = fit(ink_.fonts.regular, discord::mark_emoji(raw, emojis), 28.0f, text_w);
+        std::size_t next = 0;
+        draw_marked(list, ink_, ink_.fonts.regular, shown, bar.x + 112.0f, bar.cy() + 10.0f, 28.0f, kText, emojis,
+                    next);
+    }
+    else
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, Tf("Message {0}", {placeholder}), 28.0f, text_w),
+                 bar.x + 112.0f, bar.cy() + 10.0f, 28.0f, kDim);
 
     if (focus_ < 0 && mode_ != Mode::channels)
         focus_outline(list, bar, 22.0f, 1.0f);
@@ -1519,8 +1525,9 @@ void Chat::draw_actions(const discord::Snapshot &s, DrawList &list, const Rect &
         if (a.button != ui::Button::none)
             ui::draw_button(list, ink_.fonts, hint_glyphs(), a.button, row.x + 20.0f, row.cy(), 36.0f);
         const bool arming = a.act == Act::remove && delete_armed_;
-        ui::text(list, ink_.fonts.semibold, arming ? T("Press again to delete") : a.label, row.x + 82.0f,
-                 row.cy() + 10.0f, 28.0f, a.act == Act::remove ? kCoral : kText);
+        const char *label = arming ? T("Press again to delete") : a.label;
+        ui::text(list, ink_.fonts.semibold, label, row.x + 82.0f, row.cy() + 10.0f,
+                 fit_size(ink_.fonts.semibold, label, 28.0f, row.w - 82.0f - 16.0f), a.act == Act::remove ? kCoral : kText);
         if (action_ == i)
             focus_outline(list, row, 16.0f, 1.0f);
     }
@@ -1716,8 +1723,9 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
             ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, u->name, 46.0f, card.w - 60.0f), card.cx(),
                      card.y + 310.0f, 46.0f, kText, gfx::Align::center);
             if (!u->voice_room.empty())
-                ui::text(list, ink_.fonts.semibold, Tf("In voice: {0}", {u->voice_room}), card.cx(), card.y + 362.0f, 26.0f,
-                         kOnline, gfx::Align::center);
+                ui::text(list, ink_.fonts.semibold,
+                         fit(ink_.fonts.semibold, Tf("In voice: {0}", {u->voice_room}), 26.0f, card.w - 60.0f), card.cx(),
+                         card.y + 362.0f, 26.0f, kOnline, gfx::Align::center);
             else
                 ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, status_line(*u), 26.0f, card.w - 60.0f),
                          card.cx(), card.y + 362.0f, 26.0f, kDim, gfx::Align::center);

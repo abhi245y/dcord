@@ -42,6 +42,18 @@ For now, the texts of the interface (the menus) only work in languages written i
 
 `make test` fails while a text is missing.
 
+## Check that texts fit
+
+This draws the app's screens on a Linux PC and lists texts that overlap, leave their box or leave the screen. Run `make libs` once before the first time.
+
+```sh
+HUI_LANGUAGE=4 bash app/tools/host-snapshots.sh app/build/snapshots/4 all
+```
+
+The number is the language: 1 English, 2 Spanish, 3 French, 4 German, 5 Italian, 6 Brazilian Portuguese, 7 Polish, 8 Russian, 9 Turkish.
+
+It covers the app only, not the in-game overlay or the Control Center menu. "0 problems" means everything drawn fits, but not every screen is drawn.
+
 ## Thank you
 
 Thanks to Eric Trasancos Palmeiro ([tepaseointenso](https://github.com/tepaseointenso)) for the Spanish translation and for building the way texts are looked up ([#108](https://github.com/abhi245y/dcord/pull/108)).

@@ -354,12 +354,14 @@ Color voice_dot(const discord::Voice &voice)
     return voice.state == discord::VoiceState::connected ? kCoral : kDim;
 }
 
-float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, float y, float h)
+float voice_pill(DrawList &list, const Ink &ink, const discord::Voice &voice, float y, float h, float room)
 {
     if (!voice.active())
         return 0.0f;
     const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
-    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f) + (muted ? std::string(" · ") + T("muted") : std::string());
+    const std::string tail = muted ? std::string(" · ") + T("muted") : std::string();
+    const float status_w = std::min(400.0f, room - (muted ? 120.0f : 84.0f) - ink.fonts.regular.measure(tail, 24.0f));
+    const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, status_w) + tail;
     const float right = 1920.0f - style::kMargin;
     const float tw = ink.fonts.regular.measure(text, 24.0f);
     const float w = tw + (muted ? 120.0f : 84.0f);
@@ -383,25 +385,28 @@ void headphones(DrawList &list, float cx, float cy, Color c)
     list.rounded_rect({cx + 9.0f, cy, 10.0f, 17.0f}, 4.0f, c);
 }
 
-float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h)
+float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h, float room)
 {
     if (!s.prefs.overlay || s.overlay_state != "stopped")
         return 0.0f;
     const char *text = T("Overlay not loaded");
-    const float w = ink.fonts.regular.measure(text, 22.0f) + 64.0f;
+    const float full = ink.fonts.regular.measure(text, 22.0f) + 64.0f;
+    const bool short_of_room = full > room; // the icon alone
+    const float w = short_of_room ? h : full;
     const Rect pill{right - w, y, w, h};
     list.rounded_rect(pill, h * 0.5f, kRaised);
     // Two layers, as Settings' Overlay icon, dim: off.
-    const float cx = pill.x + 32.0f, cy = pill.cy();
+    const float cx = pill.x + (short_of_room ? h * 0.5f : 32.0f), cy = pill.cy();
     list.rounded_rect({cx - 11.0f, cy - 3.0f, 18.0f, 14.0f}, 4.0f, kDim);
     list.rounded_rect({cx - 5.0f, cy - 11.0f, 18.0f, 14.0f}, 4.0f, kRaised);
     list.rounded_rect({cx - 3.0f, cy - 9.0f, 14.0f, 10.0f}, 3.0f, kDim);
-    hui::ui::text(list, ink.fonts.regular, text, pill.x + 52.0f, cy + 8.0f, 22.0f, kDim);
+    if (!short_of_room)
+        hui::ui::text(list, ink.fonts.regular, text, pill.x + 52.0f, cy + 8.0f, 22.0f, kDim);
     return w;
 }
 
 void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt, float right, float y, float h,
-                   float open, float t)
+                   float open, float t, float room)
 {
     bool paired = false;
     for (const discord::Bluetooth::Device &d : bt.devices)
@@ -410,6 +415,8 @@ void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt,
         return;
     const char *text = T("Connecting headset…");
     const float full = h + 30.0f + ink.fonts.regular.measure(text, 24.0f);
+    if (full > room) // stays round; the arc says it is connecting
+        open = 0.0f;
     const float w = h + (full - h) * open;
     const Rect pill{right - w, y, w, h};
     const float cx = pill.x + h * 0.5f, cy = pill.cy();
@@ -424,16 +431,18 @@ void headset_badge(DrawList &list, const Ink &ink, const discord::Bluetooth &bt,
     if (fade > 0.0f)
     {
         list.push_opacity(fade);
+        list.push_clip({pill.x, pill.y, pill.w - 12.0f, pill.h}); // still widening
         hui::ui::text(list, ink.fonts.regular, text, pill.x + h + 6.0f, cy + 9.0f, 24.0f, kText);
+        list.pop_clip();
         list.pop_opacity();
     }
 }
 
-void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, float y, float h, float right)
+float voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, float y, float h, float right)
 {
     const discord::Voice &voice = s.voice;
     if (!voice.active())
-        return;
+        return 0.0f;
     const std::string text = fit(ink.fonts.regular, voice_status(voice), 24.0f, 400.0f);
     const bool muted = (voice.muted || voice.system_mute) && voice.state == discord::VoiceState::connected;
     const auto seats = s.seats.find(voice.channel_id);
@@ -472,6 +481,7 @@ void voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &s, floa
                       21.0f, kDim);
     if (muted)
         mic_off(list, right - 38.0f, dock.cy(), 30.0f, kDim);
+    return w;
 }
 
 std::string compact(int n)
