@@ -27,13 +27,15 @@ int main()
     }
     // Servers with ids as Discord makes them, some with many rooms.
     constexpr int kRooms = kSceneArt / 2; // beside the banner
-    const auto account = [](int servers, int rooms, const char *me = "1") {
+    // icons: every so many servers have an icon of their own, 0: none has.
+    const auto account = [](int servers, int rooms, const char *me = "1", int icons = 0) {
         discord::Snapshot s;
         s.me.id = me;
         for (int i = 0; i < servers; ++i)
         {
             discord::Guild g;
             g.id = std::to_string(100000000000000000ull + 7919ull * 4194304ull * static_cast<unsigned>(i * i + 1));
+            g.icon_url = icons && i % icons == 0 ? "icon" : "";
             for (int k = 0; k < rooms; ++k)
             {
                 discord::Room r;
@@ -48,15 +50,21 @@ int main()
         discord::share_pictures(s);
         return s;
     };
-    for (const int servers : {0, 1, 7, 100, 200})
+    for (const auto &[servers, icons] : {std::pair{0, 0}, {1, 0}, {7, 0}, {100, 0}, {200, 0}, {200, 1}, {200, 2}, {200, 5}})
     {
-        discord::Snapshot s = account(servers, kRooms);
+        discord::Snapshot s = account(servers, kRooms, "1", icons);
         for (std::size_t i = 0; i < s.guilds.size(); ++i)
         {
             const int art = s.guilds[i].art;
             check(art >= 0 && art < kSceneArt, "no such picture");
-            for (std::size_t k = i + 1; k < s.guilds.size() && k < i + 9; ++k)
+            // Twelve cards: while the list scrolls, parts of four rows of three are on the screen.
+            for (std::size_t k = i + 1; k < s.guilds.size() && k < i + 12; ++k)
+            {
                 check(s.guilds[k].art != art, "a server's picture twice on the screen");
+                check(!s.guilds[k].icon_url.empty() || !s.guilds[i].icon_url.empty() ||
+                          s.guilds[k].art % discord::kAvatarArt != art % discord::kAvatarArt,
+                      "a server's small picture twice on the screen");
+            }
             std::set<int> page;
             for (const discord::Room &r : s.guilds[i].rooms)
             {
@@ -69,7 +77,7 @@ int main()
             check(row.insert(r.art).second, "a room's picture twice on Home");
 
         // Again, with the live rooms in another order: nothing changes.
-        discord::Snapshot again = account(servers, kRooms);
+        discord::Snapshot again = account(servers, kRooms, "1", icons);
         std::reverse(again.live_rooms.begin(), again.live_rooms.end());
         discord::share_pictures(again);
         std::reverse(again.live_rooms.begin(), again.live_rooms.end());
