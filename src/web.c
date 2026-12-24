@@ -20,6 +20,7 @@
 
 #include <cJSON.h>
 
+#include "account_status.h"
 #include "app_path.h"
 #include "chat.h"
 #include "core_key.h"
@@ -222,10 +223,9 @@ static void reply_json(int c, char *j)
 // Proxy a Discord REST call; the UI gets {"status":N,"body":<Discord JSON>}.
 // One REST call; a 429 is retried once after the wait Discord names, if short.
 // An answer that comes after the account changed is dropped (as if none came): it is the old account's.
-static http_response rest(const char *method, const char *path, const char *json)
+static http_response rest_as(unsigned session, const char *token, const char *method, const char *path,
+                             const char *json)
 {
-    char token[256];
-    const unsigned session = chat_token(token, sizeof token);
     http_response res = http_request(method, path, json, token);
     const double wait = ratelimit_retry_after(&res, 5.0);
     if (wait > 0 && session == chat_session()) {
@@ -239,6 +239,13 @@ static http_response rest(const char *method, const char *path, const char *json
         res = (http_response){.status = -1};
     }
     return res;
+}
+
+static http_response rest(const char *method, const char *path, const char *json)
+{
+    char token[256];
+    const unsigned session = chat_token(token, sizeof token);
+    return rest_as(session, token, method, path, json);
 }
 
 static void reply_rest(int c, http_response res)
@@ -486,16 +493,51 @@ static void api_dm(int c, const char *body)
     reply_rest(c, rest("POST", "/users/@me/channels", json));
 }
 
-// Your Discord status: {status: online | idle | dnd | invisible}.
+// One pick of a status: read and write go to the same sign-in, and stop once a newer pick came.
+struct status_pick {
+    unsigned number, session;
+    char token[256];
+};
+static _Atomic unsigned status_picks;
+
+static http_response status_ask(void *ctx, const char *method, const char *json)
+{
+    const struct status_pick *p = ctx;
+    if (p->number != status_picks || p->session != chat_session())
+        return (http_response){0};
+    return rest_as(p->session, p->token, method, ACCOUNT_STATUS_PATH, json);
+}
+
+// Your Discord status: {status: online | idle | dnd | invisible}. Saved for the account first, so
+// that nobody believes to be hidden who is not; Dcord's own session says it only after that.
 static void api_status(int c, const char *body)
 {
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
     cJSON *in = cJSON_Parse(body ? body : "");
-    const int r = gateway_set_status(cJSON_GetStringValue(cJSON_GetObjectItem(in, "status")));
+    const char *status = account_status_known(cJSON_GetStringValue(cJSON_GetObjectItem(in, "status")));
     cJSON_Delete(in);
-    if (r == 0)
-        reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
-    else
+    if (!status) {
         reply(c, "400 Bad Request", "text/plain", "status", 6);
+        return;
+    }
+    struct status_pick p = {.number = ++status_picks}; // for who is signed in now, not after the wait
+    p.session = chat_token(p.token, sizeof p.token);
+    pthread_mutex_lock(&one);
+    account_status saved;
+    account_status_result r = account_status_save(status, status_ask, &p, &saved);
+    if (r == ACCOUNT_STATUS_SAVED && gateway_set_status(&saved, p.session) != 0)
+        r = ACCOUNT_STATUS_UNCONFIRMED; // another device changed it again meanwhile
+    if (p.session != chat_session())
+        r = ACCOUNT_STATUS_DROPPED;
+    pthread_mutex_unlock(&one);
+    // The panel shows these two (control-center/scripts/panel.js marks them for translation).
+    const char *why = r == ACCOUNT_STATUS_FAILED        ? "Couldn't save your status. Your previous status is still active."
+                      : r == ACCOUNT_STATUS_UNCONFIRMED ? "Couldn't confirm your status. Check it in Discord on another device."
+                                                        : NULL;
+    if (why)
+        reply(c, "409 Conflict", "text/plain", why, strlen(why));
+    else
+        reply(c, "202 Accepted", "application/json", "{\"ok\":true}", 11);
 }
 
 // Voice (docs/voice-api.md). Each refusal is kept for GET /api/voice ("refused") and

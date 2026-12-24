@@ -113,6 +113,8 @@
     return fill(t && typeof t === "object" && t[form] || (n === 1 ? one : many), [n]);
   }
 
+  // The core's own words when a picked status was not saved for the account (src/web.c).
+  TN("Couldn't save your status. Your previous status is still active."); TN("Couldn't confirm your status. Check it in Discord on another device.");
   // Words of the core that no other list here has. Without a server, the server's name is one of them.
   TN("You"); TN("Group"); TN("Group call"); TN("Voice room"); TN("Direct message"); TN("Room ended");
   function serverOf(q) { return q.guild ? q.server : tr(q.server || ""); }
@@ -389,8 +391,8 @@
     api("POST", path, body, function (status, d, text) {
       var ok = status >= 200 && status < 300;
       posting--;
+      if (!ok && path === "/api/status") statusAt = 0; // the menu may be closed: its icon shows it too
       if (!ok && ui.open) {
-        if (path === "/api/status") statusAt = 0;
         if (visit === nav.visit) state.error = status === 409 || status === 400 ? tr(text) : tr("Dcord did not answer. Try again.");
         log("post " + path + " " + status);
       }

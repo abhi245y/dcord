@@ -8,6 +8,7 @@
 #define bc_encoder_h265_state web_encoder_h265_state
 #define health_json web_health_json
 #define http_request web_http_request
+#define gateway_set_status web_gateway_set_status
 #define vau_routes web_routes
 #define vau_start_error web_vau_start_error
 #define usb_headset_devices web_usb_devices
@@ -31,6 +32,7 @@
 #define bc_dummy_active web_bc_dummy_active
 #define bc_notice web_bc_notice
 #include "../src/web.c"
+#include <mbedtls/base64.h>
 #undef health_start
 #undef bc_encoder_pairing_changed
 #undef bc_encoder_check_again
@@ -38,6 +40,7 @@
 #undef bc_encoder_h265_state
 #undef health_json
 #undef http_request
+#undef gateway_set_status
 #undef vau_routes
 #undef vau_start_error
 #undef usb_headset_devices
@@ -275,8 +278,10 @@ static char menu_path[160];
 static pthread_mutex_t drain_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t drain_cv = PTHREAD_COND_INITIALIZER;
 static int drain_arm, drain_entered, drain_release;
+static http_response (*status_discord)(const char *method, const char *path, const char *json, const char *token);
 http_response web_http_request(const char *method, const char *path, const char *json, const char *token)
 {
+    if (status_discord) return status_discord(method, path, json, token);
     pthread_mutex_lock(&drain_mu);
     if (drain_arm) {
         drain_entered = 1;
@@ -1659,8 +1664,192 @@ static void menu_chats(const char *key)
     chat_reset();
 }
 
+// A picked status goes to the account first; Dcord's own session says it only once that is certain.
+static pthread_mutex_t own_mu = PTHREAD_MUTEX_INITIALIZER;
+static char own_status[16];
+static int own_sets, own_refuses;
+int web_gateway_set_status(const account_status *s, unsigned session)
+{
+    assert(session == chat_session() && s->version == 7);
+    if (own_refuses)
+        return -1;
+    pthread_mutex_lock(&own_mu);
+    snprintf(own_status, sizeof own_status, "%s", s->status);
+    own_sets++;
+    pthread_mutex_unlock(&own_mu);
+    return 0;
+}
+
+static struct {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    char status[16];
+    int gets, patches, limited, get_status, patch_status;
+    int switch_at;       // the account changes during this request
+    int hold, held;      // the first read waits: a second pick comes meanwhile
+} account = {.mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
+
+static http_response account_discord(const char *method, const char *path, const char *json, const char *token)
+{
+    http_response r = {.status = 200};
+    assert(!strcmp(path, "/users/@me/settings-proto/1") && !strcmp(token, "first"));
+    pthread_mutex_lock(&account.mu);
+    if (account.limited) {
+        account.limited = 0;
+        pthread_mutex_unlock(&account.mu);
+        r = (http_response){.status = 429, .body = strdup("{\"retry_after\":0.01}")};
+        r.body_len = strlen(r.body);
+        return r;
+    }
+    if (!strcmp(method, "GET")) {
+        account.gets++;
+        r.status = account.gets == 1 || !account.get_status ? 200 : account.get_status;
+        while (account.hold) {
+            account.held = 1;
+            pthread_cond_broadcast(&account.cv);
+            pthread_cond_wait(&account.cv, &account.mu);
+        }
+    } else {
+        assert(!strcmp(method, "PATCH"));
+        account.patches++;
+        if (account.patch_status)
+            r.status = account.patch_status;
+        else {
+            cJSON *in = cJSON_Parse(json);
+            const char *status = account_status_read(text_of(in, "settings")).status;
+            assert(status);
+            snprintf(account.status, sizeof account.status, "%s", status);
+            cJSON_Delete(in);
+        }
+    }
+    if (account.gets + account.patches == account.switch_at) {
+        chat_reset();
+        chat_set_token("second");
+    }
+    if (r.status == 200) { // version 7 and the status
+        const size_t n = strlen(account.status);
+        unsigned char raw[64], b64[96];
+        size_t len;
+        const int all = snprintf((char *)raw, sizeof raw, "\x0a\x02\x18\x07\x5a%c\x0a%c\x0a%c%s", (int)n + 4, (int)n + 2, (int)n, account.status);
+        assert(mbedtls_base64_encode(b64, sizeof b64, &len, raw, (size_t)all) == 0);
+        r.body = malloc(160);
+        assert(r.body);
+        r.body_len = (size_t)snprintf(r.body, 160, "{\"settings\":\"%s\"}", (char *)b64);
+    }
+    pthread_mutex_unlock(&account.mu);
+    return r;
+}
+
+static void account_is(const char *status)
+{
+    snprintf(account.status, sizeof account.status, "%s", status);
+    account.gets = account.patches = account.limited = account.get_status = account.patch_status = account.switch_at = 0;
+    account.hold = account.held = 0;
+    own_status[0] = 0;
+    own_sets = 0;
+}
+
+static void *pick_status(void *arg) // the status in, the reply out
+{
+    char *io = arg, body[64];
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    snprintf(body, sizeof body, "{\"status\":\"%s\"}", io);
+    api_status(sv[0], body);
+    close(sv[0]);
+    const ssize_t n = read(sv[1], io, 1023);
+    assert(n > 0);
+    io[n] = 0;
+    close(sv[1]);
+    return NULL;
+}
+static int picked(const char *status, const char *want)
+{
+    char io[1024];
+    snprintf(io, sizeof io, "%s", status);
+    pick_status(io);
+    return strstr(io, want) != NULL;
+}
+
+static void status_api(void)
+{
+    chat_reset();
+    chat_set_token("first");
+    status_discord = account_discord;
+    account_is("online");
+    assert(picked("offline", "400 Bad Request") && account.gets == 0);
+    assert(picked("invisible", "202 Accepted") && !strcmp(account.status, "invisible"));
+    assert(own_sets == 1 && !strcmp(own_status, "invisible"));
+
+    account_is("online"); // Discord asks to wait a moment
+    account.limited = 1;
+    assert(picked("dnd", "202 Accepted") && !strcmp(account.status, "dnd") && own_sets == 1);
+
+    account_is("online"); // not saved: our session must not say so either
+    account.patch_status = 403;
+    assert(picked("invisible", "409 Conflict") && own_sets == 0);
+    assert(picked("invisible", "Couldn't save your status.") && own_sets == 0);
+    account_is("online"); // sent, and nobody can say whether it counts
+    account.patch_status = account.get_status = 502;
+    assert(picked("invisible", "Couldn't confirm your status.") && own_sets == 0);
+
+    account_is("online"); // saved, but another device was faster than the answer
+    own_refuses = 1;
+    assert(picked("invisible", "Couldn't confirm your status.") && account.patches == 1);
+    own_refuses = 0;
+
+    // Another account signs in meanwhile: nothing more is sent for either, and nothing set.
+    for (int at = 1; at <= 2; at++) {
+        account_is("online");
+        account.switch_at = at;
+        assert(picked("invisible", "202 Accepted") && own_sets == 0);
+        assert(account.gets == 1 && account.patches == at - 1);
+        chat_reset();
+        chat_set_token("first");
+    }
+
+    // A pick that waited for another one while the account changed: not for the new account.
+    for (int next = 0; next < 2; next++) {
+        // next: a second pick while the first still reads: only the second is written.
+        account_is("online");
+        account.hold = 1;
+        char first[1024] = "idle", second[1024] = "invisible";
+        pthread_t a, b;
+        const unsigned picks = status_picks;
+        assert(!own_sets);
+        assert(pthread_create(&a, NULL, pick_status, first) == 0);
+        pthread_mutex_lock(&account.mu);
+        while (!account.held)
+            pthread_cond_wait(&account.cv, &account.mu);
+        pthread_mutex_unlock(&account.mu);
+        assert(pthread_create(&b, NULL, pick_status, second) == 0);
+        while (status_picks != picks + 2)
+            usleep(1000);
+        usleep(20000); // it has read whose pick it is, and waits
+        if (!next) {
+            chat_reset();
+            chat_set_token("second");
+        }
+        pthread_mutex_lock(&account.mu);
+        account.hold = 0;
+        pthread_cond_broadcast(&account.cv);
+        pthread_mutex_unlock(&account.mu);
+        pthread_join(a, NULL);
+        pthread_join(b, NULL);
+        assert(strstr(first, "202 Accepted") && strstr(second, "202 Accepted"));
+        assert(account.patches == next && !strcmp(account.status, next ? "invisible" : "online"));
+        assert(own_sets == next && !strcmp(own_status, next ? "invisible" : ""));
+        chat_reset();
+        chat_set_token("first");
+    }
+
+    status_discord = NULL;
+    chat_reset();
+}
+
 static void menu_api(const char *key)
 {
+    status_api();
     settings_model();
     menu_text();
     menu_chats(key);
