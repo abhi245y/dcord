@@ -348,8 +348,10 @@ class DiscordApp final : public app::Concept
             settings_.drop_question();
         }
         // The Go Live user's setup screen may need Cross to go back, wherever the PS5 says it is.
-        if (arrival_ > 0.0f || (away && !context_.snapshot.voice.rp_dummy.in_front))
-            input.pressed &= ~action_bit(Action::confirm);
+        const bool still_held = ignored_ && raw.is_held(Action::confirm) && !raw.is_pressed(Action::confirm);
+        ignored_ = false;
+        if (still_held || arrival_ > 0.0f || (away && !context_.snapshot.voice.rp_dummy.in_front))
+            ignore_confirm(input);
         toasts_.style.reduced_motion = context_.settings.reduced_motion;
         update_screen(input, dt, feedback);
         wear_theme(dt);
@@ -376,7 +378,15 @@ class DiscordApp final : public app::Concept
     void hold_confirm(hui::InputFrame &input)
     {
         arrival_ = kArrivalSeconds;
+        ignore_confirm(input);
+    }
+
+    // Ignored until it is let go: held on, it would still repeat a key.
+    void ignore_confirm(hui::InputFrame &input)
+    {
+        ignored_ |= input.is_held(Action::confirm);
         input.pressed &= ~action_bit(Action::confirm);
+        input.held &= ~action_bit(Action::confirm);
     }
 
     void update_screen(hui::InputFrame &input, float dt, app::Feedback &feedback)
@@ -1013,6 +1023,7 @@ class DiscordApp final : public app::Concept
     static constexpr float kArrivalSeconds = 0.5f;
     float arrival_ = 0.0f;
     bool was_away_ = false;
+    bool ignored_ = false; // the confirm held now was ignored
     bool quitting_ = false;    // the Quit question is up (Circle on Home)
     bool reinstall_quitting_ = false;
     bool overlay_prompt_ = false; // "Load the in-game overlay?" is up

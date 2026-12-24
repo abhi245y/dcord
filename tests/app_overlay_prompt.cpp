@@ -26,6 +26,7 @@ int g_server_drawn = 0, g_chat_drawn = 0, g_settings_drawn = 0;
 std::optional<screens::HomeOpen> g_home_next_open;
 std::optional<discord::Request::Kind> g_settings_request;
 bool g_settings_system_check = false, g_settings_setup = false;
+std::uint32_t g_home_held = 0; // buttons down as Home last saw them
 bool g_settings_ask = false, g_settings_asking = false; // a question in Settings
 int g_settings_opens = 0, g_incoming_drawn = 0;
 std::vector<std::string> g_hints;
@@ -151,8 +152,9 @@ void draw_incoming(DrawList &, const Ink &, const discord::Snapshot &, const dis
 std::string room_title(const discord::Snapshot &, const std::string &channel) { return channel; }
 
 void Home::enter() {}
-void Home::update(const discord::Snapshot &, const hui::InputFrame &, float, hui::ui::Feedback &)
+void Home::update(const discord::Snapshot &, const hui::InputFrame &input, float, hui::ui::Feedback &)
 {
+    g_home_held = input.held;
     if (g_home_next_open)
     {
         open_ = std::move(g_home_next_open);
@@ -1463,6 +1465,29 @@ int main()
         app->update({}, 0.2f, feedback);
         app->update(confirm, 0.016f, feedback);
         assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::quit);
+
+        // Held on, the ignored press stays up for the screens until it is let go: held, it repeats a key.
+        app = make_app();
+        settle(*app);
+        snapshot.in_background = true;
+        app->update({}, 0.016f, feedback);
+        snapshot.in_background = false;
+        app->update({}, 0.016f, feedback);
+        hui::InputFrame hold = confirm;
+        hold.held = kConfirm | kBack;
+        app->update(hold, 0.016f, feedback);
+        assert(g_home_held == kBack);
+        hold.pressed = 0;
+        app->update(hold, 1.0f, feedback);
+        app->update(hold, 1.0f, feedback);
+        assert(g_home_held == kBack);
+        app->update({}, 0.016f, feedback);
+        hold.pressed = kConfirm;
+        app->update(hold, 0.016f, feedback); // a new press counts, and so does holding it
+        assert(g_home_held == hold.held);
+        hold.pressed = 0;
+        app->update(hold, 0.016f, feedback);
+        assert(g_home_held == hold.held);
 
         // A question in Settings closes as well.
         hui::InputFrame menu;
