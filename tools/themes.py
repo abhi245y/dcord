@@ -21,6 +21,11 @@ OUT = os.path.join(ROOT, "src", "themes.h")
 EXT = "io.github.dcord"  # our key in $extensions
 MAX_STOPS = 5
 BLACK, WHITE = (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
+# The Control Center menu lies on Sony's own popup, dark in every theme: its lightest part (from the
+# guide's PS5 picture), and the same behind a message that mentions you (#faa61a22 in panel.js).
+# Text and icons on the accent stay this white.
+MENU, MENU_MENTION = (0x2e / 255, 0x33 / 255, 0x31 / 255), (0x49 / 255, 0x42 / 255, 0x2e / 255)
+MENU_WHITE = (0xf8 / 255, 0xf9 / 255, 1.0)
 
 # System roles, then the overlay's component tokens. (name, what it is for)
 ROLES = [
@@ -375,6 +380,17 @@ def paints(theme, face):
     return [quantised(c) for c in out]
 
 
+def menu(theme):
+    """The accent on the Control Center menu: behind white text, as a mark or text, behind an initial."""
+    accent = theme["role"]["accent"]
+    fill = readable(accent, [MENU], 2.0, WHITE)
+    # Darker with half of the greying that plain black gives: gold stays gold, a pastel does not turn neon.
+    h, l, s = colorsys.rgb_to_hls(*fill)
+    fill = next(c for c in (quantised(mix(mix(fill, BLACK, k / 100), colorsys.hls_to_rgb(h, l * (1 - k / 100), s), 0.5)) for k in range(100))
+                if contrast(c, MENU_WHITE) >= 4.5)
+    return [quantised(c) for c in (fill, readable(accent, [MENU, MENU_MENTION], 4.5, WHITE), mix(fill, BLACK, 0.18))]
+
+
 def turned(c, by):
     h, l, s = colorsys.rgb_to_hls(*c)
     return colorsys.hls_to_rgb((h + by) % 1, l, s)
@@ -431,6 +447,11 @@ def contrast_misses(theme):
                 got = contrast(r[role], c)
                 if got < need and not (theme["id"] == 0 and (role, g) in KNOWN):
                     yield "%s: %s on %s is %.2f:1, needs %.1f" % (theme["name"], role, g, got, need)
+    fill, mark, disc = menu(theme)
+    for what, a, b, need in (("text on a button", MENU_WHITE, fill, 4.5), ("a button", fill, MENU, 1.9), ("a name", mark, MENU, 4.5), ("a name in a mention", mark, MENU_MENTION, 4.5),
+                             ("an initial", MENU_WHITE, disc, 4.5)):
+        if contrast(a, b) < need:
+            yield "%s: %s in the Control Center menu is %.2f:1, needs %.1f" % (theme["name"], what, contrast(a, b), need)
     for role, grounds, dark, light in APART:
         for g in grounds:
             for c in ([s for _, s in theme["stops"]] or [r["ground"]]) if g == "page" else [r[g]]:
@@ -457,7 +478,8 @@ def header(themes):
             "    uint32_t stop[THEME_MAX_STOPS];   // 0xRRGGBB, the veil already laid over",
             "    uint32_t role[THEME_ROLES];       // 0xRRGGBB",
             "    uint32_t paint[THEME_PAINTS];     // a stock picture's colours: ground, low, mid, second, accent, light",
-            "    uint32_t face[THEME_PAINTS];      // the same behind a white initial", "} theme_data;", "",
+            "    uint32_t face[THEME_PAINTS];      // the same behind a white initial",
+            "    uint32_t menu[3];                 // the Control Center menu: buttons, marks and names, behind an initial", "} theme_data;", "",
             "// A theme by its saved id; anything unknown is the default.",
             "static inline const theme_data *theme_by_id(int id)", "{",
             "    static const theme_data all[THEME_COUNT] = {"]
@@ -469,7 +491,7 @@ def header(themes):
         out.append('        {%s, %s, %d, {%s}, %d, %.2ff, {%s}, {%s}, { // %d' % (
             json.dumps(t["name"], ensure_ascii=False), json.dumps(t["group"], ensure_ascii=False), t["light"], ", ".join(str(ARTS.index(a)) for a in t["art"]), len(t["stops"]), t["angle"], at, stops, t["id"]))
         out += ["            " + ", ".join(roles[i:i + 9]) + "," for i in range(0, len(roles), 9)]
-        out.append("        }, {%s}, {%s}}," % tuple(", ".join(num(c) for c in paints(t, face)) for face in (False, True)))
+        out.append("        }, {%s}, {%s}, {%s}}," % tuple(", ".join(num(c) for c in some) for some in (paints(t, False), paints(t, True), menu(t))))
     out += ["    };", "    return &all[id > 0 && id < THEME_COUNT ? id : 0];", "}", "",
             "// The picker's order: position to id.", "static inline int theme_in_order(int position)", "{",
             "    static const uint8_t order[THEME_COUNT] = {" + ", ".join(str(t["id"]) for t in themes) + "};",

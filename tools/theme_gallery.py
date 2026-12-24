@@ -21,7 +21,7 @@ GUIDE = os.path.join(os.path.dirname(__file__), "..", "guide")
 PAGES = ("01-Dcord-home-after-settings", "01-Dcord-tab-servers", "01-Dcord-chat", "01-Dcord-voice-room", "01-Dcord-settings-voice")
 INTRO = """# Themes
 
-A theme changes the colours of the app, of the overlay in games, and of the controller's light bar while Dcord is in front. It also has its own stock pictures for servers, voice rooms and people that have no picture of their own. The screenshots on this page use made-up people and servers.
+A theme changes the colours of the app, of the overlay in games, of the accents in Dcord's Control Center menu, and of the controller's light bar while Dcord is in front. It also has its own stock pictures for servers, voice rooms and people that have no picture of their own. The screenshots on this page use made-up people and servers.
 
 ## Change the theme
 
