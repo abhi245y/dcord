@@ -112,6 +112,22 @@ int console_utc_minutes()
     return (zone_rc == 0 ? zone : 0) + (summer_rc == 0 && summer ? 60 : 0);
 }
 
+// System parameter 1 is the console's language (Settings > Language).
+void read_console_language()
+{
+    static int last = -1;
+    int language = 1;
+    const int rc = sceSystemServiceParamGetInt(1, &language);
+    if (rc != 0)
+        language = last < 0 ? 1 : last;
+    if (language == last)
+        return;
+    last = language;
+    hui::i18n::set_system_language(language);
+    hui::sys::log("[HUI] console language=%d rc=0x%08x shown=%d", language, static_cast<unsigned>(rc),
+                  hui::i18n::language());
+}
+
 // One remote key ("press" request) as the pad would have produced it.
 hui::InputFrame remote_key(const std::string &key)
 {
@@ -240,14 +256,7 @@ int main()
         sys::log("[HUI] could not lock app files for startup (errno %d); continuing", errno);
 #endif
     sys::log("[HUI] entry");
-    {
-        // System parameter 1 is the console's language (Settings > Language).
-        int language = 1;
-        const int language_rc = sceSystemServiceParamGetInt(1, &language);
-        i18n::set_system_language(language_rc == 0 ? language : 1);
-        sys::log("[HUI] console language=%d rc=0x%08x shown=%d", language, static_cast<unsigned>(language_rc),
-                 i18n::language());
-    }
+    read_console_language();
     sys::log("[HUI] storage dir=%d", save::ensure_directory(kDataRoot) ? 1 : 0);
     screens::EmojiPicker::set_store(std::string(kDataRoot) + "/emoji-recent.txt");
     screens::style::open_theme_store(std::string(kDataRoot) + "/theme.txt");
@@ -552,6 +561,8 @@ int main()
                     if (front != client.front())
                         sys::log("[HUI] in front %d (background %d, overlaid %d)", front, status.in_background,
                                  status.ui_overlaid);
+                    if (front && !client.front())
+                        read_console_language(); // perhaps they were in the PS5's settings
                     client.set_front(front);
                     in_background = status.in_background;
                 }
