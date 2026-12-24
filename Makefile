@@ -734,6 +734,16 @@ $(HOST_BUILD)/pcm-engine-test: $(HOST_BUILD)/tests/pcm_engine.o $(filter-out $(H
 	@mkdir -p $(@D)
 	@$(HOST_CC) -o $@ $^ $(HOST_DAVE_LINK) -lm $(HOST_LDFLAGS)
 
+# Call sound through a simulated network, as numbers (tests/voice_bench.c). -O3: it compares waveforms.
+$(HOST_BUILD)/tests/voice_bench.o: src/voice_audio.c src/mic_owner.h src/voice_relay.h
+$(HOST_BUILD)/tests/voice_bench.o: HOST_CFLAGS += -O3 -ffast-math
+$(HOST_BUILD)/voice-bench: $(HOST_BUILD)/tests/voice_bench.o $(filter-out $(HOST_BUILD)/tests/selftest.o $(HOST_BUILD)/src/voice_audio.o,$(patsubst %.c,$(HOST_BUILD)/%.o,$(SELFTEST_SRC))) | build/build_config.h
+	@mkdir -p $(@D)
+	@$(HOST_CC) -o $@ $^ $(HOST_DAVE_LINK) -lm $(HOST_LDFLAGS)
+voice-bench: $(HOST_BUILD)/voice-bench
+	./$<
+.PHONY: voice-bench
+
 # A development core (CORE_LAN=1: make stop can reach it). The console must then run this
 # build: a core that kept the port (a release build answers only the console) makes the new
 # one exit at once ("already running").
