@@ -1521,6 +1521,7 @@ static void settings_model(void)
 
 static const char *text_of(cJSON *o, const char *key) { return cJSON_GetStringValue(cJSON_GetObjectItem(o, key)); }
 
+static int menu_status; // of the last menu_reply
 static cJSON *menu_reply(void (*api)(int, const char *), const char *query)
 {
     int sv[2];
@@ -1535,6 +1536,7 @@ static cJSON *menu_reply(void (*api)(int, const char *), const char *query)
     close(sv[1]);
     char *body = strstr(response, "\r\n\r\n");
     cJSON *o = body ? cJSON_Parse(body + 4) : NULL;
+    menu_status = strncmp(response, "HTTP/1.1 ", 9) == 0 ? atoi(response + 9) : 0;
     free(response);
     return o;
 }
@@ -1985,6 +1987,23 @@ static void welcome_api(void)
         cJSON_Delete(menu_reply(api_welcome, refused[i]));
         assert(!strcmp(welcome_state(&who, &check), "new") && check);
     }
+    // A setting names its user the same way: one shown for user 2 is not saved for user 1, nor is their
+    // choice of the menu counted as made. Without a name it goes to whoever is there, as before.
+    static const struct { const char *body; int volume, status; } settings[] = {
+        {"{\"call_volume\":7,\"user\":2}", 5, 503}, {"{\"overlay_menu\":1,\"user\":2}", 5, 503},
+        {"{\"call_volume\":7,\"user\":-1}", 5, 503}, {"{\"user\":1}", 5, 400},
+        {"{\"call_volume\":7,\"user\":\"1\"}", 5, 400}, {"{\"call_volume\":7,\"user\":1.9}", 5, 400},
+        {"{\"call_volume\":7,\"user\":-2}", 5, 400}, {"{\"call_volume\":7,\"user\":4294967297}", 5, 400},
+        {"{\"call_volume\":7,\"user\":1}", 7, 202}, {"{\"call_volume\":5}", 5, 202}};
+    for (size_t i = 0; i < sizeof settings / sizeof *settings; i++) {
+        cJSON_Delete(menu_reply(api_prefs, settings[i].body));
+        assert(menu_status == settings[i].status);
+        assert(prefs_get("call_volume") == settings[i].volume && !prefs_get("overlay_menu"));
+        assert(!strcmp(welcome_state(&who, &check), "new"));
+    }
+    cJSON *shown = prefs_json();
+    assert(json_int(shown, "user", -1) == 1);
+    cJSON_Delete(shown);
     cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":false,\"check\":true}"));
     assert(!strcmp(welcome_state(&who, &check), "new") && !check);
     cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":true}"));

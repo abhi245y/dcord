@@ -1386,6 +1386,8 @@ class DiscordApp final : public app::Concept
         owned.account = context_.snapshot.account;
         if (owned.kind == discord::Request::Kind::welcome_seen) // for whoever saw it, also after a switch
             owned.user_id = std::to_string(context_.snapshot.welcome_user);
+        if (owned.kind == discord::Request::Kind::set_pref && context_.snapshot.prefs.user >= -1)
+            owned.user_id = std::to_string(context_.snapshot.prefs.user);
         context_.submit(owned);
     }
 

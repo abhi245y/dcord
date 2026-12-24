@@ -324,6 +324,14 @@
       if (chat.newest !== null && version(d) !== chat.newest) chat.stale = true;
       if (chat.stale && Date.now() >= chat.next) loadChat();
     }
+    var whose = p.user === undefined ? null : p.user; // null: a core that does not say
+    if (whose !== prefsOf) { // the PS5 changed users: nothing half done goes to the next one
+      for (var wait in later) { clearTimeout(later[wait]); later[wait] = 0; }
+      state.prefs = {};
+      nav.pickerRun++; // an open list was theirs
+      closePicker();
+      prefsOf = whose;
+    }
     for (var id in p) if (!fresh("pref-" + id)) state.prefs["pref-" + id] = p[id];
     if (Array.isArray(d.settings)) {
       learned = true;
@@ -364,7 +372,7 @@
     return "";
   }
   // One GET at a time. An answer from before or during a change here is dropped, and asked again.
-  var asking = false, more = false, posting = 0, era = 0, picks = 0;
+  var asking = false, more = false, posting = 0, era = 0, picks = 0, prefsOf = null;
   function sync() {
     if (!ui.open || core.up === false) return; // nobody is looking, or nobody answers
     markRead();
@@ -725,6 +733,7 @@
   function pref(id) {
     var body = {};
     body[id.slice(5)] = state.prefs[id];
+    if (prefsOf !== null) body.user = prefsOf; // not for the next user when the PS5 changes them just now
     return body;
   }
 
