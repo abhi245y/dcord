@@ -907,6 +907,32 @@ static void test_audio(void)
     }
     double ratio = out_e / in_e;
     assert(ratio > 0.5 && ratio < 2.0);
+    // A lost packet comes back from the copy in the next one (a rising tone, so frames differ).
+    double same = 0, want = 0, back = 0;
+    for (int f = 0; f < 12; f++) {
+        for (int i = 0; i < VAU_FRAME; i++) {
+            const double t = (f * VAU_FRAME + i) / 48000.0;
+            pcm[i] = (int16_t)(8000 * sin(2 * M_PI * (200 + 400 * t) * t));
+        }
+        int n = opus_encode(e, pcm, VAU_FRAME, opus, sizeof opus);
+        assert(n > 0);
+        if (f == 10) // lost
+            continue;
+        if (f == 11) {
+            assert(opus_packet_has_lbrr(opus, n) == 1);
+            assert(opus_decode(d, opus, n, out, VAU_FRAME, 1) == VAU_FRAME);
+            opus_int32 ahead;
+            opus_encoder_ctl(e, OPUS_GET_LOOKAHEAD(&ahead));
+            for (int i = 0; i < VAU_FRAME; i++) {
+                const double t = (10 * VAU_FRAME + i - ahead) / 48000.0;
+                const double x = 8000 * sin(2 * M_PI * (200 + 400 * t) * t);
+                same += x * out[2 * i], want += x * x, back += (double)out[2 * i] * out[2 * i];
+            }
+        } else {
+            assert(opus_decode(d, opus, n, out, VAU_FRAME, 0) == VAU_FRAME);
+        }
+    }
+    assert(same / sqrt(want * back) > 0.9);
     opus_encoder_destroy(e);
     opus_decoder_destroy(d);
 

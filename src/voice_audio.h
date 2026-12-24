@@ -24,7 +24,7 @@
 
 // ---- pure pieces --------------------------------------------------------------
 
-// Opus for the mic: 48 kHz mono, VOIP, 64 kbps. Playback: 48 kHz stereo. NULL on failure.
+// Opus for the mic: 48 kHz mono, VOIP, 64 kbps with repair copies (in-band FEC). Playback: 48 kHz stereo. NULL on failure.
 OpusEncoder *vau_encoder_new(void);
 OpusDecoder *vau_decoder_new(void);
 

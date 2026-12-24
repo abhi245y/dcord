@@ -72,6 +72,11 @@ OpusEncoder *vau_encoder_new(void)
         return NULL;
     }
     opus_encoder_ctl(e, OPUS_SET_BITRATE(64000));
+    // Each packet carries a small copy of the one before, inside the same bitrate, so a friend's
+    // app can repair a lost one. 10 % is what Opus plans for, not a measurement: the copies are
+    // there from 5 % on, and higher values only take quality from a clean line (make voice-bench).
+    opus_encoder_ctl(e, OPUS_SET_INBAND_FEC(1));
+    opus_encoder_ctl(e, OPUS_SET_PACKET_LOSS_PERC(10));
     return e;
 }
 
@@ -592,10 +597,19 @@ int vau_take_key_recovery(unsigned epoch, char user[VAU_ID], uint32_t *ssrc)
     return got;
 }
 
+// Lock held. The next packet must not carry a copy of the last word for other ears: another
+// call, or other people in this one.
+static void encoder_restart(void)
+{
+    if (enc_opus)
+        opus_encoder_ctl(enc_opus, OPUS_RESET_STATE);
+}
+
 // Lock held. The epoch moved: our encryptor and every decryptor take the new ratchets.
 static void refresh_keys(void)
 {
     dave_dirty = 0;
+    encoder_restart();
     if (encryptor) {
         DAVEKeyRatchetHandle r = session && dave_version > 0 && dave_ready
                                      ? daveSessionGetKeyRatchet(session, self_id)
@@ -1307,6 +1321,7 @@ static void mic_state_reset(void)
     pcm_client *socket = route_client_dir(input_owner, 1);
     mic_skip = socket ? (int)socket->mic_phase : 0;
     vau_speaking_drain();
+    encoder_restart();
 }
 
 // Speech over: five silence frames (sent as they are), then SPEAKING off.

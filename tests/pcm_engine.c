@@ -10,6 +10,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <stdarg.h>
 #include <poll.h>
 #include <stdio.h>
@@ -3225,6 +3226,41 @@ static void network_counters(void)
     fake_level_clock = 0;
 }
 
+// A packet carries a copy of the one before: never from another call or key group.
+static void no_copy_across_calls(void)
+{
+    const uint8_t transport_key[32] = {5};
+    int16_t tone[VAU_FRAME];
+    uint8_t opus[VAU_MAX_PKT];
+    OpusEncoder *saved = enc_opus;
+    enc_opus = vau_encoder_new();
+    assert(enc_opus);
+    for (int way = 0; way < 3; way++) {
+        vau_attach(-1, transport_key, 42, "self", 0);
+        dave_dirty = 0;
+        for (int f = 0; f < 12; f++) {
+            for (int i = 0; i < VAU_FRAME; i++)
+                tone[i] = (int16_t)(8000 * sin(2 * M_PI * 200 * (f * VAU_FRAME + i) / 48000));
+            const int n = opus_encode(enc_opus, tone, VAU_FRAME, opus, sizeof opus);
+            assert(n > 0 && (f < 5 || opus_packet_has_lbrr(opus, n) == 1));
+        }
+        if (way == 0) {
+            vau_detach();
+        } else if (way == 1) {
+            vau_attach(-1, transport_key, 43, "self", 0);
+        } else {
+            pthread_mutex_lock(&mu);
+            refresh_keys(); // somebody joined or left
+            pthread_mutex_unlock(&mu);
+        }
+        const int n = opus_encode(enc_opus, tone, VAU_FRAME, opus, sizeof opus);
+        assert(n > 0 && opus_packet_has_lbrr(opus, n) == 0);
+    }
+    vau_detach();
+    opus_encoder_destroy(enc_opus);
+    enc_opus = saved;
+}
+
 static void missing_key_recovery(void)
 {
     int fds[2];
@@ -3338,6 +3374,7 @@ int main(void)
     person_playback();
     missing_key_recovery();
     network_counters();
+    no_copy_across_calls();
     wave3_audio_lifetime();
     socket_fcntl_fallback();
     producer_versions();
