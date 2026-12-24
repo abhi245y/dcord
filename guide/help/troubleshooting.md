@@ -73,7 +73,8 @@ account does not stop Dcord from sharing the game.
 
 ## Voice
 
-**Opening the in-game panel.** Hold Options, or your custom buttons (Settings, Overlay).
+**Opening the in-game panel.** If the overlay menu is off, turn on Settings, Overlay and menus,
+**Overlay menu** first. Hold Options, or your custom buttons (Settings, Overlay and menus).
 Set buttons inside the overlay: Settings, Overlay, **Record combo**.
 An empty or one-button custom combo falls back to Options. Record two or more
 buttons; Touchpad is supported.
@@ -87,7 +88,7 @@ button. Check **Input device** in the call's **Audio**, and **Microphone volume*
 picked the wrong device, pick yours by name.
 
 **No call audio in a game with TV / Controller.** The overlay carries it while you
-play. If the PS5 shows **Overlay not loaded**, use Settings, Overlay, **Reload overlay**
+play. If the PS5 shows **Overlay not loaded**, use Settings, Overlay and menus, **Reload overlay**
 (the home screen restarts). Until then it works only with the app on screen.
 
 **One person stays silent after you join.** Dcord tries to recover a missing encryption

@@ -65,6 +65,12 @@ msgstr "Yeni bir sürüm var"
 msgid "A paired headset is coming on."
 msgstr "Eşleştirilmiş bir kulaklık açılıyor."
 
+msgid "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work."
+msgstr "Oyunun üstünde arama, sohbet, bahsetmeler, odalar ve ayarlar paneli. Kapalıyken kaplama tuşu oyuna gider. Konuşmacı kartı, Canlı rozeti ve arama sesi yine çalışır."
+
+msgid "A small card over your game shows who is talking."
+msgstr "Oyunun üstündeki küçük bir kart kimin konuştuğunu gösterir."
+
 msgid "A small card showing who is talking while the overlay menu is closed. While someone talks hides it when everyone is quiet."
 msgstr "Kaplama menüsü kapalıyken kimin konuştuğunu gösteren küçük bir kart. Biri konuşurken seçeneği, herkes sustuğunda kartı gizler."
 
@@ -272,14 +278,17 @@ msgstr "Arama sesi"
 msgid "Call audio in games is unavailable. Reload the overlay in Settings."
 msgstr "Oyunlarda arama sesi kullanılamıyor. Ayarlar'dan kaplamayı yeniden yükle."
 
-msgid "Call audio in games needs the overlay. Load it in Settings > Overlay."
-msgstr "Oyunlarda arama sesi için kaplama gerekir. Ayarlar > Kaplama'dan yükle."
+msgid "Call audio in games needs the overlay. Load it in Settings > Overlay and menus."
+msgstr "Oyunlarda arama sesi için kaplama gerekir. Ayarlar > Kaplama ve menüler'den yükle."
 
 msgid "Call volume"
 msgstr "Arama ses düzeyi"
 
 msgid "Call with {0}"
 msgstr "{0} ile arama"
+
+msgid "Call, chat, mentions, rooms and settings."
+msgstr "Arama, sohbet, bahsetmeler, odalar ve ayarlar."
 
 msgid "Calling {0}…"
 msgstr "{0} aranıyor…"
@@ -323,6 +332,9 @@ msgstr "Kart stili"
 msgid "Category"
 msgstr "Kategori"
 
+msgid "Change language"
+msgstr "Dili değiştir"
+
 msgid "Change the background behind speakers. Names and avatars stay visible."
 msgstr "Konuşanların arkasındaki arka planı değiştir. Adlar ve avatarlar görünür kalır."
 
@@ -331,6 +343,9 @@ msgstr "{0} adını aşağıdaki adla değiştir"
 
 msgid "Channels"
 msgstr "Kanallar"
+
+msgid "Chat"
+msgstr "Sohbet"
 
 msgid "Chat audio to headphones"
 msgstr "Sohbet sesi kulaklıkta"
@@ -359,8 +374,17 @@ msgstr "Seç"
 msgid "Choose a colour theme for Dcord."
 msgstr "Dcord için bir renk teması seç."
 
+msgid "Choose from 38 colour themes for the app and the overlay."
+msgstr "Uygulama ve kaplama için 38 renk temasından birini seç."
+
 msgid "Choose what appears on the speaker card."
 msgstr "Konuşmacı kartında ne görüneceğini seç."
+
+msgid "Choose what shows a banner and set quiet hours without sound."
+msgstr "Neyin afiş göstereceğini seç ve sessiz saatler ayarla."
+
+msgid "Choose your menus"
+msgstr "Menülerini seç"
 
 msgid "Choose {0}"
 msgstr "{0} seç"
@@ -394,6 +418,9 @@ msgstr "Varsa doğrulamayı tamamla"
 
 msgid "Connect"
 msgstr "Bağlan"
+
+msgid "Connect a Bluetooth or USB headset for games and calls."
+msgstr "Oyunlar ve aramalar için Bluetooth veya USB kulaklık bağla."
 
 msgid "Connect a USB headset, microphone or DAC."
 msgstr "Bir USB kulaklık, mikrofon veya DAC bağla."
@@ -557,11 +584,20 @@ msgstr "Dcord PIN'i senin için alır."
 msgid "Dcord is free software under the AGPL 3.0."
 msgstr "Dcord, AGPL 3.0 altında özgür bir yazılımdır."
 
+msgid "Dcord is unofficial. It is not affiliated with Discord or Sony."
+msgstr "Dcord resmi değildir. Discord veya Sony ile bağlantılı değildir."
+
 msgid "Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in /data/dcord. Share only the logs folder when reporting a bug."
 msgstr "Dcord giriş bilgilerini (PS5 kullanıcısı başına şifrelenmiş), ayarlarını ve günlüklerini /data/dcord içinde tutar. Hata bildirirken yalnızca günlük klasörünü paylaş."
 
+msgid "Dcord now speaks nine languages and follows your PS5's language."
+msgstr "Dcord artık dokuz dil konuşuyor ve PS5'inin dilini kullanıyor."
+
 msgid "Dcord restored the previous settings."
 msgstr "Dcord önceki ayarları geri yükledi."
+
+msgid "Dcord uses your PS5's language. You can change it in Settings."
+msgstr "Dcord PS5'inin dilini kullanır. Bunu Ayarlar'dan değiştirebilirsin."
 
 msgid "Dcord will activate this user on this PS5 only. After the restart, Dcord also turns on Remote Play for this user. Your own account isn't touched. No PSN sign-in."
 msgstr "Dcord bu kullanıcıyı yalnızca bu PS5'te etkinleştirecek. Yeniden başlatmadan sonra Dcord bu kullanıcı için Uzaktan Oynatma'yı da açar. Kendi hesabına dokunulmaz. PSN girişi yapılmaz."
@@ -740,6 +776,12 @@ msgstr "Aramadayken oyun sesi USB veya Bluetooth kulaklığa gelir. Konuşulurke
 msgid "Get Started > Skip and Play Offline"
 msgstr "Başla > Atla ve Çevrimdışı Oyna"
 
+msgid "Get started"
+msgstr "Başla"
+
+msgid "Getting started"
+msgstr "Başlarken"
+
 msgid "Go Live"
 msgstr "Yayın Aç"
 
@@ -785,6 +827,9 @@ msgstr "Kodlayıcı çalışmadığı için Yayın Aç Uzaktan Oynatma kullanıy
 msgid "Go Live uses Remote Play because the encoder didn't work. Leave the call, then check again to retest."
 msgstr "Kodlayıcı çalışmadığı için Yayın Aç Uzaktan Oynatma kullanıyor. Aramadan ayrıl, sonra yeniden test etmek için tekrar denetle."
 
+msgid "Go to Home"
+msgstr "Ana ekrana git"
+
 msgid "Going live…"
 msgstr "Yayın açılıyor…"
 
@@ -824,6 +869,9 @@ msgstr "Kulaklık ses düzeyi"
 msgid "Headsets"
 msgstr "Kulaklıklar"
 
+msgid "Hear friends in your controller headset, with game sound on the TV."
+msgstr "Arkadaşlarını oyun kumandandaki kulaklıktan duy, oyun sesi TV'de."
+
 msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
 msgstr "Oyun sesi TV'de kalırken arkadaşlarının sesini oyun kumandana takılı kulaklıktan duy. Bunun çalışması için PS5'in Ses ayarlarında Kulaklığa Çıkış Ver seçeneğini Sohbet Sesi olarak ayarla. Ayrıca kaplama yüklü olmalı ve Dcord'un Çıkış ayarı TV / Oyun kumandası olmalı. Kulaklığı çıkarırsan arkadaşlarının sesi TV'ye geçer. Tekrar takınca ses kulaklığa döner. Arkadaşlarının sesi TV'de kalsın istiyorsan bu seçeneği kapat."
 
@@ -844,6 +892,9 @@ msgstr "2 veya daha fazla tuşu kaplama tuşu yapmak için 2 saniye birlikte bas
 
 msgid "Hold Options"
 msgstr "OPTIONS'ı basılı tut"
+
+msgid "Hold the Options button to open it over your game."
+msgstr "Oyunun üstünde açmak için OPTIONS tuşunu basılı tut."
 
 msgid "Home"
 msgstr "Ana ekran"
@@ -916,6 +967,9 @@ msgstr "Mikrofonu başlamadı, bu yüzden aramalar eller serbest kullanıyor"
 
 msgid "Join"
 msgstr "Katıl"
+
+msgid "Join Discord voice calls, chat and stream your game on your PS5."
+msgstr "PS5'inde Discord sesli aramalarına katıl, sohbet et ve oyununu yayınla."
 
 msgid "Join a call first."
 msgstr "Önce bir aramaya katıl."
@@ -1066,6 +1120,9 @@ msgstr "Mesaj"
 
 msgid "Message {0}"
 msgstr "{0} mesaj gönder"
+
+msgid "Messages"
+msgstr "Mesajlar"
 
 msgid "Messages in servers that don't mention you. Follow Discord uses each server's setting from your account. All messages notifies for every one."
 msgstr "Sunucularda senden bahsetmeyen mesajlar. Discord'u izle, hesabındaki her sunucunun ayarını kullanır. Tüm mesajlar hepsi için bildirim gönderir."
@@ -1298,6 +1355,9 @@ msgstr "Aramayı aç"
 msgid "Open guide"
 msgstr "Rehberi aç"
 
+msgid "Open the Getting started page again."
+msgstr "Başlarken sayfasını yeniden aç."
+
 msgid "Open {0}"
 msgstr "{0} aç"
 
@@ -1306,6 +1366,9 @@ msgstr "Discord açılıyor. Giriş yap, sonra buraya dönmek için tarayıcıy�
 
 msgid "Opening your Discord session."
 msgstr "Discord oturumun açılıyor."
+
+msgid "Others see on your Discord profile which PS5 game you play."
+msgstr "Başkaları Discord profilinde hangi PS5 oyununu oynadığını görür."
 
 msgid "Output"
 msgstr "Çıkış"
@@ -1316,8 +1379,14 @@ msgstr "Çıkış cihazı"
 msgid "Overlay"
 msgstr "Kaplama"
 
+msgid "Overlay and menus"
+msgstr "Kaplama ve menüler"
+
 msgid "Overlay button"
 msgstr "Kaplama tuşu"
+
+msgid "Overlay menu"
+msgstr "Kaplama menüsü"
 
 msgid "Overlay needs to be loaded"
 msgstr "Kaplamanın yüklenmesi gerekiyor"
@@ -1400,6 +1469,9 @@ msgstr "Kişiler"
 msgid "Pick"
 msgstr "Seç"
 
+msgid "Pick a colour theme"
+msgstr "Renk teması seç"
+
 msgid "Playing {0}"
 msgstr "{0} oynuyor"
 
@@ -1417,6 +1489,9 @@ msgstr "Bir tuşa bas..."
 
 msgid "Press again to delete"
 msgstr "Silmek için tekrar bas"
+
+msgid "Press the PS button once, then pick the Dcord icon. It has calls, rooms and messages."
+msgstr "PS tuşuna bir kez bas, sonra Dcord simgesini seç. Aramalar, odalar ve mesajlar orada."
 
 msgid "Previous version"
 msgstr "Önceki sürüm"
@@ -1601,6 +1676,9 @@ msgstr "Geri alma durdu: başka bir sürüm yüklendi; yedek saklandı"
 msgid "Rolling back..."
 msgstr "Geri alınıyor..."
 
+msgid "Rooms"
+msgstr "Odalar"
+
 msgid "Rooms with people in them show up here."
 msgstr "İçinde insan olan odalar burada görünür."
 
@@ -1630,6 +1708,12 @@ msgstr "30 saniye boyunca aranıyor…"
 
 msgid "Securing…"
 msgstr "Güvenli hale getiriliyor…"
+
+msgid "See menus"
+msgstr "Menüleri gör"
+
+msgid "See themes"
+msgstr "Temaları gör"
 
 msgid "Select"
 msgstr "Seç"
@@ -1696,6 +1780,9 @@ msgstr "Aynı bit hızında daha net yayınlar. Açtığında birkaç saniye tes
 
 msgid "Shift"
 msgstr "Shift"
+
+msgid "Show the page about what's new again."
+msgstr "Yenilikler sayfasını yeniden göster."
 
 msgid "Shows the PS5 game you are playing on your Discord profile, with its cover. Covers come from prosperopatches.com."
 msgstr "Oynadığın PS5 oyununu Discord profilinde kapağıyla birlikte gösterir. Kapaklar prosperopatches.com'dan gelir."
@@ -1787,6 +1874,9 @@ msgstr "Hoparlör ve mikrofon"
 msgid "Speaker card"
 msgstr "Konuşmacı kartı"
 
+msgid "Speaker card and call audio work either way."
+msgstr "Konuşmacı kartı ve arama sesi her iki durumda da çalışır."
+
 msgid "Speaker card position"
 msgstr "Konuşmacı kartı konumu"
 
@@ -1834,6 +1924,9 @@ msgstr "Aramaları ve uyarıları durdurur. Açık tutmak için bir oyun başlat
 
 msgid "Stream quality"
 msgstr "Yayın kalitesi"
+
+msgid "Stream your game to the call and choose the picture quality."
+msgstr "Oyununu aramaya yayınla ve görüntü kalitesini seç."
 
 msgid "Streaming your game to the call."
 msgstr "Oyunun aramaya yayınlanıyor."
@@ -2018,8 +2111,14 @@ msgstr "Ses sunucusu hatalı bir şifreleme anahtarı gönderdi."
 msgid "Theme"
 msgstr "Tema"
 
+msgid "There's a Dcord menu in the PS5's Control Center for calls, rooms and messages."
+msgstr "PS5'in Kontrol Merkezi'nde aramalar, odalar ve mesajlar için bir Dcord menüsü var."
+
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "Bu sistem yazılımı için henüz H.265 desteği yok. Yayın Aç H.264 kullanıyor."
+
+msgid "These are extras. Set up what you like or return in Settings, About."
+msgstr "Bunlar ek özellikler. İstediğini kur ya da Ayarlar, Hakkında'dan geri dön."
 
 msgid "This app needs core API {0}, the running core has {1}. Update both to the same release."
 msgstr "Bu uygulama çekirdek API {0} gerektiriyor, çalışan çekirdekte {1} var. İkisini de aynı sürüme güncelle."
@@ -2063,8 +2162,17 @@ msgstr "Yine de dene"
 msgid "Try browser login"
 msgstr "Tarayıcıyla girişi dene"
 
+msgid "Turn off"
+msgstr "Kapat"
+
+msgid "Turn on"
+msgstr "Aç"
+
 msgid "Turn on Remote Play"
 msgstr "Uzaktan Oynatma'yı aç"
+
+msgid "Turn on one, both or none. You can change this later in Settings."
+msgstr "Birini, ikisini de veya hiçbirini aç. Bunu sonra Ayarlar'dan değiştirebilirsin."
 
 msgid "Turning on Remote Play…"
 msgstr "Uzaktan Oynatma açılıyor…"
@@ -2218,6 +2326,9 @@ msgstr "Okutma bekleniyor…"
 
 msgid "Waiting for the console user."
 msgstr "Konsol kullanıcısı bekleniyor."
+
+msgid "Welcome to Dcord"
+msgstr "Dcord'a hoş geldin"
 
 msgid "What is kept on the console and who can see it."
 msgstr "Konsolda ne tutulduğu ve kimin görebileceği."
@@ -2530,10 +2641,6 @@ msgstr "Odalar yükleniyor…"
 msgctxt "menu"
 msgid "Loading servers…"
 msgstr "Sunucular yükleniyor…"
-
-msgctxt "menu"
-msgid "Messages"
-msgstr "Mesajlar"
 
 msgctxt "menu"
 msgid "Mic Volume"
@@ -3124,6 +3231,10 @@ msgstr "Kaplama"
 msgctxt "overlay"
 msgid "Overlay button"
 msgstr "Kaplama tuşu"
+
+msgctxt "overlay"
+msgid "Overlay menu"
+msgstr "Kaplama menüsü"
 
 msgctxt "overlay"
 msgid "Pick"

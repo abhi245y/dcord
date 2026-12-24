@@ -20,8 +20,9 @@ inline bool audio_overlay_needed(const Snapshot &s)
 inline std::string audio_overlay_problem(const Snapshot &s)
 {
     if (!audio_overlay_needed(s)) return {};
-    if (s.overlay_state == "off" || s.overlay_state == "stopped")
-        return TN("Call audio in games needs the overlay. Load it in Settings > Overlay.");
+    // "off" is the user's own choice and no problem.
+    if (s.overlay_state == "stopped")
+        return TN("Call audio in games needs the overlay. Load it in Settings > Overlay and menus.");
     if ((s.overlay_state == "running" || s.overlay_state == "outdated") && !s.overlay_relay)
         return TN("Call audio in games is unavailable. Reload the overlay in Settings.");
     return {};

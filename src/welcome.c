@@ -88,10 +88,11 @@ void welcome_load(const char *data_dir, int32_t user, int known, const char *v)
     pthread_mutex_unlock(&lock);
 }
 
-const char *welcome_state(int *check)
+const char *welcome_state(int32_t *user, int *check)
 {
     pthread_mutex_lock(&lock);
     const int here = owner >= 0, pages = now.pages;
+    *user = owner;
     *check = here && (!now.checked[0] || update_version_cmp(version, now.checked) > 0);
     pthread_mutex_unlock(&lock);
     return !here ? NULL : pages == 0 ? "new" : pages < WELCOME_PAGES ? "upgrade" : "";

@@ -602,7 +602,8 @@ static void relay_api(const char *key)
     welcome_load(directory, 1, 1, "0.8.4");
     text = voice_json();
     json = cJSON_Parse(text); free(text);
-    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(json, "welcome")), "upgrade") && cJSON_IsTrue(cJSON_GetObjectItem(json, "welcome_check")));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(json, "welcome")), "upgrade") && cJSON_IsTrue(cJSON_GetObjectItem(json, "welcome_check")) &&
+           cJSON_GetNumberValue(cJSON_GetObjectItem(json, "welcome_user")) == 1);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "prefs_loaded")));
     cJSON *overlay = cJSON_GetObjectItemCaseSensitive(json, "overlay");
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(overlay, "relay")));
@@ -1749,16 +1750,17 @@ static void welcome_api(void)
     prefs_load(dir, 1);
     welcome_load(dir, 1, 0, "0.8.4");
     int check;
+    int32_t who;
     const char *const refused[] = {"", "{}", "{\"pages\":true}", "{\"user\":1}", "{\"user\":2,\"pages\":true}",
                                    "{\"user\":1,\"pages\":1}", "{\"user\":\"1\",\"check\":true}"};
     for (size_t i = 0; i < sizeof refused / sizeof *refused; i++) {
         cJSON_Delete(menu_reply(api_welcome, refused[i]));
-        assert(!strcmp(welcome_state(&check), "new") && check);
+        assert(!strcmp(welcome_state(&who, &check), "new") && check);
     }
     cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":false,\"check\":true}"));
-    assert(!strcmp(welcome_state(&check), "new") && !check);
+    assert(!strcmp(welcome_state(&who, &check), "new") && !check);
     cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":true}"));
-    assert(!strcmp(welcome_state(&check), "") && !check);
+    assert(!strcmp(welcome_state(&who, &check), "") && !check);
     prefs_load(dir, -1);
     welcome_load(dir, -1, 0, "0.8.4");
     for (int i = 0; i < 2; i++) {

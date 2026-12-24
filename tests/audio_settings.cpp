@@ -331,7 +331,7 @@ int main()
             for (const char *state : {"connecting", "scanning"})
             {
                 s.bt.state = state;
-                s.overlay_state = "off";
+                s.overlay_state = "stopped";
                 assert(!discord::audio_overlay_needed(s) && discord::audio_overlay_problem(s).empty());
                 for (const auto &row : discord::audio_health(s, true, true)) assert(row.id != "overlay");
                 for (int pick : {1, 2})
@@ -360,17 +360,15 @@ int main()
             s.overlay_state = state;
             assert(discord::audio_overlay_problem(s).empty() && overlay(true).empty());
         }
-        const std::string load = "Call audio in games needs the overlay. Load it in Settings > Overlay.";
+        const std::string load = "Call audio in games needs the overlay. Load it in Settings > Overlay and menus.";
         const std::string reload = "Call audio in games is unavailable. Reload the overlay in Settings.";
-        s.overlay_state = "off";
+        s.overlay_state = "off"; // on purpose
+        assert(overlay(true).empty() && discord::audio_overlay_problem(s).empty());
+        s.overlay_state = "stopped";
         assert(overlay(false).empty());
         rows = overlay(true);
         assert(rows.size() == 1 && rows[0].id == "overlay" && rows[0].status == HealthStatus::warn);
         assert(rows[0].detail == load && discord::audio_overlay_problem(s) == load);
-        s.overlay_state = "stopped";
-        assert(overlay(false).empty());
-        rows = overlay(true);
-        assert(rows.size() == 1 && rows[0].status == HealthStatus::warn && rows[0].detail == load);
         for (const char *state : {"running", "outdated"})
         {
             s.overlay_state = state;
@@ -1042,7 +1040,7 @@ int main()
     assert(setting_help_text("missing") == nullptr);
     assert(setting_help_text("mic_gain") == setting_help_entry("mic_gain")->text); // every row id resolves (below)
     assert(!std::strcmp(setting_help_entry("mic_gain")->title, "Microphone volume"));
-    const char *sections[] = {"Account", "Voice", "Headsets", "Go Live", "Overlay", "Notifications",
+    const char *sections[] = {"Account", "Voice", "Headsets", "Go Live", "Overlay and menus", "Notifications",
                               "Sounds and controls", "Privacy", "Appearance", "About"};
     for (int i=0;i<screens::kSectionCount;++i) assert(!std::strcmp(screens::kSections[i].name,sections[i]));
     auto every = s; // with the rows that only show sometimes

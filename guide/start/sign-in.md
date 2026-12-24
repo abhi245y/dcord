@@ -1,6 +1,7 @@
 # Sign in
 
 You sign in with the Discord app on your phone. Dcord never asks for your password.
+New to Dcord? See what else happens on [First start](first-start.md).
 
 ![Sign in with the QR code](../screenshots/01-sign-in.jpg)
 

@@ -65,6 +65,12 @@ msgstr "Доступна новая версия"
 msgid "A paired headset is coming on."
 msgstr "Включается сопряжённая гарнитура."
 
+msgid "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay button goes to the game. Speaker card, Live badge and call audio still work."
+msgstr "Панель поверх игры: звонок, чат, упоминания, комнаты и настройки. Если выключено, кнопка оверлея уходит в игру. Карточка говорящего, значок эфира и звук звонка всё равно работают."
+
+msgid "A small card over your game shows who is talking."
+msgstr "Маленькая карточка поверх игры показывает, кто говорит."
+
 msgid "A small card showing who is talking while the overlay menu is closed. While someone talks hides it when everyone is quiet."
 msgstr "Маленькая карточка показывает, кто говорит, пока меню оверлея закрыто. В режиме Пока кто-то говорит она скрывается, когда все молчат."
 
@@ -272,14 +278,17 @@ msgstr "Звук звонка"
 msgid "Call audio in games is unavailable. Reload the overlay in Settings."
 msgstr "Звук звонка в играх недоступен. Перезагрузи оверлей в настройках."
 
-msgid "Call audio in games needs the overlay. Load it in Settings > Overlay."
-msgstr "Для звука звонка в играх нужен оверлей. Загрузи его: Настройки > Оверлей."
+msgid "Call audio in games needs the overlay. Load it in Settings > Overlay and menus."
+msgstr "Для звука звонка в играх нужен оверлей. Загрузи его: Настройки > Оверлей и меню."
 
 msgid "Call volume"
 msgstr "Громкость звонка"
 
 msgid "Call with {0}"
 msgstr "Звонок с {0}"
+
+msgid "Call, chat, mentions, rooms and settings."
+msgstr "Звонок, чат, упоминания, комнаты и настройки."
 
 msgid "Calling {0}…"
 msgstr "Звоним {0}…"
@@ -323,6 +332,9 @@ msgstr "Стиль карточки"
 msgid "Category"
 msgstr "Категория"
 
+msgid "Change language"
+msgstr "Сменить язык"
+
 msgid "Change the background behind speakers. Names and avatars stay visible."
 msgstr "Измени фон за говорящими. Имена и аватары останутся видны."
 
@@ -331,6 +343,9 @@ msgstr "Измени {0} на имя ниже"
 
 msgid "Channels"
 msgstr "Каналы"
+
+msgid "Chat"
+msgstr "Чат"
 
 msgid "Chat audio to headphones"
 msgstr "Звук чата в гарнитуре"
@@ -359,8 +374,17 @@ msgstr "Выбрать"
 msgid "Choose a colour theme for Dcord."
 msgstr "Выбери цветовую тему для Dcord."
 
+msgid "Choose from 38 colour themes for the app and the overlay."
+msgstr "Выбери одну из 38 цветовых тем для приложения и оверлея."
+
 msgid "Choose what appears on the speaker card."
 msgstr "Выбери, что показывать на карточке говорящего."
+
+msgid "Choose what shows a banner and set quiet hours without sound."
+msgstr "Выбери, что показывать в баннерах, и задай тихие часы без звука."
+
+msgid "Choose your menus"
+msgstr "Выбери меню"
 
 msgid "Choose {0}"
 msgstr "Выбери {0}"
@@ -394,6 +418,9 @@ msgstr "Пройди все проверки"
 
 msgid "Connect"
 msgstr "Подключить"
+
+msgid "Connect a Bluetooth or USB headset for games and calls."
+msgstr "Подключи гарнитуру Bluetooth или USB для игр и звонков."
 
 msgid "Connect a USB headset, microphone or DAC."
 msgstr "Подключи USB-гарнитуру, микрофон или ЦАП."
@@ -557,11 +584,20 @@ msgstr "Dcord сам получит PIN."
 msgid "Dcord is free software under the AGPL 3.0."
 msgstr "Dcord — свободное ПО по лицензии AGPL 3.0."
 
+msgid "Dcord is unofficial. It is not affiliated with Discord or Sony."
+msgstr "Dcord неофициальный. Он не связан с Discord или Sony."
+
 msgid "Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in /data/dcord. Share only the logs folder when reporting a bug."
 msgstr "Dcord хранит твой вход (в зашифрованном виде, для каждого пользователя PS5), настройки и журналы в /data/dcord. Сообщая об ошибке, отправляй только папку logs."
 
+msgid "Dcord now speaks nine languages and follows your PS5's language."
+msgstr "Dcord теперь говорит на девяти языках и берёт язык твоей PS5."
+
 msgid "Dcord restored the previous settings."
 msgstr "Dcord восстановил прежние настройки."
+
+msgid "Dcord uses your PS5's language. You can change it in Settings."
+msgstr "Dcord использует язык твоей PS5. Его можно сменить в Настройках."
 
 msgid "Dcord will activate this user on this PS5 only. After the restart, Dcord also turns on Remote Play for this user. Your own account isn't touched. No PSN sign-in."
 msgstr "Dcord активирует этого пользователя только на этой PS5. После перезапуска Dcord также включит для него дистанционную игру. Твоя учётная запись не затрагивается. Без входа в PSN."
@@ -740,6 +776,12 @@ msgstr "Звук игры в USB- или Bluetooth-гарнитуре во вр�
 msgid "Get Started > Skip and Play Offline"
 msgstr "Начать > Пропустить и играть офлайн"
 
+msgid "Get started"
+msgstr "Начать"
+
+msgid "Getting started"
+msgstr "Начало работы"
+
 msgid "Go Live"
 msgstr "Прямой эфир"
 
@@ -785,6 +827,9 @@ msgstr "Прямой эфир идёт через дистанционную и�
 msgid "Go Live uses Remote Play because the encoder didn't work. Leave the call, then check again to retest."
 msgstr "Прямой эфир идёт через дистанционную игру, потому что кодировщик не сработал. Выйди из звонка и проверь снова."
 
+msgid "Go to Home"
+msgstr "На Главную"
+
 msgid "Going live…"
 msgstr "Выходим в эфир…"
 
@@ -824,6 +869,9 @@ msgstr "Громкость гарнитуры"
 msgid "Headsets"
 msgstr "Гарнитуры"
 
+msgid "Hear friends in your controller headset, with game sound on the TV."
+msgstr "Слушай друзей в гарнитуре на контроллере, а звук игры остаётся на ТВ."
+
 msgid "Hear friends' voices in your controller headset while game audio stays on the TV. In order for this to work, set Output to Headphones to Chat Audio in PS5 Sound settings. This also needs the overlay to be loaded and Output set to TV / Controller. Unplug the headset and friends' voices move to the TV, then back when you plug it in. Turn this off to keep friends' voices on the TV."
 msgstr "Слушай друзей в гарнитуре, подключённой к контроллеру, а звук игры останется на ТВ. Для этого в настройках Звук на PS5 для пункта Выход на наушники выбери Звук чата. Нужен загруженный оверлей, а Выход в Dcord — ТВ / контроллер. Если отключить гарнитуру, голоса перейдут на телевизор, а после подключения вернутся. Выключи, чтобы голоса друзей оставались на ТВ."
 
@@ -844,6 +892,9 @@ msgstr "Удерживай 2 или больше кнопок вместе 2 с�
 
 msgid "Hold Options"
 msgstr "Удерживать OPTIONS"
+
+msgid "Hold the Options button to open it over your game."
+msgstr "Удерживай кнопку OPTIONS, чтобы открыть его поверх игры."
 
 msgid "Home"
 msgstr "Главная"
@@ -916,6 +967,9 @@ msgstr "Микрофон не запустился, поэтому в звонк
 
 msgid "Join"
 msgstr "Войти"
+
+msgid "Join Discord voice calls, chat and stream your game on your PS5."
+msgstr "Заходи в голосовые звонки Discord, общайся в чате и веди эфир игры на PS5."
 
 msgid "Join a call first."
 msgstr "Сначала зайди в звонок."
@@ -1066,6 +1120,9 @@ msgstr "Сообщение"
 
 msgid "Message {0}"
 msgstr "Сообщение для {0}"
+
+msgid "Messages"
+msgstr "Сообщения"
 
 msgid "Messages in servers that don't mention you. Follow Discord uses each server's setting from your account. All messages notifies for every one."
 msgstr "Сообщения на серверах без твоего упоминания. Как в Discord берёт настройку каждого сервера из учётной записи. Все сообщения уведомляет о каждом."
@@ -1298,6 +1355,9 @@ msgstr "Открыть звонок"
 msgid "Open guide"
 msgstr "Открыть инструкцию"
 
+msgid "Open the Getting started page again."
+msgstr "Снова открыть страницу Начало работы."
+
 msgid "Open {0}"
 msgstr "Открой {0}"
 
@@ -1306,6 +1366,9 @@ msgstr "Открываем Discord. Войди и закрой браузер, �
 
 msgid "Opening your Discord session."
 msgstr "Открываем твой сеанс Discord."
+
+msgid "Others see on your Discord profile which PS5 game you play."
+msgstr "Другие видят в твоём профиле Discord, в какую игру PS5 ты играешь."
 
 msgid "Output"
 msgstr "Выход"
@@ -1316,8 +1379,14 @@ msgstr "Устройство вывода"
 msgid "Overlay"
 msgstr "Оверлей"
 
+msgid "Overlay and menus"
+msgstr "Оверлей и меню"
+
 msgid "Overlay button"
 msgstr "Кнопка оверлея"
+
+msgid "Overlay menu"
+msgstr "Меню оверлея"
 
 msgid "Overlay needs to be loaded"
 msgstr "Нужно загрузить оверлей"
@@ -1400,6 +1469,9 @@ msgstr "Люди"
 msgid "Pick"
 msgstr "Выбрать"
 
+msgid "Pick a colour theme"
+msgstr "Выбери цветовую тему"
+
 msgid "Playing {0}"
 msgstr "Играет в {0}"
 
@@ -1417,6 +1489,9 @@ msgstr "Нажми кнопку..."
 
 msgid "Press again to delete"
 msgstr "Нажми ещё раз для удаления"
+
+msgid "Press the PS button once, then pick the Dcord icon. It has calls, rooms and messages."
+msgstr "Нажми кнопку PS один раз и выбери значок Dcord. Там звонки, комнаты и сообщения."
 
 msgid "Previous version"
 msgstr "Предыдущая версия"
@@ -1601,6 +1676,9 @@ msgstr "Откат остановлен: установлена другая в�
 msgid "Rolling back..."
 msgstr "Откат..."
 
+msgid "Rooms"
+msgstr "Комнаты"
+
 msgid "Rooms with people in them show up here."
 msgstr "Здесь появятся комнаты, где есть люди."
 
@@ -1630,6 +1708,12 @@ msgstr "Поиск в течение 30 секунд…"
 
 msgid "Securing…"
 msgstr "Защита…"
+
+msgid "See menus"
+msgstr "Смотреть меню"
+
+msgid "See themes"
+msgstr "Смотреть темы"
 
 msgid "Select"
 msgstr "Выбрать"
@@ -1696,6 +1780,9 @@ msgstr "Более чёткая картинка при том же битрей
 
 msgid "Shift"
 msgstr "Shift"
+
+msgid "Show the page about what's new again."
+msgstr "Снова показать страницу о новинках."
 
 msgid "Shows the PS5 game you are playing on your Discord profile, with its cover. Covers come from prosperopatches.com."
 msgstr "Показывает в профиле Discord игру PS5, в которую ты играешь, с обложкой. Обложки берутся с prosperopatches.com."
@@ -1787,6 +1874,9 @@ msgstr "Динамик и микрофон"
 msgid "Speaker card"
 msgstr "Карточка говорящего"
 
+msgid "Speaker card and call audio work either way."
+msgstr "Карточка говорящего и звук звонка работают в любом случае."
+
 msgid "Speaker card position"
 msgstr "Положение карточки говорящего"
 
@@ -1834,6 +1924,9 @@ msgstr "Останавливает звонки и оповещения. Что�
 
 msgid "Stream quality"
 msgstr "Качество трансляции"
+
+msgid "Stream your game to the call and choose the picture quality."
+msgstr "Транслируй игру в звонок и выбирай качество картинки."
 
 msgid "Streaming your game to the call."
 msgstr "Транслируем твою игру в звонок."
@@ -2018,8 +2111,14 @@ msgstr "Голосовой сервер прислал неверный ключ
 msgid "Theme"
 msgstr "Тема"
 
+msgid "There's a Dcord menu in the PS5's Control Center for calls, rooms and messages."
+msgstr "В центре управления PS5 есть меню Dcord: звонки, комнаты и сообщения."
+
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "Для этой прошивки пока нет поддержки H.265. Прямой эфир использует H.264."
+
+msgid "These are extras. Set up what you like or return in Settings, About."
+msgstr "Это дополнения. Настрой что хочешь или вернись: Настройки, Сведения."
 
 msgid "This app needs core API {0}, the running core has {1}. Update both to the same release."
 msgstr "Этому приложению нужен API ядра {0}, а у запущенного ядра {1}. Обнови оба до одного релиза."
@@ -2063,8 +2162,17 @@ msgstr "Всё равно попробовать"
 msgid "Try browser login"
 msgstr "Войти через браузер"
 
+msgid "Turn off"
+msgstr "Выключить"
+
+msgid "Turn on"
+msgstr "Включить"
+
 msgid "Turn on Remote Play"
 msgstr "Включи дистанционную игру"
+
+msgid "Turn on one, both or none. You can change this later in Settings."
+msgstr "Включи одно, оба или ни одного. Это можно изменить позже в Настройках."
 
 msgid "Turning on Remote Play…"
 msgstr "Включение дистанционной игры…"
@@ -2218,6 +2326,9 @@ msgstr "Ожидание сканирования…"
 
 msgid "Waiting for the console user."
 msgstr "Ожидание пользователя консоли."
+
+msgid "Welcome to Dcord"
+msgstr "Добро пожаловать в Dcord"
 
 msgid "What is kept on the console and who can see it."
 msgstr "Что хранится на консоли и кто это видит."
@@ -2540,10 +2651,6 @@ msgstr "Загрузка комнат…"
 msgctxt "menu"
 msgid "Loading servers…"
 msgstr "Загрузка серверов…"
-
-msgctxt "menu"
-msgid "Messages"
-msgstr "Сообщения"
 
 msgctxt "menu"
 msgid "Mic Volume"
@@ -3137,6 +3244,10 @@ msgstr "Оверлей"
 msgctxt "overlay"
 msgid "Overlay button"
 msgstr "Кнопка меню"
+
+msgctxt "overlay"
+msgid "Overlay menu"
+msgstr "Меню оверлея"
 
 msgctxt "overlay"
 msgid "Pick"

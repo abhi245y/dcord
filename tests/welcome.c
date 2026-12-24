@@ -46,9 +46,10 @@ static void is(const char *text)
 }
 
 static int due;
+static int32_t who;
 static const char *state(void)
 {
-    const char *kind = welcome_state(&due);
+    const char *kind = welcome_state(&who, &due);
     return kind ? kind : "nobody";
 }
 

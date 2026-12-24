@@ -1,14 +1,17 @@
 # The overlay
 
 The overlay puts your call on top of any game: who is talking, mute and deafen, audio devices,
-Go Live, chat and mentions. It is on by default.
+Go Live, chat and mentions. The overlay is on by default, but the overlay menu is off for new
+users.
 
 ![The overlay in a game](../screenshots/14-overlay-call.jpg)
 
 ## Open and close it
 
+If the overlay menu is off, turn on **Settings → Overlay and menus → Overlay menu** first.
+
 - **Hold <kbd>Options</kbd>** in a game for about half a second. The hold time is in
-  **Settings → Overlay → Button hold time**.
+  **Settings → Overlay and menus → Button hold time**.
 - Or use your own button combo (below).
 - <kbd>Circle</kbd> closes it.
 
@@ -44,7 +47,7 @@ With the menu closed, a small **speaker card** shows who is talking.
 - **Speaker card**: **Off**, **While someone talks** (default) or **Always**.
 - **Speaker card position** and **Live badge position**: any corner (default top right).
 
-All are in **Settings → Overlay**, and in the overlay's own Settings.
+All are in **Settings → Overlay and menus**, and in the overlay's own Settings.
 
 ## Overlay settings in a game
 
@@ -68,7 +71,7 @@ An empty or one-button combo falls back to **Hold Options**.
 ## If the overlay isn't there
 
 - During a call, the PS5 shows **Overlay not loaded**.
-- Use **Settings → Overlay → Reload overlay**. The home screen reloads; a running game keeps
+- Use **Settings → Overlay and menus → Reload overlay**. The home screen reloads; a running game keeps
   running.
 - **Load when Dcord starts** reloads the home screen by itself when Dcord starts without the
   overlay.

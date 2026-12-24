@@ -14,6 +14,7 @@ nav = [
   { "Getting started" = [
     "start/install.md",
     "start/sign-in.md",
+    "start/first-start.md",
     "start/updating.md",
     "start/from-0.6.md",
   ] },

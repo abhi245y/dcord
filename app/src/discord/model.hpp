@@ -625,6 +625,7 @@ struct Snapshot
     Prefs prefs;
     // Who is in front: "new", "upgrade", or "" (seen it all, or an older core). Only once prefs_loaded.
     std::string welcome;
+    int welcome_user = -1;      // the console user these two are about
     bool welcome_check = false; // this version's system check is still to be shown
     bool prefs_loaded = false; // the core has read this user's settings; until then prefs are defaults
     Update update;

@@ -1307,7 +1307,7 @@ static char *voice_json(void)
     console_effective_snapshot(&console_user, &generation);
     cJSON_AddNumberToObject(o, "console_user", console_user);
     cJSON_AddNumberToObject(o, "console_generation", generation);
-    const int loaded = prefs_loaded(); // before the routes and prefs: never vouches for defaults
+    int loaded = prefs_loaded(); // before the routes and prefs: never vouches for defaults
     vau_route_status speaker, microphone;
     vau_routes(&speaker, &microphone);
     const char *owner = speaker.effective;
@@ -1389,6 +1389,9 @@ static char *voice_json(void)
     cJSON_AddBoolToObject(dummy, "active", dummy_active);
     snprintf(id, sizeof id, "%08x", (unsigned)dummy_id);
     cJSON_AddStringToObject(dummy, "id", dummy_exists ? id : "");
+    int check;
+    int32_t before, user;
+    welcome_state(&before, &check);
     cJSON_AddItemToObject(o, "prefs", prefs_json());
     cJSON *people = voice_people_json();
     if (!people || !cJSON_AddItemToObject(o, "people", people)) {
@@ -1396,10 +1399,11 @@ static char *voice_json(void)
         cJSON_Delete(o);
         return NULL;
     }
-    int check;
-    const char *kind = welcome_state(&check);
-    cJSON_AddBoolToObject(o, "prefs_loaded", loaded && kind);
-    if (loaded && kind) { // before that nobody is new
+    const char *kind = welcome_state(&user, &check);
+    loaded = loaded && kind && user == before; // the settings above are this user's too
+    cJSON_AddBoolToObject(o, "prefs_loaded", loaded);
+    if (loaded) { // before that nobody is new
+        cJSON_AddNumberToObject(o, "welcome_user", user);
         cJSON_AddStringToObject(o, "welcome", kind);
         cJSON_AddBoolToObject(o, "welcome_check", check);
     }
