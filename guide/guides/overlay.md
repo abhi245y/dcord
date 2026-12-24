@@ -42,7 +42,8 @@ With the menu closed, a small **speaker card** shows who is talking.
 ![Speaker card](../screenshots/16-overlay-speaker.jpg)
 
 - **Speaker card**: **Off**, **While someone talks** (default) or **Always**.
-- **Speaker card position** and **Live badge position**: any corner (default top right).
+- **Speaker card position**: Put the card in any corner or at the middle of any side. The default is top right. At the top and bottom middle it shows only avatars, in one row.
+- **Live badge position**: any corner (default top right).
 
 All are in **Settings → Overlay**, and in the overlay's own Settings.
 

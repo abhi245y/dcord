@@ -236,6 +236,9 @@ msgstr "Bluetooth недоступен."
 msgid "Bottom left"
 msgstr "Внизу слева"
 
+msgid "Bottom middle"
+msgstr "Внизу по центру"
+
 msgid "Bottom right"
 msgstr "Внизу справа"
 
@@ -359,8 +362,8 @@ msgstr "Выбрать"
 msgid "Choose a colour theme for Dcord."
 msgstr "Выбери цветовую тему для Dcord."
 
-msgid "Choose what appears on the speaker card."
-msgstr "Выбери, что показывать на карточке говорящего."
+msgid "Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars."
+msgstr "Выбери, что показывать на карточке говорящего. Вверху и внизу по центру на ней всегда только аватары."
 
 msgid "Choose {0}"
 msgstr "Выбери {0}"
@@ -1087,6 +1090,12 @@ msgstr "Чувствительность микрофона"
 
 msgid "Microphone volume"
 msgstr "Громкость микрофона"
+
+msgid "Middle left"
+msgstr "Посередине слева"
+
+msgid "Middle right"
+msgstr "Посередине справа"
 
 msgid "Move"
 msgstr "Движение"
@@ -2051,6 +2060,9 @@ msgstr "Переключить"
 msgid "Top left"
 msgstr "Вверху слева"
 
+msgid "Top middle"
+msgstr "Вверху по центру"
+
 msgid "Top right"
 msgstr "Вверху справа"
 
@@ -2243,8 +2255,8 @@ msgstr "Где находится исходный код Dcord."
 msgid "Where the live badge sits while you stream."
 msgstr "Где расположен значок эфира во время трансляции."
 
-msgid "Where the speaker card sits on screen."
-msgstr "Где на экране расположена карточка говорящего."
+msgid "Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row."
+msgstr "Где на экране расположена карточка говорящего. Вверху и внизу по центру на ней только аватары, в один ряд."
 
 msgid "Where you hear the call. Automatic picks for you. TV / Controller uses the PS5's own audio: the TV, or headphones in the controller."
 msgstr "Где ты слышишь звонок. Автоматически выберет за тебя. ТВ / контроллер использует звук самой PS5: телевизор или наушники в контроллере."
@@ -2767,6 +2779,10 @@ msgid "Automatic"
 msgstr "Авто"
 
 msgctxt "overlay"
+msgid "Avatar only"
+msgstr "Только аватар"
+
+msgctxt "overlay"
 msgid "Back"
 msgstr "Назад"
 
@@ -2789,6 +2805,10 @@ msgstr "Bluetooth выкл."
 msgctxt "overlay"
 msgid "Bottom left"
 msgstr "Внизу слева"
+
+msgctxt "overlay"
+msgid "Bottom middle"
+msgstr "Снизу"
 
 msgctxt "overlay"
 msgid "Bottom right"
@@ -2855,6 +2875,10 @@ msgid "Close"
 msgstr "Скрыть"
 
 msgctxt "overlay"
+msgid "Compact"
+msgstr "Компактный"
+
+msgctxt "overlay"
 msgid "Couldn’t join"
 msgstr "Не вошли"
 
@@ -2917,6 +2941,10 @@ msgstr "Как сервер"
 msgctxt "overlay"
 msgid "From "
 msgstr "От "
+
+msgctxt "overlay"
+msgid "Full"
+msgstr "Полный"
 
 msgctxt "overlay"
 msgid "Go Live"
@@ -3077,6 +3105,10 @@ msgstr "Пока пусто"
 msgctxt "overlay"
 msgid "No rooms available"
 msgstr "Нет комнат"
+
+msgctxt "overlay"
+msgid "None"
+msgstr "Нет"
 
 msgctxt "overlay"
 msgid "None paired"
@@ -3265,6 +3297,10 @@ msgstr "Перекл."
 msgctxt "overlay"
 msgid "Top left"
 msgstr "Вверху слева"
+
+msgctxt "overlay"
+msgid "Top middle"
+msgstr "Сверху"
 
 msgctxt "overlay"
 msgid "Top right"

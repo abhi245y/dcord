@@ -106,7 +106,7 @@ int main(){
     assert(parse("3|c|o|0||0|||||0~~||0.0;in:1:0.0.0~Automatic,1.0.0~TV / Controller;out:0:0.0.0~Automatic",parsed));
     assert(parsed.audio[0].count==2&&parsed.audio[0].selected==1);
     assert(parse("3|c|o|0||0|||||0~~||0.0;in:5:0.0.0~Automatic,4.1.1~One,4.2.2~Two,4.3.3~Three,4.4.4~Four,4.5.5~Five,4.6.6~Six;out:0:0.0.0~Automatic",parsed));
-    assert(parsed.audio[0].count==kOptions&&parsed.audio[0].selected==5);
+    assert(parsed.audio[0].count==kAudioOptions&&parsed.audio[0].selected==5);
     assert(!std::strcmp(parsed.audio[0].options[5].name,"Five"));
     char decoded[40];audio_name("Mic%20%C3%A9%7C",decoded,sizeof decoded);
     assert(!std::strcmp(decoded,"Mic é|"));
@@ -116,7 +116,7 @@ int main(){
         char* wire=new char[line.size()+1];std::memcpy(wire,line.c_str(),line.size()+1);
         assert(parse(wire,parsed));delete[] wire;
         for(const auto& list:parsed.audio){
-            assert(list.count>=1&&list.count<=kOptions);
+            assert(list.count>=1&&list.count<=kAudioOptions);
             assert(list.selected>=0&&list.selected<list.count);
             // Truncated lines can retain a valid partial name (even just "A").
             // Complete automatic labels are checked separately below.
@@ -161,7 +161,7 @@ int main(){
         assert(parsed.audio[0].count==2&&parsed.audio[0].selected==0);
     }
     audio_line("0.0;in:6:0.0.0~Automatic,4.1.1~One,4.2.2~Two,4.3.3~Three,4.4.4~Four,4.5.5~Five,4.6.6~Six");
-    assert(parsed.audio[0].count==kOptions&&parsed.audio[0].selected==0);
+    assert(parsed.audio[0].count==kAudioOptions&&parsed.audio[0].selected==0);
     audio_line("0.0;in:1:0.0.0~Automatic,4.1.2~Headph"); // Line cut mid-name.
     assert(parsed.audio[0].count==2&&!std::strcmp(parsed.audio[0].options[1].name,"Headph"));
     audio_line("0.0;in:1:0.0.0~Automatic,4.1.2~%E2%8");
@@ -185,7 +185,7 @@ int main(){
         FILE* f=std::fopen(path,"wb");assert(f);std::fputs("sentinel",f);assert(std::fclose(f)==0);};
     reset();
     assert(build(b));
-    assert(used==247&&used<=256);
+    assert(used==249&&used<=256);
     for(int i=0;i<used;i++)assert(!widgets[i].visible); // nothing before the core says anything
 
     // In a call, only talkers appear: no call title, self row, header or hints.
@@ -234,6 +234,53 @@ int main(){
             }
         }
     }
+    // The other places. In the middle of a side the card grows both ways; at the top and bottom
+    // it shows only pictures, in one row, whatever the style.
+    auto put=[&](int place,int style,int opacity,const char* people,const char* live="",int badge=2){
+        char line[300];
+        std::snprintf(line,sizeof line,"3|c|o|1|%s|3|Raid Night|||0.5.5.2.0.3.1.1.1.0.0.%d.%d.10.0.0.%d.%d|0~~|%s",live,badge,place,style,opacity,people);
+        on_text(line,b);
+        while(pump_io())poll_live_io(b);
+    };
+    const char* crowd[]={"","11~~Mira~t","11~~Mira~t,12~~Kenji~-","11~~Mira~t,12~~Kenji~-,13~~Ana~t","11~~Mira~t,12~~Kenji~-,13~~Ana~t,14~~Theo~t"};
+    for(int place=4;place<8;place++)for(int style=0;style<3;style++)for(int n=0;n<5;n++){
+        put(place,style,1,crowd[n]);
+        const int people=n<4?n:3;
+        const oui::Rect r=w(card)->r;
+        assert(w(card)->visible==(n>0)&&r.w>0&&r.h>0);
+        if(!n)continue;
+        assert(w(card)->tint.a==0.75f);
+        if(place<6){
+            assert(std::fabs(r.y+r.h/2-540)<=0.5f&&(place==4?r.x==31:r.x+r.w==1920-31));
+            assert(w(talk_name[0])->visible==(style!=2));
+            continue;}
+        const char* plates[]={"glance_a_1.png","glance_row_2.png","glance_row_3.png"};
+        assert(ends(w(card)->path,plates[people-1])&&r.w==14+58*people&&r.h==72);
+        assert(r.x+r.w/2==960&&(place==6?r.y==34:r.y+r.h==1080-34));
+        for(int i=0;i<3;i++){
+            assert(w(talk_avatar[i])->visible==(i<people)&&!w(talk_name[i])->visible&&!w(talk_shadow[i])->visible&&!w(talk_bars[i])->visible);
+            if(i>=people)continue;
+            const oui::Rect a=w(talk_avatar[i])->r,ring=w(talk_ring[i])->r;
+            assert(ring.x==r.x+10+58*i&&ring.y==r.y+10&&ring.w==52&&a.x==ring.x+3&&a.y==ring.y+3&&a.w==46);
+            const Widget* shown=w(talk_ring[i]);
+            assert(shown->visible==(i!=1)); // who talks has the ring
+        }
+    }
+    put(6,0,4,crowd[3]);assert(!w(card)->visible&&w(talk_avatar[2])->visible&&!w(talk_shadow[0])->visible);
+    put(7,2,0,crowd[3]);on_gesture(oui::Gesture::Chord,b);
+    assert(!w(card)->visible&&!w(talk_avatar[0])->visible); // never over the open menu
+    on_gesture(oui::Gesture::Chord,b);
+    put(1,0,0,crowd[3]);assert(ends(w(card)->path,"glance_3.png")&&w(talk_name[2])->visible&&w(talk_bars[0])->visible); // back in a corner: the chosen style
+    put(6,2,0,crowd[3]);assert(ends(w(card)->path,"glance_row_3.png")); // same style and count, another plate
+    put(5,2,0,crowd[3]);assert(ends(w(card)->path,"glance_a_3.png"));
+    // The live badge has the corners only: no middle place moves for it or lies under it.
+    for(int badge=0;badge<4;badge++)for(int place=4;place<8;place++)for(int style=0;style<3;style++){
+        put(place,style,0,crowd[3],"1:18:42",badge);
+        assert(w(live_background)->visible);
+        const oui::Rect l=w(live_background)->r,c=w(card)->r;
+        assert(l.x>=c.x+c.w||l.x+l.w<=c.x||l.y>=c.y+c.h||l.y+l.h<=c.y);
+    }
+    on_text("3|c|o|1||0|Raid Night|||0.5.5.2.0.3.1.1.1.0.0.1.1|0~~|",b);
     appearance(0,4);
     assert(!w(card)->visible&&w(talk_bars[0])->visible&&w(talk_shadow[2])->visible);
     on_gesture(oui::Gesture::Chord,b);
@@ -937,6 +984,8 @@ int main(){
     assert(!w(card)->visible&&!w(dock)->visible);
     State s;
     assert(parse("3|c|o|1||0|Big|||||a~~A~t,b~~B~t,c~~C~-,d~~D~-,e~~E~-,f~~F~-,g~~G~-,h~~H~-,i~~I~-",s)&&s.count==8);
+    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.7.6|0~~|",s)&&s.set[kPillCorner]==3&&s.set[kCardCorner]==6); // the badge has corners only
+    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.1.99|0~~|",s)&&s.set[kCardCorner]==7);
     // New settings append to the wire format. Older lines keep both TR defaults.
     assert(parse("3|c|o|0|12:34|12|Raid Night|||0.5.5.0.0.3.1.1.1.0.0|0~~|",s));
     assert(s.set[kPillCorner]==1&&s.set[kCardCorner]==1);
@@ -1681,7 +1730,7 @@ int main(){
 
     // Call roster is independent of the chat destination and the line's talker order.
     {
-        reset();used=0;assert(build(b)&&used==247);
+        reset();used=0;assert(build(b)&&used==249);
         on_text(kCall,b);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto roster=[&](const char* ids,int gain=130,int muted=0,int since=123){
@@ -1771,12 +1820,12 @@ int main(){
         on_text("3|-|o|0||0||||1~~||",b);
         assert(shows("Not in a call")&&w(title)->r.w==kDockW-74-170&&!w(chat_position)->visible);
         on_text(kCall,b);roster("01234");press(kUp);press(kCross);
-        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==247);
+        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==249);
     }
 
     // Rooms: only complete pages are actionable. No input falls through to tiles.
     {
-        reset();used=0;assert(build(b)&&used==247);
+        reset();used=0;assert(build(b)&&used==249);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto settle=[&]{for(int i=0;i<kSlide;i++)on_tick(frame_now+1,b);};
         const char* idle="3|-|o|0||0||||||";
@@ -1808,7 +1857,7 @@ int main(){
         st.audio_vid[0]=4660;on_tick(frame_now+30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
         st.audio_pid[0]=22136;on_tick(frame_now+30,b);assert(!audio_pick.active);deferred("set microphone 4");
 
-        reset();used=0;assert(build(b)&&used==247);
+        reset();used=0;assert(build(b)&&used==249);
         on_text(idle,b);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
         assert(page==3&&shows("Finding rooms…")&&!std::strcmp(sent,"rooms 0"));
         live("L\t0\t1\t-\nR\t1\t+5\t2\tServer\tRoom\tBob\n");
@@ -1971,7 +2020,7 @@ int main(){
             on_gesture(oui::Gesture::Chord,b);press(kL1);settle();if(!cached)live(five);
             assert(rooms.sel==1&&!rooms.top&&shows("In call")&&shows("1–4 / 5"));
         }
-        reset();used=0;assert(build(b)&&used==247);
+        reset();used=0;assert(build(b)&&used==249);
         on_text(kCall,b);live(mixed);on_gesture(oui::Gesture::Chord,b);press(kL1);
         assert(!w(live_heading)->visible&&!w(other_heading)->visible&&!w(men_focus)->visible);settle();
         auto room_bottom=[&](int end){
@@ -2084,7 +2133,7 @@ int main(){
         assert(shows("Room ended"));press(kDown);assert(!w(hint_icon[3])->visible&&shows("Live rooms · 4"));
         live("L\t0\t3\t-\t3\n"+raid+moon+last);
         assert(shows("Room ended")&&shows("Crew"));press(kCircle);
-        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==247);
+        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==249);
 
         // Only the focus changes. The first page made for this room decides, without a timeout.
         section_page(0,140,13);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();

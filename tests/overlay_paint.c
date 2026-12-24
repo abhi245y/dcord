@@ -76,7 +76,7 @@ int main(int argc, char **argv)
         free(want);
     }
     closedir(dir);
-    assert(twins == 61); // a piece added or lost: draw the art again and count
+    assert(twins == 63); // a piece added or lost: draw the art again and count
     // Art from another build is refused, not painted wrong.
     unsigned char px[4] = {OVERLAY_INKS, 0, 0, 255};
     FILE *f = tmpfile(), *out = tmpfile();

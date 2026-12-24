@@ -236,6 +236,9 @@ msgstr "Bluetooth kullanılamıyor."
 msgid "Bottom left"
 msgstr "Sol alt"
 
+msgid "Bottom middle"
+msgstr "Alt orta"
+
 msgid "Bottom right"
 msgstr "Sağ alt"
 
@@ -359,8 +362,8 @@ msgstr "Seç"
 msgid "Choose a colour theme for Dcord."
 msgstr "Dcord için bir renk teması seç."
 
-msgid "Choose what appears on the speaker card."
-msgstr "Konuşmacı kartında ne görüneceğini seç."
+msgid "Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars."
+msgstr "Konuşmacı kartında ne görüneceğini seç. Üst ve alt ortada kartta her zaman yalnızca avatarlar görünür."
 
 msgid "Choose {0}"
 msgstr "{0} seç"
@@ -1087,6 +1090,12 @@ msgstr "Mikrofon hassasiyeti"
 
 msgid "Microphone volume"
 msgstr "Mikrofon ses düzeyi"
+
+msgid "Middle left"
+msgstr "Sol orta"
+
+msgid "Middle right"
+msgstr "Sağ orta"
 
 msgid "Move"
 msgstr "Hareket"
@@ -2051,6 +2060,9 @@ msgstr "Aç/kapat"
 msgid "Top left"
 msgstr "Sol üst"
 
+msgid "Top middle"
+msgstr "Üst orta"
+
 msgid "Top right"
 msgstr "Sağ üst"
 
@@ -2243,8 +2255,8 @@ msgstr "Dcord'un kaynak kodunun bulunduğu yer."
 msgid "Where the live badge sits while you stream."
 msgstr "Yayın yaparken canlı rozetinin durduğu yer."
 
-msgid "Where the speaker card sits on screen."
-msgstr "Konuşmacı kartının ekranda durduğu yer."
+msgid "Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row."
+msgstr "Konuşmacı kartının ekranda durduğu yer. Üst ve alt ortada kartta yalnızca avatarlar tek sıra halinde görünür."
 
 msgid "Where you hear the call. Automatic picks for you. TV / Controller uses the PS5's own audio: the TV, or headphones in the controller."
 msgstr "Aramayı nereden duyacağın. Otomatik senin için seçer. TV / Oyun kumandası PS5'in kendi sesini kullanır: TV veya kumandaya takılı kulaklık."
@@ -2754,6 +2766,10 @@ msgid "Automatic"
 msgstr "Otomatik"
 
 msgctxt "overlay"
+msgid "Avatar only"
+msgstr "Yalnızca avatar"
+
+msgctxt "overlay"
 msgid "Back"
 msgstr "Geri"
 
@@ -2776,6 +2792,10 @@ msgstr "Bluetooth kapalı"
 msgctxt "overlay"
 msgid "Bottom left"
 msgstr "Sol alt"
+
+msgctxt "overlay"
+msgid "Bottom middle"
+msgstr "Alt orta"
 
 msgctxt "overlay"
 msgid "Bottom right"
@@ -2842,6 +2862,10 @@ msgid "Close"
 msgstr "Kapat"
 
 msgctxt "overlay"
+msgid "Compact"
+msgstr "Kompakt"
+
+msgctxt "overlay"
 msgid "Couldn’t join"
 msgstr "Katılınamadı"
 
@@ -2904,6 +2928,10 @@ msgstr "Sunucuyu izle"
 msgctxt "overlay"
 msgid "From "
 msgstr "Kimden: "
+
+msgctxt "overlay"
+msgid "Full"
+msgstr "Tam"
 
 msgctxt "overlay"
 msgid "Go Live"
@@ -3064,6 +3092,10 @@ msgstr "Henüz mesaj yok"
 msgctxt "overlay"
 msgid "No rooms available"
 msgstr "Uygun oda yok"
+
+msgctxt "overlay"
+msgid "None"
+msgstr "Yok"
 
 msgctxt "overlay"
 msgid "None paired"
@@ -3252,6 +3284,10 @@ msgstr "Aç/kapat"
 msgctxt "overlay"
 msgid "Top left"
 msgstr "Sol üst"
+
+msgctxt "overlay"
+msgid "Top middle"
+msgstr "Üst orta"
 
 msgctxt "overlay"
 msgid "Top right"

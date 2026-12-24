@@ -60,7 +60,9 @@ See [Go Live](../guides/go-live.md).
 | **Overlay button** | Hold Options, Custom buttons | Hold Options | How you open the overlay menu in a game: hold Options, or a combo of 2 or more buttons. Record a combo in the overlay: **Settings → Overlay → Record combo**. |
 | **Button hold time** | 0.3–1.5 s | 0.6 s | How long to hold the overlay button before the menu opens. Longer avoids opening it by accident. |
 | **Speaker card** | Off, While someone talks, Always | While someone talks | A small card showing who is talking while the overlay menu is closed. |
-| **Speaker card position** | Top left, Top right, Bottom left, Bottom right | Top right | Where the speaker card sits on screen. |
+| **Card style** | Full, Compact, Avatar only | Full | Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars. |
+| **Background opacity** | 100%, 75%, 50%, 25%, None | 100% | Change the background behind speakers. Names and avatars stay visible. |
+| **Speaker card position** | Top left, Top right, Bottom left, Bottom right, Middle left, Middle right, Top middle, Bottom middle | Top right | Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row. |
 | **Live badge position** | Top left, Top right, Bottom left, Bottom right | Top right | Where the live badge sits while you stream. |
 | **Load when Dcord starts** | On, Off | Off | If the overlay isn't loaded when Dcord starts, the home screen reloads once to load it. |
 | **Reload overlay** | Button | | Reloads the home screen to load the overlay again. Use it if the overlay stops responding. A running game keeps running. |

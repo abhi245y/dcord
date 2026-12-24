@@ -236,6 +236,9 @@ msgstr "Bluetooth n'est pas disponible."
 msgid "Bottom left"
 msgstr "En bas à gauche"
 
+msgid "Bottom middle"
+msgstr "En bas au milieu"
+
 msgid "Bottom right"
 msgstr "En bas à droite"
 
@@ -359,8 +362,8 @@ msgstr "Choisir"
 msgid "Choose a colour theme for Dcord."
 msgstr "Choisis un thème de couleurs pour Dcord."
 
-msgid "Choose what appears on the speaker card."
-msgstr "Choisis ce qui s'affiche sur la carte d'intervenant."
+msgid "Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars."
+msgstr "Choisis ce qui s'affiche sur la carte d'intervenant. En haut et en bas au milieu, elle montre toujours uniquement les avatars."
 
 msgid "Choose {0}"
 msgstr "Choisis {0}"
@@ -1087,6 +1090,12 @@ msgstr "Sensibilité du microphone"
 
 msgid "Microphone volume"
 msgstr "Volume du microphone"
+
+msgid "Middle left"
+msgstr "Au milieu à gauche"
+
+msgid "Middle right"
+msgstr "Au milieu à droite"
 
 msgid "Move"
 msgstr "Déplacer"
@@ -2051,6 +2060,9 @@ msgstr "Basculer"
 msgid "Top left"
 msgstr "En haut à gauche"
 
+msgid "Top middle"
+msgstr "En haut au milieu"
+
 msgid "Top right"
 msgstr "En haut à droite"
 
@@ -2243,8 +2255,8 @@ msgstr "Où se trouve le code source de Dcord."
 msgid "Where the live badge sits while you stream."
 msgstr "Où s'affiche le badge en direct pendant ton stream."
 
-msgid "Where the speaker card sits on screen."
-msgstr "Où s'affiche la carte d'intervenant à l'écran."
+msgid "Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row."
+msgstr "Où s'affiche la carte d'intervenant à l'écran. En haut et en bas au milieu, elle montre uniquement les avatars, sur une ligne."
 
 msgid "Where you hear the call. Automatic picks for you. TV / Controller uses the PS5's own audio: the TV, or headphones in the controller."
 msgstr "Où tu entends l'appel. Automatique choisit pour toi. TV / Manette utilise l'audio de la PS5 : la TV ou un casque branché sur la manette."
@@ -2754,6 +2766,10 @@ msgid "Automatic"
 msgstr "Automatique"
 
 msgctxt "overlay"
+msgid "Avatar only"
+msgstr "Avatar uniquement"
+
+msgctxt "overlay"
 msgid "Back"
 msgstr "Retour"
 
@@ -2776,6 +2792,10 @@ msgstr "Bluetooth coupé"
 msgctxt "overlay"
 msgid "Bottom left"
 msgstr "Bas gauche"
+
+msgctxt "overlay"
+msgid "Bottom middle"
+msgstr "Bas milieu"
 
 msgctxt "overlay"
 msgid "Bottom right"
@@ -2842,6 +2862,10 @@ msgid "Close"
 msgstr "Fermer"
 
 msgctxt "overlay"
+msgid "Compact"
+msgstr "Compact"
+
+msgctxt "overlay"
 msgid "Couldn’t join"
 msgstr "Impossible de rejoindre"
 
@@ -2904,6 +2928,10 @@ msgstr "Suivre le serveur"
 msgctxt "overlay"
 msgid "From "
 msgstr "De "
+
+msgctxt "overlay"
+msgid "Full"
+msgstr "Complet"
 
 msgctxt "overlay"
 msgid "Go Live"
@@ -3064,6 +3092,10 @@ msgstr "Aucun message"
 msgctxt "overlay"
 msgid "No rooms available"
 msgstr "Aucun salon disponible"
+
+msgctxt "overlay"
+msgid "None"
+msgstr "Aucun"
 
 msgctxt "overlay"
 msgid "None paired"
@@ -3252,6 +3284,10 @@ msgstr "Basculer"
 msgctxt "overlay"
 msgid "Top left"
 msgstr "Haut gauche"
+
+msgctxt "overlay"
+msgid "Top middle"
+msgstr "Haut milieu"
 
 msgctxt "overlay"
 msgid "Top right"

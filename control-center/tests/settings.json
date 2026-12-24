@@ -160,14 +160,44 @@
    },
    {
     "labels": [
+     "Full",
+     "Compact",
+     "Avatar only"
+    ],
+    "key": "overlay_card_style",
+    "title": "Card style",
+    "help": "Choose what appears on the speaker card. At the top and bottom middle it always shows only avatars.",
+    "type": "choice",
+    "min": 0
+   },
+   {
+    "labels": [
+     "100%",
+     "75%",
+     "50%",
+     "25%",
+     "None"
+    ],
+    "key": "overlay_card_opacity",
+    "title": "Background opacity",
+    "help": "Change the background behind speakers. Names and avatars stay visible.",
+    "type": "choice",
+    "min": 0
+   },
+   {
+    "labels": [
      "Top left",
      "Top right",
      "Bottom left",
-     "Bottom right"
+     "Bottom right",
+     "Middle left",
+     "Middle right",
+     "Top middle",
+     "Bottom middle"
     ],
     "key": "overlay_card_corner",
     "title": "Card position",
-    "help": "Where the speaker card sits on screen.",
+    "help": "Where the speaker card sits on screen. At the top and bottom middle, it shows only avatars, in one row.",
     "type": "choice",
     "min": 0
    },
