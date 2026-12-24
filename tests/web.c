@@ -1524,10 +1524,13 @@ static cJSON *menu_messages(const char *query) { return menu_reply(api_menu_mess
 // Text as pictures: what is asked for reaches the drawing, in order, and nothing out of range does.
 static void menu_text(void)
 {
-    cJSON *o = menu_reply(api_menu_text, "{\"texts\":[{\"text\":\"abc\",\"size\":24,\"bold\":true,\"color\":16711935,\"width\":300,\"lines\":2},"
+    char me[32] = "", ask[1024];
+    chat_me_id(me, sizeof me);
+    snprintf(ask, sizeof ask, "{\"me\":\"%s\",%s", me, "\"texts\":[{\"text\":\"abc\",\"size\":24,\"bold\":true,\"color\":16711935,\"width\":300,\"lines\":2},"
         "{\"text\":\"\",\"size\":24,\"color\":0,\"width\":300,\"lines\":2},{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":300,\"lines\":21},"
         "{\"text\":\"a\",\"size\":41,\"color\":0,\"width\":300,\"lines\":1},{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":4294967596,\"lines\":1},"
         "{\"size\":24},7,{\"text\":\"last\",\"size\":10,\"color\":0,\"width\":10,\"lines\":1}]}");
+    cJSON *o = menu_reply(api_menu_text, ask);
     cJSON *all = cJSON_GetObjectItem(o, "texts");
     assert(cJSON_GetArraySize(all) == 8);
     for (int i = 1; i < 7; i++)
@@ -1536,6 +1539,13 @@ static void menu_text(void)
     assert(json_int(cJSON_GetArrayItem(cJSON_GetArrayItem(all, 0), 0), "width", 0) == 300);
     assert(strcmp(text_of(cJSON_GetArrayItem(cJSON_GetArrayItem(all, 7), 0), "file"), "last/10/0/000000/1") == 0);
     cJSON_Delete(o);
+    // Asked for by another account, or not said by whom: nothing is drawn.
+    for (int i = 0; i < 2; i++) {
+        snprintf(ask, sizeof ask, "{%s\"texts\":[{\"text\":\"a\",\"size\":24,\"color\":0,\"width\":300,\"lines\":1}]}", i ? "\"me\":\"404\"," : "");
+        o = menu_reply(api_menu_text, ask);
+        assert(cJSON_IsNull(cJSON_GetArrayItem(cJSON_GetObjectItem(o, "texts"), 0)));
+        cJSON_Delete(o);
+    }
     o = menu_reply(api_menu_text, "no json");
     assert(cJSON_GetArraySize(cJSON_GetObjectItem(o, "texts")) == 0);
     cJSON_Delete(o);

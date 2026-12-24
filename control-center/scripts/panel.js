@@ -271,6 +271,8 @@
         state.rooms = [];
         state.channels = [];
         state.channelsOf = "";
+        drawings = {}; // the core deleted them, and draws nothing more of theirs
+        asks = [];
         goHome();
       }
       if (me && account && me !== account) boxes = {}; // drafts come back only to who wrote them
@@ -931,17 +933,19 @@
   var drawings = {}, asks = [], turn = 0;
   function ask(a) { if (asks.push(a) === 1) setTimeout(askDrawings, 0); }
   function askDrawings() {
-    var all = asks, ids = Object.keys(drawings).sort(function (a, b) { return drawings[b].seen - drawings[a].seen; }), kept = 0;
+    var all = asks, set = drawings, ids = Object.keys(drawings).sort(function (a, b) { return drawings[b].seen - drawings[a].seen; }), kept = 0;
     asks = [];
     ids.forEach(function (id) {
       kept += (drawings[id].lines || [0]).length;
       if (kept > 250 && (drawings[id].lines || drawings[id].failed)) delete drawings[id];
     });
     while (all.length) (function (some) {
-      api("POST", "/api/menu/text", { texts: some.map(function (a) { return a.ask; }) }, function (http, d) {
+      api("POST", "/api/menu/text", { me: meNow, texts: some.map(function (a) { return a.ask; }) }, function (http, d) {
+        if (set !== drawings) return; // another account, or closed since
         some.forEach(function (a, i) {
           a.lines = http === 200 && d && d.texts && d.texts[i] || null;
           a.failed = !a.lines && (http === 200 || !!a.again);
+          a.loaded = {};
           if (!a.lines && !a.failed) { a.again = true; ask(a); } // no answer: once more
         });
         emit();
@@ -973,6 +977,11 @@
     return h(RN.View, { accessibilityLabel: text, style: mix({ height: tall + pitch * ((a.lines || [0]).length - 1), marginBottom: pitch - tall, overflow: "hidden", flexShrink: 1 }, style) },
       (a.lines || []).map(function (line, i) {
         return h(RN.Image, { key: i, source: { uri: "/user/data/dcord/overlay/tx/" + line.file + ".png" }, style: { width: line.width, height: tall, marginBottom: pitch - tall },
+          onLoad: function () { // all there: if the core removes them later, that is a new time
+            if (a.lines !== shown) return;
+            a.loaded[i] = true; // by line: two equal messages share these pictures
+            if (Object.keys(a.loaded).length === shown.length) a.again = false;
+          },
           onError: function () { // the core removed it: drawn again, once
             if (a.lines !== shown || drawings[id] !== a) return;
             a.lines = null;

@@ -1061,20 +1061,25 @@ static void menu_add_page(cJSON *o, const char *query)
     }
 }
 
-// POST /api/menu/text {"texts": [{"text", "size", "bold", "color", "width", "lines"}]}: texts the
+// POST /api/menu/text {"me", "texts": [{"text", "size", "bold", "color", "width", "lines"}]}: texts the
 // console's font lacks, as pictures. {"texts": [[{"file", "width"}...] or null]}, in the same order.
 static void api_menu_text(int c, const char *body)
 {
     const unsigned account = overlay_text_account();
     cJSON *in = cJSON_Parse(body ? body : ""), *one, *out = cJSON_CreateObject(), *all = cJSON_AddArrayToObject(out, "texts");
     int n = 0;
+    // Asked for by the account before: the request was on its way during a sign-out.
+    char me[32] = "";
+    chat_me_id(me, sizeof me);
+    const char *from = cJSON_GetStringValue(cJSON_GetObjectItem(in, "me"));
+    const int stale = !from || strcmp(from, me) != 0;
     cJSON_ArrayForEach(one, cJSON_GetObjectItem(in, "texts"))
     {
         const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(one, "text"));
         const int64_t size = json_int(one, "size", 0), color = json_int(one, "color", -1),
                       width = json_int(one, "width", 0), lines = json_int(one, "lines", 0);
         cJSON *made = NULL;
-        if (++n <= 32 && text && text[0] && size >= 10 && size <= 40 && color >= 0 && color <= 0xffffff && width >= size &&
+        if (++n <= 32 && !stale && text && text[0] && size >= 10 && size <= 40 && color >= 0 && color <= 0xffffff && width >= size &&
             width <= 1400 && lines >= 1 && lines <= MENU_TEXT_LINES)
             made = overlay_text_pictures(account, text, (int)size, cJSON_IsTrue(cJSON_GetObjectItem(one, "bold")), (int)color, (int)width, (int)lines);
         cJSON_AddItemToArray(all, made ? made : cJSON_CreateNull());

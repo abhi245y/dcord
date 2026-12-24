@@ -118,7 +118,7 @@ class FakeXhr {
     else if (file.startsWith("/api/menu/messages")) this.responseText = JSON.stringify(page(new URL(this.url).searchParams));
     else if (file === "/api/send") { talk.sent.push(JSON.parse(body)); this.responseText = JSON.stringify({ status: talk.status, body: {} }); }
     else if (file === "/api/menu/text") {
-      assert.ok(body.length < 15000); const ask = JSON.parse(body).texts; talk.asked = [...(talk.asked || []), ...ask];
+      assert.ok(body.length < 15000); const ask = JSON.parse(body).texts; talk.from = JSON.parse(body).me; talk.asked = [...(talk.asked || []), ...ask];
       this.responseText = JSON.stringify({ texts: ask.map((t) => t.text.includes("broken") ? null : Array.from({ length: Math.min(t.lines, Math.ceil(t.text.length / 100)) }, (_, i) => ({ file: "p" + t.text.length + "-" + i, width: 90 }))) });
     }
     else if (file === "/api/dm") this.responseText = JSON.stringify({ status: talk.status, body: { id: "77" } });
@@ -273,14 +273,14 @@ assert.ok(btnEl.props.icon.uri.endsWith("/dock.png"));
 const icon = () => path.basename(barEl.props.unfilteredFunctionControls[1].Component().props.icon.uri);
 const assets = new Set(fs.readdirSync(path.join(here, "../assets")));
 function screen() {
-  const found = { pictures: [], drawn: [], failing: [], text: [], tap: {}, back: null, square: null, picker: null };
+  const found = { pictures: [], drawn: [], failing: [], loaded: [], text: [], tap: {}, back: null, square: null, picker: null };
   (function walk(el) {
     if (Array.isArray(el)) return el.forEach(walk);
     if (typeof el === "string") return void found.text.push(el);
     if (!el || typeof el !== "object") return;
     if (el.type === "Text") assert.ok([24, 30].includes(el.props.style.fontSize), `unsupported fontSize ${el.props.style.fontSize}`);
     if (el.type === "Image") assert.ok(el.props.source.uri.startsWith("/user/data/dcord/overlay/av/") ? found.pictures.push(path.basename(el.props.source.uri)) : el.props.source.uri.startsWith("/user/data/dcord/overlay/tx/") ? found.drawn.push([path.basename(el.props.source.uri), el.props.style.width, el.props.style.height]) : assets.has(path.basename(el.props.source.uri)), `missing asset ${el.props.source.uri}`);
-    if (el.type === "Image" && el.props.onError) found.failing.push(el.props.onError);
+    if (el.type === "Image" && el.props.onError) { found.failing.push(el.props.onError); found.loaded.push(el.props.onLoad); }
     if (el.type === "PopupMenuPS") return void (found.picker = el.props);
     if (el.props.ref) el.props.ref({ focus() {} });
     if (el.props.focusable) found.tap[el.props.testID.replace("dcord-", "")] = el.props;
@@ -558,6 +558,15 @@ box().onChangeText("kept"); talk.status = 500; press("send"); wait(3); talk.stat
   // A picture that is gone is drawn once more, then the label shows.
   talk.all[20].push({ ...lines(205, 205)[0], text: long }); wait(3); screen(); const gone = screen().failing; gone[0](); gone[1](); assert.equal(screen().drawn.length, 0); runTimers(0); assert.equal(talk.asked.length, 2);
   assert.equal(screen().drawn.length, 2); screen().failing[1](); runTimers(0); assert.equal(talk.asked.length, 2); assert.ok(screen().text.includes(long)); talk.all[20].pop(); wait(3);
+  // Drawn again and all of it seen: the next time it is gone, it is drawn again too.
+  { const again = "\u0d05".repeat(150), asked = () => talk.asked.length; talk.all[20].push({ ...lines(205, 205)[0], text: again }); wait(3); screen(); runTimers(0); const first = asked();
+    for (let i = 1; i < 4; i++) { screen().failing[0](); runTimers(0); assert.equal(asked(), first + i); screen().loaded.forEach((f) => f()); }
+    // Another account: what is on its way is dropped, and nothing drawn is kept.
+    assert.equal(talk.from, fake.menu.me); const me = fake.menu.me; screen().failing[0](); screen(); fake.held = []; runTimers(0); const late = fake.held; fake.held = null;
+    fake.menu.me = ""; wait(1); late.forEach((f) => f()); assert.equal(nav.view, "home"); fake.menu.me = me; wait(1); press("chat"); wait(1); press("chat-20"); const count = asked(); screen(); runTimers(0); assert.equal(asked(), count + 1, "drawn anew"); talk.all[20].pop(); wait(3); }
+  // One line loaded twice is not both lines: the second gives up as before.
+  { const two = "\u0d06".repeat(150), asked = () => talk.asked.length; talk.all[20].push({ ...lines(205, 205)[0], text: two }); wait(3); screen(); runTimers(0); const first = asked(); assert.equal(screen().drawn.length, 2);
+    screen().failing[1](); runTimers(0); assert.equal(asked(), first + 1); screen().loaded[0](); screen().loaded[0](); screen().failing[1](); runTimers(0); assert.equal(asked(), first + 1); assert.ok(screen().text.includes(two)); talk.all[20].pop(); wait(3); }
   s = say("broken \u05e9"); assert.ok(s.text.includes("broken \u05e9") && !s.drawn.length, "the label when it can't be drawn"); wait(3);
   assert.equal(say("\u0928".repeat(5000)).drawn.length, 2); assert.equal(talk.asked.at(-1).text.length, 400); wait(3);
   for (const plain of ["\u041f\u0440\u0438\u0432\u0435\u0442", "\u65e5\u672c\u8a9e", "\ud55c\uad6d\uc5b4", "\u0627\u0644\u0639\u0631\u0628\u064a\u0629", "\u0e44\u0e17\u0e22"]) { assert.ok(say(plain).text.includes(plain)); wait(3); } }
