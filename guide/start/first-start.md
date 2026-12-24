@@ -37,8 +37,9 @@ Six cards help you set up the things you may want. Each shows what it is set to 
 2. Press <kbd>Cross</kbd> to open its setting.
 3. Press <kbd>Circle</kbd> to come back to the cards.
 
-Select **Go to Home** to leave at any time. To open the page again, go to
-**Settings → About → Getting started**.
+Select **Go to Home** to leave at any time. If you opened the page from **What's new**, the
+button says **Back** and leads back to **What's new**; there, **Done** closes it. To open the
+page again, go to **Settings → About → Getting started**.
 
 ## After an update
 

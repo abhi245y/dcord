@@ -52,6 +52,15 @@ static int save(const mark *m)
     return prefs_save_file(file, text, (size_t)n);
 }
 
+// The first settings are saved, or the person chose: done only when the file says so too.
+static void setup_done(void)
+{
+    mark done = now;
+    done.setup = 0;
+    if (now.setup && save(&done) == 0)
+        now = done;
+}
+
 void welcome_load(const char *data_dir, int32_t user, int known, const char *v)
 {
     pthread_mutex_lock(&lock);
@@ -75,10 +84,8 @@ void welcome_load(const char *data_dir, int32_t user, int known, const char *v)
             now.setup = 0; // nothing can be saved here
     }
     // Once: a choice made later is the user's.
-    if (now.setup && prefs_set("overlay_menu", 0) == 0) {
-        now.setup = 0;
-        save(&now);
-    }
+    if (now.setup && prefs_set("overlay_menu", 0) == 0)
+        setup_done();
     if (now.checked[0] && update_version_cmp(now.checked, version) > 0) {
         snprintf(now.checked, sizeof now.checked, "%s", version); // went back: the next update shows it again
         save(&now);
@@ -109,7 +116,19 @@ int welcome_seen(int32_t user, int pages, int check)
         now.pages = WELCOME_PAGES;
     if (check)
         snprintf(now.checked, sizeof now.checked, "%s", version);
+    if (pages)
+        setup_done();
     const int saved = save(&now); // seen for this run even if it cannot be saved
     pthread_mutex_unlock(&lock);
     return saved;
+}
+
+int welcome_menu_chosen(void)
+{
+    pthread_mutex_lock(&lock);
+    if (owner >= 0)
+        setup_done();
+    const int waiting = now.setup;
+    pthread_mutex_unlock(&lock);
+    return waiting ? -1 : 0;
 }

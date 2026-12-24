@@ -73,8 +73,10 @@ account does not stop Dcord from sharing the game.
 
 ## Voice
 
-**Opening the in-game panel.** If the overlay menu is off, turn on Settings, Overlay and menus,
-**Overlay menu** first. Hold Options, or your custom buttons (Settings, Overlay and menus).
+**Opening the in-game panel.** If the overlay menu is off, turn it on first. The
+**Overlay menu** row only shows while **Overlay**, on the same page, is on. So under Settings,
+Overlay and menus, turn on **Overlay** first if it is off, then **Overlay menu**. Hold
+Options, or your custom buttons (Settings, Overlay and menus).
 Set buttons inside the overlay: Settings, Overlay, **Record combo**.
 An empty or one-button custom combo falls back to Options. Record two or more
 buttons; Touchpad is supported.

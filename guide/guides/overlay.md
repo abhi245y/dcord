@@ -8,7 +8,9 @@ users.
 
 ## Open and close it
 
-If the overlay menu is off, turn on **Settings → Overlay and menus → Overlay menu** first.
+If the overlay menu is off, turn it on first. The **Overlay menu** row only shows while
+**Overlay**, on the same page, is on. So under **Settings → Overlay and menus**, turn on
+**Overlay** first if it is off, then **Overlay menu**.
 
 - **Hold <kbd>Options</kbd>** in a game for about half a second. The hold time is in
   **Settings → Overlay and menus → Button hold time**.

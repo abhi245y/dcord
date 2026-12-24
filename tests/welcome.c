@@ -114,6 +114,46 @@ int main(void)
     assert(welcome_seen(2, 1, 1) == -1);
     start(0, NOW, "new", 1);
     gone();
+    // The first settings could not be saved: later they are, unless the person chose by then.
+    for (int i = 0; i < 3; i++) {
+        fresh();
+        char blocked[128], inside[140];
+        snprintf(blocked, sizeof blocked, "%s/prefs-00000001.tmp", dir);
+        snprintf(inside, sizeof inside, "%s/x", blocked);
+        assert(mkdir(blocked, 0700) == 0 && mkdir(inside, 0700) == 0);
+        start(0, NOW, "new", 1);
+        is("pages 0\nsetup 1\n");
+        assert(welcome_seen(1, 0, 1) == 0 && rmdir(inside) == 0 && rmdir(blocked) == 0);
+        is("pages 0\nsetup 1\nchecked " NOW "\n");
+        if (i == 1) {
+            // Not certain while the mark cannot be saved; the next try can be.
+            snprintf(blocked, sizeof blocked, "%s/welcome-00000001.tmp", dir);
+            snprintf(inside, sizeof inside, "%s/x", blocked);
+            assert(mkdir(blocked, 0700) == 0 && mkdir(inside, 0700) == 0 && welcome_menu_chosen() == -1);
+            is("pages 0\nsetup 1\nchecked " NOW "\n");
+            assert(rmdir(inside) == 0 && rmdir(blocked) == 0 && welcome_menu_chosen() == 0 && welcome_menu_chosen() == 0);
+        }
+        assert(prefs_set("overlay_menu", 1) == 0);
+        if (i == 2)
+            assert(welcome_seen(1, 1, 0) == 0);
+        start(1, NOW, i == 2 ? "" : "new", 0);
+        assert(prefs_get("overlay_menu") == (i > 0));
+        gone();
+    }
+    // The settings were saved but the mark was not: a choice still ends the wait.
+    fresh();
+    put("welcome-00000001", "pages 0\nsetup 1\n");
+    char stuck[128], inside[140];
+    snprintf(stuck, sizeof stuck, "%s/welcome-00000001.tmp", dir);
+    snprintf(inside, sizeof inside, "%s/x", stuck);
+    assert(mkdir(stuck, 0700) == 0 && mkdir(inside, 0700) == 0);
+    start(0, NOW, "new", 1);
+    assert(prefs_get("overlay_menu") == 0 && welcome_menu_chosen() == -1);
+    assert(rmdir(inside) == 0 && rmdir(stuck) == 0 && welcome_menu_chosen() == 0 && prefs_set("overlay_menu", 1) == 0);
+    is("pages 0\n");
+    start(1, NOW, "new", 1);
+    assert(prefs_get("overlay_menu") == 1);
+    gone();
     // A version named by hand still counts as seen.
     fresh();
     start(0, "0.8.4-alpha-dev+gwelcome.1.abc1234", "new", 1);

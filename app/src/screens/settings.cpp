@@ -673,7 +673,7 @@ SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink), version_(app_version
 std::optional<std::string> setting_value(const discord::Snapshot &s, int section, const char *id)
 {
     for (const Row &row : rows_for(section, s, {}, {}))
-        if (row.help_id && !std::strcmp(row.help_id, id) && focusable(row))
+        if (row.kind != Kind::info && row.help_id && !std::strcmp(row.help_id, id) && focusable(row))
             return row.kind == Kind::toggle ? std::string(row.on ? T("On") : T("Off")) : row.value;
     return std::nullopt;
 }

@@ -1170,6 +1170,17 @@ int main()
     assert(overlay_rows[1].on && overlay_rows[1].help_id && overlay_rows[4].on && overlay_rows[4].help_id);
     s.prefs.set("control_center",0);
     assert(!screens::rows_for(4,s,app,"test")[4].on);
+    {
+        // The welcome's cards offer settings, not the lines that say why there is none.
+        discord::Snapshot bare = s;
+        for (const char *state : {"", "unavailable", "idle"})
+        {
+            bare.bt = {};
+            bare.bt.state = state;
+            assert(screens::setting_value(bare, 2, "bluetooth").has_value() == !std::strcmp(state, "idle"));
+            assert(!screens::setting_value(bare, 2, "bt_device") && screens::setting_value(bare, 2, "usb_headset"));
+        }
+    }
     s.prefs.set("control_center",1);
     for(unsigned i=0;i<11;++i) assert(!std::strcmp(overlay_rows[i].key,overlay_keys[i]));
     assert(overlay_rows[6].value=="Full" && overlay_rows[6].count==3 && screens::focusable(overlay_rows[6]));

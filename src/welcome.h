@@ -14,3 +14,6 @@ void welcome_load(const char *data_dir, int32_t user, int known, const char *ver
 const char *welcome_state(int32_t *user, int *check);
 // The app finished them, for that user. 0 when saved.
 int welcome_seen(int32_t user, int pages, int check);
+// Before the person's own choice of the overlay menu is saved: a first setting that is still waiting to be
+// saved must not replace it later. 0 when that is certain.
+int welcome_menu_chosen(void);

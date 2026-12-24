@@ -34,6 +34,7 @@ std::vector<std::string> g_hints;
 int g_toast_pushes = 0;
 std::string g_setting; // the one a page opened
 bool g_settings_back = false; // the next update leaves Settings
+bool g_settings_update = false; // the next update opens the update card
 int g_settings_pages = 0;    // SettingsScreen::Pages the next update asks for
 struct ToastRecord
 {
@@ -249,6 +250,7 @@ bool SettingsScreen::update(const discord::Snapshot &, const hui::InputFrame &, 
     setup_ = std::exchange(g_settings_setup, false);
     pages_ = static_cast<Pages>(std::exchange(g_settings_pages, 0));
     system_check_ = std::exchange(g_settings_system_check, false);
+    update_dialog_ = std::exchange(g_settings_update, false);
     if (g_settings_request)
     {
         discord::Request request;
@@ -1743,6 +1745,47 @@ int main()
         g_settings_back = true;
         idle(*app);
         assert(drawn(g_server_drawn));
+
+        // An update waits for the end of a page, also behind the setting it opened. Asked for, it shows.
+        for (const bool asked : {false, true})
+        {
+            fresh("", false);
+            app = make_app();
+            idle(*app);
+            press(*app, hui::Action::menu);
+            about(screens::SettingsScreen::Pages::start);
+            move(*app, hui::Direction::up);
+            press(*app, hui::Action::confirm);
+            snapshot.update.state = "available";
+            snapshot.update.version = "9.9.9";
+            idle(*app);
+            assert(drawn(g_settings_drawn) && !front(*app, "A new version is available"));
+            g_settings_update = asked;
+            g_settings_back = !asked;
+            idle(*app);
+            idle(*app);
+            assert(front(*app, "Go to Home") == !asked && front(*app, "A new version is available") == asked);
+            if (!asked)
+            {
+                move(*app, hui::Direction::down);
+                press(*app, hui::Action::confirm); // Go to Home
+            }
+            assert(front(*app, "A new version is available"));
+            press(*app, hui::Action::back); // Later
+            g_settings_back = asked;
+            idle(*app);
+            assert(drawn(g_home_drawn) && !front(*app, "Go to Home"));
+        }
+
+        // Both turn up at once: the page, without a flash of the update.
+        fresh("", false);
+        app = make_app();
+        idle(*app);
+        snapshot.welcome = "upgrade";
+        snapshot.update.state = "available";
+        snapshot.update.version = "9.9.9";
+        idle(*app);
+        assert(front(*app, "What's new") && !front(*app, "A new version is available"));
 
         // Nobody new, settings not read yet, or an older core: nothing.
         for (int i = 0; i < 2; ++i)

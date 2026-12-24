@@ -2257,7 +2257,7 @@ void Client::poll_voice()
         snapshot_.prefs_loaded = flag(v, "prefs_loaded", false);
         snapshot_.welcome = text(v, "welcome");
         snapshot_.welcome_check = flag(v, "welcome_check", false);
-        snapshot_.welcome_user = static_cast<int>(num(v, "welcome_user", -1.0));
+        snapshot_.welcome_user = clamp_num(num(v, "welcome_user", -1.0), -1, -1);
         if (v.contains("prefs") && v["prefs"].is_object())
         {
             const json &p = v["prefs"];

@@ -891,7 +891,8 @@ static void api_prefs(int c, const char *body)
     int rc = -1;
     if (valid && count > 0) {
         pref_update *updates = malloc(count * sizeof *updates);
-        if (!updates) {
+        if (!updates || (cJSON_GetObjectItemCaseSensitive(in, "overlay_menu") && welcome_menu_chosen() != 0)) {
+            free(updates);
             rc = -2;
         } else {
             size_t i = 0;

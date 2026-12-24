@@ -643,9 +643,11 @@ class DiscordApp final : public app::Concept
             else if (route_ == Route::system_check)
                 update_system_check(health, {}, dt, feedback);
         }
-        // The update card takes the input over any screen (not over a ring or the sign-in).
+        // The update card takes the input over any screen (not over a ring or the sign-in), but waits
+        // for the end of the welcome pages, also while one has opened a setting.
         else if (update_.update(context_.snapshot, input, feedback, requests,
-                           context_.snapshot.connection == discord::Connection::ready && !ring && !welcoming() && !version_check_))
+                           context_.snapshot.connection == discord::Connection::ready && !ring &&
+                               welcome_.page() == Welcome::Page::none && !version_check_))
         {
         }
         else if (route_ == Route::system_check && !quitting_ && input.is_pressed(Action::back) && back_to_welcome())
@@ -787,7 +789,11 @@ class DiscordApp final : public app::Concept
             }
             context_.settings_changed |= changed;
             if (settings_.take_update_dialog())
+            {
+                welcome_.close(); // asked for: it does not wait for the page this setting came from
+                about_page_ = false;
                 update_.open();
+            }
             if (const auto pages = settings_.take_pages(); pages != SettingsScreen::Pages::none)
             {
                 welcome_.close(); // not back to the news it may have come from
@@ -1043,7 +1049,8 @@ class DiscordApp final : public app::Concept
                          T("The PS5 home screen restarts to load it. Your call stays connected and open games keep "
                            "running; reopen this app from the home screen."),
                          T("Load"), T("Not now"));
-        else if (context_.snapshot.connection == discord::Connection::ready && !ring)
+        else if (context_.snapshot.connection == discord::Connection::ready && !ring &&
+                 welcome_.page() == Welcome::Page::none && !version_check_) // also in the frame that opens one
             update_.draw(context_.snapshot, frame.scene);
         draw_toasts(frame);
     }
