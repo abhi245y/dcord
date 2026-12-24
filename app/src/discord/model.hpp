@@ -456,6 +456,8 @@ struct Prefs
     int overlay_pos = 0;       // legacy position, retained for older overlays
     int overlay_pill_corner = 1; // 0 top left, 1 top right, 2 bottom left, 3 bottom right
     int overlay_card_corner = 1; // independent talking-card corner; same order
+    bool overlay_menu = true;  // the menu the overlay button opens; the rest of the overlay stays
+    bool has_overlay_menu = true; // false: an older core, which refuses the setting
     int overlay_open = 0;      // 0 hold Options, 1 custom buttons
     int overlay_combo = 0;     // ShellUI GamePadButtons mask
     int overlay_hold = 3;      // opening gesture: 0.3 s + this many tenths
@@ -538,6 +540,8 @@ struct Prefs
             overlay_card_corner = value;
         else if (key == "overlay_pos")
             overlay_pos = value;
+        else if (key == "overlay_menu")
+            overlay_menu = value != 0;
         else if (key == "overlay_open")
             overlay_open = value;
         else if (key == "overlay_combo")

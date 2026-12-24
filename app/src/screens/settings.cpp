@@ -338,9 +338,16 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             oui::combo_text(s.prefs.overlay_combo, names, sizeof names);
             open.value = names;
         }
-        return {
-            on, open,
-            choice_row(T("Button hold time"), "", "overlay_hold", kHold, s.prefs.overlay_hold),
+        std::vector<Row> rows{on};
+        if (s.prefs.has_overlay_menu)
+            rows.push_back(toggle_row(T("Overlay menu"), "", "overlay_menu", s.prefs.overlay_menu));
+        if (s.prefs.overlay_menu) // without the menu there is nothing to open
+        {
+            rows.push_back(open);
+            rows.push_back(choice_row(T("Button hold time"), "", "overlay_hold", kHold, s.prefs.overlay_hold));
+        }
+        for (Row &row : std::vector<Row>{
+            toggle_row(T("Control Center menu"), "", "control_center", s.prefs.control_center),
             choice_row(T("Speaker card"), "", "overlay_glance", kGlance, s.prefs.overlay_glance),
             choice_row(T("Card style"), "", "overlay_card_style", kCardStyle, s.prefs.overlay_card_style),
             choice_row(T("Background opacity"), "", "overlay_card_opacity", kCardOpacity, s.prefs.overlay_card_opacity),
@@ -348,8 +355,9 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row(T("Live badge position"), "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
             toggle_row(T("Load when Dcord starts"), "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
             reload,
-            toggle_row(T("Control Center menu"), "", "control_center", s.prefs.control_center),
-        };
+        })
+            rows.push_back(std::move(row));
+        return rows;
     }
     case 5:
         return {

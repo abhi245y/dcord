@@ -1140,9 +1140,9 @@ int main()
     s.prefs.set("voice_chat_audio", 0);
     assert(screens::focusable(screens::rows_for(7,s,app,"test")[1])); // info rows have help too.
     s.prefs.overlay_open=1;s.prefs.overlay_combo=0;
-    assert(screens::rows_for(4,s,app,"test")[1].value=="Not set");
+    assert(screens::rows_for(4,s,app,"test")[2].value=="Not set");
     s.prefs.overlay_combo=0xc00;
-    assert(screens::rows_for(4,s,app,"test")[1].value=="L1 + R1");
+    assert(screens::rows_for(4,s,app,"test")[2].value=="L1 + R1");
     s.overlay_relay = false;
     assert(screens::rows_for(4,s,app,"test")[0].desc=="Loaded. Call audio in games is unavailable.");
     s.overlay_relay = true;
@@ -1152,26 +1152,33 @@ int main()
     s.overlay_state = "reloading";
     assert(screens::rows_for(4,s,app,"test")[0].desc=="Reloading the home screen…");
     s.overlay_state = "running";
-    const char *overlay_keys[] = {"overlay", "overlay_open", "overlay_hold", "overlay_glance",
+    const char *overlay_keys[] = {"overlay", "overlay_menu", "overlay_open", "overlay_hold", "control_center", "overlay_glance",
                                   "overlay_card_style", "overlay_card_opacity",
                                   "overlay_card_corner", "overlay_pill_corner", "overlay_load_on_start"};
     s.prefs.set("overlay_glance",0);
     auto overlay_rows=screens::rows_for(4,s,app,"test");
-    assert(overlay_rows.size()==11 && !std::strcmp(overlay_rows[9].help_id,"reload_overlay"));
-    assert(!std::strcmp(overlay_rows[10].key,"control_center") && overlay_rows[10].on && overlay_rows[10].help_id);
+    assert(overlay_rows.size()==12 && !std::strcmp(overlay_rows[11].help_id,"reload_overlay"));
+    assert(overlay_rows[1].on && overlay_rows[1].help_id && overlay_rows[4].on && overlay_rows[4].help_id);
     s.prefs.set("control_center",0);
-    assert(!screens::rows_for(4,s,app,"test")[10].on);
+    assert(!screens::rows_for(4,s,app,"test")[4].on);
     s.prefs.set("control_center",1);
-    for(unsigned i=0;i<9;++i) assert(!std::strcmp(overlay_rows[i].key,overlay_keys[i]));
-    assert(overlay_rows[4].value=="Full" && overlay_rows[4].count==3 && screens::focusable(overlay_rows[4]));
-    assert(overlay_rows[5].value=="100%" && overlay_rows[5].count==5 && screens::focusable(overlay_rows[5]));
+    for(unsigned i=0;i<11;++i) assert(!std::strcmp(overlay_rows[i].key,overlay_keys[i]));
+    assert(overlay_rows[6].value=="Full" && overlay_rows[6].count==3 && screens::focusable(overlay_rows[6]));
+    assert(overlay_rows[7].value=="100%" && overlay_rows[7].count==5 && screens::focusable(overlay_rows[7]));
     s.prefs.set("overlay_card_style",2);
     s.prefs.set("overlay_card_opacity",4);
     s.prefs.set("overlay_glance",1);
     overlay_rows=screens::rows_for(4,s,app,"test");
-    assert(overlay_rows[4].value=="Avatar only" && overlay_rows[5].value=="None");
+    assert(overlay_rows[6].value=="Avatar only" && overlay_rows[7].value=="None");
+    s.prefs.set("overlay_menu",0); // no menu, no button to open it with
+    overlay_rows=screens::rows_for(4,s,app,"test");
+    assert(overlay_rows.size()==10 && !std::strcmp(overlay_rows[2].key,"control_center"));
+    s.prefs.set("overlay_menu",1);
+    s.prefs.has_overlay_menu=false; // an older core could not save it
+    assert(!std::strcmp(screens::rows_for(4,s,app,"test")[1].key,"overlay_open"));
+    s.prefs.has_overlay_menu=true;
     s.prefs.overlay=false;
-    assert(screens::rows_for(4,s,app,"test").size()==11);
+    assert(screens::rows_for(4,s,app,"test").size()==12);
     s.prefs.overlay=true;
     s.bt.state="ready";s.bt.enabled=true;s.bt.on=false;
     auto headsets=screens::rows_for(2,s,app,"test");

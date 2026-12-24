@@ -2295,6 +2295,8 @@ void Client::poll_voice()
             prefs.overlay_pill_corner = clamp_num(num(p, "overlay_pill_corner", 1.0), 1, 0, 3);
             prefs.overlay_card_corner = clamp_num(num(p, "overlay_card_corner", 1.0), 1, 0, 3);
             prefs.overlay_pos = clamp_num(num(p, "overlay_pos", 0.0), 0, 0, 5);
+            prefs.has_overlay_menu = p.contains("overlay_menu");
+            prefs.overlay_menu = num(p, "overlay_menu", 1.0) != 0.0;
             prefs.overlay_open = clamp_num(num(p, "overlay_open", 0.0), 0, 0, 1);
             prefs.overlay_combo = clamp_num(num(p, "overlay_combo", 0.0), 0, 0, 1048575); // 20 bits: Touchpad is 0x40000
             prefs.overlay_hold = clamp_num(num(p, "overlay_hold", 3.0), 3, 0, 12);

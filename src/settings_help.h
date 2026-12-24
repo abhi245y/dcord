@@ -86,6 +86,9 @@ static const struct SettingHelp kSettingHelp[] = {
     {"overlay", "Overlay",
      "Shows your call on top of games: who is talking, the overlay menu, and TV / Controller audio "
      "while you play. Turning it on reloads the home screen once."},
+    {"overlay_menu", "Overlay menu",
+     "A panel over your game for call, chat, mentions, rooms and settings. When off, the overlay "
+     "button goes to the game. Speaker card, Live badge and call audio still work."},
     {"overlay_open", "Overlay button",
      "How you open the overlay menu in a game: hold Options, or a combo of 2 or more buttons. "
      "Record a combo in the overlay: Settings, Overlay, Record button combo."},

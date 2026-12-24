@@ -1062,7 +1062,7 @@ std::uint32_t poll_open_gesture_state(std::uint32_t buttons,std::uint64_t now,in
         gated=true;
         return mask;}
     gated=false;
-    if((buttons&mask)==mask){
+    if(mask&&(buttons&mask)==mask){ // none: the menu is off
         const std::uint64_t since=options_since[d].load(std::memory_order_relaxed);
         if(!since)options_since[d].store(now,std::memory_order_relaxed);
         else if(now>=since&&now-since>=options_hold_ms.load(std::memory_order_relaxed)&&

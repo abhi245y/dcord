@@ -614,6 +614,11 @@ int main(){
             poll_open_gesture(bit_l3,14000);poll_open_gesture(bit_l3,15000);assert(chords==before);
             poll_open_gesture(bit_options,16000);poll_open_gesture(bit_options,16600);assert(chords==before+1);
         }
+        // The menu switched off: nothing opens it, however long, and the game sees every press.
+        engine_set_open(nullptr,-1,0x480);poll_open_gesture(0,16700);
+        {const auto off=chords.load();
+         for(unsigned held:{0u,unsigned(bit_options),0x480u}){poll_open_gesture(held,16710);poll_open_gesture(held,16990);assert(chords==off);}}
+        engine_set_open(nullptr,0,0);poll_open_gesture(0,16995);
         // Recorder suppresses gestures; finishing requires release before a new hold.
         engine_set_recording(nullptr,true);poll_open_gesture(bit_options,17000);poll_open_gesture(bit_options,20000);
         const auto before=chords.load();assert(!gesture_requested.load());

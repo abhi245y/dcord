@@ -160,6 +160,10 @@
     nav.stack = nav.stack.filter(function (at) { return there(at[0]); });
     if (!there(nav.view) || nav.picker && !SETTINGS[nav.picker]) goHome();
   }
+  // A page's rows: without the overlay menu there is no button to choose.
+  function rowsOf(view) {
+    return PAGES[view].rows.filter(function (id) { return !/^pref-overlay_(open|hold)$/.test(id) || !SETTINGS["pref-overlay_menu"] || valueOf("pref-overlay_menu"); });
+  }
   function valueOf(id) {
     var v = id === "status" ? state.status : state.prefs[id];
     return typeof v === "number" ? v : SETTINGS[id].min;
@@ -813,7 +817,7 @@
         var item = LISTS[nav.view] && roomItems().filter(function (q) { return q.id === id; })[0];
         if (item && item.chat) return openChat(item.chat);
         if (item && item.friend) return openFriend(item.friend);
-        if (PAGES[id]) return openView(id, PAGES[id].rows[0]);
+        if (PAGES[id]) return openView(id, rowsOf(id)[0]);
         if (SETTINGS[id] && SETTINGS[id].type === "choice") return openPicker(id);
         if (SETTINGS[id] && SETTINGS[id].type === "toggle") return choose(id, valueOf(id) ? 0 : 1);
     }
@@ -862,7 +866,7 @@
   function menuSize() {
     if (ui.broken) return {};
     var c = state.connected;
-    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: settingsHeight(PAGES[nav.view].rows) };
+    if (PAGES[nav.view]) return { menuWidth: W, menuHeight: settingsHeight(rowsOf(nav.view)) };
     switch (nav.view) {
       case "voice": return { menuWidth: W_VOICE, menuHeight: 582 + 70 * Math.max(1, Math.min(PEOPLE_ROWS, state.people.length)) };
       case "rooms": case "server": case "chats": case "friends": case "guilds": case "channels":
@@ -1346,7 +1350,7 @@
   }
 
   function settingsPage() {
-    var page = PAGES[nav.view], rows = page.rows;
+    var page = PAGES[nav.view], rows = rowsOf(nav.view);
     return [header(tr(page.title), null, true),
       pad(windowed(rows, settingRows(rows), function (id) { return id; }).map(function (w) { return settingRow(w.item, w.at === rows.length - 1, w.keys); })), help()];
   }
