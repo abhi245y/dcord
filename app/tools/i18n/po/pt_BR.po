@@ -2583,6 +2583,14 @@ msgid "Could not open this chat."
 msgstr "Falha ao abrir o chat."
 
 msgctxt "menu"
+msgid "Couldn't confirm your status. Check it in Discord on another device."
+msgstr "Não foi possível confirmar seu status. Confira no Discord em outro dispositivo."
+
+msgctxt "menu"
+msgid "Couldn't save your status. Your previous status is still active."
+msgstr "Não foi possível salvar seu status. Seu status anterior continua ativo."
+
+msgctxt "menu"
 msgid "Dcord did not answer. Try again."
 msgstr "Dcord não respondeu. Tente de novo."
 

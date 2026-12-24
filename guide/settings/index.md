@@ -143,5 +143,6 @@ other. <kbd>Triangle</kbd> shows the help for the highlighted row.
 
 The Control Center menu has settings for Voice, Go Live, Overlay and Alerts. These are the same
 settings as in the app, so a change in one shows in the other. Status is available separately in
-the menu. It sets how others see you: Online, Idle, Do Not Disturb or Invisible. Learn more in
-[The Control Center menu](../guides/control-center.md).
+the menu. It sets how others see you: Online, Idle, Do Not Disturb or Invisible. Your status
+applies to your entire Discord account on every device. The menu tells you if Dcord can't save
+your status. Learn more in [The Control Center menu](../guides/control-center.md).
