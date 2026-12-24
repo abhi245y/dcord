@@ -6,6 +6,7 @@
 #include "../src/voice.h"
 #include "../src/ws.h"
 #include <arpa/inet.h>
+#include <mbedtls/gcm.h>
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -3132,6 +3133,88 @@ static void missing_key_packet(int fd, uint32_t ssrc)
     pthread_mutex_unlock(&mu);
 }
 
+// As Discord seals RTCP: the first 8 bytes stay clear.
+static size_t rtcp_seal(const uint8_t k[32], uint8_t number, const uint8_t *report, size_t n, uint8_t *out)
+{
+    const uint8_t nonce[12] = {0, 0, 0, number};
+    mbedtls_gcm_context g;
+    mbedtls_gcm_init(&g);
+    memcpy(out, report, 8);
+    assert(mbedtls_gcm_setkey(&g, MBEDTLS_CIPHER_ID_AES, k, 256) == 0 &&
+           mbedtls_gcm_crypt_and_tag(&g, MBEDTLS_GCM_ENCRYPT, n - 8, nonce, sizeof nonce, report, 8, report + 8,
+                                     out + 8, 16, out + n) == 0);
+    mbedtls_gcm_free(&g);
+    memcpy(out + n + 16, nonce, 4);
+    return n + 20;
+}
+
+// The network counters, by hand: each step is one packet through the real receive path.
+static void network_counters(void)
+{
+    int fds[2];
+    assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) == 0);
+    const uint8_t transport_key[32] = {5};
+    uint8_t packet[VAU_MAX_PKT], opus[VAU_MAX_PKT];
+    const uint8_t silence[3] = {0xf8, 0xff, 0xfe};
+    int16_t tone[VAU_FRAME];
+    for (int i = 0; i < VAU_FRAME; i++)
+        tone[i] = i / 48 % 2 ? 4000 : -4000;
+    OpusEncoder *e = vau_encoder_new();
+    assert(e);
+    const int n = opus_encode(e, tone, VAU_FRAME, opus, sizeof opus);
+    opus_encoder_destroy(e);
+    assert(n > 0);
+    fake_level_clock = 1;
+    fake_level_ms = 50000;
+    vau_attach(fds[0], transport_key, 42, "self", 0);
+    vau_set_flags(1, 0);
+    vau_map_ssrc(99, "123");
+    memset(&st_net, 0, sizeof st_net);
+    const unsigned strangers = st_nopeer;
+    #define ARRIVES(number, stamp, data, len) do { \
+        size_t size = vau_build_packet(NULL, key, 99, (uint16_t)(number), (stamp) * VAU_FRAME, ++counter, data, \
+                                       (size_t)(len), packet, sizeof packet); \
+        assert(size && send(fds[1], packet, size, 0) == (ssize_t)size); \
+        rx(); } while (0)
+    pthread_mutex_lock(&mu);
+    ARRIVES(65534, 10u, opus, n);
+    ARRIVES(65535, 11u, opus, n);
+    ARRIVES(1, 13u, opus, n); // 0 is missing, across the wrap
+    assert(st_net.lost == 1 && !st_net.late && !st_net.twice && st_net.queue_max == 3);
+    ARRIVES(0, 12u, opus, n); // it was only late
+    assert(!st_net.lost && st_net.late == 1);
+    ARRIVES(1, 13u, opus, n);
+    assert(st_net.twice == 1 && !st_net.cut && !st_net.holes);
+    for (int i = 0; i < 6; i++) play(); // five frames, then dry
+    ARRIVES(2, 14u, opus, n);
+    assert(st_net.holes == 1); // the word goes on: that was a hole
+    ARRIVES(3, 15u, silence, 3);
+    for (int i = 0; i < 3; i++) play();
+    ARRIVES(4, 16u, opus, n);
+    assert(st_net.holes == 1); // after the silence frame it is a pause
+    for (unsigned i = 5; i < 12; i++) ARRIVES(i, 12u + i, opus, n);
+    assert(st_net.cut == 2 && st_net.queue_max == VAU_FIFO);
+    ARRIVES(5000, 9u, opus, n); // the friend's app started again
+    assert(!st_net.lost && st_net.late == 1);
+    // A receiver report about our voice: 25 of 256 lost, jitter 480 samples.
+    uint8_t report[32] = {0x81, 201, 0, 7, 0, 0, 0, 1, 0, 0, 0, 42, 25};
+    report[22] = 480 >> 8, report[23] = 480 & 0xff;
+    size_t size = rtcp_seal(transport_key, 77, report, sizeof report, packet);
+    assert(send(fds[1], packet, size, 0) == (ssize_t)size);
+    rx();
+    assert(st_net.ours.reports == 1 && st_net.ours.max_fraction == 25 && st_net.ours.max_jitter == 480);
+    packet[size - 5] ^= 1;
+    assert(send(fds[1], packet, size, 0) == (ssize_t)size);
+    rx();
+    assert(st_net.ours.reports == 1 && st_net.reports_bad == 1 && st_nopeer == strangers);
+    pthread_mutex_unlock(&mu);
+    #undef ARRIVES
+    vau_detach();
+    close(fds[0]);
+    close(fds[1]);
+    fake_level_clock = 0;
+}
+
 static void missing_key_recovery(void)
 {
     int fds[2];
@@ -3244,6 +3327,7 @@ int main(void)
     prefs_load(directory, 0); // the settings of the user on screen
     person_playback();
     missing_key_recovery();
+    network_counters();
     wave3_audio_lifetime();
     socket_fcntl_fallback();
     producer_versions();

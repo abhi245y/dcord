@@ -132,7 +132,7 @@ int main(void)
         size_t len = vau_build_packet(enc, key, 0, (uint16_t)f, (uint32_t)(f * VAU_FRAME), (uint32_t)(f + 1),
                                       opus, (size_t)k, pkt, sizeof pkt);
         assert(len > 0);
-        size_t got = vau_open_packet(dec, key, pkt, len, back, sizeof back, NULL);
+        size_t got = vau_open_packet(dec, key, pkt, len, back, sizeof back, NULL, NULL);
         assert(got == (size_t)k && memcmp(back, opus, got) == 0);
         assert(opus_decode(od, back, (opus_int32)got, dec_pcm, VAU_FRAME, 0) == VAU_FRAME);
         if (f >= 5)

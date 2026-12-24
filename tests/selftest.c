@@ -946,17 +946,20 @@ static void test_audio(void)
     ext[1] = 0x78;
     size_t sn = voice_gcm_seal(key, 7, ext, sizeof ext, sealed, sizeof sealed);
     assert(sn == sizeof ext + 20);
-    uint32_t ssrc = 0;
-    assert(vau_open_packet(NULL, key, sealed, sn, got, sizeof got, &ssrc) == 3 && memcmp(got, "abc", 3) == 0);
-    assert(ssrc == 2); // the ssrc bytes of the ext packet above
+    vau_rtp rtp = {0};
+    vau_refusal why;
+    assert(vau_open_packet(NULL, key, sealed, sn, got, sizeof got, &rtp, &why) == 3 && memcmp(got, "abc", 3) == 0);
+    assert(rtp.ssrc == 2 && !rtp.silence); // the ssrc bytes of the ext packet above
     key[0] ^= 1;
-    assert(vau_open_packet(NULL, key, sealed, sn, got, sizeof got, &ssrc) == 0);
+    assert(vau_open_packet(NULL, key, sealed, sn, got, sizeof got, &rtp, &why) == 0 && why == VAU_BAD_KEY);
     key[0] ^= 1;
+    sealed[1] = 200; // a report, not voice
+    assert(vau_open_packet(NULL, key, sealed, sn, got, sizeof got, &rtp, &why) == 0 && why == VAU_NOT_VOICE);
     // The silence frame is never decrypted, and our own send path packs the same way.
     uint8_t silence[3] = {0xf8, 0xff, 0xfe};
     size_t built = vau_build_packet(NULL, key, 9, 1, 960, 3, silence, 3, sealed, sizeof sealed);
     assert(built == 12 + 3 + 20);
-    assert(vau_open_packet(NULL, key, sealed, built, got, sizeof got, &ssrc) == 3 && ssrc == 9);
+    assert(vau_open_packet(NULL, key, sealed, built, got, sizeof got, &rtp, NULL) == 3 && rtp.ssrc == 9 && rtp.silence);
 
     // Playback: two frames to start, the oldest drops when full; the mixer adds and limits.
     vau_fifo *f = calloc(1, sizeof *f);

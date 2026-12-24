@@ -170,26 +170,39 @@ size_t vau_build_packet(DAVEEncryptorHandle enc, const uint8_t key[32], uint32_t
 }
 
 size_t vau_open_packet(DAVEDecryptorHandle dec, const uint8_t key[32], const uint8_t *pkt, size_t n,
-                       uint8_t *out, size_t cap, uint32_t *ssrc)
+                       uint8_t *out, size_t cap, vau_rtp *rtp, vau_refusal *why)
 {
     uint8_t plain[VAU_MAX_PKT];
+    vau_refusal unused;
+    if (!why)
+        why = &unused;
+    *why = VAU_NOT_VOICE;
     if (n < 2 || (pkt[1] & 0x7f) != VAU_RTP_PT || n > VAU_MAX_PKT)
         return 0;
+    *why = VAU_BAD_KEY;
     size_t pn = voice_gcm_open(key, pkt, n, plain, sizeof plain);
-    vau_rtp r;
-    if (!pn || vau_rtp_parse(plain, pn, &r) != 0 || r.len == 0 || r.len > cap)
+    if (!pn)
         return 0;
-    if (ssrc)
-        *ssrc = r.ssrc;
+    *why = VAU_BAD_RTP;
+    vau_rtp r;
+    if (vau_rtp_parse(plain, pn, &r) != 0 || r.len == 0 || r.len > cap)
+        return 0;
     const uint8_t *payload = plain + r.off;
-    if (!dec || is_silence(payload, r.len)) {
+    r.silence = is_silence(payload, r.len);
+    if (rtp)
+        *rtp = r;
+    if (!dec || r.silence) {
         memcpy(out, payload, r.len);
         return r.len;
     }
     size_t got = 0;
     if (daveDecryptorDecrypt(dec, DAVE_MEDIA_TYPE_AUDIO, payload, r.len, out, cap, &got) !=
-        DAVE_DECRYPTOR_RESULT_CODE_SUCCESS)
+        DAVE_DECRYPTOR_RESULT_CODE_SUCCESS) {
+        // An encrypted frame ends with DAVE's marker FA FA. Without it the sender had no key yet.
+        const int marked = r.len >= 2 && payload[r.len - 2] == 0xfa && payload[r.len - 1] == 0xfa;
+        *why = marked ? VAU_BAD_DAVE : VAU_BAD_DAVE_PLAIN;
         return 0;
+    }
     return got;
 }
 
@@ -261,6 +274,11 @@ typedef struct {
     OpusDecoder *dec;
     DAVEDecryptorHandle dave;
     vau_fifo fifo;
+    // The newest packet, to notice lost and late ones; dry: its queue ran empty since.
+    int counted, dry, last_silence;
+    uint16_t last_seq;
+    uint32_t last_ts;
+    uint32_t seen; // bit n: packet last_seq - n came
 } peer;
 
 typedef struct {
@@ -387,6 +405,17 @@ static struct {
     float threshold, agc_db;
     const char *source;
 } st_mic;
+// The second line: what the network and the clocks did to the voices.
+static struct {
+    unsigned lost, late, twice; // friends' packets by number; one that comes late is not lost
+    unsigned cut, holes;        // 20 ms cut from a full queue; words broken by an empty one
+    unsigned queue_max, repair; // longest queue; packets that carry a copy of the one before
+    unsigned refused[VAU_REFUSALS];
+    unsigned reports_bad;       // RTCP we could not read
+    rtcp_stats ours;            // what Discord reports about our own voice
+    int tick_late;              // the engine's latest wake-up, ms
+    unsigned ticks_skipped, mic_cut, send_full;
+} st_net;
 static mic_agc agc;           // automatic level of the outgoing mic, per input source
 static int agc_owner = -1;
 
@@ -1251,6 +1280,7 @@ static int send_opus(const uint8_t *opus, size_t n)
         rtp_next_ms = now_ms();
     rtp_next_ms += TICK_MS;
     if (send(udp, pkt, len, MSG_DONTWAIT) < 0) {
+        st_net.send_full++;
         udp_error("send");
         return 0;
     }
@@ -1454,6 +1484,7 @@ static void tx(void)
     int16_t f[VAU_FRAME];
     if (mic_count > MIC_LAG_FRAMES * VAU_FRAME) { // fell behind: the oldest audio goes, not the delay
         int drop = mic_count - 2 * VAU_FRAME;
+        st_net.mic_cut += (unsigned)drop;
         mic_head = (mic_head + drop) % MIC_CAP;
         mic_count -= drop;
     }
@@ -1483,6 +1514,21 @@ static void stats(int64_t now)
             st_out_bytes, st_mic_bytes, st_sent, st_seal_fail);
     st_rx = st_nopeer = st_nokey = st_open_fail = st_decoded = st_mixed = st_out_bytes = st_mic_bytes = st_sent = 0;
     st_seal_fail = 0;
+    unsigned refused = 0;
+    for (int i = 0; i < VAU_REFUSALS; i++)
+        refused += st_net.refused[i];
+    if (st_at && (st_net.repair || st_net.lost || st_net.queue_max || st_net.mic_cut || st_net.send_full || refused ||
+                  st_net.ours.reports || st_net.reports_bad || st_net.tick_late >= TICK_MS))
+        LOG("voice net: 5 s lost %u late %u twice %u, cut %u holes %u queue %u, repair copies %u, "
+            "refused not voice %u key %u rtp %u dave %u unencrypted %u, "
+            "our voice %u reports (%u unreadable) lost %u%% jitter %u ms, "
+            "tick late %d ms skipped %u, mic cut %u ms, send full %u",
+            st_net.lost, st_net.late, st_net.twice, st_net.cut, st_net.holes, st_net.queue_max, st_net.repair,
+            st_net.refused[VAU_NOT_VOICE], st_net.refused[VAU_BAD_KEY], st_net.refused[VAU_BAD_RTP],
+            st_net.refused[VAU_BAD_DAVE], st_net.refused[VAU_BAD_DAVE_PLAIN], st_net.ours.reports,
+            st_net.reports_bad, st_net.ours.max_fraction * 100 / 256, st_net.ours.max_jitter / (VAU_RATE / 1000),
+            st_net.tick_late, st_net.ticks_skipped, st_net.mic_cut / (VAU_RATE / 1000), st_net.send_full);
+    memset(&st_net, 0, sizeof st_net);
     if (attached && st_mic.frames)
         LOG("voice mic: 5 s raw RMS mean %.1f max %.1f peak %u, clipped %u, gate %u/%u, threshold %.1f gain %d agc %+.1f dB source %s",
             st_mic.rms_sum / st_mic.frames, st_mic.rms_max, st_mic.peak, st_mic.clipped,
@@ -1495,7 +1541,8 @@ static void stats(int64_t now)
 // whoever was already talking when we joined stays unknown). Each sender's DAVE key opens
 // only their own frames, so try the users still without an ssrc; without DAVE, the only
 // such user is it. Fills opus/len on a match. Only RTP audio (payload type 120) is tried.
-static peer *identify(uint32_t ssrc, const uint8_t *pkt, size_t n, uint8_t *opus, size_t cap, size_t *len)
+static peer *identify(uint32_t ssrc, const uint8_t *pkt, size_t n, uint8_t *opus, size_t cap, size_t *len,
+                      vau_rtp *rtp)
 {
     if (n < 12 || (pkt[1] & 0x7f) != 0x78)
         return NULL;
@@ -1511,13 +1558,14 @@ static peer *identify(uint32_t ssrc, const uint8_t *pkt, size_t n, uint8_t *opus
             continue;
         if (!p->keyed)
             peer_key(p);
-        if (p->keyed && (*len = vau_open_packet(p->dave, key, pkt, n, opus, cap, NULL)) > 0) {
+        if (p->keyed && (*len = vau_open_packet(p->dave, key, pkt, n, opus, cap, rtp, NULL)) > 0) {
             p->ssrc = ssrc;
             LOG("voice audio: matched an unannounced sender by their DAVE key");
             return p;
         }
     }
-    if (dave_version <= 0 && unmapped == 1 && (*len = vau_open_packet(NULL, key, pkt, n, opus, cap, NULL)) > 0) {
+    if (dave_version <= 0 && unmapped == 1 &&
+        (*len = vau_open_packet(NULL, key, pkt, n, opus, cap, rtp, NULL)) > 0) {
         only->ssrc = ssrc;
         return only;
     }
@@ -1533,6 +1581,45 @@ static peer *identify(uint32_t ssrc, const uint8_t *pkt, size_t n, uint8_t *opus
     return NULL;
 }
 
+// By number and time stamp: lost, late and doubled packets, and queues that ran dry mid-word.
+static void count_packet(peer *p, const vau_rtp *r, const uint8_t *opus, size_t n)
+{
+    const int step = (int16_t)(r->seq - p->last_seq);
+    const int follows = p->counted && step > 0 && step <= 100;
+    st_net.repair += n && opus_packet_has_lbrr(opus, (opus_int32)n) > 0;
+    if (p->counted && step <= 0 && step > -32) {
+        if (p->seen >> -step & 1) {
+            st_net.twice++;
+        } else {
+            p->seen |= 1u << -step;
+            st_net.late++;
+            if (st_net.lost)
+                st_net.lost--;
+        }
+    }
+    if (follows) {
+        st_net.lost += (unsigned)step - 1;
+        if (p->dry && !p->last_silence && r->ts - p->last_ts == (uint32_t)step * VAU_FRAME)
+            st_net.holes++;
+    }
+    p->dry = 0;
+    if (!p->counted || follows || step > 100 || step < -100) { // a jump is a new start
+        p->seen = follows && step < 32 ? p->seen << step | 1 : follows ? 1 : ~0u; // unknown is not late
+        p->counted = 1;
+        p->last_seq = r->seq;
+        p->last_ts = r->ts;
+        p->last_silence = r->silence;
+    }
+}
+
+static void read_report(const uint8_t *pkt, size_t n)
+{
+    uint8_t plain[VAU_MAX_PKT];
+    const size_t m = voice_gcm_open_rtcp(key, pkt, n, plain, sizeof plain);
+    if (!m || rtcp_parse(plain, m, my_ssrc, &st_net.ours) != 0)
+        st_net.reports_bad++;
+}
+
 static void rx(void)
 {
     uint8_t pkt[VAU_MAX_PKT], opus[VAU_MAX_PKT];
@@ -1546,10 +1633,16 @@ static void rx(void)
         if (n < 12 || deaf || !attached)
             continue;
         st_rx++;
+        if (pkt[1] >= 200 && pkt[1] <= 206) { // RTCP
+            read_report(pkt, (size_t)n);
+            continue;
+        }
         uint32_t ssrc = (uint32_t)pkt[8] << 24 | (uint32_t)pkt[9] << 16 | (uint32_t)pkt[10] << 8 | pkt[11];
         peer *p = peer_by_ssrc(ssrc);
         size_t m = 0;
-        if (!p && !(p = identify(ssrc, pkt, (size_t)n, opus, sizeof opus, &m))) {
+        vau_rtp rtp;
+        vau_refusal why;
+        if (!p && !(p = identify(ssrc, pkt, (size_t)n, opus, sizeof opus, &m, &rtp))) {
             missing_audio(NULL, ssrc, pkt, (size_t)n);
             st_nopeer++;
             continue;
@@ -1564,17 +1657,25 @@ static void rx(void)
                     continue;
                 }
             }
-            m = vau_open_packet(dave_version > 0 ? p->dave : NULL, key, pkt, (size_t)n, opus, sizeof opus, NULL);
+            m = vau_open_packet(dave_version > 0 ? p->dave : NULL, key, pkt, (size_t)n, opus, sizeof opus,
+                                &rtp, &why);
             if (!m) {
                 st_open_fail++;
+                st_net.refused[why]++;
+                if (why >= VAU_BAD_DAVE) // it did arrive: not lost on the way
+                    count_packet(p, &rtp, opus, 0);
                 continue;
             }
         }
+        count_packet(p, &rtp, opus, m);
         if (!p->dec && !(p->dec = vau_decoder_new()))
             continue;
         if (opus_decode(p->dec, opus, (opus_int32)m, pcm, VAU_FRAME, 0) != VAU_FRAME)
             continue;
+        st_net.cut += p->fifo.count == VAU_FIFO;
         vau_fifo_push(&p->fifo, pcm);
+        if ((unsigned)p->fifo.count > st_net.queue_max)
+            st_net.queue_max = (unsigned)p->fifo.count;
         st_decoded++;
         p->heard_ms = now_ms();
     }
@@ -1587,13 +1688,17 @@ static void play(void)
     int32_t acc[2 * VAU_FRAME] = {0};
     int16_t f[2 * VAU_FRAME], out[2 * VAU_FRAME];
     int any = 0;
-    for (int i = 0; i < MAX_PEERS; i++)
+    for (int i = 0; i < MAX_PEERS; i++) {
+        const int playing = peers[i].fifo.primed;
         if (peers[i].used && vau_fifo_pop(&peers[i].fifo, f)) {
             any = 1; // Even an all-muted tick must send silence.
             voice_person person = voice_people_get(peers[i].user);
             if (!person.muted)
                 vau_mix_add(acc, f, person.volume);
+        } else if (playing) {
+            peers[i].dry = 1;
         }
+    }
     // Peak magnitude before / 5: 99 speakers * 32768 * 2 * 10 = 64,880,640 (fits int32_t).
     const int volume = prefs_get("call_volume"); // 5 = as received
     if (any && volume != 5)
@@ -1823,12 +1928,19 @@ static void *engine_main(void *arg)
     int64_t next = now_ms();
     for (;;) {
         next += TICK_MS;
+        unsigned skipped = 0;
         int64_t left = next - now_ms();
         if (left > 0)
             usleep((useconds_t)left * 1000);
-        else if (left < -100) // far behind (suspended): start again from now
+        else if (left < -100) { // far behind (suspended): start again from now
             next = now_ms();
+            skipped = (unsigned)(-left / TICK_MS);
+        }
         pthread_mutex_lock(&mu);
+        const int late = skipped ? (int)-left : (int)(now_ms() - next); // the wait for mu included
+        if (late > st_net.tick_late)
+            st_net.tick_late = late;
+        st_net.ticks_skipped += skipped;
         tick();
         pthread_mutex_unlock(&mu);
     }
@@ -1964,6 +2076,7 @@ void vau_attach(int fd, const uint8_t k[32], uint32_t ssrc, const char *self, in
     attached = 1;
     mic_wanted_update();
     memset(&st_mic, 0, sizeof st_mic);
+    memset(&st_net, 0, sizeof st_net);
     st_at = now_ms();
     dave_dirty = 1;
     pthread_mutex_lock(&ext_mu);
@@ -2028,8 +2141,10 @@ void vau_set_flags(int m, int d)
 {
     pthread_mutex_lock(&mu);
     if (d && !deaf) {
-        for (int i = 0; i < MAX_PEERS; ++i)
+        for (int i = 0; i < MAX_PEERS; ++i) {
             memset(&peers[i].fifo, 0, sizeof peers[i].fifo);
+            peers[i].counted = 0; // what we do not listen to is not lost
+        }
         pthread_mutex_lock(&ext_mu);
         external_buffers_reset();
         pthread_mutex_unlock(&ext_mu);
@@ -2059,6 +2174,8 @@ void vau_map_ssrc(uint32_t ssrc, const char *user_id)
         if (p) {
             if (!p->used)
                 memset(&p->fifo, 0, sizeof p->fifo);
+            if (p->ssrc != ssrc)
+                p->counted = 0;
             p->used = 1;
             p->ssrc = ssrc;
             snprintf(p->user, sizeof p->user, "%s", user_id);
