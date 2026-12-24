@@ -56,6 +56,8 @@ the Spanish translation and for building the way texts are looked up (#108).
   needs it. It still warns if the overlay should be on but isn't loaded.
 - Grey and coloured text in the in-game overlay was darker than intended on the PS5. It now shows
   the right colours, so it is a bit brighter and easier to read, in the default look too.
+- **Go Live sound**: Game sound in your stream is now sent in 20 ms pieces at 128 kbit/s, up from
+  96 kbit/s in 10 ms pieces. The log also gets a new call sound line every five seconds.
 
 ## [0.8.2-alpha.1] - 2026-12-06
 
