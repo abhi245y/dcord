@@ -38,6 +38,10 @@ All notable changes to this project are documented here. The format follows
   middle it shows only avatars, side by side in one row.
 - **Speaker card in the Control Center menu**: You can now change Card style and Background opacity
   from Dcord's menu in the PS5 Control Center, not only in the app.
+- **Live badge**: When a stream starts, a small dark notch grows out of the screen edge and says
+  "You're live". After about five seconds it shrinks to a red light that stays while you stream. Both
+  curve smoothly out of the edge. The badge no longer shows the time, viewer count or microphone
+  state, and its position is now Top middle or Bottom middle only.
 - **Menu logs**: The menu writes `menu-loader.log` and `menu-worker.log`, which are next to the
   overlay's logs.
 
