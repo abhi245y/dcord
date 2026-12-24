@@ -230,7 +230,7 @@ test: $(HOST_BUILD)/text-picture-test $(HOST_BUILD)/rp-activate-test $(HOST_BUIL
 		$(HOST_BUILD)/uac-review-test $(HOST_BUILD)/pcm-clients-test $(HOST_BUILD)/pcm-engine-test $(HOST_BUILD)/controller-prefs-test $(HOST_BUILD)/usb-owner-test $(HOST_BUILD)/headset-volume-test \
 		$(HOST_BUILD)/mic-agc-test $(HOST_BUILD)/bt-profile-test $(HOST_BUILD)/resample-test $(HOST_BUILD)/usb-headset-test $(HOST_BUILD)/usb-headset-driver-test $(HOST_BUILD)/call-mix-test $(HOST_BUILD)/uac-desc-test $(HOST_BUILD)/ds5-usb-test \
 		$(HOST_BUILD)/web-test $(HOST_BUILD)/account-status-test $(HOST_BUILD)/ws-http-test $(HOST_BUILD)/gateway-test $(HOST_BUILD)/update-test $(HOST_DAVE_TEST) $(HOST_BUILD)/golive-opus-test $(HOST_BUILD)/game-audio-test $(HOST_BUILD)/game-audio-tsan-test \
-		$(HOST_BUILD)/encoder-check-test $(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/capture-layouts-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test capture-test controller-audio-test
+		$(HOST_BUILD)/encoder-check-test $(HOST_BUILD)/capture-test $(HOST_BUILD)/capture-io-test $(HOST_BUILD)/capture-layouts-test $(HOST_BUILD)/stream-test $(HOST_BUILD)/client-session-test $(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/chat-actions-test $(HOST_BUILD)/server-page-test capture-test controller-audio-test
 	./$(HOST_BUILD)/console-user-test
 	./$(HOST_BUILD)/rp-activate-test
 	./$(HOST_BUILD)/pad-user-test
@@ -304,6 +304,7 @@ test: $(HOST_BUILD)/text-picture-test $(HOST_BUILD)/rp-activate-test $(HOST_BUIL
 	./$(HOST_BUILD)/call-audio-test
 	./$(HOST_BUILD)/app-overlay-prompt-test
 	./$(HOST_BUILD)/chat-actions-test
+	./$(HOST_BUILD)/server-page-test
 	$(if $(HOST_DAVE_TEST),./$(HOST_BUILD)/dave-test)
 
 # Controller audio: ownership, preference persistence, and physical-input forwarding.
@@ -656,11 +657,16 @@ CHAT_ACTIONS_TEST_SUPPORT = app/src/core/save_file.cpp app/src/discord/emoji.cpp
 	app/src/screens/home.cpp app/src/screens/home_tabs.cpp app/src/screens/draw.cpp app/src/screens/theme.cpp
 
 # The themes reach every screen through style.hpp.
-$(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/app-overlay-prompt-test $(HOST_BUILD)/chat-actions-test: src/themes.h app/src/screens/style.hpp app/src/screens/theme_picker.hpp
+$(HOST_BUILD)/ime-reset-test $(HOST_BUILD)/golive-setup-test $(HOST_BUILD)/audio-settings-test $(HOST_BUILD)/call-audio-test $(HOST_BUILD)/app-overlay-prompt-test $(HOST_BUILD)/chat-actions-test $(HOST_BUILD)/server-page-test: src/themes.h app/src/screens/style.hpp app/src/screens/theme_picker.hpp
 $(HOST_BUILD)/chat-actions-test: tests/chat_actions.cpp app/src/screens/chat.cpp app/src/screens/chat.hpp app/src/screens/home.hpp app/src/discord/model.hpp $(CHAT_ACTIONS_TEST_SUPPORT) $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(CHAT_ACTIONS_TEST_SUPPORT) $(I18N_TEST_SRC)
+
+$(HOST_BUILD)/server-page-test: tests/server_page.cpp app/src/screens/server.cpp app/src/screens/server.hpp app/src/discord/pictures.hpp app/src/discord/model.hpp app/src/discord/sample.cpp $(CHAT_ACTIONS_TEST_SUPPORT) $(I18N_TEST_SRC)
+	@mkdir -p $(@D)
+	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
+		-Wno-unknown-pragmas -Wno-missing-field-initializers -Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< app/src/discord/sample.cpp $(CHAT_ACTIONS_TEST_SUPPORT) $(I18N_TEST_SRC)
 
 $(HOST_BUILD)/browser-storage-test: tests/browser_storage.c src/browser_storage.c \
 		$(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(SQLITE)/sqlite3.c $(wildcard $(MBED)/library/*.c))

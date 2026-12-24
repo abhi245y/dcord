@@ -1,12 +1,13 @@
 // ps5-discord - A server's own page, between the Servers tab and its chat.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-//   - a header with its icon, name and size, and the voice pill;
-//   - its banner (or invite splash, else art);
+//   - its banner (or invite splash, else art), with its icon, name and size, the voice pill,
+//     and what is going on right now: friends in voice, the latest mention. Without either
+//     it is low, and the text channels get a third line;
 //   - Voice rooms: who is in each, and Cross joins one;
 //   - Text channels: by latest activity, with unread counts and the last line
 //     when its history is already loaded.
-// Up/Down pick the row, Left/Right walk it, Cross opens a channel.
+// Up/Down pick the row, Left/Right walk it, Cross opens a channel or joins a room.
 
 #include "discord/pictures.hpp"
 #include "screens/server.hpp"
@@ -35,18 +36,24 @@ constexpr float kRight = 1920.0f - kMargin;
 constexpr float kRowWidth = kRight - kMargin;
 constexpr float kGap = 22.0f;
 
-constexpr float kIconR = 58.0f;
-constexpr float kIconCy = 96.0f;
-constexpr float kBannerY = 184.0f;
-constexpr float kBannerH = 296.0f;
-constexpr float kRoomsLabel = 540.0f;
-constexpr float kRoomY = 562.0f;
+constexpr Rect kBanner{kMargin, 36.0f, kRowWidth, 336.0f};
+constexpr float kInset = 26.0f;
+constexpr float kIconR = 50.0f;
+constexpr float kIconCy = kBanner.y + kInset + kIconR;
+constexpr float kQuiet = 156.0f; // how much lower the banner is without cards
+constexpr int kNowCards = 2;
+constexpr float kNowW = (kRowWidth - 2.0f * kInset - (kNowCards - 1) * kGap) / kNowCards;
+constexpr float kNowH = 166.0f;
+constexpr float kNowY = kBanner.y + kBanner.h - kInset - kNowH;
+constexpr float kRoomsLabel = 424.0f;
+constexpr float kRoomY = 446.0f;
 constexpr float kRoomW = 560.0f;
-constexpr float kRoomH = 210.0f;
-constexpr float kChannelsLabel = 836.0f;
-constexpr float kChannelY = 858.0f;
-constexpr float kChannelW = 420.0f;
+constexpr float kRoomH = 190.0f;
+constexpr float kChannelsLabel = 690.0f;
+constexpr float kChannelY = 712.0f;
+constexpr float kChannelW = (kRowWidth - 2.0f * kGap) / 3.0f;
 constexpr float kChannelH = 120.0f;
+constexpr float kChannelGap = 18.0f;
 
 } // namespace
 
@@ -59,65 +66,124 @@ void Server::open(const std::string &guild_id)
             s.snap(0.0f);
         zone_ = kChannels;
     }
+    focus_ = {};
+    fresh_ = true;
     guild_id_ = guild_id;
 }
 
-const discord::Guild *Server::find(const discord::Snapshot &s) const
+Server::View Server::view(const discord::Snapshot &s) const
 {
-    for (const discord::Guild &g : s.guilds)
-        if (g.id == guild_id_)
-            return &g;
-    return nullptr;
-}
-
-std::vector<const discord::Channel *> Server::channels(const discord::Guild &g) const
-{
-    std::vector<const discord::Channel *> out;
+    View v;
+    for (const discord::Guild &guild : s.guilds)
+        if (guild.id == guild_id_)
+            v.guild = &guild;
+    if (!v.guild)
+        return v;
+    const discord::Guild &g = *v.guild;
     for (const discord::Channel &c : g.channels)
         if (c.kind != discord::ChannelKind::voice)
-            out.push_back(&c);
-    std::stable_sort(out.begin(), out.end(), [](auto *a, auto *b) { return a->last_ms > b->last_ms; });
-    return out;
-}
-
-std::vector<const discord::Room *> Server::rooms(const discord::Guild &g) const
-{
-    std::vector<const discord::Room *> out;
+            v.channels.push_back(&c);
+    std::stable_sort(v.channels.begin(), v.channels.end(), [](auto *a, auto *b) { return a->last_ms > b->last_ms; });
     for (const discord::Room &r : g.rooms)
-        out.push_back(&r);
-    std::stable_sort(out.begin(), out.end(), [](auto *a, auto *b) { return a->member_count > b->member_count; });
-    return out;
+        v.rooms.push_back(&r);
+    std::stable_sort(v.rooms.begin(), v.rooms.end(), [](auto *a, auto *b) { return a->member_count > b->member_count; });
+
+    Card voice;
+    for (const discord::Room &room : g.rooms)
+    {
+        const auto seats = s.seats.find(room.id);
+        if (seats == s.seats.end() || (s.voice.active() && s.voice.channel_id == room.id)) // the pill has our own room
+            continue;
+        std::vector<const discord::User *> people;
+        for (const discord::VoiceSeat &seat : seats->second)
+            if (const discord::User *u = discord::find_user(s, seat.user_id); u && u->is_friend && u->id != s.me.id)
+                people.push_back(u);
+        if (people.size() > voice.people.size())
+            voice = {&room, std::move(people)};
+    }
+    if (voice.room)
+        v.now.push_back(std::move(voice));
+    const auto channel_of = [&](const std::string &id) {
+        const auto it = std::find_if(g.channels.begin(), g.channels.end(), [&](const auto &c) { return c.id == id; });
+        return it == g.channels.end() ? nullptr : &*it;
+    };
+    Card mention;
+    for (const discord::Mention &m : s.mentions)
+        if (const discord::Channel *c = m.unread ? channel_of(m.channel_id) : nullptr;
+            c && (!mention.mention || m.time_ms > mention.mention->time_ms))
+            mention.mention = &m, mention.channel = c;
+    if (mention.channel)
+        v.now.push_back(std::move(mention));
+    return v;
 }
 
-int Server::count(const discord::Guild &g, int zone) const
+int Server::View::count(int zone) const
 {
-    return zone == kRooms ? static_cast<int>(g.rooms.size()) : static_cast<int>(channels(g).size());
+    return static_cast<int>(zone == kNow ? now.size() : zone == kRooms ? rooms.size() : channels.size());
 }
 
-Rect Server::item_rect(int zone, int index) const
+int Server::View::lines(int zone) const
 {
+    if (zone != kChannels)
+        return 1;
+    return std::clamp((count(zone) + 2) / 3, 1, now.empty() ? 3 : 2); // three fit side by side
+}
+
+std::string Server::View::id(int zone, int index) const
+{
+    if (index < 0 || index >= count(zone))
+        return {};
+    const std::size_t at = static_cast<std::size_t>(index);
+    if (zone == kNow)
+        return now[at].room ? now[at].room->id : now[at].mention->message_id;
+    return zone == kRooms ? rooms[at]->id : channels[at]->id;
+}
+
+Rect Server::item_rect(const View &v, int zone, int index, float up) const
+{
+    if (zone == kNow)
+        return {kBanner.x + kInset + static_cast<float>(index) * (kNowW + kGap), kNowY, kNowW, kNowH};
+    const int lines = v.lines(zone);
     const float w = zone == kRooms ? kRoomW : kChannelW;
-    const float x = kMargin + static_cast<float>(index) * (w + kGap) - scroll_[static_cast<std::size_t>(zone)].value;
-    return zone == kRooms ? Rect{x, kRoomY, w, kRoomH} : Rect{x, kChannelY, w, kChannelH};
+    const float x = kMargin + static_cast<float>(index / lines) * (w + kGap) - scroll_[static_cast<std::size_t>(zone)].value;
+    return zone == kRooms
+               ? Rect{x, kRoomY - up, w, kRoomH}
+               : Rect{x, kChannelY - up + static_cast<float>(index % lines) * (kChannelH + kChannelGap), w, kChannelH};
 }
 
 bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, float dt, hui::ui::Feedback &feedback)
 {
-    const discord::Guild *g = find(s);
-    if (!g || input.is_pressed(Action::back))
+    const View v = view(s);
+    if (!v.guild || input.is_pressed(Action::back))
     {
         feedback.play(hui::audio::Cue::back);
         return false; // also when the server is gone (left, or removed)
     }
-    if (count(*g, zone_) == 0)
-        zone_ = count(*g, kChannels) > 0 ? kChannels : kRooms;
+    // The rows change order while people talk: the focus stays on what it was on. When that is
+    // gone, or moves in this very frame, Cross does nothing: nobody has seen the new one focused.
+    bool seen = !fresh_ && input.nav == Direction::none;
+    for (int z = 0; z < kZones; ++z)
+    {
+        const std::size_t at = static_cast<std::size_t>(z);
+        int found = -1;
+        for (int i = 0; i < v.count(z) && found < 0; ++i)
+            if (v.id(z, i) == focus_[at])
+                found = i;
+        seen = seen && (z != zone_ || found >= 0);
+        index_[at] = found >= 0 ? found : std::clamp(index_[at], 0, std::max(0, v.count(z) - 1));
+    }
+    for (int zone : {kChannels, kRooms, kNow}) // its row is empty now: the first that is not
+        if (v.count(zone_) == 0)
+            zone_ = zone;
     int &index = index_[static_cast<std::size_t>(zone_)];
-    const int n = count(*g, zone_);
-    index = std::clamp(index, 0, std::max(0, n - 1));
+    const int n = v.count(zone_);
 
     if (input.nav == Direction::left || input.nav == Direction::right)
     {
-        const int next = index + (input.nav == Direction::right ? 1 : -1);
+        const int rows = v.lines(zone_);
+        int next = index + (input.nav == Direction::right ? rows : -rows);
+        if (next >= n && (n - 1) / rows > index / rows) // the last column is short
+            next = n - 1;
         if (next >= 0 && next < n)
         {
             index = next;
@@ -128,8 +194,17 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
     }
     else if (input.nav == Direction::up || input.nav == Direction::down)
     {
-        const int want = input.nav == Direction::up ? kRooms : kChannels;
-        if (want != zone_ && count(*g, want) > 0)
+        const int step = input.nav == Direction::up ? -1 : 1;
+        const int rows = v.lines(zone_);
+        int want = zone_ + step;
+        while (want >= 0 && want < kZones && v.count(want) == 0)
+            want += step;
+        if (const int row = index % rows + step; row >= 0 && row < rows && index + step < n)
+        {
+            index += step;
+            feedback.play(hui::audio::Cue::focus);
+        }
+        else if (want >= 0 && want < kZones)
         {
             zone_ = want;
             feedback.play(hui::audio::Cue::focus);
@@ -137,55 +212,102 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
         else
             feedback.play(hui::audio::Cue::error, 1.0f, 0.0f, 0.5f);
     }
-    if (input.is_pressed(Action::confirm) && n > 0)
+    if (input.is_pressed(Action::confirm) && n > 0 && seen)
     {
-        if (zone_ == kChannels)
-        {
-            open_ = channels(*g)[static_cast<std::size_t>(index_[kChannels])]->id;
-            feedback.play(hui::audio::Cue::open);
-        }
+        const std::size_t at = static_cast<std::size_t>(index);
+        if (zone_ == kRooms || (zone_ == kNow && v.now[at].room))
+            room_ = zone_ == kRooms ? v.rooms[at]->id : v.now[at].room->id;
         else
-        {
-            room_ = rooms(*g)[static_cast<std::size_t>(index_[kRooms])]->id;
-            feedback.play(hui::audio::Cue::open);
-        }
+            open_ = zone_ == kChannels ? v.channels[at]->id : v.now[at].channel->id;
+        feedback.play(hui::audio::Cue::open);
     }
 
-    // Each row scrolls to keep its focused card on screen.
+    // Each row scrolls to keep its focused card on screen, and back when it got shorter.
     for (int z = 0; z < kZones; ++z)
     {
-        hui::tween::Spring &scroll = scroll_[static_cast<std::size_t>(z)];
+        const std::size_t at = static_cast<std::size_t>(z);
+        focus_[at] = v.id(z, index_[at]);
+        if (z == kNow)
+            continue;
+        hui::tween::Spring &scroll = scroll_[at];
         const float w = z == kRooms ? kRoomW : kChannelW;
-        const float x = static_cast<float>(index_[static_cast<std::size_t>(z)]) * (w + kGap);
-        if (x - scroll.target < 0.0f)
-            scroll.target = x;
-        if (x + w - scroll.target > kRowWidth)
-            scroll.target = x + w - kRowWidth;
+        const int lines = v.lines(z);
+        const float x = static_cast<float>(index_[at] / lines) * (w + kGap);
+        const float all = static_cast<float>((v.count(z) + lines - 1) / lines) * (w + kGap) - kGap;
+        scroll.target = std::clamp(scroll.target, std::max(0.0f, x + w - kRowWidth), x);
+        const float end = std::max(0.0f, all - kRowWidth);
+        scroll.target = std::min(scroll.target, end);
+        if (scroll.value > end) // no gliding there: the card that has the focus now must be in view
+            scroll.snap(scroll.target);
         scroll.update(dt, 16.0f);
     }
+    quiet_.target = v.now.empty() ? 1.0f : 0.0f;
+    if (fresh_ || !v.now.empty()) // cards need their space at once; it only glides when they go
+        quiet_.snap(quiet_.target);
+    quiet_.update(dt, 16.0f);
+    fresh_ = false;
     return true;
+}
+
+// One card on the banner: a face or sign, two lines beside it, and below what it is about.
+void Server::draw_card(const discord::Snapshot &s, DrawList &list, const Card &card, const Rect &r, bool focused) const
+{
+    list.rounded_rect(r, 16.0f, kImageDisc.with_alpha(0.9f));
+    const float cx = r.x + 50.0f, cy = r.y + 48.0f, x = r.x + 96.0f, right = r.x + r.w - 24.0f;
+    std::string title, sub;
+    if (card.room)
+    {
+        for (const discord::User *u : card.people)
+            title += (title.empty() ? "" : ", ") + u->name;
+        sub = card.room->name + " · " + Tn("{0} in room", "{0} in room", card.room->member_count);
+        speaking_bars(list, cx, cy, 30.0f, kOnImageAccent);
+        float ax = r.x + 50.0f;
+        for (std::size_t i = 0; i < std::min<std::size_t>(card.people.size(), 5); ++i, ax += 50.0f)
+        {
+            discord::User face = *card.people[i];
+            face.voice_room.clear();
+            avatar(list, ink_, face, ax, r.y + 122.0f, 26.0f, false);
+        }
+        const char *label = T("Join");
+        const float w = std::max(140.0f, ink_.fonts.semibold.measure(label, 24.0f) + 56.0f);
+        const Rect join{right - w, r.y + 96.0f, w, 52.0f};
+        list.rounded_rect(join, 26.0f, focused ? kAccent : kRaisedHigh);
+        ui::text(list, ink_.fonts.semibold, label, join.cx(), join.cy() + 9.0f, 24.0f,
+                 focused ? kOnAccent : kText, gfx::Align::center);
+    }
+    else
+    {
+        const discord::User *known = discord::find_user(s, card.mention->author_id);
+        discord::User face = known ? *known : card.mention->author;
+        face.voice_room.clear();
+        avatar(list, ink_, face, cx, cy, 28.0f, false);
+        title = face.name;
+        sub = "#" + card.channel->name + " · " + ago(s.now_ms, card.mention->time_ms);
+        ui::paragraph(list, ink_.fonts.regular, card.mention->content, r.x + 24.0f, r.y + 112.0f, 26.0f, r.w - 48.0f, 34.0f,
+                      kOnImage, 2);
+    }
+    const float badge = card.channel && card.channel->unread > 0
+                            ? count_badge(list, ink_, card.channel->unread, right, cy, 34.0f) + 14.0f
+                            : 0.0f;
+    ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, title, 30.0f, right - badge - x), x, r.y + 45.0f, 30.0f,
+             kOnImage);
+    ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, sub, 24.0f, right - badge - x), x, r.y + 76.0f, 24.0f,
+             kOnImageDim);
+    if (focused)
+        focus_outline(list, r, 20.0f, 1.0f);
 }
 
 void Server::draw(const discord::Snapshot &s, DrawList &list) const
 {
-    const discord::Guild *g = find(s);
+    const View v = view(s);
+    const discord::Guild *g = v.guild;
     if (!g)
         return;
+    const float quiet = fresh_ ? (v.now.empty() ? 1.0f : 0.0f) : quiet_.value;
+    const float up = kQuiet * quiet;
+    const Rect banner{kBanner.x, kBanner.y, kBanner.w, kBanner.h - up};
+    const float icy = kIconCy + 14.0f * quiet; // in the middle of a low one
 
-    // Header.
-    art_circle(list, ink_, g->art, initial(g->name), kMargin + kIconR, kIconCy, kIconR, g->icon_url);
-    list.ring(kMargin + kIconR, kIconCy, kIconR + 3.0f, 3.0f, kLine);
-    const float tx = kMargin + kIconR * 2.0f + 32.0f;
-    const float title_w = kRight - voice_dock(list, ink_, s, 46.0f, 64.0f, kRight) - 24.0f - tx;
-    ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, g->name, 60.0f, title_w), tx, kIconCy - 4.0f, 60.0f, kText);
-    const std::vector<const discord::Channel *> chans = channels(*g);
-    std::string sub = Tn("{0} member", "{0} members", g->members, compact(g->members));
-    if (g->unread > 0)
-        sub += " · " + Tn("{0} mention", "{0} mentions", g->unread);
-    ui::text(list, ink_.fonts.regular, sub, tx, kIconCy + 44.0f, 27.0f, kDim);
-
-    // Banner.
-    const Rect banner{kMargin, kBannerY, kRowWidth, kBannerH};
     lift(list, banner, kCardRadius);
     // The list shows a small copy; across the whole page the large one takes over once it is here.
     std::string url = g->banner_url;
@@ -196,20 +318,35 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
             url = large;
     }
     scene(list, ink_, g->art, banner, kCardRadius, url);
-    list.gradient_rect({banner.x, banner.y + banner.h * 0.55f, banner.w, banner.h * 0.45f}, kCardRadius,
-                       kImageDisc.with_alpha(0.0f), kImageDisc.with_alpha(0.45f));
+
+    // Who it is, on the banner.
+    const float icx = kBanner.x + kInset + kIconR;
+    const float tx = icx + kIconR + 26.0f;
+    std::string sub = Tn("{0} member", "{0} members", g->members, compact(g->members));
+    if (g->unread > 0)
+        sub += " · " + Tn("{0} mention", "{0} mentions", g->unread);
+    text_veil(list, banner, kCardRadius,
+              std::min(banner.w, tx - banner.x + std::max(ink_.fonts.display.measure(g->name, 54.0f),
+                                                            ink_.fonts.regular.measure(sub, 26.0f))));
+    const float title_w = kRight - kInset - voice_dock(list, ink_, s, icy - 32.0f, 64.0f, kRight - kInset) - 24.0f - tx;
+    art_circle(list, ink_, g->art, initial(g->name), icx, icy, kIconR, g->icon_url);
+    list.ring(icx, icy, kIconR + 3.0f, 3.0f, kImageDisc);
+    ui::text(list, ink_.fonts.display, fit(ink_.fonts.display, g->name, 54.0f, title_w), tx, icy + 4.0f, 54.0f, kOnImage);
+    ui::text(list, ink_.fonts.regular, sub, tx, icy + 42.0f, 26.0f, kOnImageDim);
+    for (int i = 0; i < v.count(kNow); ++i)
+        draw_card(s, list, v.now[static_cast<std::size_t>(i)], item_rect(v, kNow, i, up), zone_ == kNow && index_[kNow] == i);
 
     // Voice rooms.
-    row_label(list, ink_, kRoomsLabel, T("Voice rooms"), std::to_string(g->rooms.size()));
+    row_label(list, ink_, kRoomsLabel - up, T("Voice rooms"), std::to_string(g->rooms.size()));
     if (g->rooms.empty())
-        empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, T("No voice rooms you can see"),
+        empty_note(list, ink_, {kMargin, kRoomY - up, kRowWidth, kRoomH}, T("No voice rooms you can see"),
                    T("Rooms you can join show up here."));
-    const std::vector<const discord::Room *> rs = rooms(*g);
+    const std::vector<const discord::Room *> &rs = v.rooms;
     std::vector<discord::ArtIndex> shown; // many rooms share pieces: never two of the five in view
     for (int i = 0; i < static_cast<int>(rs.size()); ++i)
     {
         shown.push_back(discord::next_picture(rs[static_cast<std::size_t>(i)]->art, shown, 4, g->art));
-        const Rect r = item_rect(kRooms, i);
+        const Rect r = item_rect(v, kRooms, i, up);
         if (r.x > 1920.0f || r.x + r.w < 0.0f)
             continue;
         const discord::Room &room = *rs[static_cast<std::size_t>(i)];
@@ -268,10 +405,11 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
     }
 
     // Text channels.
-    row_label(list, ink_, kChannelsLabel, T("Text channels"), std::to_string(chans.size()));
+    const std::vector<const discord::Channel *> &chans = v.channels;
+    row_label(list, ink_, kChannelsLabel - up, T("Text channels"), std::to_string(chans.size()));
     for (int i = 0; i < static_cast<int>(chans.size()); ++i)
     {
-        const Rect r = item_rect(kChannels, i);
+        const Rect r = item_rect(v, kChannels, i, up);
         if (r.x > 1920.0f || r.x + r.w < 0.0f)
             continue;
         const discord::Channel &c = *chans[static_cast<std::size_t>(i)];
@@ -282,10 +420,10 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
                  gfx::Align::center);
         const float x = r.x + 98.0f;
         const std::string when = c.last_ms > 0 ? ago(s.now_ms, c.last_ms) : std::string();
-        const float when_w = ink_.fonts.regular.measure(when, 19.0f);
-        ui::text(list, ink_.fonts.regular, when, r.x + r.w - 20.0f, r.y + 44.0f, 19.0f, kDim, gfx::Align::right);
-        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, c.name, 25.0f, r.w - 98.0f - when_w - 32.0f), x,
-                 r.y + 46.0f, 25.0f, c.has_unread || c.mentioned ? kText : kDim);
+        const float when_w = ink_.fonts.regular.measure(when, 22.0f);
+        ui::text(list, ink_.fonts.regular, when, r.x + r.w - 20.0f, r.y + 46.0f, 22.0f, kDim, gfx::Align::right);
+        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, c.name, 27.0f, r.w - 98.0f - when_w - 32.0f), x,
+                 r.y + 47.0f, 27.0f, c.has_unread || c.mentioned ? kText : kDim);
         // The last line when its history is loaded, else what the channel is for.
         std::string line = c.topic.empty() ? c.category : c.topic;
         if (const auto it = s.messages.find(c.id); it != s.messages.end() && it->second && !it->second->empty())
@@ -305,8 +443,8 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
             list.circle(r.x + r.w - 30.0f, r.y + 84.0f, 6.0f, kText);
             badge_w = 28.0f;
         }
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 22.0f, r.w - 98.0f - 20.0f - badge_w), x,
-                 r.y + 90.0f, 22.0f, kTextSoft);
+        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, line, 25.0f, r.w - 98.0f - 20.0f - badge_w), x,
+                 r.y + 91.0f, 25.0f, kTextSoft);
         if (zone_ == kChannels && index_[kChannels] == i)
             focus_outline(list, r, 20.0f, 1.0f);
     }

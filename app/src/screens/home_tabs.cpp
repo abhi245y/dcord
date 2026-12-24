@@ -125,6 +125,31 @@ void pill_button(DrawList &list, const Ink &ink, const Rect &r, const char *text
     ui::text(list, ink.fonts.semibold, text, tx, r.cy() + 8.0f, 23.0f, ink_color, gfx::Align::center);
 }
 
+// Who is in the server's busiest voice room, in the corner of its picture.
+void room_faces(DrawList &list, const Ink &ink, const discord::Snapshot &s, const discord::Room &room, float right, float y)
+{
+    constexpr float kFace = 21.0f, kStep = 34.0f, kH = 56.0f;
+    std::vector<discord::User> faces;
+    for (const std::string &id : room.member_ids)
+        if (const discord::User *u = faces.size() < 3 ? discord::find_user(s, id) : nullptr)
+            faces.push_back(*u);
+    const int more = room.member_count - static_cast<int>(faces.size());
+    const std::string rest = more > 0 ? "+" + std::to_string(more) : std::string();
+    const float rest_w = rest.empty() ? 0.0f : ink.fonts.semibold.measure(rest, 22.0f) + 10.0f;
+    const float w = 62.0f + kStep * static_cast<float>(faces.size()) + rest_w + 14.0f;
+    list.rounded_rect({right - w, y, w, kH}, kH * 0.5f, kImageDisc.with_alpha(0.9f));
+    speaking_bars(list, right - w + 34.0f, y + kH * 0.5f, 24.0f, kOnImageAccent);
+    float x = right - w + 62.0f + kFace * 0.75f;
+    for (discord::User &face : faces)
+    {
+        face.voice_room.clear();
+        avatar(list, ink, face, x, y + kH * 0.5f, kFace, false);
+        x += kStep;
+    }
+    if (!rest.empty())
+        ui::text(list, ink.fonts.semibold, rest, right - 18.0f, y + kH * 0.5f + 8.0f, 22.0f, kOnImage, gfx::Align::right);
+}
+
 } // namespace
 
 std::vector<Home::TabItem> Home::layout_tab(const discord::Snapshot &s) const
@@ -356,8 +381,16 @@ void Home::draw_tab(const discord::Snapshot &s, DrawList &list) const
             ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, g.name, 31.0f, r.w - 174.0f - badge), r.x + 148.0f,
                      r.y + kBannerH + 52.0f, 31.0f, kText);
             int live = 0;
+            const discord::Room *busiest = nullptr;
             for (const discord::Room &room : s.live_rooms)
-                live += !room.guild_id.empty() && room.guild_id == g.id ? 1 : 0;
+                if (!room.guild_id.empty() && room.guild_id == g.id)
+                {
+                    ++live;
+                    if (!busiest || room.member_count > busiest->member_count)
+                        busiest = &room;
+                }
+            if (busiest)
+                room_faces(list, ink_, s, *busiest, r.x + r.w - 20.0f, r.y + 20.0f);
             // Member presence is not tracked per server yet; the member count stands in.
             const std::string line = (live > 0 ? Tn("{0} live room", "{0} live rooms", live) + " · " : std::string()) +
                                      (g.online > 0 ? Tn("{0} online", "{0} online", g.online)

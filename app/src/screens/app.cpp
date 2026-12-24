@@ -212,6 +212,9 @@ constexpr app::TourStep kTour[] = {
     {0.9f, 0, Direction::none, "voice-server"},
     {0.4f, 0, Direction::up},
     {0.6f, 0, Direction::none, "voice-server-room"},
+    {0.4f, 0, Direction::up}, // the cards on its banner
+    {0.6f, 0, Direction::none, "voice-server-now"},
+    {0.4f, 0, Direction::down},
     {0.4f, action_bit(Action::confirm)},
     {0.9f, 0, Direction::none, "voice-room"},
     {0.4f, 0, Direction::right},
