@@ -1503,6 +1503,15 @@ static void tx(void)
     }
 }
 
+// Lock held. A new five seconds, or a new call.
+static void stats_clear(void)
+{
+    st_rx = st_nopeer = st_nokey = st_open_fail = st_decoded = st_mixed = st_out_bytes = st_mic_bytes = st_sent = 0;
+    st_seal_fail = 0;
+    memset(&st_mic, 0, sizeof st_mic);
+    memset(&st_net, 0, sizeof st_net);
+}
+
 // Every UDP datagram waiting: transport open, decrypt, decode, queue for the mixer.
 static void stats(int64_t now)
 {
@@ -1512,8 +1521,6 @@ static void stats(int64_t now)
         LOG("voice audio: 5 s rx %u (no peer %u, no key %u, open failed %u) decoded %u mixed %u to app %u B, "
             "mic %u B, sent %u (seal failed %u)", st_rx, st_nopeer, st_nokey, st_open_fail, st_decoded, st_mixed,
             st_out_bytes, st_mic_bytes, st_sent, st_seal_fail);
-    st_rx = st_nopeer = st_nokey = st_open_fail = st_decoded = st_mixed = st_out_bytes = st_mic_bytes = st_sent = 0;
-    st_seal_fail = 0;
     unsigned refused = 0;
     for (int i = 0; i < VAU_REFUSALS; i++)
         refused += st_net.refused[i];
@@ -1528,12 +1535,11 @@ static void stats(int64_t now)
             st_net.refused[VAU_BAD_DAVE], st_net.refused[VAU_BAD_DAVE_PLAIN], st_net.ours.reports,
             st_net.reports_bad, st_net.ours.max_fraction * 100 / 256, st_net.ours.max_jitter / (VAU_RATE / 1000),
             st_net.tick_late, st_net.ticks_skipped, st_net.mic_cut / (VAU_RATE / 1000), st_net.send_full);
-    memset(&st_net, 0, sizeof st_net);
     if (attached && st_mic.frames)
         LOG("voice mic: 5 s raw RMS mean %.1f max %.1f peak %u, clipped %u, gate %u/%u, threshold %.1f gain %d agc %+.1f dB source %s",
             st_mic.rms_sum / st_mic.frames, st_mic.rms_max, st_mic.peak, st_mic.clipped,
             st_mic.open, st_mic.frames, st_mic.threshold, st_mic.gain, st_mic.agc_db, st_mic.source);
-    memset(&st_mic, 0, sizeof st_mic);
+    stats_clear();
     st_at = now;
 }
 
@@ -2075,8 +2081,7 @@ void vau_attach(int fd, const uint8_t k[32], uint32_t ssrc, const char *self, in
     snprintf(self_id, sizeof self_id, "%s", self ? self : "");
     attached = 1;
     mic_wanted_update();
-    memset(&st_mic, 0, sizeof st_mic);
-    memset(&st_net, 0, sizeof st_net);
+    stats_clear();
     st_at = now_ms();
     dave_dirty = 1;
     pthread_mutex_lock(&ext_mu);
