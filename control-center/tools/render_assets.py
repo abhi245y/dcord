@@ -6,6 +6,7 @@ own browser is missing.
 """
 import os
 from pathlib import Path
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -16,35 +17,47 @@ GLYPHS = {n: (n, WHITE) for n in (
 GLYPHS |= {"leave": ("leave", RED), "speaker-off": ("speakerOff", "#ff9292"),
            "speaker-green": ("speaker", GREEN)}
 
-# Dock icon: one solid white shape on Sony's 48px icon grid (drawn at 48, 96 on a 4K output) and
-# about 32 wide and high like its own dock glyphs. The Dcord face is cut out of the bubble.
-_BUBBLE = """<g{at}><path fill="#fff" d="M20 8h8c6.900 0 12 5 12 11.500v3C40 29 34.900 34 28 34h-5.500l-6.200 5.300c-1.300 1.100-3.300.2-3.300-1.500v-5.300
- C9.800 30.300 8 26.800 8 22.500v-3C8 13 13.100 8 20 8Z"/><g fill="#000"><rect x="14.500" y="16" width="4.500" height="7" rx="2.250"/>
- <rect x="24" y="16" width="4.500" height="7" rx="2.250"/><path d="M16.500 27q5 4 10 0" stroke="#000" stroke-width="3" stroke-linecap="round" fill="none"/></g></g>"""
-# Muted or deafened: a slashed mic or headset at the lower right, on its own 24px grid.
-_VOICE = {
-    "muted": ('<rect x="7.500" y="1" width="9" height="13" rx="4.500" fill="#fff"/><path d="M3.500 11a8.500 8.500 0 0 0 17 0M12 19.500V23" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none"/>',
-              "M3 3 21 21"),
-    "deaf": ('<path d="M4 15v-3a8 8 0 0 1 16 0v3" stroke="#fff" stroke-width="3" fill="none"/><rect x="1.500" y="13" width="7" height="9.500" rx="2.800" fill="#fff"/><rect x="15.500" y="13" width="7" height="9.500" rx="2.800" fill="#fff"/>',
-             "M6 1 15 23"), # steeper, so both cups stay visible
+# Dock icon: one solid white speech bubble on Sony's 48px icon grid (drawn at 48, 96 on a 4K output). What is
+# cut out of it tells the call: the Dcord face, or a mic, slashed mic or slashed headset in a call.
+def _line(d, width, color="#fff"):
+    return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"/>'
+
+
+def _slashed(shape, line, width, gap):
+    return (f'<mask id="slash" maskUnits="userSpaceOnUse" x="-30" y="-30" width="60" height="60"><rect x="-30" y="-30" width="60" height="60" fill="#fff"/>'
+            f'{_line(line, width + 2 * gap, "#000")}</mask><g mask="url(#slash)">{shape}</g>{_line(line, width)}')
+
+
+_BUBBLE = ('<path fill="#fff" d="M17.500 9.500h9C33.500 9.500 38.500 14.300 38.500 21v4.500C38.500 32.200 33.500 37 26.500 37H21.300L15.200 41.200'
+           'C13.700 42.200 11.800 41.300 11.800 39.600V35.800C7.700 34 5.500 30.300 5.500 25.500V21C5.500 14.300 10.500 9.500 17.500 9.500Z"/>')
+_MIC = '<rect x="-3.800" y="-10.300" width="7.600" height="12.900" rx="3.800" fill="#fff"/>' + _line("M-7.300 -1.300a7.300 7.300 0 0 0 14.600 0M0 6.300v3.300", 2.7)
+_HEADSET = (_line("M-8.200 2.500v-2.300a8.200 8.200 0 0 1 16.400 0v2.300", 3.1)
+            + "".join(f'<rect x="{x}" y=".9" width="6.400" height="8.500" rx="2" fill="#fff"/>' for x in (-10.5, 4.1)))
+def _place(x, y, scale):  # the bubble's middle (22 23.25) goes to x y
+    return f"translate({x} {y}) scale({scale}) translate(-22 -23.250)"
+
+
+_INNER = {  # shape, where it sits in the bubble, and where that sits in the icon
+    "": ('<g fill="#fff"><rect x="14.400" y="17" width="4.700" height="8" rx="2.350"/><rect x="24.900" y="17" width="4.700" height="8" rx="2.350"/></g>'
+         + _line("M15.800 29.200q6.200 4.300 12.400 0", 2.9), "0 0", _place(21.55, 25.9, .92)),
+    "mic": (_MIC, "21.8 23.3", _place(21.55, 25.9, .92)),
+    "muted": (_slashed(_MIC, "M-8.900 -8.900L8.900 8.900", 2.5, 1.7), "21.8 23.3", _place(21.55, 25.9, .92)),
+    "deaf": (_slashed(_HEADSET, "M-8.500 -8.500L1.500 9.500", 2.6, 1.6), "22 22.6", _place(21.65, 26, .92)),  # steeper than the mic's, so the two differ
 }
-# Room at the top right for the badge panel.js draws there (in the image, Sony would tint it).
-_BADGE = {"": '<circle cx="39" cy="9.500" r="10"/>', "live": '<rect x="24.500" y="0" width="27" height="18.500" rx="7"/>'}
 
 
-def dock(voice, badge):
-    white = '<rect x="-9" y="-9" width="66" height="66" fill="#fff"/>'
-    cut, second = _BADGE[badge], ""
-    if voice:
-        shape, line = _VOICE[voice]
-        slash = lambda color, width: f'<path d="{line}" stroke="{color}" stroke-width="{width}" stroke-linecap="round"/>'
-        cut += '<rect x="22.500" y="19" width="32" height="34" rx="11"/>'
-        second = (f'<mask id="slash" maskUnits="userSpaceOnUse" x="-9" y="-9" width="66" height="66">{white}{slash("#000", 7)}</mask>'
-                  f'<g transform="translate(24 21)"><g mask="url(#slash)">{shape}</g>{slash("#fff", 2.8)}</g>')
-    bubble = _BUBBLE.format(at=' transform="translate(-4 .5) scale(.92)"' if voice else ' transform="translate(-2 2)"')
-    # The face is black in the mask as well, so it is a hole and not a colour.
-    return (f'<svg viewBox="0 0 48 48" style="width:48px;height:48px;display:block;stroke:none"><mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">'
-            f'{bubble}<g fill="#000">{cut}</g></mask><rect width="48" height="48" fill="#fff" mask="url(#cut)"/>{second}</svg>')
+def dock(voice):
+    shape, at, place = _INNER[voice]
+    # The notch leaves an even gap around the badge panel.js draws there (in the image, Sony would tint
+    # it): centre 37.5 12.5, 17 wide. All of it stays inside the white circle Sony draws when selected.
+    # The filter rounds the two points the notch leaves.
+    return (f'<svg viewBox="0 0 48 48" style="stroke:none"><defs>'
+            f'<mask id="notch" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/><circle cx="37.500" cy="12.500" r="10.600" fill="#000"/></mask>'
+            f'<filter id="soft" filterUnits="userSpaceOnUse" x="0" y="0" width="48" height="48" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation=".9"/>'
+            f'<feComponentTransfer><feFuncA type="linear" slope="9" intercept="-4"/></feComponentTransfer></filter>'
+            f'<mask id="holes" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/>'
+            f'<g transform="{place}"><g transform="translate({at})" style="filter:brightness(0)">{shape}</g></g></mask></defs>'
+            f'<g mask="url(#holes)"><g mask="url(#notch)"><g filter="url(#soft)"><g mask="url(#notch)"><g transform="{_place(22.35, 25.4, .9)}">{_BUBBLE}</g></g></g></g></g></svg>')
 
 
 # Discord's own status shapes: unit-square masks, black parts are cut out.
@@ -61,10 +74,9 @@ def status_svg(color, cut):
             f'<circle cx=".5" cy=".5" r=".5" fill="#fff"/><g fill="#000">{cut}</g></mask><rect width="1" height="1" fill="{color}" mask="url(#s)"/></svg>')
 
 
-# Live: the in-game overlay's red broadcast mark, a pill so nobody takes it for Do Not Disturb.
-LIVE = """<svg viewBox="0 0 22 15" style="width:44px;height:30px;display:block;stroke:none"><rect width="22" height="15" rx="5" fill="#f23f43"/>
-<circle cx="11" cy="7.500" r="2.100" fill="#fff"/><path d="M7.200 4.300a5 5 0 0 0 0 6.400M14.800 4.300a5 5 0 0 1 0 6.400M4.600 2.900a8 8 0 0 0 0 9.200M17.400 2.900a8 8 0 0 1 0 9.200"
- stroke="#fff" stroke-width="1.500" stroke-linecap="round" fill="none"/></svg>"""
+# Live: a broadcast mark, on the 16 grid.
+LIVE = ('<svg viewBox="0 0 16 16" style="stroke:none"><circle cx="8" cy="8" r="8" fill="#f23f43"/><circle cx="8" cy="8" r="2" fill="#fff"/>'
+        + _line("M4.300 4.300a5.200 5.200 0 0 0 0 7.400M11.700 4.300a5.200 5.200 0 0 1 0 7.400", 2) + "</svg>")
 
 
 with sync_playwright() as p:
@@ -72,18 +84,19 @@ with sync_playwright() as p:
     page = browser.new_page(viewport=dict(width=1280, height=720), device_scale_factor=2, reduced_motion="reduce")
     page.goto(Path(os.environ["MOCKUP"]).resolve().as_uri())
     page.add_style_tag(content="html,body{background:transparent!important;min-height:0}"
-                       "#x{display:inline-block;position:absolute;left:0;top:0}#x svg{width:48px;height:48px;display:block}")
+                       "#x{display:inline-block;position:absolute;left:0;top:0}#x svg{display:block}")
 
-    def save(name, html, color=WHITE):
-        page.evaluate("([h,c])=>{document.body.innerHTML='<div id=x>'+h+'</div>';x.style.color=c}", [html, color])
+    def save(name, html, color=WHITE, size=48):
+        page.evaluate("([h,c,s])=>{document.body.innerHTML='<div id=x>'+h+'</div>';x.style.color=c;const v=x.firstElementChild.style;v.width=v.height=s+'px'}", [html, color, size])
         page.wait_for_timeout(40)
         page.locator("#x").screenshot(path=str(OUT / f"{name}.png"), omit_background=True)
+        if size != 48:  # drawn large for the filter, then made small
+            Image.open(OUT / f"{name}.png").resize((96, 96), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
 
     for name, (glyph, color) in GLYPHS.items():
         save(name, page.evaluate("n=>icon(n)", glyph), color)
-    for voice in ("", *_VOICE):
-        for badge in _BADGE:
-            save("-".join(filter(None, ["dock", voice, badge])), dock(voice, badge))
+    for voice in _INNER:
+        save("dock" + (voice and "-" + voice), dock(voice), size=48 * 8)
     save("status-live", LIVE)
     for name, shape in STATUS.items():
         save("status-" + name, status_svg(*shape))
