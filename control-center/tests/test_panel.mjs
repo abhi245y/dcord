@@ -526,6 +526,12 @@ talk.all[20].push(lines(203, 203)[0]); wait(3); assert.equal(nav.cursor, "msg-20
 screen(); nav.refocus = false; screen(); assert.equal(nav.refocus, false); talk.all[20].splice(-2, 1); wait(15); talk.newest = "x"; wait(3); screen(); assert.equal(nav.refocus, true, "a deleted message moves the rows");
 talk.all[20].splice(-1, 0, lines(202, 202)[0]); nav.cursor = "compose"; nav.refocus = false; talk.newest = "y"; wait(3); screen(); assert.equal(nav.refocus, false); assert.equal(nav.cursor, "compose"); talk.newest = ""; wait(3);
 
+// An open message stays when so many new ones come that the list lets go of it, and says so when it is deleted.
+{ const all = talk.all[20], n = all.length; screen(); press("msg-203"); assert.ok(screen().text.includes("Line 203"));
+  all.push(...lines(204, 250)); wait(3); assert.ok(screen().text.includes("Line 203")); assert.ok(!screen().text.includes("This message was deleted."));
+  back({}); screen(); press("msg-250"); assert.ok(screen().text.includes("Line 250")); all.pop(); talk.edits++; wait(3); assert.ok(screen().text.includes("This message was deleted."));
+  back({}); all.length = n; talk.edits++; wait(3); }
+
 // An edited message shows its new text and a deleted one goes, with no new message to say so.
 { const all = talk.all[20], at = all.length - 2, old = all[at]; all[at] = { ...old, text: "Edited now" }; talk.edits++; wait(3); assert.ok(screen().text.includes("Edited now"));
   all.splice(at, 1); talk.edits++; wait(3); assert.ok(!screen().text.includes("Edited now")); const n = talk.reads; wait(3); assert.equal(talk.reads, n, "asked for once"); all.splice(at, 0, old); talk.edits++; wait(3); }
