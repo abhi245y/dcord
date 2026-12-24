@@ -405,8 +405,15 @@ int main(int argc, char **argv)
         snapshot.prefs_loaded = true; // the app wears it only once the settings are read
     }
     hui::app::Stock stock(assets + "/art");
-    while (stock.follow(renderer, *theme_by_id(snapshot.prefs.theme), art))
+    for (int waited = 0; stock.follow(renderer, *theme_by_id(snapshot.prefs.theme), art); ++waited)
+    {
+        if (waited > 120000) // two minutes: no thread to be had
+        {
+            std::fprintf(stderr, "the stock pictures were never finished\n");
+            return 1;
+        }
         usleep(1000);
+    }
     const char *wanted = std::getenv("DCORD_PICTURES");
     const std::string pictures = wanted ? "," + std::string(wanted) + "," : std::string();
     const auto render = [&](const std::string &name)

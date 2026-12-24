@@ -1167,6 +1167,11 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
         {
             if (section_ == kAppearance)
             {
+                if (!s.prefs.has_theme) // an older core, kept for a call: it could not save the choice
+                {
+                    feedback.play(hui::audio::Cue::error, 1.0f, 0.0f, 0.5f);
+                    return true;
+                }
                 themes_.open(s.prefs.theme);
                 feedback.play(hui::audio::Cue::open);
                 return true;

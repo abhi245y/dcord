@@ -141,7 +141,7 @@ void remember_theme(int id)
     if (store.empty() || id == saved_id)
         return;
     saved_id = id;
-    hui::save::write_atomic(store, std::to_string(id) + "\n"); // a failure only costs the first frame's colour
+    hui::save::write_atomic(store, std::to_string(id) + "\n"); // a failure only costs the colour until the settings are read, at each start
 }
 
 void paint_page(DrawList &list, const Rect &r, float top, float bottom)

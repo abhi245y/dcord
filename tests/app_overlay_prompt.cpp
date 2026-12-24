@@ -191,7 +191,8 @@ bool VoiceRoom::update(const discord::Snapshot &, const hui::InputFrame &, float
 }
 void VoiceRoom::draw(const discord::Snapshot &, DrawList &) const { ++g_voice_drawn; }
 
-int ThemePicker::worn(int saved, bool, float) { return saved; }
+int g_tried = -1; // the theme being looked at, not kept
+int ThemePicker::worn(int saved, bool, float) { return g_tried < 0 ? saved : g_tried; }
 SettingsScreen::SettingsScreen(const Ink &ink) : ink_(ink) {}
 void SettingsScreen::open() { ++g_settings_opens; }
 std::optional<PreviewView> SettingsScreen::preview() const { return std::nullopt; }
@@ -760,6 +761,28 @@ int main()
         app->update({}, 0.016f, feedback);
         draw_app(*app);
         assert(!has_text("System check"));
+    }
+
+    // A theme that was only being looked at does not follow to another account's sign-in.
+    {
+        const auto saved = snapshot;
+        snapshot.connection = discord::Connection::ready;
+        snapshot.prefs_loaded = true;
+        snapshot.prefs.theme = 2;
+        auto app = make_app();
+        app->update({}, 0.016f, feedback);
+        screens::g_tried = 5;
+        app->update({}, 0.016f, feedback);
+        assert(screens::style::theme_id() == 5);
+        screens::g_tried = -1;
+        ++snapshot.account;
+        snapshot.prefs_loaded = false;
+        app->update({}, 0.016f, feedback);
+        assert(screens::style::theme_id() == 2);
+        screens::style::set_theme(0);
+        const unsigned account = snapshot.account;
+        snapshot = saved;
+        snapshot.account = account;
     }
 
     // Return only to screens that still exist, including calls ended behind SystemCheck.

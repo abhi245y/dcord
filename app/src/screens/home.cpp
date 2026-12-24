@@ -424,25 +424,24 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
         const bool focused = zone_ == kRooms && index_[kRooms] == i;
         lift(list, r, kCardRadius);
         scene(list, ink_, room.art, r, kCardRadius);
-        // Darken the left side for the text, and the bottom for the avatars.
-        list.gradient_rect_h({r.x, r.y, r.w * 0.75f, r.h}, kCardRadius, kImageScrim.with_alpha(0.82f),
-                             kImageScrim.with_alpha(0.0f));
+        const bool group = room.guild_id.empty();
+        const bool joined = group && s.voice.state == discord::VoiceState::connected && s.voice.channel_id == room.id;
+        const std::string title = fit(ink_.fonts.semibold, group ? room.name : room.guild_name, 34.0f, r.w - 140.0f);
+        std::string sub = group ? (joined ? T("You're in this call") : T("Group call")) : room.name;
+        if (room.member_count > 0)
+            sub += " · " + (group ? Tn("{0} person", "{0} people", room.member_count)
+                                  : Tn("{0} talking", "{0} talking", room.member_count));
+        sub = fit(ink_.fonts.regular, sub, 24.0f, r.w - 140.0f);
+        // A veil along the text, and one at the bottom for the avatars.
+        text_veil(list, r, kCardRadius, 112.0f + std::max(ink_.fonts.semibold.measure(title, 34.0f),
+                                                          ink_.fonts.regular.measure(sub, 24.0f)));
         list.gradient_rect({r.x, r.y + r.h * 0.5f, r.w, r.h * 0.5f}, kCardRadius, kImageScrim.with_alpha(0.0f),
                            kImageScrim.with_alpha(0.6f));
         // Room icon: accent bars in a dark disc.
         list.circle(r.x + 62.0f, r.y + 64.0f, 34.0f, kImageDisc.with_alpha(0.78f));
         speaking_bars(list, r.x + 62.0f, r.y + 64.0f, 34.0f, kOnImageAccent);
-        const bool group = room.guild_id.empty();
-        const bool joined = group && s.voice.state == discord::VoiceState::connected && s.voice.channel_id == room.id;
-        const std::string &title = group ? room.name : room.guild_name;
-        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, title, 34.0f, r.w - 140.0f),
-                 r.x + 112.0f, r.y + 62.0f, 34.0f, kOnImage);
-        std::string sub = group ? (joined ? T("You're in this call") : T("Group call")) : room.name;
-        if (room.member_count > 0)
-            sub += " · " + (group ? Tn("{0} person", "{0} people", room.member_count)
-                                  : Tn("{0} talking", "{0} talking", room.member_count));
-        ui::text(list, ink_.fonts.regular, fit(ink_.fonts.regular, sub, 24.0f, r.w - 140.0f), r.x + 112.0f,
-                 r.y + 98.0f, 24.0f, kOnImageDim);
+        ui::text(list, ink_.fonts.semibold, title, r.x + 112.0f, r.y + 62.0f, 34.0f, kOnImage);
+        ui::text(list, ink_.fonts.regular, sub, r.x + 112.0f, r.y + 98.0f, 24.0f, kOnImageDim);
         // Who is in it.
         const float ay = r.y + r.h - 54.0f;
         float ax = r.x + 54.0f;

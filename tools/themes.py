@@ -186,6 +186,12 @@ def colour(value, table, seen=()):
     return quantised(c)
 
 
+def angle_of(value):
+    if type(value) not in (int, float) or not -360 <= value <= 360: # NaN is in no range
+        raise Bad("the page's angle is a number from -360 to 360")
+    return float(value)
+
+
 def load(path):
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
@@ -210,7 +216,7 @@ def load(path):
             at = [s["position"] for s in value]
             if at != sorted(at) or at[0] < 0 or at[-1] > 1:
                 raise Bad("gradient positions rise from 0 to 1")
-            theme["angle"] = float(ext["angle"])
+            theme["angle"] = angle_of(ext["angle"])
             # The veil is laid over the gradient here, so the console draws it in one go.
             theme["raw"] = [colour(s["color"], table) for s in value]
             theme["stops"] = [(p, quantised(mix(colour(s["color"], table), veil, ext["veil"])))
@@ -542,6 +548,13 @@ def self_check():
         except Bad:
             continue
         raise AssertionError("accepted %s" % (wrong,))
+    assert angle_of(180) == 180
+    for wrong in ("NaN", "180", math.nan, 1e100, None):
+        try:
+            angle_of(wrong)
+        except Bad:
+            continue
+        raise AssertionError("accepted the angle %s" % (wrong,))
 
 
 def main():

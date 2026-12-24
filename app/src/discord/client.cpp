@@ -2300,6 +2300,7 @@ void Client::poll_voice()
             prefs.overlay_hold = clamp_num(num(p, "overlay_hold", 3.0), 3, 0, 12);
             prefs.overlay_card_style = clamp_num(num(p, "overlay_card_style", 0.0), 0, 0, 2);
             prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
+            prefs.has_theme = p.contains("theme");
             prefs.theme = clamp_num(num(p, "theme", 0.0), 0, 0, 255); // an id this build lacks shows the default
             prefs.has_language = p.contains("language"); // a core from before the setting still runs a call
             prefs.language = clamp_num(num(p, "language", 0.0), 0, 0, int(LANGUAGE_COUNT)) % LANGUAGE_COUNT; // unknown: 0

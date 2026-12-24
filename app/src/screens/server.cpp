@@ -208,16 +208,16 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
             list.push_opacity(0.55f);
         lift(list, r, kCardRadius);
         scene(list, ink_, room.art, r, kCardRadius);
-        list.gradient_rect_h({r.x, r.y, r.w * 0.8f, r.h}, kCardRadius, kImageScrim.with_alpha(0.85f),
-                             kImageScrim.with_alpha(0.0f));
+        const std::string name = fit(ink_.fonts.semibold, room.name, 32.0f, r.w - 130.0f);
+        const std::string in = empty ? std::string(T("Empty")) : Tn("{0} in room", "{0} in room", room.member_count);
+        text_veil(list, r, kCardRadius, 106.0f + std::max(ink_.fonts.semibold.measure(name, 32.0f),
+                                                          ink_.fonts.regular.measure(in, 24.0f)));
         list.gradient_rect({r.x, r.y + r.h * 0.45f, r.w, r.h * 0.55f}, kCardRadius, kImageScrim.with_alpha(0.0f),
                            kImageScrim.with_alpha(0.65f));
         list.circle(r.x + 58.0f, r.y + 58.0f, 32.0f, kImageDisc.with_alpha(0.8f));
         speaking_bars(list, r.x + 58.0f, r.y + 58.0f, 30.0f, empty ? kOnImageFaint : kOnImageAccent);
-        ui::text(list, ink_.fonts.semibold, fit(ink_.fonts.semibold, room.name, 32.0f, r.w - 130.0f), r.x + 106.0f,
-                 r.y + 56.0f, 32.0f, kOnImage);
+        ui::text(list, ink_.fonts.semibold, name, r.x + 106.0f, r.y + 56.0f, 32.0f, kOnImage);
         // Who is in it; who is talking needs the voice connection itself.
-        const std::string in = empty ? std::string(T("Empty")) : Tn("{0} in room", "{0} in room", room.member_count);
         ui::text(list, ink_.fonts.regular, in, r.x + 106.0f, r.y + 90.0f, 24.0f, kOnImageDim);
         const float ay = r.y + r.h - 50.0f;
         float ax = r.x + 52.0f;

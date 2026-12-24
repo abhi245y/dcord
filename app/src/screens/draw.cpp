@@ -206,6 +206,13 @@ void scene(DrawList &list, const Ink &ink, discord::ArtIndex art, const Rect &r,
     }
 }
 
+void text_veil(DrawList &list, const Rect &r, float radius, float text_end)
+{
+    // 0.55 where the text ends keeps the small line at 4.5:1 or more on the stock pictures of every theme.
+    const float end = 0.82f - 0.27f * r.w / std::max(text_end, 1.0f);
+    list.gradient_rect_h(r, radius, kImageScrim.with_alpha(0.82f), kImageScrim.with_alpha(std::max(end, 0.0f)));
+}
+
 void speaking_bars(DrawList &list, float cx, float cy, float height, Color color)
 {
     const float heights[] = {0.45f, 0.85f, 1.0f, 0.65f};

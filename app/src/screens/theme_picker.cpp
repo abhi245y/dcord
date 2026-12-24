@@ -127,8 +127,7 @@ void ThemePicker::open(int saved)
 {
     open_ = true;
     above_ = false;
-    pending_ = -1;
-    at_ = position_of(saved);
+    at_ = position_of(pending_ < 0 ? saved : pending_); // an accepted one may still be on its way
     page_ = 0;
     scroll_.snap(scroll_for(kStrip, at_));
     slide_.snap(0.0f);
@@ -190,12 +189,12 @@ bool ThemePicker::update(const hui::InputFrame &input, float dt, bool reduced_mo
 
 int ThemePicker::worn(int saved, bool here, float dt)
 {
+    waited_ += dt; // also while the page is open again: a refused choice must not come back after it
     if (open_ && here)
         return chosen();
     if (pending_ < 0)
         return saved;
     // A poll already on its way may still carry the old value, so hold on for a moment.
-    waited_ += dt;
     if (waited_ > (saved == pending_ ? 1.5f : 5.0f))
     {
         pending_ = -1;

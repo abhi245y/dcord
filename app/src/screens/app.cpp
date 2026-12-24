@@ -353,7 +353,7 @@ class DiscordApp final : public app::Concept
         if (s.prefs_loaded)
         {
             style::set_theme(settings_.theme(s.prefs.theme, route_ == Route::settings, dt));
-            style::remember_theme(s.prefs.theme);
+            style::remember_theme(theme_ = s.prefs.theme);
         }
         kInfo.accent = style::kAccent;
         toasts_.style.theme = style::widget_theme();
@@ -375,6 +375,7 @@ class DiscordApp final : public app::Concept
             account_ = context_.snapshot.account;
             save_warning_shown_ = false;
             settings_.forget_theme();
+            style::set_theme(theme_); // not the one that was only being looked at
             route_ = voice_from_ = settings_from_ = Route::home;
             joining_.clear();
             join_error_.clear();
@@ -970,6 +971,7 @@ class DiscordApp final : public app::Concept
     HealthSettle overlay_health_, headset_health_;
     std::string mic_warning_channel_;
     Route system_from_ = Route::home;
+    int theme_ = style::theme_id(); // the saved one, last read
     float system_idle_ = 0.0f; // seconds the system check has had no reason to stay
     hui::ui::ToastStack toasts_;
     bool quit_toast_shown_ = false;

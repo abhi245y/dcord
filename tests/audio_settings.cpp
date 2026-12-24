@@ -1106,6 +1106,20 @@ int main()
         assert(screen.theme(0, true, 0.0f) == second);
         press(Direction::none, Action::confirm);
         assert(sent.size() == 1 && sent[0].content == "theme" && sent[0].value == second);
+        press(Direction::none, Action::confirm); // open again before the core has answered: still the accepted one
+        assert(screen.theme(0, true, 0.0f) == second);
+        press(Direction::none, Action::back);
+        assert(screen.theme(0, true, 0.0f) == second && sent.size() == 1);
+        press(Direction::none, Action::confirm);
+        assert(screen.theme(0, true, 6.0f) == second); // no answer while the page is open: given up
+        press(Direction::none, Action::back);
+        assert(screen.theme(0, true, 0.0f) == 0);
+        screen.forget_theme();
+        every.prefs.has_theme = false; // an older core could not save it: the page stays shut
+        press(Direction::none, Action::confirm);
+        press(Direction::right);
+        assert(screen.theme(0, true, 0.0f) == 0 && sent.size() == 1);
+        every.prefs.has_theme = true;
         press(Direction::up);
         assert(!screen.preview()); // another section
     }

@@ -60,6 +60,9 @@ void art_circle(DrawList &list, const Ink &ink, discord::ArtIndex art, const std
 void scene(DrawList &list, const Ink &ink, discord::ArtIndex art, const Rect &r, float radius,
            const std::string &url = {});
 
+// The veil under text on a picture. text_end: where the longest line stops, from r.x; readable up to there on any picture.
+void text_veil(DrawList &list, const Rect &r, float radius, float text_end);
+
 // Three or more rounded bars: someone is talking.
 void speaking_bars(DrawList &list, float cx, float cy, float height, Color color);
 
