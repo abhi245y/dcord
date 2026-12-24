@@ -125,6 +125,9 @@ msgstr "Wszystko przeczytane"
 msgid "Already saved settings for 256 people."
 msgstr "Zapisano już ustawienia dla 256 osób."
 
+msgid "Also colours the game overlay and light bar. Your Discord account doesn't change."
+msgstr "Koloruje też nakładkę w grze i pasek świetlny. Twoje konto Discord się nie zmienia."
+
 msgid "Always"
 msgstr "Zawsze"
 
@@ -151,6 +154,9 @@ msgstr "Odbierz"
 
 msgid "App files"
 msgstr "Pliki aplikacji"
+
+msgid "Appearance"
+msgstr "Wygląd"
 
 msgid "Approve the login"
 msgstr "Zatwierdź logowanie"
@@ -350,6 +356,9 @@ msgstr "Sprawdza wydania Dcord na GitHubie. Aktualizacja pobiera się w tle i in
 msgid "Choose"
 msgstr "Wybierz"
 
+msgid "Choose a colour theme for Dcord."
+msgstr "Wybierz motyw kolorystyczny dla Dcord."
+
 msgid "Choose what appears on the speaker card."
 msgstr "Wybierz, co ma być na karcie mówiącego."
 
@@ -373,6 +382,9 @@ msgstr "Zamknij przeglądarkę, aby tu wrócić"
 
 msgid "Closed the browser too soon? Open it again."
 msgstr "Przeglądarka zamknięta za wcześnie? Otwórz ją ponownie."
+
+msgid "Colour blends"
+msgstr "Przejścia barw"
 
 msgid "Compact"
 msgstr "Kompaktowy"
@@ -493,6 +505,9 @@ msgstr "Wiadomości prywatne i @wzmianki. Czaty wyciszone w Discordzie pozostaj�
 
 msgid "DMs and mentions"
 msgstr "Prywatne i wzmianki"
+
+msgid "Dark theme"
+msgstr "Ciemny motyw"
 
 msgid "Data on this console"
 msgstr "Dane na tej konsoli"
@@ -917,6 +932,9 @@ msgstr "Dołączanie…"
 msgid "Jump"
 msgstr "Przejdź"
 
+msgid "Keep theme"
+msgstr "Zachowaj motyw"
+
 msgid "Keep your PS5 on and don't change users."
 msgstr "Nie wyłączaj PS5 i nie zmieniaj użytkownika."
 
@@ -958,6 +976,9 @@ msgstr "Pozwala transmisji na żywo korzystać z Gry zdalnej PS5, gdy nie można
 
 msgid "License"
 msgstr "Licencja"
+
+msgid "Light theme"
+msgstr "Jasny motyw"
 
 msgid "Live"
 msgstr "Na żywo"
@@ -1640,6 +1661,9 @@ msgstr "Wyślij"
 msgid "Server messages"
 msgstr "Wiadomości z serwerów"
 
+msgid "Server page"
+msgstr "Strona serwera"
+
 msgid "Servers"
 msgstr "Serwery"
 
@@ -1714,6 +1738,9 @@ msgstr "Pomiń"
 
 msgid "Small"
 msgstr "Mały"
+
+msgid "Solid"
+msgstr "Jednolite"
 
 msgid "Some features may not work."
 msgstr "Niektóre funkcje mogą nie działać."
@@ -1823,6 +1850,9 @@ msgstr "Wróć na swoje konto i otwórz Dcord"
 msgid "Switch back to your console user to open Discord."
 msgstr "Wróć na swojego użytkownika konsoli, aby otworzyć Discorda."
 
+msgid "Switch group"
+msgstr "Zmień grupę"
+
 msgid "Switch to your own console account."
 msgstr "Przełącz na własne konto konsoli."
 
@@ -1852,6 +1882,9 @@ msgstr "Testowanie H.265. To potrwa kilka sekund."
 
 msgid "Testing the encoder. This takes a few seconds."
 msgstr "Testowanie kodera. To potrwa kilka sekund."
+
+msgid "Text channel"
+msgstr "Kanał tekstowy"
 
 msgid "Text channels"
 msgstr "Kanały tekstowe"
@@ -1981,6 +2014,9 @@ msgstr "Serwer głosowy wybrał tryb szyfrowania, którego ta wersja nie używa.
 
 msgid "The voice server sent a bad encryption key."
 msgstr "Serwer głosowy wysłał błędny klucz szyfrowania."
+
+msgid "Theme"
+msgstr "Motyw"
 
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "To oprogramowanie nie obsługuje jeszcze H.265. Transmisja na żywo używa H.264."
@@ -2146,6 +2182,9 @@ msgstr "Zobacz obraz"
 
 msgid "Voice"
 msgstr "Głos"
+
+msgid "Voice channel"
+msgstr "Kanał głosowy"
 
 msgid "Voice lost"
 msgstr "Utracono głos"
@@ -3206,6 +3245,10 @@ msgstr "Karty"
 msgctxt "overlay"
 msgid "Text unavailable"
 msgstr "Brak tekstu"
+
+msgctxt "overlay"
+msgid "Theme"
+msgstr "Motyw"
 
 msgctxt "overlay"
 msgid "These buttons cannot be saved."

@@ -155,7 +155,7 @@ SystemCheck::Action SystemCheck::update(const discord::Health &health, const hui
 
 void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manual, bool setup) const
 {
-    list.rounded_rect({0, 0, 1920, 1080}, 0.0f, kGround);
+    paint_page(list);
     ui::text(list, ink_.fonts.display, T("System check"), kLeft, 112.0f, 66.0f, kText);
     const bool running = discord::checks_running(health);
     const bool blocked = discord::blocks(health);
@@ -169,18 +169,18 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
     const float limit = max_scroll(rows);
     const float scroll = std::clamp(scroll_, 0.0f, limit);
     ui::Canvas canvas{list, ink_.fonts};
-    ui::Theme theme = ui::default_theme();
+    ui::Theme theme = widget_theme();
     theme.success = kOnline;
     theme.warning = kIdle;
     theme.danger = kDnd;
-    list.push_clip({kLeft, kTop, kWidth, kViewHeight});
+    list.push_clip({kLeft - 24.0f, kTop, kWidth + 48.0f, kViewHeight}); // room for the shadows
     for (const Row &row : rows)
     {
         Rect box = row.box;
         box.y -= scroll;
         if (box.y + box.h < kTop || box.y > kTop + kViewHeight)
             continue;
-        list.rounded_rect(box, kCardRadius, kRaised);
+        card(list, box, kCardRadius);
         if (row.check->status == discord::HealthStatus::running)
             spinner(list, box.x + 42.0f, box.cy(), 14.0f, time_);
         else
@@ -218,10 +218,10 @@ void SystemCheck::draw(const discord::Health &health, DrawList &list, bool manua
         const Rect button{kLeft + i * 320.0f, 932.0f, std::max(300.0f, need), 66.0f};
         const bool enabled = i == 0 || proceed;
         const bool on = enabled && focus == i;
-        list.rounded_rect(button, 33.0f, on ? kCoral : kRaisedHigh);
+        list.rounded_rect(button, 33.0f, on ? kAccent : kRaisedHigh);
         ui::text(list, ink_.fonts.semibold, labels[i], button.cx(), button.cy() + 9.0f,
                  fit_size(ink_.fonts.semibold, labels[i], 26.0f, button.w - 40.0f),
-                 !enabled ? kFaint : on ? kOnCoral : kText, gfx::Align::center);
+                 !enabled ? kFaint : on ? kOnAccent : kText, gfx::Align::center);
         if (on)
             focus_outline(list, button, 33.0f, 1.0f);
     }

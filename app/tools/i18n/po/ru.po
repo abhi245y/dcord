@@ -125,6 +125,9 @@ msgstr "Всё прочитано"
 msgid "Already saved settings for 256 people."
 msgstr "Уже сохранены настройки для 256 человек."
 
+msgid "Also colours the game overlay and light bar. Your Discord account doesn't change."
+msgstr "Также меняет цвета игрового оверлея и световой панели. Твоя учётная запись Discord не меняется."
+
 msgid "Always"
 msgstr "Всегда"
 
@@ -151,6 +154,9 @@ msgstr "Ответить"
 
 msgid "App files"
 msgstr "Файлы приложения"
+
+msgid "Appearance"
+msgstr "Оформление"
 
 msgid "Approve the login"
 msgstr "Подтверди вход"
@@ -350,6 +356,9 @@ msgstr "Проверяет релизы Dcord на GitHub. Обновление 
 msgid "Choose"
 msgstr "Выбрать"
 
+msgid "Choose a colour theme for Dcord."
+msgstr "Выбери цветовую тему для Dcord."
+
 msgid "Choose what appears on the speaker card."
 msgstr "Выбери, что показывать на карточке говорящего."
 
@@ -373,6 +382,9 @@ msgstr "Закрой браузер, чтобы вернуться"
 
 msgid "Closed the browser too soon? Open it again."
 msgstr "Слишком рано закрыл браузер? Открой снова."
+
+msgid "Colour blends"
+msgstr "Переходы цветов"
 
 msgid "Compact"
 msgstr "Компактный"
@@ -493,6 +505,9 @@ msgstr "ЛС и @упоминания. Чаты, заглушённые в Disco
 
 msgid "DMs and mentions"
 msgstr "ЛС и упоминания"
+
+msgid "Dark theme"
+msgstr "Тёмная тема"
 
 msgid "Data on this console"
 msgstr "Данные на этой консоли"
@@ -917,6 +932,9 @@ msgstr "Вход…"
 msgid "Jump"
 msgstr "Перейти"
 
+msgid "Keep theme"
+msgstr "Оставить тему"
+
 msgid "Keep your PS5 on and don't change users."
 msgstr "Не выключай PS5 и не меняй пользователя."
 
@@ -958,6 +976,9 @@ msgstr "Позволяет вести прямой эфир через собс�
 
 msgid "License"
 msgstr "Лицензия"
+
+msgid "Light theme"
+msgstr "Светлая тема"
 
 msgid "Live"
 msgstr "В эфире"
@@ -1640,6 +1661,9 @@ msgstr "Отправить"
 msgid "Server messages"
 msgstr "Сообщения серверов"
 
+msgid "Server page"
+msgstr "Страница сервера"
+
 msgid "Servers"
 msgstr "Серверы"
 
@@ -1714,6 +1738,9 @@ msgstr "Пропустить"
 
 msgid "Small"
 msgstr "Мелкий"
+
+msgid "Solid"
+msgstr "Однотонные"
 
 msgid "Some features may not work."
 msgstr "Некоторые функции могут не работать."
@@ -1823,6 +1850,9 @@ msgstr "Вернись в свою учётную запись и открой D
 msgid "Switch back to your console user to open Discord."
 msgstr "Вернись к своему пользователю консоли, чтобы открыть Discord."
 
+msgid "Switch group"
+msgstr "Другая группа"
+
 msgid "Switch to your own console account."
 msgstr "Переключись на свою учётную запись консоли."
 
@@ -1852,6 +1882,9 @@ msgstr "Проверка H.265. Это займёт несколько секу�
 
 msgid "Testing the encoder. This takes a few seconds."
 msgstr "Проверка кодировщика. Это займёт несколько секунд."
+
+msgid "Text channel"
+msgstr "Текстовый канал"
 
 msgid "Text channels"
 msgstr "Текстовые каналы"
@@ -1981,6 +2014,9 @@ msgstr "Голосовой сервер выбрал режим шифрован
 
 msgid "The voice server sent a bad encryption key."
 msgstr "Голосовой сервер прислал неверный ключ шифрования."
+
+msgid "Theme"
+msgstr "Тема"
 
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "Для этой прошивки пока нет поддержки H.265. Прямой эфир использует H.264."
@@ -2146,6 +2182,9 @@ msgstr "Открыть изображение"
 
 msgid "Voice"
 msgstr "Голос"
+
+msgid "Voice channel"
+msgstr "Голосовой канал"
 
 msgid "Voice lost"
 msgstr "Голосовая связь потеряна"
@@ -3206,6 +3245,10 @@ msgstr "Вид"
 msgctxt "overlay"
 msgid "Text unavailable"
 msgstr "Нет текста"
+
+msgctxt "overlay"
+msgid "Theme"
+msgstr "Тема"
 
 msgctxt "overlay"
 msgid "These buttons cannot be saved."

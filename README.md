@@ -64,6 +64,10 @@ Planned (see the [roadmap](ROADMAP.md)):
 | ![Overlay call panel](screenshots/14-overlay-call.jpg) The overlay: call controls in a game | ![Overlay chat](screenshots/15-overlay-chat.jpg) The overlay: chat with the keyboard |
 | ![Speaker card](screenshots/16-overlay-speaker.jpg) Who is talking, while you play | ![Overlay settings](screenshots/17-overlay-settings.jpg) Overlay settings, in the game |
 
+Dcord has colour themes for the app and the overlay in games, each with its own stock pictures. See [all 38 themes](guide/themes/index.md) in the guide.
+
+![All 38 themes](guide/screenshots/themes/all.webp)
+
 ## Install
 
 ### Requirements

@@ -62,7 +62,7 @@ void focus_outline(DrawList &, const Rect &, float, float) { ++g_focus_outlines;
 void spinner(DrawList &, float, float, float, float) {}
 std::string fit(const hui::ui::FontRef &, const std::string &text, float, float) { return text; }
 float fit_size(const hui::ui::FontRef &, const std::string &, float size, float) { return size; }
-hui::ui::GlyphStyle hint_glyphs() { return {}; }
+hui::ui::GlyphStyle hint_glyphs(bool) { return {}; }
 
 struct SettingsTestAccess
 {
@@ -107,7 +107,7 @@ int main()
         for (const auto &row : screens::rows_for(2, s, app, "test"))
             shown |= row.desc == T(s.bt.message);
         assert(shown);
-        for (int section = 0; section < 9; ++section) // each row still finds its help
+        for (int section = 0; section < screens::kSectionCount; ++section) // each row still finds its help
             for (const auto &row : screens::rows_for(section, s, app, "test"))
                 assert(!row.title.empty());
     }
@@ -622,7 +622,7 @@ int main()
         // About keeps section and row focus when its shell-owned screen returns.
         snapshot.update.state = "none";
         screen.open();
-        for (int i = 0; i < 8; ++i) step(Direction::down);
+        for (int i = 0; i < 9; ++i) step(Direction::down);
         step(Direction::right);
         step(Direction::down); // Updates
         step(Direction::down); // System check, immediately after Updates
@@ -1043,7 +1043,7 @@ int main()
     assert(setting_help_text("mic_gain") == setting_help_entry("mic_gain")->text); // every row id resolves (below)
     assert(!std::strcmp(setting_help_entry("mic_gain")->title, "Microphone volume"));
     const char *sections[] = {"Account", "Voice", "Headsets", "Go Live", "Overlay", "Notifications",
-                              "Sounds and controls", "Privacy", "About"};
+                              "Sounds and controls", "Privacy", "Appearance", "About"};
     for (int i=0;i<screens::kSectionCount;++i) assert(!std::strcmp(screens::kSections[i].name,sections[i]));
     auto every = s; // with the rows that only show sometimes
     every.prefs.usb_headset = 2;
@@ -1053,13 +1053,76 @@ int main()
     every.update.previous = "0.1";
     every.prefs.golive_method = 1;
     assert(screens::rows_for(2, every, app, "test").size() > screens::rows_for(2, s, app, "test").size());
-    assert(screens::rows_for(8, every, app, "test").size() == screens::rows_for(8, s, app, "test").size() + 2);
+    assert(screens::rows_for(9, every, app, "test").size() == screens::rows_for(9, s, app, "test").size() + 2);
+    assert(screens::rows_for(8, every, app, "test").empty()); // Appearance: the theme page instead
+    assert(setting_help_text("theme"));
     for (int i=0;i<screens::kSectionCount;++i)
         for (const auto &row : screens::rows_for(i, every, app, "test"))
             if (row.act != screens::Act::setup && row.act != screens::Act::pair && !setting_help_text(row.help_id)) {
                 std::fprintf(stderr, "no help text: %s > %s\n", sections[i], row.title.c_str());
                 assert(false);
             }
+    {
+        // The theme page: tried on as focus moves, kept by Cross, given up by Circle.
+        using hui::Action;
+        using hui::Direction;
+        hui::ui::Fonts fonts;
+        hui::app::ArtSet art;
+        const screens::Ink ink{fonts, art};
+        screens::SettingsScreen screen(ink);
+        std::vector<discord::Request> sent;
+        hui::ui::Feedback cues;
+        bool changed = false;
+        const auto press = [&](Direction nav, Action action = Action::count) {
+            hui::InputFrame in;
+            in.connected = true;
+            in.nav = nav;
+            if (action != Action::count)
+                in.pressed = hui::action_bit(action);
+            assert(screen.update(every, in, 1.0f, cues, sent, app, changed));
+        };
+        every.prefs.set("theme", 0);
+        for (int i = 0; i < 8; ++i)
+            press(Direction::down);
+        assert(screen.preview() && !screen.preview()->focused); // at a glance, beside the sections
+        press(Direction::right);
+        press(Direction::right);
+        assert(screen.theme(0, true, 0.0f) == theme_in_order(1) && screen.theme(0, false, 0.0f) == 0);
+        press(Direction::up);
+        press(Direction::right); // the next screen, not the next theme
+        assert(screen.preview()->focused && screen.preview()->page > 0.9f);
+        assert(screen.theme(0, true, 0.0f) == theme_in_order(1));
+        press(Direction::none, Action::back);
+        assert(sent.empty() && screen.theme(0, true, 0.0f) == 0);
+        press(Direction::none, Action::confirm);
+        press(Direction::none, Action::page_prev); // no group before the first
+        assert(screen.theme(0, true, 0.0f) == theme_in_order(0));
+        press(Direction::none, Action::page_next);
+        const int second = screen.theme(0, true, 0.0f);
+        assert(std::strcmp(theme_by_id(second)->group, theme_by_id(0)->group) != 0);
+        press(Direction::none, Action::page_next);
+        press(Direction::none, Action::page_next); // the last group: stays
+        press(Direction::none, Action::page_prev);
+        assert(screen.theme(0, true, 0.0f) == second);
+        press(Direction::none, Action::confirm);
+        assert(sent.size() == 1 && sent[0].content == "theme" && sent[0].value == second);
+        press(Direction::none, Action::confirm); // open again before the core has answered: still the accepted one
+        assert(screen.theme(0, true, 0.0f) == second);
+        press(Direction::none, Action::back);
+        assert(screen.theme(0, true, 0.0f) == second && sent.size() == 1);
+        press(Direction::none, Action::confirm);
+        assert(screen.theme(0, true, 6.0f) == second); // no answer while the page is open: given up
+        press(Direction::none, Action::back);
+        assert(screen.theme(0, true, 0.0f) == 0);
+        screen.forget_theme();
+        every.prefs.has_theme = false; // an older core could not save it: the page stays shut
+        press(Direction::none, Action::confirm);
+        press(Direction::right);
+        assert(screen.theme(0, true, 0.0f) == 0 && sent.size() == 1);
+        every.prefs.has_theme = true;
+        press(Direction::up);
+        assert(!screen.preview()); // another section
+    }
     const auto preview = screens::settings_layout(false), focused = screens::settings_layout(true);
     assert(focused.section_width == 96 && focused.row_width > preview.row_width);
     auto voice_rows = screens::rows_for(1, s, app, "test");

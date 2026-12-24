@@ -125,6 +125,9 @@ msgstr "Hepsi okundu"
 msgid "Already saved settings for 256 people."
 msgstr "256 kişinin ayarı zaten kayıtlı."
 
+msgid "Also colours the game overlay and light bar. Your Discord account doesn't change."
+msgstr "Oyun kaplamasını ve ışık çubuğunu da renklendirir. Discord hesabın değişmez."
+
 msgid "Always"
 msgstr "Her zaman"
 
@@ -151,6 +154,9 @@ msgstr "Yanıtla"
 
 msgid "App files"
 msgstr "Uygulama dosyaları"
+
+msgid "Appearance"
+msgstr "Görünüm"
 
 msgid "Approve the login"
 msgstr "Girişi onayla"
@@ -350,6 +356,9 @@ msgstr "Dcord'un GitHub'daki sürümlerini denetler. Güncelleme arka planda ind
 msgid "Choose"
 msgstr "Seç"
 
+msgid "Choose a colour theme for Dcord."
+msgstr "Dcord için bir renk teması seç."
+
 msgid "Choose what appears on the speaker card."
 msgstr "Konuşmacı kartında ne görüneceğini seç."
 
@@ -373,6 +382,9 @@ msgstr "Buraya dönmek için tarayıcıyı kapat"
 
 msgid "Closed the browser too soon? Open it again."
 msgstr "Tarayıcıyı çok mu erken kapattın? Tekrar aç."
+
+msgid "Colour blends"
+msgstr "Renk geçişleri"
 
 msgid "Compact"
 msgstr "Kompakt"
@@ -493,6 +505,9 @@ msgstr "DM'ler ve @bahsetmeler. Discord'da susturulan sohbetler sessiz kalır."
 
 msgid "DMs and mentions"
 msgstr "DM'ler ve bahsetmeler"
+
+msgid "Dark theme"
+msgstr "Koyu tema"
 
 msgid "Data on this console"
 msgstr "Bu konsoldaki veriler"
@@ -917,6 +932,9 @@ msgstr "Katılınıyor…"
 msgid "Jump"
 msgstr "Atla"
 
+msgid "Keep theme"
+msgstr "Temayı kaydet"
+
 msgid "Keep your PS5 on and don't change users."
 msgstr "PS5'ini açık tut ve kullanıcı değiştirme."
 
@@ -958,6 +976,9 @@ msgstr "Donanım kodlayıcısı kullanılamadığında Yayın Aç'ın PS5'in ken
 
 msgid "License"
 msgstr "Lisans"
+
+msgid "Light theme"
+msgstr "Açık tema"
 
 msgid "Live"
 msgstr "Canlı"
@@ -1640,6 +1661,9 @@ msgstr "Gönder"
 msgid "Server messages"
 msgstr "Sunucu mesajları"
 
+msgid "Server page"
+msgstr "Sunucu sayfası"
+
 msgid "Servers"
 msgstr "Sunucular"
 
@@ -1714,6 +1738,9 @@ msgstr "Geç"
 
 msgid "Small"
 msgstr "Küçük"
+
+msgid "Solid"
+msgstr "Düz"
 
 msgid "Some features may not work."
 msgstr "Bazı özellikler çalışmayabilir."
@@ -1823,6 +1850,9 @@ msgstr "Kendi hesabına geri dön ve Dcord'u tekrar aç"
 msgid "Switch back to your console user to open Discord."
 msgstr "Discord'u açmak için kendi konsol kullanıcına geri dön."
 
+msgid "Switch group"
+msgstr "Grup değiştir"
+
 msgid "Switch to your own console account."
 msgstr "Kendi konsol hesabına geç."
 
@@ -1852,6 +1882,9 @@ msgstr "H.265 test ediliyor. Bu birkaç saniye sürer."
 
 msgid "Testing the encoder. This takes a few seconds."
 msgstr "Kodlayıcı test ediliyor. Bu birkaç saniye sürer."
+
+msgid "Text channel"
+msgstr "Metin kanalı"
 
 msgid "Text channels"
 msgstr "Metin kanalları"
@@ -1981,6 +2014,9 @@ msgstr "Ses sunucusu bu yapının kullanmadığı bir şifreleme modu seçti."
 
 msgid "The voice server sent a bad encryption key."
 msgstr "Ses sunucusu hatalı bir şifreleme anahtarı gönderdi."
+
+msgid "Theme"
+msgstr "Tema"
 
 msgid "There's no H.265 support for this firmware yet. Go Live uses H.264."
 msgstr "Bu sistem yazılımı için henüz H.265 desteği yok. Yayın Aç H.264 kullanıyor."
@@ -2146,6 +2182,9 @@ msgstr "Resmi görüntüle"
 
 msgid "Voice"
 msgstr "Ses"
+
+msgid "Voice channel"
+msgstr "Ses kanalı"
 
 msgid "Voice lost"
 msgstr "Ses koptu"
@@ -3193,6 +3232,10 @@ msgstr "Bölüm"
 msgctxt "overlay"
 msgid "Text unavailable"
 msgstr "Metin yok"
+
+msgctxt "overlay"
+msgid "Theme"
+msgstr "Tema"
 
 msgctxt "overlay"
 msgid "These buttons cannot be saved."

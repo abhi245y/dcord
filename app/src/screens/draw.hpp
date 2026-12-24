@@ -10,6 +10,7 @@
 
 #include "app/concept.hpp"
 #include "core/i18n.hpp"
+#include "screens/style.hpp"
 #include "discord/model.hpp"
 #include "gfx/draw_list.hpp"
 #include "ui/fonts.hpp"
@@ -31,8 +32,12 @@ struct Ink
     const hui::app::ArtSet &art;
 };
 
-// The coral outline around the focused element; strength 0..1 fades it.
+// The outline around the focused element; strength 0..1 fades it.
 void focus_outline(DrawList &list, const Rect &r, float radius, float strength);
+// The soft shadow of something that lies on the page: draw it first.
+void lift(DrawList &list, const Rect &r, float radius);
+// A card or pill on the page, with its shadow.
+void card(DrawList &list, const Rect &r, float radius, hui::gfx::Color fill = screens::style::kRaised);
 
 // The first letter of a name, for where there is no picture.
 std::string initial(const std::string &name);
@@ -55,10 +60,13 @@ void art_circle(DrawList &list, const Ink &ink, discord::ArtIndex art, const std
 void scene(DrawList &list, const Ink &ink, discord::ArtIndex art, const Rect &r, float radius,
            const std::string &url = {});
 
+// The veil under text on a picture. text_end: where the longest line stops, from r.x; readable up to there on any picture.
+void text_veil(DrawList &list, const Rect &r, float radius, float text_end);
+
 // Three or more rounded bars: someone is talking.
 void speaking_bars(DrawList &list, float cx, float cy, float height, Color color);
 
-// A coral count pill ("7", "99+") whose right edge is at right; returns its width.
+// A count pill ("7", "99+") whose right edge is at right; returns its width.
 float count_badge(DrawList &list, const Ink &ink, int count, float right, float cy, float height = 34.0f);
 // The width count_badge will take, for laying out around it.
 float count_badge_width(const Ink &ink, int count, float height = 34.0f);
@@ -76,7 +84,7 @@ float fit_size(const hui::ui::FontRef &font, const std::string &text, float size
 // "In voice", the activity, "Away", "Do not disturb" or "Online".
 std::string status_line(const discord::User &user);
 
-// A row heading at the left margin: "Friends online · 48"; count_hot paints the count coral.
+// A row heading at the left margin: "Friends online · 48"; count_hot paints the count in the accent.
 void row_label(DrawList &list, const Ink &ink, float baseline, const std::string &text, const std::string &count,
                bool count_hot = false);
 
@@ -113,7 +121,7 @@ float voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &snapsh
 std::string compact(int n);
 
 // Controller glyphs for hint rows: each face button ringed in its own colour.
-hui::ui::GlyphStyle hint_glyphs();
+hui::ui::GlyphStyle hint_glyphs(bool on_dark = false); // on_dark: over a veil that is dark in every theme
 
 // An emoji in r: a server's (id) from Discord, a Unicode one (text) from the baked
 // atlas or else Twemoji over the network; a quiet square while it loads.
@@ -138,7 +146,7 @@ void confirm_card(DrawList &list, const Ink &ink, const std::string &title, cons
 // Returns its width, 0 when not shown.
 float overlay_pill(DrawList &list, const Ink &ink, const discord::Snapshot &s, float right, float y, float h, float room);
 
-// A coral arc going round a quiet ring: something is under way (t: seconds, for the turn).
+// An accent arc going round a quiet ring: something is under way (t: seconds, for the turn).
 void spinner(DrawList &list, float cx, float cy, float r, float t);
 // A card over a dimmed screen while something finishes: a spinner and title ("Joining Raid
 // Night"); with a note instead, it failed and says why. back labels Circle (null: no hint).

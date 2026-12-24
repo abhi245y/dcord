@@ -53,7 +53,7 @@ void rail(DrawList &list, const Ink &ink, Step step, bool restart)
         const Rect box{104, 228 + 100.0f * number++, 460, 100};
         const bool current = step == row;
         if (current)
-            list.rounded_rect(box, kCardRadius, kRaised);
+            card(list, box, kCardRadius);
         const float x = box.x + 48, y = box.cy();
         if (row < step)
         {
@@ -62,7 +62,7 @@ void rail(DrawList &list, const Ink &ink, Step step, bool restart)
         }
         else
         {
-            list.circle(x, y, 24, current ? Color::rgb(0xffffff) : kRaisedHigh);
+            list.circle(x, y, 24, current ? kStrong : kRaisedHigh);
             ui::text(list, ink.fonts.semibold, std::to_string(number), x, y + 9, 26,
                      current ? kGround : kDim, Align::center);
         }
@@ -183,7 +183,7 @@ GoLiveSetup::Action GoLiveSetup::update(const discord::Snapshot &s, const hui::I
 void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
 {
     const auto &fonts = ink_.fonts;
-    list.rounded_rect({0, 0, 1920, 1080}, 0, kGround);
+    paint_page(list);
     ui::text(list, fonts.display, T("Set up Remote Play"), 104, 112, 66, kText);
     // Why this is needed, on every page.
     const char *why =
@@ -216,7 +216,7 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
         y += 44;
     };
     const auto username = [&] {
-        list.rounded_rect({left, y + 4, width, 140}, kCardRadius, kRaised);
+        card(list, {left, y + 4, width, 140}, kCardRadius);
         ui::text(list, fonts.display, discord::kGoLiveUser, left + 36, y + 98, 72, kText);
         y += 194;
     };
@@ -327,10 +327,10 @@ void GoLiveSetup::draw(const discord::Snapshot &s, DrawList &list) const
     {
         const Rect button{left + 320 * i, 932, 300, 66};
         const bool on = !lock && i == focus_;
-        list.rounded_rect(button, 33, on ? kCoral : kRaisedHigh);
+        list.rounded_rect(button, 33, on ? kAccent : kRaisedHigh);
         ui::text(list, fonts.semibold, labels[i], button.cx(), button.cy() + 9,
                  fit_size(fonts.semibold, labels[i], 26, button.w - 40),
-                 lock ? kFaint : on ? kOnCoral : kText, Align::center);
+                 lock ? kFaint : on ? kOnAccent : kText, Align::center);
         if (on) focus_outline(list, button, 33, 1);
     }
     if (page_ == Page::activating) return;

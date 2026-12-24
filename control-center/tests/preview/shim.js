@@ -57,8 +57,8 @@ globalThis.XMLHttpRequest=class{open(m,u){this.m=m;this.u=u}setRequestHeader(){}
  if(p==='/api/menu/text')extra={texts:b.texts.map(drawText)};
  if(p==='/api/menu/messages')extra={status:200,messages:all.slice(Math.max(0,end-30),end),more:end>30,oldest:all[Math.max(0,end-30)].id,last:all[Math.max(0,end-1)].id,newest:all[all.length-1].id,unread:false};
  if(p==='/api/send')all.push({id:String(+all[all.length-1].id+1),name:'Me',icon:'',text:b.content,at:Date.now()/1000,self:true,mention:false});
- this.readyState=4;this.status=this.m==='POST'&&p!=='/api/send'&&p!=='/api/menu/text'?202:200;this.responseText=JSON.stringify(p==='/api/menu/text'?extra:this.m==='POST'?{status:200,body:{id:'20'}}:{...f,language:menuWords.language,words:this.u.includes('settings=1')?menuWords.words:undefined,settings:this.u.includes('settings=1')?globalThis.settingsList:undefined,...extra});this.onreadystatechange()},20)}};
-globalThis.StockButton=function(p){return h('div',{id:'popup',style:{position:'absolute',left:67,bottom:178,width:p.menuWidth||652,height:p.menuHeight,maxHeight:810}},h(React.Fragment,{},globalThis.__open===false?null:p.getMenu({})))};
+ this.readyState=4;this.status=this.m==='POST'&&p!=='/api/send'&&p!=='/api/menu/text'?202:200;this.responseText=JSON.stringify(p==='/api/menu/text'?extra:this.m==='POST'?{status:200,body:{id:'20'}}:{...f,language:menuWords.language,theme:menuWords.theme,colors:this.u.includes('settings=1')?menuWords.colors:undefined,words:this.u.includes('settings=1')?menuWords.words:undefined,settings:this.u.includes('settings=1')?globalThis.settingsList:undefined,...extra});this.onreadystatechange()},20)}};
+globalThis.StockButton=function(p){return h('div',{id:'popup',style:{position:'absolute',left:67,bottom:178,width:p.menuWidth||652,height:p.menuHeight,maxHeight:810,background:'#2e3331'}},h(React.Fragment,{},globalThis.__open===false?null:p.getMenu({})))};
 globalThis.start=()=>{ // sniff ControlButton exactly as Control Center would
  base_dll.c.j.exports.jsx(StockButton,{label:'x',icon:'y',getMenu(){}});
  globalThis.root=createRoot(document.getElementById('root'));root.render(h(__dcordPanel.DcordControl,{}))};

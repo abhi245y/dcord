@@ -25,6 +25,7 @@ static char pill_host_dir[160]="build/preview-out/pill";
 #include "../src/app/discord_app.inc"
 #endif
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -101,13 +102,17 @@ bool dump(const char* dir,const char* name){
 }
 
 #ifndef OVERLAY_APP_LAB
-const char* kSet="0.5.5.1.0.3.1.1.1.0.0.1.1";
+char kSet[64]="0.5.5.1.0.3.1.1.1.0.0.1.1";
 #endif
 }
 
 #ifndef PILL_LAB_TEST
 int main(int argc,char** argv){
     const char* dir=argc>1?argv[1]:".";
+#ifndef OVERLAY_APP_LAB
+    // In a theme: build/preview <dir> <id>, with its art from overlay-paint-test in <dir>/art.
+    if(argc>2)std::snprintf(kSet,sizeof kSet,"0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0.%s",argv[2]);
+#endif
 #ifdef OVERLAY_APP_LAB
     const int dn=std::snprintf(lab_host_dir,sizeof lab_host_dir,"%s/lab",dir);
     if(dn<0||std::size_t(dn)>=sizeof lab_host_dir)return 1;
@@ -169,7 +174,8 @@ int main(int argc,char** argv){
         std::strcat(line,"|4660.22136;in:0:0.0.0~Automatic (TV / Controller),1.0.0~TV / Controller,3.0.0~AirPods Pro,4.4660.22136~USB microphone;out:0:0.0.0~Automatic (Headphone Zone x ddHiFi DAC),1.0.0~TV / Controller,3.0.0~AirPods Pro,4.4660.22136~USB headset");
         on_text(line,b);while(pump_io())poll_live_io(b);};
     bool dump_ok=true;
-    auto snap=[&](const char* name){if(!dump(dir,name))dump_ok=false;};
+    const int id=argc>2?std::atoi(argv[2]):0; // also where a scene has no settings
+    auto snap=[&](const char* name){wear_theme(b,id);if(!dump(dir,name))dump_ok=false;};
     auto settle=[&]{for(int i=0;i<kSlide;i++)on_tick(frame_now+1,b);};
     const char* four="11~11_ab~Mira~t,12~~Theo~-,13~13_cd~Ana~m,14~~Kenji~d";
 

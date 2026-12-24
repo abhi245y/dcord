@@ -98,6 +98,7 @@
   // ---- Words: written here in English; the core sends them in the language it shows ----
   // app/tools/i18n/gen.py collects every tr, Tn and Tf below. Texts are only translated where they
   // are drawn: ids, sections and comparisons stay English.
+  var theme; // src/themes.h; an older core sends none
   var language = 0, words = {}; // languages.h; { English: text, or its plural forms }
   function tr(text) { var t = words[text]; return typeof t === "string" ? t : text; }
   function TN(text) { return text; } // marks a text that is translated later
@@ -322,8 +323,10 @@
       learned = true;
       language = d.language;
       words = d.words || {};
+      theme = d.theme;
+      wear(d.colors);
       learn(d.settings);
-    } else if (d.language !== language) { learned = false; more = true; } // the words come with the settings
+    } else if (d.language !== language || d.theme !== theme) { more = more || learned; learned = false; } // the words and colours come with the settings; none came: at the next answer
     if (join.room && c.state === "error") joinFailed(c.error);
     else if (had && c.state === "error") state.error = tr(c.error || "The call ended."); // also a join that failed while connecting
     else if (join.room && state.room === join.room.id) joined();
@@ -891,7 +894,14 @@
     return RN;
   }
 
-  var WHITE = "#f8f9ff", DIM = "#b5bbc8", GREEN = "#5ce698", LINE = "#ffffff1f", BLURPLE = "#535fc5";
+  var WHITE = "#f8f9ff", DIM = "#b5bbc8", GREEN = "#5ce698", LINE = "#ffffff1f";
+  // The accent: the menu's own colours, or the theme's when the core sends some (src/themes.h menu).
+  // All of them hold white text and icons; slider, dot and name also stand out on the dark popup.
+  var OWN = { button: "#535fc5", on: "#6571d5", pill: "#5062cd", disc: "#4a5296", slider: "#919aff", dot: "#818df3", name: "#acb2ff" };
+  var ACCENT = OWN;
+  function wear(c) {
+    ACCENT = c ? { button: c.fill, on: c.fill, pill: c.fill, disc: c.disc, slider: c.mark, dot: c.mark, name: c.mark } : OWN;
+  }
   var ROW = { flexDirection: "row", alignItems: "center" };
   var refs = {};
   var focused = null;
@@ -1076,7 +1086,7 @@
   }
 
   function initial(name, size) {
-    return V({ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: "#4a5296" }, T((/^[\ud800-\udbff][\udc00-\udfff]|\S/.exec(name) || ["?"])[0].toUpperCase(), size > 60 ? 30 : 24));
+    return V({ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: ACCENT.disc }, T((/^[\ud800-\udbff][\udc00-\udfff]|\S/.exec(name) || ["?"])[0].toUpperCase(), size > 60 ? 30 : 24));
   }
   function avatar(p, size) {
     var talking = p.talking, inner = size - (talking ? 8 : 0);
@@ -1118,7 +1128,7 @@
   }
 
   function primary(id, text, danger) {
-    return tap(id, text, { height: 61, marginTop: 16, alignItems: "center", justifyContent: "center", backgroundColor: danger ? "#953d4c" : id === "cancel" ? "#ffffff1c" : BLURPLE }, null, T(text, 26));
+    return tap(id, text, { height: 61, marginTop: 16, alignItems: "center", justifyContent: "center", backgroundColor: danger ? "#953d4c" : id === "cancel" ? "#ffffff1c" : ACCENT.button }, null, T(text, 26));
   }
 
   function identity(height, r) {
@@ -1138,7 +1148,7 @@
   function micRow() { return [micOff() ? "muted" : "mic", tr(micOff() ? "Unmute" : "Mute")]; }
 
   function pill(n, color) {
-    return V({ minWidth: 44, height: 38, borderRadius: 19, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: color || "#5062cd" }, T(n > 99 ? "99+" : String(n), 24));
+    return V({ minWidth: 44, height: 38, borderRadius: 19, paddingHorizontal: 12, alignItems: "center", justifyContent: "center", backgroundColor: color || ACCENT.pill }, T(n > 99 ? "99+" : String(n), 24));
   }
 
   function home() {
@@ -1159,7 +1169,7 @@
 
   function tile(id, glyph, text, on, red) {
     return tap(id, text, { flex: 1, height: 116, marginHorizontal: 4, alignItems: "center", justifyContent: "center" }, null,
-      V({ width: 66, height: 66, borderRadius: 33, alignItems: "center", justifyContent: "center", marginBottom: 5, backgroundColor: on ? "#6571d5" : "#ffffff16" }, P(glyph, 36)),
+      V({ width: 66, height: 66, borderRadius: 33, alignItems: "center", justifyContent: "center", marginBottom: 5, backgroundColor: on ? ACCENT.on : "#ffffff16" }, P(glyph, 36)),
       T(text, 23, red ? { color: "#ff8585" } : null));
   }
 
@@ -1175,7 +1185,7 @@
   function track(value, dim, max) {
     var left = value * 100 / (max || 200) + "%";
     return V({ flex: 1, height: 26, justifyContent: "center", marginHorizontal: 14, opacity: dim ? 0.62 : 1 },
-      V({ height: 6, borderRadius: 3, backgroundColor: "#ffffff36" }, V({ width: left, height: 6, borderRadius: 3, backgroundColor: "#919aff" })),
+      V({ height: 6, borderRadius: 3, backgroundColor: "#ffffff36" }, V({ width: left, height: 6, borderRadius: 3, backgroundColor: ACCENT.slider })),
       V({ position: "absolute", left: left, top: 2, marginLeft: -11, width: 22, height: 22, borderRadius: 11, backgroundColor: "#ffffff" }));
   }
 
@@ -1282,7 +1292,7 @@
     if (set.type === "slider") return levelRow(id, null, tr(set.title), language > 1 ? 264 : 236, keys);
     var on = valueOf(id) !== 0, text = fixedWhileLive(id) ? tr("Live now") : valueText(id), title = tr(set.title);
     if (set.type === "toggle") {
-      return row(id, null, title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: on ? "flex-end" : "flex-start", backgroundColor: on ? "#6571d5" : "#ffffff40" },
+      return row(id, null, title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: on ? "flex-end" : "flex-start", backgroundColor: on ? ACCENT.on : "#ffffff40" },
         V({ width: 26, height: 26, borderRadius: 13, backgroundColor: "#ffffff" })), mix({ accessibilityLabel: title + ", " + tr(on ? "On" : "Off") }, keys), 82, last);
     }
     return row(id, null, title, T(text, 23, { color: DIM }), mix({ accessibilityLabel: title + ", " + text }, keys), 82, last);
@@ -1360,7 +1370,7 @@
       pad(primary("cancel", tr("Stay")), primary("switch", tr("Switch")))];
   }
 
-  function mark(q) { return q.mentions ? pill(q.mentions, "#d83c3e") : q.unread ? V({ width: 14, height: 14, borderRadius: 7, backgroundColor: "#818df3" }) : null; }
+  function mark(q) { return q.mentions ? pill(q.mentions, "#d83c3e") : q.unread ? V({ width: 14, height: 14, borderRadius: 7, backgroundColor: ACCENT.dot }) : null; }
   function chatRow(q, keys, last) {
     var inServer = nav.view === "channels", name = (q.guild ? "#" : "") + q.name, sub = inServer ? null : serverOf(q) || tr("Direct message");
     return listRow("chat-" + q.id, name + (sub ? ", " + sub : "") + (q.unread || q.mentions ? ", " + tr("Unread") : ""), inServer ? P("hash", 36) : roomIcon(q, 56), inServer ? q.name : name,
@@ -1419,7 +1429,7 @@
   function messageRow(m, keys) {
     return tap(rowOf(m), m.name + ": " + m.text, { flexDirection: "row", height: FEED_ROW, paddingHorizontal: 14, paddingTop: 4, backgroundColor: m.mention ? "#faa61a22" : "transparent" }, keys,
       V({ marginTop: 5, marginRight: 20 }, avatar({ name: m.name, avatar: m.icon }, 56)),
-      V({ flex: 1 }, V(ROW, T(m.name, 24, { color: m.self ? "#6de6b0" : "#acb2ff", fontWeight: "bold" }), T(clock(m.at), 22, { color: DIM, marginLeft: 14 })), lines(m.text.replace(/\s*\n\s*/g, " "), 2, 24, W_CHAT - 132)));
+      V({ flex: 1 }, V(ROW, T(m.name, 24, { color: m.self ? "#6de6b0" : ACCENT.name, fontWeight: "bold" }), T(clock(m.at), 22, { color: DIM, marginLeft: 14 })), lines(m.text.replace(/\s*\n\s*/g, " "), 2, 24, W_CHAT - 132)));
   }
   function chatPage() {
     var c = chat;
@@ -1442,7 +1452,7 @@
         rows.length ? feed : T(tr(c.newest === null ? c.error ? "" : "Loading messages\u2026" : "No messages yet."), 26, { color: DIM, marginLeft: 23, marginBottom: 20 })),
       c.canSend ? h(RN.View, { key: "write", style: { paddingHorizontal: 28, paddingTop: 10 } },
         V(ROW, h(Composer, { key: c.id + ":" + c.box.rev, chat: c }),
-          tap("send", tr("Send"), mix(ROW, { height: 74, marginLeft: 14, paddingHorizontal: 24, backgroundColor: BLURPLE }), null, c.box.sending ? T(tr("Sending\u2026"), 26) : P("send", 34))))
+          tap("send", tr("Send"), mix(ROW, { height: 74, marginLeft: 14, paddingHorizontal: 24, backgroundColor: ACCENT.button }), null, c.box.sending ? T(tr("Sending\u2026"), 26) : P("send", 34))))
         : h(RN.View, { key: "write" }, note(tr("You can't send messages in this channel.")))];
   }
   // ponytail: one page of text; a message longer than that is cut off.
@@ -1979,6 +1989,7 @@
     state: state,
     nav: nav,
     ui: ui,
+    OWN: OWN,
     pull: pull,
     sync: sync,
     wrapStore: wrapStore,

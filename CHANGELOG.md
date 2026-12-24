@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Themes**: 38 colour themes under **Appearance** in Settings, for the app and the overlay. Choosing a theme has its own page, with a live preview of five screens.
+  Each has its own stock pictures for servers, voice rooms and people without a picture.
+  The theme also colours the buttons, switches, sliders and names in chat in Dcord's Control
+  Center menu, which keeps the PS5's own dark background; the default theme, Dcord, keeps the
+  menu's usual blue.
 - **Languages**: Dcord's menus, in-game overlay and Control Center menu can now be shown in
   English, Spanish, French, German, Italian, Brazilian Portuguese, Polish, Russian and Turkish.
   It follows the PS5's language by default, or uses English if that language is not one of
@@ -25,6 +30,12 @@ All notable changes to this project are documented here. The format follows
 
 Thanks to [tepaseointenso](https://github.com/tepaseointenso) (Eric Trasancos Palmeiro) for
 the Spanish translation and for building the way texts are looked up (#108).
+
+### Changed
+
+- Cards, buttons and message bubbles now have soft shadows, in every theme.
+- Grey and coloured text in the in-game overlay was darker than intended on the PS5. It now shows
+  the right colours, so it is a bit brighter and easier to read, in the default look too.
 
 ## [0.8.2-alpha.1] - 2026-12-06
 

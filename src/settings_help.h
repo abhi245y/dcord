@@ -142,6 +142,10 @@ static const struct SettingHelp kSettingHelp[] = {
     {"reduced_motion", "Reduce motion", "Fewer and shorter animations."},
     {"swap_confirm", "Swap Cross and Circle", "Circle selects and Cross goes back, as on some PS5 setups."},
 
+    // Appearance
+    {"theme", "Theme",
+     "Also colours the game overlay and light bar. Your Discord account doesn't change."},
+
     // Privacy
     {"share_game", "Share game activity",
      "Shows the PS5 game you are playing on your Discord profile, with its cover. Covers come from "

@@ -99,6 +99,16 @@ The languages other than Spanish, and the Spanish texts added since the first co
 | **Share game activity** | On, Off | On | Shows the PS5 game you are playing on your Discord profile, with its cover. |
 | **Data on this console** | Info | | Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in `/data/dcord`. Share only the logs folder when reporting a bug. |
 
+## Appearance
+
+| Setting | Choices | Default | What it does |
+|---|---|---|---|
+| **Theme** | 38 themes | Dcord | Colours the app, in-game overlay and, while Dcord is in front, the controller light bar. **Appearance** opens a full page, with a live preview of five screens above the themes. Themes show when highlighted; <kbd>Cross</kbd> keeps, <kbd>Circle</kbd> goes back. Each has stock pictures for servers, voice rooms and people without one. Real Discord avatars, icons, banners and the live badge don't change. Saved per PS5 user; your Discord account and other devices aren't affected. |
+
+See [what every theme looks like](../themes/index.md).
+
+The list has three groups: **Dcord**, **Solid** and **Colour blends**. The light themes are Daybreak and Pocket Green (Dcord), Light (Solid), and Sea Glass, Marmalade, Morning Mist, Tea Garden, Vineyard, Hydrangea, Boardwalk and Sandstone (Colour blends); all the others are dark.
+
 ## About
 
 | Row | What it does |

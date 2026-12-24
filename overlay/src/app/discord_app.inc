@@ -3,6 +3,7 @@
 #include "../core/hook_diagnostics.hpp"
 #include "../../../src/languages.h"
 #include "../../../src/settings_help_lookup.h"
+#include "../../../src/themes.h"
 #include "../../../src/settings_model.h"
 #include "../../../src/text_picture.h"
 // The Discord call overlay, laid out from the approved mockups (docs/overlay-plan.md,
@@ -59,7 +60,7 @@
 //   me     o mic on, m muted (user or system UMM), d deafened
 //   glance 1 show the talking card               live  Go Live's time, "" when off
 //   settings  kSettings values, dot-separated; slots 16 and 17 are app-only card style and opacity,
-//             18 is Bitrate (panel only), 19 is Chat audio to headphones
+//             18 is Bitrate (panel only), 19 is Chat audio to headphones, 20 is Theme (app only)
 //             extra slots ignored; missing slots keep defaults
 //   headsets  on~connected addr~addr^name;...
 //   people id~avatar~name~flag,...  (talking first; flag t talking, m muted, d deafened, -)
@@ -74,6 +75,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 #include "live_pill.hpp"
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -100,16 +102,21 @@ const char* tr(const char* english){
 
 namespace {
 
-constexpr const char* kArt="/user/data/dcord/overlay/art/";
+#ifndef OVERLAY_ART_DIR // the host test has its own
+#define OVERLAY_ART_DIR "/user/data/dcord/overlay/art/"
+#endif
+constexpr const char* kArt=OVERLAY_ART_DIR;
 constexpr const char* kAvatars="/user/data/dcord/overlay/av/";
 constexpr const char* kTexts="/user/data/dcord/overlay/tx/"; // text_picture.h
 
-const Color kWhite{1,1,1,1};
-const Color kText{0.93f,0.94f,0.96f,1};
-const Color kDim{0.62f,0.65f,0.70f,1};
-const Color kCoral{1.0f,0.478f,0.349f,1};
-const Color kOnline{61.0f/255,220.0f/255,132.0f/255,1}; // App online token (#3ddc84).
-const Color kLeaveInk{1.0f,0.42f,0.37f,1};
+// Colours are roles of the theme (src/themes.h), never values: a widget keeps its role, and
+// wear_theme gives it that role's colour in the new theme.
+enum Ink : int {
+    kPlain=-1, // white in every theme: a person's picture as it is, a name over the game
+    kStrong=THEME_OV_STRONG,kText=THEME_OV_TEXT,kSoft=THEME_TEXT_SOFT,kDim=THEME_OV_DIM,
+    kAccent=THEME_ACCENT,kAccentInk=THEME_ACCENT_INK,kOnAccent=THEME_OV_ON_ACCENT,kGlanceRing=THEME_OV_GLANCE_RING,
+    kOnline=THEME_ONLINE,kLeaveInk=THEME_OV_LEAVE_INK,kTabOff=THEME_OV_KEY,
+};
 
 // GamePadButtons bits, read on 13.00 (worker.log "PAD down=", 2026-11-02/03).
 constexpr std::uint32_t kLeft=0x1,kUp=0x2,kRight=0x4,kDown=0x8,kCircle=0x40,kCross=0x80,kOptionsButton=0x100,
@@ -147,7 +154,18 @@ constexpr int kHeadset=-1;   // the headset row: the paired headsets and Disconn
 constexpr int kBluetooth=SETTING_BLUETOOTH; // Bluetooth on or off (the adapter)
 constexpr int kPillCorner=11,kCardCorner=12;
 constexpr int kHeadsetVolume=13,kOpenMode=14,kOpenCombo=15,kSetButtons=SETTING_COMBO;
-constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19;
+constexpr int kCardStyle=16,kCardOpacity=17,kChatAudio=19,kTheme=20;
+// The numbers above and in the list must mean the same setting, and each number only one.
+static_assert([]{
+    for(int slot=0;slot<kSettingCount;slot++){
+        int uses=0;for(const setting_def& d:kSettingDefs)uses+=d.slot==slot;
+        if(uses!=1)return false;}
+    return true;}(),"a settings number is missing or used twice");
+constexpr bool slot_is(int slot,const char* key){return std::string_view(kSettings[std::size_t(slot)].key)==key;}
+static_assert(slot_is(kPillCorner,"overlay_pill_corner")&&slot_is(kCardCorner,"overlay_card_corner")&&
+              slot_is(kHeadsetVolume,"headset_volume")&&slot_is(kOpenMode,"overlay_open")&&slot_is(kOpenCombo,"overlay_combo")&&
+              slot_is(kCardStyle,"overlay_card_style")&&slot_is(kCardOpacity,"overlay_card_opacity")&&
+              slot_is(kChatAudio,"voice_chat_audio")&&slot_is(kTheme,"theme"));
 constexpr int kCallMode=10;  // Other headsets always use hands-free in calls.
 // Tab widths include at least 12 px beyond help_width(name,18); rows are kSettings indexes.
 constexpr int kSettingRows=6,kOptions=6,kSliders=3;
@@ -383,27 +401,90 @@ void field(const char** p,char* out,std::size_t cap,char stop='|'){
     *p+=end?n+1:n;
 }
 
-void path(char* out,std::size_t cap,const char* dir,const char* name){
-    std::snprintf(out,cap,"%s%s.png",dir,name);
-    if(std::strcmp(dir,kArt)==0){
-        struct stat st{};
-        FILE* f=::stat(out,&st)==0&&S_ISREG(st.st_mode)&&st.st_size>0?std::fopen(out,"rb"):nullptr;
-        if(f)std::fclose(f);
-        else std::snprintf(out,cap,"/user/data/homebrew/PPSA99072/assets/overlay/%s.png",name);
-    }
+int theme=0; // the theme worn: state.set[kTheme], as of the last wear_theme
+Color color_of(Ink ink){
+    const std::uint32_t c=ink<0?0xffffffu:theme_by_id(theme)->role[ink];
+    return {float(c>>16&255)/255,float(c>>8&255)/255,float(c&255)/255,1};
 }
 
-void* image(Builder& b,const Rect& r,const char* art){
-    char p[160];path(p,sizeof p,kArt,art);
-    return b.add_image(r,p);
+bool is_file(const char* p){
+    struct stat st{};
+    FILE* f=::stat(p,&st)==0&&S_ISREG(st.st_mode)&&st.st_size>0?std::fopen(p,"rb"):nullptr;
+    if(f)std::fclose(f);
+    return f!=nullptr;
 }
-bool art(Builder& b,void* w,const char* name){char p[160];path(p,sizeof p,kArt,name);return b.set_image(w,p);}
+void path(char* out,std::size_t cap,const char* dir,const char* name){
+    if(std::strcmp(dir,kArt)==0){
+        // What no theme changes (white icons) is only in the plain folder.
+        if(theme){std::snprintf(out,cap,"%st%d/%s.png",kArt,theme,name);if(is_file(out))return;}
+        std::snprintf(out,cap,"%s%s.png",kArt,name);
+        if(!is_file(out))std::snprintf(out,cap,"/user/data/homebrew/PPSA99072/assets/overlay/%s.png",name);
+        return;
+    }
+    std::snprintf(out,cap,"%s%s.png",dir,name);
+}
+
+// What each widget wears, for wear_theme.
+struct Worn { void* w=nullptr; char art[20]=""; bool tinted=false,inked=false; Ink tint{},ink{}; float size=0; int weight=0,align=0; };
+constexpr int kWidgets=256; // the engine's limit (worker.cpp widget_limit)
+Worn worn[kWidgets];
+Worn& worn_by(void* w){
+    int i=0;
+    while(i<kWidgets-1&&worn[i].w&&worn[i].w!=w)++i;
+    worn[i].w=w;
+    return worn[i];
+}
+
+bool art(Builder& b,void* w,const char* name){
+    if(w)std::snprintf(worn_by(w).art,sizeof Worn::art,"%s",name);
+    char p[160];path(p,sizeof p,kArt,name);return b.set_image(w,p);
+}
+void* image(Builder& b,const Rect& r,const char* name){
+    char p[160];path(p,sizeof p,kArt,name);
+    void* w=b.add_image(r,p);
+    if(w)std::snprintf(worn_by(w).art,sizeof Worn::art,"%s",name);
+    return w;
+}
+void tint(Builder& b,void* w,Ink ink){
+    if(!w)return;
+    Worn& wear=worn_by(w);wear.tinted=true;wear.tint=ink;
+    b.set_tint(w,color_of(ink));
+}
+void tint(Builder& b,void* w,const Color& fixed){b.set_tint(w,fixed);} // the same in every theme
+void text_style(Builder& b,void* w,float size,int weight,Ink ink,int align=0){
+    if(!w)return;
+    Worn& wear=worn_by(w);wear.inked=true;wear.ink=ink;wear.size=size;wear.weight=weight;wear.align=align;
+    b.set_text_style(w,size,weight,color_of(ink),align);
+}
+void wear_theme(Builder& b,int id){
+    if(id==theme)return;
+    theme=id;
+    for(const Worn& wear:worn){
+        if(!wear.w)break;
+        if(wear.art[0]){char p[160];path(p,sizeof p,kArt,wear.art);b.set_image(wear.w,p);}
+        if(wear.tinted)b.set_tint(wear.w,color_of(wear.tint));
+        if(wear.inked)b.set_text_style(wear.w,wear.size,wear.weight,color_of(wear.ink),wear.align);
+    }
+}
+// A person's picture; the empty face until the core has fetched it.
+void set_face(Builder& b,void* w,const char* key){
+    if(!key[0]){art(b,w,"avatar_none");return;}
+    if(w)worn_by(w).art[0]=0; // not the theme's
+    char p[160];path(p,sizeof p,kAvatars,key);b.set_image(w,p);
+}
 
 void* label(Builder& b,const Rect& r,float size,int weight,const Color& c,int align=0,const char* text=""){
     void* l=b.add_label(nullptr,r,text);
     if(l)b.set_text_style(l,size,weight,c,align);
     return l;
 }
+void* label(Builder& b,const Rect& r,float size,int weight,Ink ink,int align=0,const char* text=""){
+    void* l=b.add_label(nullptr,r,text);
+    text_style(b,l,size,weight,ink,align);
+    return l;
+}
+
+Ink tile_ink(int i){return i==3?kLeaveInk:i==2?kOnAccent:kStrong;} // Go Live is filled with the accent
 
 void show(Builder& b,void* w,bool on){if(w)b.set_visible(w,on);}
 
@@ -527,6 +608,7 @@ bool parse(const char* line,State& s){
         int parsed=s.set[i];
         if(std::sscanf(one,"%d",&parsed)==1){
             const Setting& set=kSettings[i];
+            if(i==kTheme&&parsed>set.max)parsed=0; // a newer build's theme: the default, as in the app
             s.set[i]=parsed<set.min?set.min:parsed>set.max?set.max:parsed;
         }
     }
@@ -724,7 +806,7 @@ void set_hint(Builder& b,int i,const char* word){
 void size_hints(Builder& b,const bool (&on)[4]){
     float size=21;
     for(int i=0;i<4;i++)if(on[i]){const float fit=fit_size(hint_word[i],21,hint_w[i]);if(fit<size)size=fit;}
-    for(void* w:hint_text)b.set_text_style(w,size,3,kText,0);}
+    for(void* w:hint_text)text_style(b,w,size,3,kText,0);}
 // All four at once: longer words share the row by their length. English keeps its boxes.
 void share_hints(Builder& b){
     if(language==LANGUAGE_ENGLISH)return;
@@ -781,12 +863,7 @@ void place(Builder& b,float tiles_top,float content_end){
     }
 }
 
-void set_avatar(Builder& b,void* w,const Person& who){
-    char p[160];
-    if(who.avatar[0])path(p,sizeof p,kAvatars,who.avatar);
-    else path(p,sizeof p,kArt,"avatar_none"); // until the core has fetched it
-    b.set_image(w,p);
-}
+void set_avatar(Builder& b,void* w,const Person& who){set_face(b,w,who.avatar);}
 
 // The route inside "Automatic (...)": a built-in one translated, a device's own name as it is. NULL: no such label.
 const char* automatic_route(const char* name){
@@ -964,7 +1041,7 @@ int help_content(char (&lines)[20][512],int& titles){
 
 // PUI allows one line only. Keep every row on the same centred baseline.
 void setting_label(Builder& b,void* widget,const char* text,float x,float y,float width,float size,int weight,int align){
-    b.set_text(widget,text);b.set_text_style(widget,fit_size(text,size,width),weight,kText,align);
+    b.set_text(widget,text);text_style(b,widget,fit_size(text,size,width),weight,kText,align);
     b.set_text_valign(widget,2);
     b.set_rect(widget,{x,y+(kItemH-36)/2,width,36});
 }
@@ -1005,8 +1082,8 @@ void render_settings(Builder& b){
         const float pill=language==LANGUAGE_ENGLISH?kTabs[i].w:help_width(name,18)*scale+12;
         b.set_rect(tab_pill[i],{x,kTabY,pill,40});
         b.set_rect(tab_word[i],{x,kTabY+8,pill,32}); // PUI sets text high in its box
-        b.set_text(tab_word[i],name);b.set_text_style(tab_word[i],18*scale,3,kWhite,1);
-        b.set_tint(tab_pill[i],i==tab?kCoral:Color{0.235f,0.247f,0.275f,1});
+        b.set_text(tab_word[i],name);text_style(b,tab_word[i],18*scale,3,i==tab?kOnAccent:kStrong,1);
+        tint(b,tab_pill[i],i==tab?kAccent:kTabOff);
         x+=pill+kTabGap;}
     b.set_rect(chip_r1,{x,kTabY+7,38,26});
     for(int i=0;i<kTabCount;i++){show(b,tab_pill[i],settings);show(b,tab_word[i],settings);}
@@ -1057,8 +1134,10 @@ void render_settings(Builder& b){
         b.set_rect(drop_bg,{kRowX+20,dy,kRowW-20,12+kOptionH*count});
         b.set_rect(drop_on,{kRowX+28,dy+6+kOptionH*option,kRowW-36,44});
         b.set_rect(drop_check,{kRowX+kRowW-48,dy+6+kOptionH*current+10,24,24});
+        tint(b,drop_check,current==option?kOnAccent:kStrong);
         for(int j=0;j<count;j++){
             b.set_rect(drop_word[j],{kRowX+48,dy+6+kOptionH*j+6,kRowW-120,34});
+            text_style(b,drop_word[j],21,3,j==option?kOnAccent:kStrong,0);
             b.set_text(drop_word[j],names[j]);}}
     show(b,drop_bg,settings&&expanded);show(b,drop_on,settings&&expanded);
     show(b,drop_check,settings&&expanded&&current>=0&&current<count);
@@ -1069,15 +1148,15 @@ void render_settings(Builder& b){
         b.set_rect(nitro_note[0],{kRowX+22,ny,kRowW-44,30});
         b.set_rect(nitro_note[1],{kRowX+22,ny+32,kRowW-44,30});
         const char* const nitro=tr("Needs Nitro or a boosted server");
-        b.set_text(nitro_note[0],nitro);b.set_text_style(nitro_note[0],fit_size(nitro,19,kRowW-44),3,kText,0);
+        b.set_text(nitro_note[0],nitro);text_style(b,nitro_note[0],fit_size(nitro,19,kRowW-44),3,kText,0);
         const char* const lag=tr("Without them it may lag or fail for viewers");
-        b.set_text(nitro_note[1],lag);b.set_text_style(nitro_note[1],fit_size(lag,19,kRowW-44),0,kDim,0);}
+        b.set_text(nitro_note[1],lag);text_style(b,nitro_note[1],fit_size(lag,19,kRowW-44),0,kDim,0);}
     show(b,nitro_note[0],note);show(b,nitro_note[1],note);
     char lines[8][160]={};
     const int line=combo_lines(lines);
     for(int i=0;i<8;i++){
         const bool shown=settings&&!settings_help&&tab==2&&!expanded&&recording&&i<line;
-        b.set_text_style(combo_note[i],23,0,kDim,0);
+        text_style(b,combo_note[i],23,0,kDim,0);
         show(b,combo_note[i],shown);
         if(shown){b.set_text(combo_note[i],lines[i]);
             b.set_rect(combo_note[i],{kRowX+22,kItemY+i*32,kRowW-44,32});}}
@@ -1089,7 +1168,7 @@ void render_settings(Builder& b){
             void* w=i<8?combo_note[i]:i<14?set_name[i-8]:set_value[i-14];
             const float size=i<titles?28:23,width=help_width(lines[i],size);
             b.set_text(w,lines[i]);
-            b.set_text_style(w,width>kRowW-44?size*(kRowW-44)/width:size,i<titles?3:0,i<titles?kWhite:kText,0);
+            text_style(b,w,width>kRowW-44?size*(kRowW-44)/width:size,i<titles?3:0,i<titles?kStrong:kText,0);
             b.set_rect(w,{kRowX+22,y,kRowW-44,40});show(b,w,true);
             y+=i<titles?40:34;
             if(i+1==titles)y+=16;
@@ -1252,7 +1331,7 @@ void render_kb(Builder& b){
     else if(kb_title[0])std::snprintf(text,sizeof text,"%s%s",tr("Message "),kb_title);
     else if(kb_channel[0])std::snprintf(text,sizeof text,"%s%s",tr("Message "),chat.title);
     else std::snprintf(text,sizeof text,"%s",tr("Message"));
-    if(kb_style!=(kb_len?1:0)){kb_style=kb_len?1:0;b.set_text_style(kb_input,kKbTextSize,3,kb_len?kWhite:kDim,0);}
+    if(kb_style!=(kb_len?1:0)){kb_style=kb_len?1:0;text_style(b,kb_input,kKbTextSize,3,kb_len?kStrong:kDim,0);}
     if(std::strcmp(text,kb_shown)){std::snprintf(kb_shown,sizeof kb_shown,"%s",text);b.set_text(kb_input,text);}
     // The caret: after the text before it, as PUI measures it (an estimate when it cannot).
     char before[kKbMax*4+16];std::snprintf(before,sizeof before,"%.*s",caret_at,text);
@@ -1379,7 +1458,8 @@ std::uint64_t unshown_at=0;
 // A person's text: a label, or the picture the core drew of a text the console's font lacks, tinted like it.
 // before: words of ours that stay a label, the picture follows them. width: the room for both, when the
 // style's box can be too wide for it: the picture is then smaller.
-bool put_text(Builder& b,void* label,void* picture,const char* text,Rect r,const Color& c,const char* before="",float width=0,float size=0){
+template<class Colour> // an Ink, or a Color no theme changes
+bool put_text(Builder& b,void* label,void* picture,const char* text,Rect r,const Colour& c,const char* before="",float width=0,float size=0){
     const bool named=text[0]==TEXT_PICTURE_MARK;
     b.set_text(label,named?before:text);
     if(!named)return false;
@@ -1394,7 +1474,7 @@ bool put_text(Builder& b,void* label,void* picture,const char* text,Rect r,const
     }
     const float fit=width>0&&width-taken<r.w?(width-taken)/r.w:1;
     r={r.x+taken,r.y+r.h*(1-fit)/2,r.w*fit,r.h*fit};
-    b.set_rect(picture,r);b.set_tint(picture,c);
+    b.set_rect(picture,r);tint(b,picture,c);
     return true;
 }
 Rect text_rect(int style,float x,float y){return {x,y,float(kTextBoxes[style].w),float(kTextBoxes[style].h)};}
@@ -1420,14 +1500,6 @@ void render_reader(Builder& b,float y,const Men& m){
     b.set_text(reader_hint,hint);b.set_rect(reader_hint,{kRowX+24,y+282,kRowW-48,30});
 }
 
-void set_key_avatar(Builder& b,void* w,const char* key){
-    char p[160];
-    if(key[0])path(p,sizeof p,kAvatars,key);
-    else path(p,sizeof p,kArt,"avatar_none"); // until the core has fetched it
-    b.set_image(w,p);
-}
-
-
 float pill_target(){return kPageX[page]+3;}
 float pill_width(){return kPageX[page+1]-kPageX[page]-6;}
 void render_tabs(Builder& b,bool on){
@@ -1446,7 +1518,7 @@ void render_tabs(Builder& b,bool on){
         for(int i=0;i<kPages;i++){
             const float fit=fit_size(tr(kPageNames[i]),24,kPageX[i+1]-kPageX[i]-(i==2&&badge?38:12));if(fit<size)size=fit;}
         for(int i=0;i<kPages;i++){
-            b.set_text(page_word[i],tr(kPageNames[i]));b.set_text_style(page_word[i],size,3,i==page?kWhite:kDim,1);}}
+            b.set_text(page_word[i],tr(kPageNames[i]));text_style(b,page_word[i],size,3,i==page?kStrong:kDim,1);}}
     if(badge){
         const Rect r{1700,kStripY+17,30,30};
         char n[16];
@@ -1470,7 +1542,7 @@ void layout_rows(Builder& b,int layout){
             b.set_rect(r.chip,{kRowX+112,y+73,62,30});
         }else{
             const float y=kMenY+kMenStep*i;
-            b.set_text_style(r.loc,19,0,kDim,0);
+            text_style(b,r.loc,19,0,kDim,0);
             b.set_rect(r.bg,{kRowX,y,kRowW,kMenH});
             b.set_rect(r.loc,{kRowX+24,y+14,kRowW-24-110-20,30});
             b.set_rect(r.time,{kRowX+kRowW-20-90,y+14,90,30});
@@ -1592,16 +1664,16 @@ float render_rooms(Builder& b){
         switch_line(to,tr("To "),words(r.name),words(r.name)[0]&&r.guild[0]?words(r.server):"",25);
         b.set_text(head_title,tr("Switch calls?"));b.set_rect(head_title,{1371,138,471,54});show(b,head_title,on);
         const bool from_pic=put_text(b,reader_line[0],reader_pic[0],words(source)[0]?from:source,text_rect(TEXT_ROOM,1371,205),kText,from,471,24);
-        const bool to_pic=put_text(b,reader_line[1],reader_pic[1],words(r.name)[0]?to:r.name,text_rect(TEXT_ROOM,1371,246),kWhite,to,471,25);
+        const bool to_pic=put_text(b,reader_line[1],reader_pic[1],words(r.name)[0]?to:r.name,text_rect(TEXT_ROOM,1371,246),kStrong,to,471,25);
         const bool below=r.guild[0]&&(!words(r.name)[0]||!words(r.server)[0]);
-        b.set_rect(reader_line[2],{1371,284,471,30});b.set_text_style(reader_line[2],19,0,kDim,0);
+        b.set_rect(reader_line[2],{1371,284,471,30});text_style(b,reader_line[2],19,0,kDim,0);
         const bool server_pic=put_text(b,reader_line[2],reader_pic[2],below?r.server:"",text_rect(TEXT_SERVER,1371,284),kDim);
         show(b,reader_pic[0],on&&from_pic);show(b,reader_pic[1],on&&to_pic);
         show(b,reader_line[2],on&&below);show(b,reader_pic[2],on&&server_pic);
         b.set_rect(reader_line[0],{1371,205,471,38});
-        b.set_text_style(reader_line[0],24,0,kText,0);
+        text_style(b,reader_line[0],24,0,kText,0);
         b.set_rect(reader_line[1],{1371,246,471,42});
-        b.set_text_style(reader_line[1],25,3,kWhite,0);
+        text_style(b,reader_line[1],25,3,kStrong,0);
         for(int i=0;i<2;i++){
             const float y=324+i*kItemStep;
             b.set_rect(set_bg[i],{kRowX,y,kRowW,kItemH});
@@ -1618,7 +1690,7 @@ float render_rooms(Builder& b){
         b.set_rect(empty_text,{kRowX,170,kRowW,48});show(b,empty_text,on);
         const char* const sub=tr(rooms_ready()?"No live calls or voice rooms to join.":"Voice rooms and group calls appear here.");
         b.set_text(head_sub,sub);
-        b.set_rect(head_sub,{kRowX,224,kRowW,36});b.set_text_style(head_sub,fit_size(sub,20,kRowW),0,kDim,1);show(b,head_sub,on);
+        b.set_rect(head_sub,{kRowX,224,kRowW,36});text_style(b,head_sub,fit_size(sub,20,kRowW),0,kDim,1);show(b,head_sub,on);
         return 306;
     }
     const int n=count<kMsgRows?count:kMsgRows;
@@ -1640,7 +1712,7 @@ float render_rooms(Builder& b){
         if(!i&&(!live||!quiet)){
             std::snprintf(label,sizeof label,"%s · %d",tr("Live rooms"),live);
             b.set_text(live_heading,live?label:tr("No live rooms"));
-            b.set_rect(live_heading,{1361,end+10,491,36});b.set_text_style(live_heading,24,3,live?kOnline:kDim,0);
+            b.set_rect(live_heading,{1361,end+10,491,36});text_style(b,live_heading,24,3,live?kOnline:kDim,0);
             show(b,live_heading,on);end+=54;
         }
         if(quiet&&!other){
@@ -1656,15 +1728,15 @@ float render_rooms(Builder& b){
         const float width=joining&&rooms.join_until?140.f:184.f;
         art(b,w.bg,"men_row");b.set_rect(w.bg,{kRowX,y,kRowW,h});
         b.set_rect(w.loc,{1371,y+14,quiet?(status?458-width:471):360,30});
-        const Color pale{0.80f,0.82f,0.86f,1};b.set_text_style(w.loc,19,0,pale,0);
-        const bool loc_is_pic=put_text(b,w.loc,w.loc_pic,r.server,text_rect(TEXT_SERVER,1371,y+14),pale,"",quiet&&status?458-width:360);
+        text_style(b,w.loc,19,0,kSoft,0);
+        const bool loc_is_pic=put_text(b,w.loc,w.loc_pic,r.server,text_rect(TEXT_SERVER,1371,y+14),kSoft,"",quiet&&status?458-width:360);
         w.text_is_pic=false;
         if(!quiet){
             char num[16];std::snprintf(num,sizeof num,"%d",r.count);
             const char* const seats=gone?"":mine&&chat.call_state=='c'?tr("In call"):num;
-            b.set_rect(w.time,{1756,y+14,86,30});b.set_text_style(w.time,fit_size(seats,19,86),0,mine?kOnline:kDim,2);
+            b.set_rect(w.time,{1756,y+14,86,30});text_style(b,w.time,fit_size(seats,19,86),0,mine?kOnline:kDim,2);
             b.set_text(w.time,seats);
-            b.set_rect(w.text,{1371,y+120,471,38});b.set_text_style(w.text,22,0,status?kCoral:kText,0);
+            b.set_rect(w.text,{1371,y+120,471,38});text_style(b,w.text,22,0,status?kAccentInk:kText,0);
             const char* const others=std::strchr(r.names,TEXT_PICTURE_MARK);
             if(others&&!status){
                 char you[72]="";if(others!=r.names)std::snprintf(you,sizeof you,"%s, ",tr("You"));
@@ -1674,13 +1746,13 @@ float render_rooms(Builder& b){
                 b.set_text(w.text,status?status:names);
             }
         }else if(status){
-            b.set_rect(w.time,{1842-width,y+14,width,30});b.set_text_style(w.time,fit_size(status,22,width),0,kCoral,2);
+            b.set_rect(w.time,{1842-width,y+14,width,30});text_style(b,w.time,fit_size(status,22,width),0,kAccentInk,2);
             b.set_text(w.time,status);
         }
         b.set_rect(w.avatar,{1371,y+(quiet?54:62),42,42});art(b,w.avatar,r.guild[0]?"bars":"headphones");
-        b.set_tint(w.avatar,mine?kOnline:kDim);
+        tint(b,w.avatar,mine?kOnline:kDim);
         b.set_rect(w.name,{1433,y+(quiet?47:54),409,56});
-        w.name_is_pic=put_text(b,w.name,w.name_pic,r.name,text_rect(TEXT_ROOM,1433,y+(quiet?47:54)),kWhite);
+        w.name_is_pic=put_text(b,w.name,w.name_pic,r.name,text_rect(TEXT_ROOM,1433,y+(quiet?47:54)),kStrong);
         show(b,w.bg,on);show(b,w.loc,on);show(b,w.avatar,on);show(b,w.name,on);
         show(b,w.time,on&&(!quiet||status));show(b,w.text,on&&!quiet);
         show(b,w.name_pic,on&&w.name_is_pic);show(b,w.text_pic,on&&w.text_is_pic);show(b,w.loc_pic,on&&loc_is_pic);
@@ -1689,7 +1761,7 @@ float render_rooms(Builder& b){
     }
     show(b,men_focus,on);
     char range[48];std::snprintf(range,sizeof range,"%d–%d / %d",first+1,first+n,total);
-    b.set_text_style(chat_position,19,0,kDim,2);b.set_text(chat_position,range);
+    text_style(b,chat_position,19,0,kDim,2);b.set_text(chat_position,range);
     b.set_rect(chat_position,{kRowX,end+4,kRowW,26});show(b,chat_position,on);
     return end;
 }
@@ -1701,11 +1773,11 @@ float render_pages(Builder& b){
     show(b,live_heading,false);show(b,other_heading,false);
     if(room_layout&&(!shown||page!=3)){
         room_layout=false;
-        b.set_text_style(head_sub,20,0,kDim,0);
-        for(int i=0;i<3;i++)b.set_text_style(reader_line[i],kReaderSize,0,kText,0);
+        text_style(b,head_sub,20,0,kDim,0);
+        for(int i=0;i<3;i++)text_style(b,reader_line[i],kReaderSize,0,kText,0);
         for(MsgRow& r:mrow){
-            b.set_text_style(r.time,19,0,kDim,2);b.set_text_style(r.text,24,0,kText,0);
-            b.set_tint(r.avatar,kWhite);
+            text_style(b,r.time,19,0,kDim,2);text_style(b,r.text,24,0,kText,0);
+            tint(b,r.avatar,kPlain);
         }
     }
     show(b,chat_position,shown&&page==1&&!picker&&!loading()&&chat.kind!='-'&&chat.n>0&&!reveal); // R20-18
@@ -1729,7 +1801,7 @@ float render_pages(Builder& b){
             art(b,head_icon,"hash_icon");
         }else{
             b.set_text(head_title,chat.title);b.set_text(head_sub,chat.kind=='d'?place_text(chat.sub):chat.sub);
-            if(chat.kind=='d'&&chat.icon[0])set_key_avatar(b,head_icon,chat.icon);
+            if(chat.kind=='d'&&chat.icon[0])set_face(b,head_icon,chat.icon);
             else art(b,head_icon,"hash_icon");
         }
         if(chat.send_error[0])b.set_text(head_sub,tr(chat.send_error));
@@ -1753,15 +1825,15 @@ float render_pages(Builder& b){
         if(msg_sel<0||msg_sel>=chat.n)msg_sel=chat.n-1;
         char position[96];std::snprintf(position,sizeof position,"%d-%d / %d  %s",first+1,first+shown_rows,chat.n,
             tr(max_scroll()&&scroll==max_scroll()?"Oldest  R2 latest":scroll?"Older  R2 latest":"Latest"));
-        b.set_text_style(chat_position,19,0,kDim,0);
+        text_style(b,chat_position,19,0,kDim,0);
         b.set_text(chat_position,position);b.set_rect(chat_position,{kRowX,kInputY-2,kRowW,28});
         b.set_rect(men_focus,{kRowX,kChatY+kChatStep*(msg_sel-first),kRowW,kChatH});
         for(int i=0;i<shown_rows;i++){
             const Msg& m=chat.msgs[first+i];MsgRow& r=mrow[i];
             art(b,r.bg,m.mine?"msg_row_me":"msg_row");
-            set_key_avatar(b,r.avatar,m.avatar);
+            set_face(b,r.avatar,m.avatar);
             const float y=kChatY+kChatStep*i,x=kRowX+112;
-            r.name_is_pic=put_text(b,r.name,r.name_pic,m.name,text_rect(TEXT_CHAT_NAME,x,y+14),kWhite);
+            r.name_is_pic=put_text(b,r.name,r.name_pic,m.name,text_rect(TEXT_CHAT_NAME,x,y+14),kStrong);
             r.text_is_pic=put_text(b,r.text,r.text_pic,m.text,text_rect(m.mine?TEXT_CHAT_MINE:TEXT_CHAT,x+(m.mine?72:0),y+66),kText);
             b.set_text(r.time,m.time);
             if(row_mine[i]!=m.mine){row_mine[i]=m.mine;
@@ -1790,11 +1862,11 @@ float render_pages(Builder& b){
             b.set_rect(r.text,{kRowX+24,y+122,kRowW-48,38});
             if(men_top+i==men_sel)b.set_rect(men_focus,{kRowX,y,kRowW,height});
             if(reading)render_reader(b,y,m);
-            r.name_is_pic=put_text(b,r.name,r.name_pic,m.name,text_rect(TEXT_MENTION_NAME,kRowX+96,y+58),kWhite);
+            r.name_is_pic=put_text(b,r.name,r.name_pic,m.name,text_rect(TEXT_MENTION_NAME,kRowX+96,y+58),kStrong);
             r.text_is_pic=put_text(b,r.text,r.text_pic,m.text,text_rect(TEXT_MENTION,kRowX+24,y+122),kText);
             y+=height+10;
             art(b,r.bg,"men_row");
-            set_key_avatar(b,r.avatar,m.avatar);
+            set_face(b,r.avatar,m.avatar);
             b.set_text(r.loc,place_text(m.place));b.set_text(r.time,m.age);
         }
         end=y-10;
@@ -1840,7 +1912,7 @@ void place_call_title(Builder& b,bool range){
     const float right=edge<1708?edge:1708;
     const float width=(range?right-135:edge)-kDockX-37;
     b.set_rect(title,{kDockX+37,kTitleY,width,kTitleH});
-    title_is_pic=put_text(b,title,title_pic,st.call,text_rect(TEXT_CALL,kDockX+37,kTitleY),kWhite,"",width);
+    title_is_pic=put_text(b,title,title_pic,st.call,text_rect(TEXT_CALL,kDockX+37,kTitleY),kStrong,"",width);
     if(range)b.set_rect(chat_position,{right-132,kTitleY+8,132,32});
 }
 
@@ -1875,7 +1947,7 @@ int render_people(Builder& b,bool on){
         place_call_title(b,range);
         if(range){
             char text[32];std::snprintf(text,sizeof text,"%d-%d / %d",person_top+1,person_top+n,count);
-            b.set_text_style(chat_position,19,0,kDim,2);
+            text_style(b,chat_position,19,0,kDim,2);
             b.set_text(chat_position,text);show(b,chat_position,!reveal);
         }
         rows_layout=0; // Mentions must restore its location labels, including their ink.
@@ -1908,14 +1980,14 @@ int render_people(Builder& b,bool on){
         b.set_rect(row_icon[i],{kRowX+kRowW-66,y+48,36,36});
         set_avatar(b,row_avatar[i],who);
         // An older roster's names come from the card's line.
-        const bool named=put_text(b,row_name[i],mrow[i].name_pic,who.name,text_rect(m?TEXT_PERSON:TEXT_CARD,kRowX+150,y+(detail[0]?21:40)),kWhite);
+        const bool named=put_text(b,row_name[i],mrow[i].name_pic,who.name,text_rect(m?TEXT_PERSON:TEXT_CARD,kRowX+150,y+(detail[0]?21:40)),kStrong);
         show(b,mrow[i].name_pic,named&&!reveal);
         art(b,row_icon[i],who.flag=='m'?"mic_off":who.flag=='d'?"headphones_off":"bars");
-        b.set_tint(row_icon[i],speaking?kCoral:kDim);show(b,row_ring[i],speaking);
+        tint(b,row_icon[i],speaking?kAccent:kDim);show(b,row_ring[i],speaking);
         if(detail[0]){
             void* loc=mrow[i].loc;
             b.set_rect(loc,{kRowX+150,y+73,300,32});
-            b.set_text_style(loc,19,0,m->mute()&&!m->self?kCoral:kDim,0);
+            text_style(b,loc,19,0,m->mute()&&!m->self?kAccentInk:kDim,0);
             b.set_text(loc,detail);show(b,loc,!reveal);
         }
         if(editing){render_controls(b,*m,y+kRowStep);++slots;}
@@ -2105,8 +2177,8 @@ void render(Builder& b){
         if(shadow)b.set_rect(talk_shadow[i],{cx+layout.name_x+1,c-16,layout.name_w,36});
         if(style==0)b.set_rect(talk_bars[i],{cx+256,c-15,30,30});
         const bool on=card_on&&i<talking;
-        const bool name_pic=names&&i<talking&&put_text(b,talk_name[i],talk_pic[i],said[i],text_rect(TEXT_CARD,cx+layout.name_x,c-18),kWhite);
-        const bool shadow_pic=shadow&&i<talking&&put_text(b,talk_shadow[i],talk_shadow_pic[i],said[i],text_rect(TEXT_CARD,cx+layout.name_x+1,c-16),{0,0,0,0.95f});
+        const bool name_pic=names&&i<talking&&put_text(b,talk_name[i],talk_pic[i],said[i],text_rect(TEXT_CARD,cx+layout.name_x,c-18),kPlain);
+        const bool shadow_pic=shadow&&i<talking&&put_text(b,talk_shadow[i],talk_shadow_pic[i],said[i],text_rect(TEXT_CARD,cx+layout.name_x+1,c-16),Color{0,0,0,0.95f});
         show(b,talk_pic[i],on&&name_pic);show(b,talk_shadow_pic[i],on&&shadow_pic);
         show(b,talk_avatar[i],on);show(b,talk_ring[i],on&&talks[i]);
         show(b,talk_shadow[i],on&&shadow);show(b,talk_name[i],on&&names);
@@ -2117,7 +2189,7 @@ void render(Builder& b){
     if(title_mode!=(settings?0:1)){ // the call page's title shares its line with the timer, under the tabs
         title_mode=settings?0:1;
         b.set_rect(title,settings?Rect{kDockX+37,kDockY+40,kDockW-74,54}:Rect{kDockX+37,kTitleY,kDockW-74-170,kTitleH});
-        b.set_text_style(title,settings?40:32,1,kWhite);
+        text_style(b,title,settings?40:32,1,kStrong);
         b.set_text_valign(title,settings?0:1);} // bottom-aligned with the timer on the call page only
     if(call_page&&!in_call)b.set_rect(title,{kDockX+37,kTitleY,kDockW-74-170,kTitleH}); // a call narrows it
     title_is_pic=false; // place_call_title
@@ -2133,10 +2205,11 @@ void render(Builder& b){
     show(b,timer_probe,call_page&&in_call);
     const bool muted=st.me=='m'||st.me=='d';
     art(b,tile_icon[0],muted?"mic_off":"mic");
-    b.set_tint(tile_icon[0],muted?kLeaveInk:kOnline);
+    tint(b,tile_icon[0],muted?kLeaveInk:kOnline);
     art(b,tile_icon[1],st.me=='d'?"headphones_off":"headphones");
     const char* const tile_words[kTiles]={tr(muted?"Unmute":"Mute"),tr(st.me=='d'?"Undeafen":"Deafen"),tr(st.live[0]?"Stop":"Go Live"),tr("Leave")};
-    for(int i=0;i<kTiles;i++){b.set_text(tile_label[i],tile_words[i]);b.set_text_style(tile_label[i],fit_size(tile_words[i],19,kTileW-8),3,i==3?kLeaveInk:kWhite,1);}
+    for(int i=0;i<kTiles;i++){b.set_text(tile_label[i],tile_words[i]);
+        text_style(b,tile_label[i],fit_size(tile_words[i],19,kTileW-8),3,tile_ink(i),1);}
     b.set_text(tile_sub,st.live[0]?st.live:st.quality);
     float pages_end=render_pages(b);
     render_settings(b);
@@ -2215,6 +2288,7 @@ void reset(){
     kb=false;kb_text[0]=0;kb_len=kb_chars=kb_caret=0;kb_shift=kb_page=0;kb_row=1;kb_col=0;kb_x=0.5f;kb_sx=kb_sy=0;
     kb_field=kb_input=kb_pages=kb_hl=kb_destination=kb_measure=kb_bar=nullptr;kb_blink=kb_hold=0;kb_shown[0]=0;kb_style=-1;
     title_is_pic=false;dock=dock_mid=dock_end=title=title_pic=clock=timer=timer_probe=tile_sub=tile_focus=rule=nullptr;std::snprintf(timer_shown,sizeof timer_shown,"\x01");probe_wait=0;timer_w=0;
+    theme=0;for(Worn& wear:worn)wear=Worn{};
     pill::preset(2);
     card=live_background=live_icon=live_time=live_eye=live_count=live_mic=nullptr;
     card_style=-1;card_rows=0;
@@ -2238,10 +2312,10 @@ bool build(Builder& b){
     dock=image(b,{kDockX,kDockY,kDockW,40},"dock_top");
     dock_mid=image(b,{kDockX,kDockY+40,kDockW,kDockH-80},"dock_mid");
     dock_end=image(b,{kDockX,kDockY+kDockH-40,kDockW,40},"dock_bottom");
-    title=label(b,{kDockX+37,kTitleY,kDockW-74-170,kTitleH},32,1,kWhite); // the call page's: under the tabs, with the timer at its right
+    title=label(b,{kDockX+37,kTitleY,kDockW-74-170,kTitleH},32,1,kStrong); // the call page's: under the tabs, with the timer at its right
     title_pic=b.add_image({kDockX+37,kTitleY,1,1},"");
     clock=image(b,{kRowX+kRowW-130-34,kTitleY,26,26},"clock");
-    if(clock)b.set_tint(clock,kDim);
+    tint(b,clock,kDim);
     timer=label(b,{kRowX+kRowW-130,kTitleY+12,130,kTitleH},25,3,kDim,2); // right-aligned; placed by place_timer
     timer_probe=label(b,{kRowX,kTitleY,300,kTitleH},25,3,Color{1,1,1,0}); // inkless: measures the widest timer text
     b.set_text_valign(title,1);b.set_text_valign(timer,1); // accepted on 13.00, no visible effect: kept so every load matches the measured state
@@ -2250,7 +2324,7 @@ bool build(Builder& b){
         row_bg[i]=image(b,{kRowX,y,kRowW,kRowH},"row");
         row_avatar[i]=b.add_image({kRowX+16,y+13,kAvatar,kAvatar},"");
         row_ring[i]=image(b,{kRowX+16,y+13,kAvatar,kAvatar},"ring");
-        row_name[i]=label(b,{kRowX+150,y+40,280,52},27,3,kWhite);
+        row_name[i]=label(b,{kRowX+150,y+40,280,52},27,3,kStrong);
         row_icon[i]=image(b,{kRowX+kRowW-66,y+48,36,36},"bars");
     }
     const char* icons[kTiles]={"mic","headphones","golive","leave"};
@@ -2259,10 +2333,11 @@ bool build(Builder& b){
     for(int i=0;i<kTiles;i++){
         tile[i]=image(b,at,tiles[i]);
         tile_icon[i]=image(b,at,icons[i]);
-        if(i==3&&tile_icon[i])b.set_tint(tile_icon[i],kLeaveInk);
-        tile_label[i]=label(b,at,19,3,i==3?kLeaveInk:kWhite,1);
+        const Ink ink=tile_ink(i);
+        tint(b,tile_icon[i],ink);
+        tile_label[i]=label(b,at,19,3,ink,1);
     }
-    tile_sub=label(b,at,14,0,kWhite,1);
+    tile_sub=label(b,at,14,0,kOnAccent,1);
     tile_focus=image(b,at,"tile_focus");
     rule=image(b,at,"line");
     const char* glyphs[4]={"glyph_cross","glyph_circle","chip_options","glyph_square"};
@@ -2278,20 +2353,20 @@ bool build(Builder& b){
     for(int i=0;i<kTabCount;i++){
         // Reuse the same rounded pill art, stretched to each name's width.
         tab_pill[i]=image(b,at,"pill_96");
-        tab_word[i]=label(b,at,18,3,kWhite,1,kTabs[i].name);}
+        tab_word[i]=label(b,at,18,3,kStrong,1,kTabs[i].name);}
     for(int i=0;i<kSettingRows;i++){
         set_bg[i]=image(b,at,"setting_row");
-        set_name[i]=label(b,at,22,3,kWhite);
+        set_name[i]=label(b,at,22,3,kStrong);
         set_value[i]=label(b,at,21,0,kText,2);
         set_chevron[i]=image(b,at,"chevron_down");
-        if(set_chevron[i])b.set_tint(set_chevron[i],kDim);
+        tint(b,set_chevron[i],kDim);
         set_toggle[i]=image(b,at,"toggle_off");}
     for(int i=0;i<kSliders;i++){
         slider_track[i]=image(b,at,"slider_track");slider_fill[i]=image(b,at,"slider_fill");
         slider_knob[i]=image(b,at,"slider_knob");}
     set_focus=image(b,at,"setting_focus");
     drop_bg=image(b,at,"dropdown_3");drop_on=image(b,at,"option_on");drop_check=image(b,at,"check");
-    for(int j=0;j<kOptions;j++)drop_word[j]=label(b,at,21,3,kWhite);
+    for(int j=0;j<kOptions;j++)drop_word[j]=label(b,at,21,3,kStrong);
     nitro_note[0]=label(b,at,19,3,kText,0,"Needs Nitro or a boosted server");
     nitro_note[1]=label(b,at,19,0,kDim);
     for(void* w:set_name)if(!w)return false;
@@ -2320,10 +2395,10 @@ bool build(Builder& b){
         talk_ring[i]=image(b,at,"ring_small");
         talk_shadow_pic[i]=b.add_image(at,"");
         talk_shadow[i]=label(b,at,21,3,{0,0,0,0.95f});
-        talk_name[i]=label(b,at,21,3,kWhite);
+        talk_name[i]=label(b,at,21,3,kPlain);
         talk_pic[i]=b.add_image(at,"");
         talk_bars[i]=image(b,at,"bars");
-        if(talk_bars[i])b.set_tint(talk_bars[i],kCoral);
+        tint(b,talk_bars[i],kGlanceRing);
     }
 
     // The tabs, Chat, Mentions and Rooms (placed in render_pages).
@@ -2331,14 +2406,14 @@ bool build(Builder& b){
     tab_on=image(b,at,"tab_on");
     for(int i=0;i<kPages;i++)page_word[i]=label(b,at,24,3,kDim,1,kPageNames[i]);
     tab_badge=image(b,at,"badge_dot");
-    tab_count=label(b,at,18,1,kWhite,1);
+    tab_count=label(b,at,18,1,kOnAccent,1);
     head_icon=image(b,at,"hash_icon");
-    head_title=label(b,at,32,1,kWhite);
+    head_title=label(b,at,32,1,kStrong);
     head_sub=label(b,at,20,0,kDim);
     for(MsgRow& r:mrow){
         r.bg=image(b,at,"msg_row");
         r.avatar=b.add_image(at,"");
-        r.name=label(b,at,25,3,kWhite);
+        r.name=label(b,at,25,3,kStrong);
         r.time=label(b,at,19,0,kDim,2);
         r.text=label(b,at,24,0,kText);
         r.chip=image(b,at,"chip_you");
@@ -2349,20 +2424,20 @@ bool build(Builder& b){
     in_field=image(b,at,"chat_field");
     in_text=label(b,at,24,0,kDim);
     in_kb=image(b,at,"kb_glyph");
-    if(in_kb)b.set_tint(in_kb,kDim);
+    tint(b,in_kb,kDim);
     empty_text=label(b,at,26,3,kDim,1);
     chat_position=label(b,at,19,0,kDim); // R20-18
     live_heading=label(b,at,24,3,kOnline);
-    other_heading=label(b,at,24,3,kWhite);
+    other_heading=label(b,at,24,3,kStrong);
 
     // The keyboard, on top of everything (placed in render_kb).
     kb_field=image(b,{kKbX,kKbFieldY,kKbW,kKbFieldH},"kb_field");
     kb_destination=label(b,{kKbX+28,kKbFieldY+3,kKbW-56,25},20,0,kDim);
-    kb_input=label(b,{kKbX+28,kKbFieldY+28,kKbW-56,40},30,3,kWhite);
+    kb_input=label(b,{kKbX+28,kKbFieldY+28,kKbW-56,40},30,3,kStrong);
     kb_pages=image(b,{kKbX,kKbY,kKbW,kKbH},"kb_lower");
     kb_hl=image(b,at,"kb_hl_1");
     kb_measure=label(b,{kKbTextX,kKbFieldY+28,kKbW-56,40},kKbTextSize,3,Color{1,1,1,0});
-    kb_bar=image(b,at,"kb_caret");if(kb_bar)b.set_tint(kb_bar,kCoral);
+    kb_bar=image(b,at,"kb_caret");tint(b,kb_bar,kAccent);
 
     // Text is the overlay's job; pictures may be missing on a firmware without ImageBox.
     if(!title||!timer||!tile_sub||!live_time||!live_count)return false;
@@ -2915,6 +2990,7 @@ void on_text(const char* line,Builder& b){
         Pending& p=pending[i];
         if(!p.until)continue;
         if(frame_now>=p.until||st.set[i]==p.value)p.until=0;else st.set[i]=p.value;}
+    if(st.state!='x')wear_theme(b,st.set[kTheme]); // the core's last line has no settings
     Pending& bt=pending[kSettingCount];
     if(bt.until){if(frame_now>=bt.until||st.bt_on==(bt.value!=0))bt.until=0;else st.bt_on=bt.value!=0;}
     if(audio_pick.active&&(!st.audio_wire||!audio_option_present(audio_pick.direction,audio_pick.device)))

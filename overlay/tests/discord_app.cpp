@@ -5,7 +5,9 @@
 static char pill_test_dir[160]{}; // holds the test's 160-byte temp paths
 #define LIVE_PILL_HOST
 #define LIVE_PILL_DIR pill_test_dir
+#define OVERLAY_ART_DIR "build/test-art/"
 #include "../src/app/discord_app.inc"
+#include <algorithm>
 #include <cassert>
 #include <dirent.h>
 #include <unistd.h>
@@ -946,7 +948,7 @@ int main(){
     assert(s.set[kCardStyle]==0&&s.set[kCardOpacity]==0&&s.set[kChatAudio]==0);
     assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.7.1|0~~|",s)&&s.set[18]==7&&s.set[kChatAudio]==1); // 18: Bitrate
     assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.1048575.2.4.0.0.99|1~~|11~~Mira~t",s));
-    assert(s.set[kOpenCombo]==1048575&&s.set[kCardStyle]==2&&s.set[kCardOpacity]==4&&!s.set[kChatAudio]&&s.bt_on&&s.count==1);
+    assert(s.set[kOpenCombo]==1048575&&s.set[kCardStyle]==2&&s.set[kCardOpacity]==4&&!s.set[kChatAudio]&&s.set[kTheme]==0&&s.bt_on&&s.count==1);
     char combo_names[256];oui::combo_text(0x4c0,combo_names,sizeof combo_names);
     assert(!std::strcmp(combo_names,"Circle + Cross + L1"));
     oui::combo_text(kTouchpad|0x200,combo_names,sizeof combo_names);
@@ -1699,7 +1701,7 @@ int main(){
         roster("0123");
         assert(shows("Muted for me · 80%")&&shows("130%")&&!w(chat_position)->visible);
         assert(w(row_ring[1])->visible&&!w(row_ring[0])->visible&&ends(w(row_icon[2])->path,"mic_off.png"));
-        assert(w(mrow[2].loc)->ink.g==kCoral.g&&w(mrow[2].loc)>w(row_bg[2]));
+        assert(w(mrow[2].loc)->ink.g==color_of(kAccentInk).g&&w(mrow[2].loc)>w(row_bg[2]));
         press(kRight);press(kRight);assert(focus==3);
         sent[0]=0;press(kUp|kCross);
         assert(!sent[0]&&shows("Volume")&&!w(tile_focus)->visible&&w(men_focus)->visible);
@@ -1761,7 +1763,7 @@ int main(){
         press(kR1);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
         assert(w(chat_position)->visible&&w(chat_position)->align==0&&!w(set_focus)->visible);
         press(kR1);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
-        assert(w(mrow[1].loc)->visible&&w(mrow[1].loc)->ink.g==kDim.g&&w(men_focus)->r.h==kMenH);
+        assert(w(mrow[1].loc)->visible&&w(mrow[1].loc)->ink.g==color_of(kDim).g&&w(men_focus)->r.h==kMenH);
         press(kR1);press(kR1);roster("01234");
         assert(!w(chat_position)->visible); // borrowed: laid out first, shown with the page
         on_tick(frame_now+1,b);on_tick(frame_now+1,b);
@@ -1980,9 +1982,9 @@ int main(){
         assert(shows("Live rooms · 2")&&shows("Other rooms · 2")&&shows("Other")&&shows("1–4 / 4"));
         for(int i:{0,2}){
             const auto ink=w(mrow[i].loc)->ink;
-            assert(ink.r==0.80f&&ink.g==0.82f&&ink.b==0.86f);
+            assert(ink.r==201.f/255&&ink.g==205.f/255&&ink.b==214.f/255); // the theme's soft text
         }
-        assert(w(live_heading)->r.y==124&&w(live_heading)->ink.g==kOnline.g&&w(other_heading)->r.y==542);
+        assert(w(live_heading)->r.y==124&&w(live_heading)->ink.g==color_of(kOnline).g&&w(other_heading)->r.y==542);
         assert(rooms.sel==1&&w(men_focus)->r.y==350&&w(men_focus)->r.h==172);
         assert(w(mrow[2].bg)->r.y==586&&w(mrow[2].bg)->r.h==116&&w(mrow[3].bg)->r.y==712);
         assert(!w(mrow[2].text)->visible&&!w(mrow[2].time)->visible&&w(mrow[2].loc)->r.w==471);
@@ -2005,7 +2007,7 @@ int main(){
             "R\t11\t26\t0\tVale\tOne\t\nR\t11\t27\t0\tVale\tTwo\t\n");
         press(kL1);settle();room_bottom(716);
         assert(shows("No live rooms")&&shows("Other rooms · 4")&&!w(hint_text[3])->visible);
-        assert(w(live_heading)->ink.g==kDim.g&&w(other_heading)->r.y==178&&w(mrow[0].bg)->r.y==222);
+        assert(w(live_heading)->ink.g==color_of(kDim).g&&w(other_heading)->r.y==178&&w(mrow[0].bg)->r.y==222);
         sent[0]=0;press(kSquare);press(kTriangle);assert(!kb&&!picker&&!sent[0]);
         press(kCross);assert(!std::strcmp(sent,"join 10 24")&&shows("Joining…"));
         assert(w(mrow[0].time)->r.w==140&&w(mrow[0].loc)->r.w==318&&!w(hint_icon[0])->visible);
@@ -2136,11 +2138,58 @@ int main(){
         press(kCircle);
     }
 
+    // A theme change reaches every widget: the same view looks as if it had been built in that theme,
+    // and every visible label's colour is one of the theme's roles.
+    {
+        (void)mkdir("build",0755);(void)mkdir("build/test-art",0755);(void)mkdir("build/test-art/t29",0755);
+        for(const char* name:{"build/test-art/row.png","build/test-art/mic.png","build/test-art/t29/row.png"}){
+            FILE* f=std::fopen(name,"wb");assert(f);std::fputs("x",f);assert(std::fclose(f)==0);}
+        auto line=[&](int id,const char* flag){
+            char text[260];
+            std::snprintf(text,sizeof text,"3|c|%s|1||0|Raid Night|42:10|720p|0.5.5.2.0.3.1.1.1.0.0.1.3.10.0.0.0.1.0.0.%d|1~~|"
+                          "11~~Mira~t,12~~Kenji~-,13~~Ana~m",flag,id);
+            on_text(text,b);
+        };
+        auto view=[&](int step,int first,int then){
+            reset();used=0;assert(build(b));
+            line(first,"o");
+            on_chat("H\tc\t555\t#general\tServer\t\t0\t110\t3\nM\t1\t\tKenji\t1m\t0\tHello\n"
+                    "M\t2\t13_cd\t\x1f""ab1\t1m\t1\t\x1f""ab2\nN\t110\t555\tServer #general\t\tName\t1m\tMention\n",b);
+            if(step){on_gesture(oui::Gesture::Chord,b);}
+            if(step>1&&step<5)set_page(step-1,b);
+            if(step>=5)on_pad(kOptionsButton,0,0,b);
+            for(int i=5;i<step;i++)on_pad(kR1,0,0,b);
+            line(then,step==1?"m":"o");
+        };
+        static Widget fresh[oui::app::kWidgets];
+        for(int id:{1,27,29,34})for(int step=0;step<10;step++){
+            view(step,id,id);assert(used<=oui::app::kWidgets);std::copy(widgets,widgets+used,fresh);
+            view(step,0,id);
+            assert(theme==id);
+            for(int i=0;i<used;i++){
+                const Widget& a=widgets[i];const Widget& c=fresh[i];
+                const auto same=[](const oui::Color& x,const oui::Color& y){return x.r==y.r&&x.g==y.g&&x.b==y.b&&x.a==y.a;};
+                assert(!std::strcmp(a.path,c.path)&&a.visible==c.visible&&same(a.tint,c.tint)&&same(a.ink,c.ink));
+                if(!a.label||!a.visible||a.ink.a!=1)continue;
+                bool known=same(a.ink,color_of(kPlain));
+                for(int role=0;!known&&role<THEME_ROLES;role++)known=same(a.ink,color_of(Ink(role)));
+                assert(known);
+            }
+        }
+        view(1,0,29);assert(!std::strcmp(w(row_bg[0])->path,"build/test-art/t29/row.png")); // painted
+        assert(!std::strcmp(w(tile_icon[0])->path,"build/test-art/mic.png")||ends(w(tile_icon[0])->path,"mic_off.png")); // the same in every theme
+        view(1,29,0);assert(!std::strcmp(w(row_bg[0])->path,"build/test-art/row.png"));
+        {const auto& ink=w(timer)->ink;const auto dim=color_of(kDim);assert(ink.r==dim.r&&ink.g==dim.g&&ink.b==dim.b);} // and its text plain again
+        on_text("3|x|o|0||0||||||",b);assert(theme==0);
+        view(1,0,29);on_text("3|x|o|0||0||||||",b);assert(theme==29); // no settings in the last line
+        reset();used=0;assert(build(b));
+    }
+
     // Languages: the value after the settings. An older core sends none, a newer one may send one
     // this build does not have: both English.
     {
         using namespace oui::app;
-        const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
+        const char* const wire="3|c|o|1||0|Raid Night|1:00|720p|0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0.0.0.0.0.0%s|1~~|11~11_ab~Mira~-,14~~Theo~-";
         const auto say=[&](const char* tail){char line[256];std::snprintf(line,sizeof line,wire,tail);on_text(line,b);};
         for(const char* tail:{"",".0",".1",".99",".-3",".x",".2junk"}){say(tail);assert(language==LANGUAGE_ENGLISH);}
         assert(!std::strcmp(tr("no such text"),"no such text"));

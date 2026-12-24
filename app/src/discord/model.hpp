@@ -463,6 +463,8 @@ struct Prefs
     bool control_center = true; // the menu in the PS5's Control Center
     int overlay_card_style = 0;   // Full, Compact, Avatar only
     int overlay_card_opacity = 0; // 100%, 75%, 50%, 25%, None
+    int theme = 0; // src/themes.h id
+    bool has_theme = true;        // false: an older core, which refuses the setting
     int language = 0;             // src/languages.h: 0 follows the console
     bool has_language = true;     // false: an older core, which refuses the setting
 
@@ -550,6 +552,8 @@ struct Prefs
             overlay_card_style = value;
         else if (key == "overlay_card_opacity")
             overlay_card_opacity = value;
+        else if (key == "theme")
+            theme = value;
         else if (key == "language")
             language = value;
     }

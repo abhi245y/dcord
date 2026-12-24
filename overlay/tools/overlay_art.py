@@ -6,25 +6,64 @@ Shapes are drawn in their final colours; icons are white, and the overlay tints 
 
     python3 overlay/tools/overlay_art.py app/assets/overlay
 
+Pieces with a colour of the theme also get a twin in <out>/ink, whose pixels say which two
+inks they mix instead of a colour (src/overlay_paint.h): the core paints it for a theme.
+Draw with the names in INK, never with a colour, so that a new piece follows the themes.
+
 The sizes here and in overlay/src/app/discord_app.inc go together.
 """
 import os
+import re
 import sys
+from multiprocessing import Pool
 
+import numpy
 from PIL import Image, ImageDraw, ImageFont
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "app/assets/overlay"
 FONT = os.path.join(os.path.dirname(__file__), "../../app/third_party/fonts/NunitoSans-Bold.ttf")
 S = 4  # supersampling
 
-DOCK = (28, 30, 35, 255)
-CARD = (38, 40, 46, 255)
-TILE = (44, 46, 52, 255)
-CORAL = (255, 122, 89, 255)
-LEAVE = (74, 38, 36, 255)
-GLANCE = (32, 34, 39, 235)
-LINE = (255, 255, 255, 30)
-WHITE = (255, 255, 255, 255)
+# name: (the default look, the ink its twin uses: src/overlay_paint.h)
+INK = {
+    "DOCK": ((28, 30, 35, 255), "OV_DOCK"),
+    "BOARD": ((28, 30, 35, 250), "OV_DOCK"),
+    "CARD": ((38, 40, 46, 255), "OV_CARD"),
+    "TILE": ((44, 46, 52, 255), "OV_TILE"),
+    "CORAL": ((255, 122, 89, 255), "ACCENT"),
+    "CORAL_LIGHT": ((255, 122, 89, 125), "ACCENT"),
+    "CORAL_EDGE": ((255, 122, 89, 70), "ACCENT"),
+    "RING": ((255, 122, 89, 255), "OV_GLANCE_RING"),
+    "LEAVE": ((74, 38, 36, 255), "OV_LEAVE"),
+    "GLANCE": ((32, 34, 39, 235), "OV_GLANCE"),
+    "LINE": ((255, 255, 255, 30), "OV_STRONG"),
+    "OUTLINE": ((255, 255, 255, 14), "OV_STRONG"),
+    "STRONG": ((255, 255, 255, 255), "OV_STRONG"),
+    "ON": ((255, 255, 255, 255), "OV_ON_ACCENT"),  # on coral
+    "CHIP": ((200, 205, 215, 255), "OV_TEXT"),
+    "TABS": ((22, 24, 29, 255), "OV_TABS"),
+    "FIELD": ((24, 26, 31, 250), "OV_FIELD"),
+    "MENU": ((24, 26, 31, 255), "OV_FIELD"),
+    "EDGE": ((70, 74, 82, 255), "OV_OUTLINE"),
+    "DISC": ((52, 55, 63, 255), "OV_CHIP"),
+    "FACE": ((60, 64, 72, 255), "OV_CHIP"),
+    "MENTION": ((58, 40, 40, 255), "OV_MENTION"),
+    "KEY": ((58, 61, 70, 255), "OV_KEY"),
+    "FKEY": ((72, 76, 87, 255), "OV_FKEY"),
+    "HINT": ((178, 183, 194, 255), "OV_HINT"),
+    "KEY_TRIANGLE": ((110, 210, 160, 255), "OV_HINT"),
+    "KEY_SQUARE": ((235, 140, 205, 255), "OV_HINT"),
+    "CAP": ((0, 0, 0, 0), "GLYPH"),  # behind the pad's marks; the default look has none
+    "WHITE": ((255, 255, 255, 255), "FIXED_WHITE"),  # white in every theme, or tinted by the overlay
+    "CROSS": ((122, 160, 255, 255), "FIXED_CROSS"),
+    "CIRCLE": ((255, 92, 110, 255), "FIXED_CIRCLE"),
+    "TRIANGLE": ((110, 210, 160, 255), "FIXED_TRIANGLE"),
+    "SQUARE": ((236, 140, 200, 255), "FIXED_SQUARE"),
+}
+with open(os.path.join(os.path.dirname(__file__), "../../src/overlay_paint.h"), encoding="utf-8") as f:
+    ORDER = re.findall(r"^    OVERLAY_INK_(\w+),", f.read(), re.M)
+globals().update({name: rgba for name, (rgba, _) in INK.items()})
+WEIGHTS = None  # while the twins are drawn: {piece: how much of one ink each pixel has}
 
 
 def canvas(w, h):
@@ -33,7 +72,43 @@ def canvas(w, h):
 
 
 def save(img, name, w, h):
-    img.resize((w, h), Image.LANCZOS).save(os.path.join(OUT, name + ".png"), optimize=True)
+    keep(img.resize((w, h), Image.LANCZOS), name)
+
+
+def keep(img, name):
+    if WEIGHTS is None:
+        img.save(os.path.join(OUT, name + ".png"), optimize=True)
+    else:
+        WEIGHTS[name] = numpy.asarray(img)[:, :, (0, 3)]
+
+
+def draw_ink(ink):
+    """Every piece with this ink white and the others black: its share of each pixel."""
+    global WEIGHTS
+    WEIGHTS = {}
+    for name, (rgba, of) in INK.items():
+        v = 255 if of == ink else 0
+        globals()[name] = (v, v, v, rgba[3] or 255)
+    draw_all()
+    return WEIGHTS
+
+
+def save_twins():
+    with Pool() as pool:
+        shares = pool.map(draw_ink, ORDER, 1)
+    os.makedirs(os.path.join(OUT, "ink"), exist_ok=True)
+    for name in shares[0]:
+        share = numpy.stack([s[name][:, :, 0] for s in shares]).astype(numpy.int32)
+        share[:, shares[0][name][:, :, 1] == 0] = 0
+        if not any(share[i].any() for i, ink in enumerate(ORDER) if not ink.startswith("FIXED_")):
+            continue  # nothing of the theme in it
+        two = numpy.argsort(-share, axis=0, kind="stable")[:2]
+        a, b = numpy.take_along_axis(share, two, 0)
+        mix = (255 * b + (a + b) // 2) // numpy.maximum(a + b, 1)
+        second = numpy.where(mix == 0, two[0], two[1])
+        pixels = numpy.stack([two[0], second, mix, shares[0][name][:, :, 1]], 2).astype(numpy.uint8)
+        pixels[pixels[:, :, 3] == 0] = 0
+        Image.fromarray(pixels, "RGBA").save(os.path.join(OUT, "ink", name + ".png"), optimize=True)
 
 
 def rounded(name, w, h, r, fill, outline=None, width=0):
@@ -57,13 +132,13 @@ def icon(name, draw, size=64):
     save(img, name, size, size)
 
 
-def mic(d, k, slash=False, colour=WHITE):
-    d.rounded_rectangle((24 * k, 8 * k, 40 * k, 38 * k), 8 * k, fill=colour)
-    d.arc((16 * k, 18 * k, 48 * k, 46 * k), 0, 180, fill=colour, width=int(4 * k))
-    d.line((32 * k, 46 * k, 32 * k, 54 * k), fill=colour, width=int(4 * k))
-    d.line((24 * k, 55 * k, 40 * k, 55 * k), fill=colour, width=int(4 * k))
+def mic(d, k, slash=False):
+    d.rounded_rectangle((24 * k, 8 * k, 40 * k, 38 * k), 8 * k, fill=WHITE)
+    d.arc((16 * k, 18 * k, 48 * k, 46 * k), 0, 180, fill=WHITE, width=int(4 * k))
+    d.line((32 * k, 46 * k, 32 * k, 54 * k), fill=WHITE, width=int(4 * k))
+    d.line((24 * k, 55 * k, 40 * k, 55 * k), fill=WHITE, width=int(4 * k))
     if slash:
-        d.line((14 * k, 10 * k, 52 * k, 56 * k), fill=colour, width=int(5 * k))
+        d.line((14 * k, 10 * k, 52 * k, 56 * k), fill=WHITE, width=int(5 * k))
 
 
 def headphones(d, k, slash=False):
@@ -118,6 +193,8 @@ def bars(d, k):
 def glyph(name, size, colour, shape):
     img, d = canvas(size, size)
     k = size * S / 64.0
+    if CAP[3]:
+        d.ellipse((k, k, 63 * k, 63 * k), fill=CAP)
     d.ellipse((3 * k, 3 * k, 61 * k, 61 * k), outline=colour, width=int(4 * k))
     if shape == "cross":
         d.line((21 * k, 21 * k, 43 * k, 43 * k), fill=colour, width=int(5 * k))
@@ -134,9 +211,9 @@ def glyph(name, size, colour, shape):
 
 def toggle(name, on):
     img, d = canvas(60, 34)
-    d.rounded_rectangle((0, 0, 60 * S - 1, 34 * S - 1), 17 * S, fill=CORAL if on else (70, 74, 82, 255))
+    d.rounded_rectangle((0, 0, 60 * S - 1, 34 * S - 1), 17 * S, fill=CORAL if on else EDGE)
     x = 43 if on else 17
-    d.ellipse(((x - 13) * S, 4 * S, (x + 13) * S, 30 * S), fill=WHITE)
+    d.ellipse(((x - 13) * S, 4 * S, (x + 13) * S, 30 * S), fill=ON if on else STRONG)
     save(img, name, 60, 34)
 
 
@@ -148,7 +225,7 @@ def chevron(name, up):
     save(img, name, 24, 24)
 
 
-def ring_dot(name, size, colour=WHITE):
+def ring_dot(name, size, colour):
     img, d = canvas(size, size)
     d.ellipse((0, 0, size * S - 1, size * S - 1), fill=colour)
     save(img, name, size, size)
@@ -161,7 +238,7 @@ def check(d, k):
 def text_pill(name, w, h, fill, text, size, outline=False, dot=False):
     img, d = canvas(w, h)
     if outline:
-        d.rounded_rectangle((S, S, w * S - 1 - S, h * S - 1 - S), 7 * S, outline=(200, 205, 215, 255), width=2 * S)
+        d.rounded_rectangle((S, S, w * S - 1 - S, h * S - 1 - S), 7 * S, outline=CHIP, width=2 * S)
     else:
         d.rounded_rectangle((0, 0, w * S - 1, h * S - 1), h * S // 2, fill=fill)
     font = ImageFont.truetype(FONT, size * S)
@@ -172,17 +249,14 @@ def text_pill(name, w, h, fill, text, size, outline=False, dot=False):
     x = (w * S - tw + x0) / 2
     if dot:
         r = 4 * S
-        d.ellipse((x - 10 * S - r, h * S / 2 - r, x - 10 * S + r, h * S / 2 + r), fill=WHITE)
-    colour = (200, 205, 215, 255) if outline else WHITE
+        d.ellipse((x - 10 * S - r, h * S / 2 - r, x - 10 * S + r, h * S / 2 + r), fill=ON)
+    colour = CHIP if outline else ON
     d.text((x, h * S / 2), text, font=font, fill=colour, anchor="lm")
     save(img, name, w, h)
 
 
 # The on-screen keyboard (discord_app.inc kKb*): 11 columns of 108 px, rows of 70, caps 62 high.
 KB_W, KB_H, KB_PAD, KB_COL, KB_ROW, KB_KEY = 1232, 394, 26, 108, 70, 62
-KEY = (58, 61, 70, 255)
-FKEY = (72, 76, 87, 255)
-HINT = (178, 183, 194, 255)
 LOWER = ["1234567890@", "qwertyuiop#", "asdfghjkl'/", "zxcvbnm,.?!"]
 SYMBOLS = ["1234567890@", "!\"#$%&'()*+", "-/:;<=>[]\\^", "_`{|}~,.?\u20ac\u00a3"]
 # Function row: (first column, columns, kind)
@@ -193,7 +267,7 @@ KB_FUNCS = [(0, 1.5, "shift"), (1.5, 1.5, "page"), (3, 3, "space"), (6, 1.5, "ba
 def keyboard(name, rows, shift, page):
     """shift: 0 off, 1 one-shot, 2 caps lock. page: the page key's word."""
     img, d = canvas(KB_W, KB_H)
-    d.rounded_rectangle((0, 0, KB_W * S - 1, KB_H * S - 1), 24 * S, fill=(28, 30, 35, 250))
+    d.rounded_rectangle((0, 0, KB_W * S - 1, KB_H * S - 1), 24 * S, fill=BOARD)
     big = ImageFont.truetype(FONT, 33 * S)
     mid = ImageFont.truetype(FONT, 27 * S)
     tiny = ImageFont.truetype(FONT, 14 * S)
@@ -212,7 +286,7 @@ def keyboard(name, rows, shift, page):
             cap(b, KEY)
             if shift and r > 0 and ch.isalpha():
                 ch = ch.upper()
-            d.text(((b[0] + b[2] / 2) * S, (b[1] + b[3] / 2 + 1) * S), ch, font=big, fill=WHITE, anchor="mm")
+            d.text(((b[0] + b[2] / 2) * S, (b[1] + b[3] / 2 + 1) * S), ch, font=big, fill=STRONG, anchor="mm")
     for c0, cols, kind in KB_FUNCS:
         b = box(c0, cols, 4)
         x, y, w, h = b
@@ -225,11 +299,11 @@ def keyboard(name, rows, shift, page):
             g, k = (x + w - 22, y + 8), S
             if kind == "space":
                 pts = [(g[0] + 7, g[1]), (g[0] + 14, g[1] + 12), (g[0], g[1] + 12), (g[0] + 7, g[1])]
-                d.line([(a * k, b_ * k) for a, b_ in pts], fill=(110, 210, 160, 255), width=2 * k, joint="curve")
+                d.line([(a * k, b_ * k) for a, b_ in pts], fill=KEY_TRIANGLE, width=2 * k, joint="curve")
             else:
-                d.rectangle((g[0] * k, g[1] * k, (g[0] + 13) * k, (g[1] + 13) * k), outline=(235, 140, 205, 255), width=2 * k)
+                d.rectangle((g[0] * k, g[1] * k, (g[0] + 13) * k, (g[1] + 13) * k), outline=KEY_SQUARE, width=2 * k)
         if kind == "shift":
-            col = CORAL if shift == 2 else WHITE
+            col = CORAL if shift == 2 else STRONG
             pts = [(cx, cy - 15), (cx + 15, cy + 1), (cx + 7, cy + 1), (cx + 7, cy + 14), (cx - 7, cy + 14),
                    (cx - 7, cy + 1), (cx - 15, cy + 1)]
             pts = [(a * S, b_ * S) for a, b_ in pts]
@@ -240,21 +314,21 @@ def keyboard(name, rows, shift, page):
             if shift == 2:
                 d.rounded_rectangle(((cx - 7) * S, (cy + 18) * S, (cx + 7) * S, (cy + 21) * S), 1 * S, fill=col)
         elif kind == "page":
-            d.text((cx * S, (cy - 3) * S), page, font=mid, fill=WHITE, anchor="mm")
+            d.text((cx * S, (cy - 3) * S), page, font=mid, fill=STRONG, anchor="mm")
         elif kind == "space":
             d.line([((cx - 22) * S, (cy - 2) * S), ((cx - 22) * S, (cy + 8) * S), ((cx + 22) * S, (cy + 8) * S),
-                    ((cx + 22) * S, (cy - 2) * S)], fill=WHITE, width=4 * S, joint="curve")
+                    ((cx + 22) * S, (cy - 2) * S)], fill=STRONG, width=4 * S, joint="curve")
         elif kind == "back":
             pts = [(cx - 20, cy), (cx - 8, cy - 12), (cx + 18, cy - 12), (cx + 18, cy + 12), (cx - 8, cy + 12)]
-            d.line([(a * S, b_ * S) for a, b_ in pts + [pts[0]]], fill=WHITE, width=3 * S, joint="curve")
-            d.line([((cx - 1) * S, (cy - 5) * S), ((cx + 11) * S, (cy + 5) * S)], fill=WHITE, width=3 * S)
-            d.line([((cx + 11) * S, (cy - 5) * S), ((cx - 1) * S, (cy + 5) * S)], fill=WHITE, width=3 * S)
+            d.line([(a * S, b_ * S) for a, b_ in pts + [pts[0]]], fill=STRONG, width=3 * S, joint="curve")
+            d.line([((cx - 1) * S, (cy - 5) * S), ((cx + 11) * S, (cy + 5) * S)], fill=STRONG, width=3 * S)
+            d.line([((cx + 11) * S, (cy - 5) * S), ((cx - 1) * S, (cy + 5) * S)], fill=STRONG, width=3 * S)
         elif kind in ("left", "right"):
             s = 1 if kind == "right" else -1
             d.polygon([((cx + s * 9) * S, cy * S), ((cx - s * 7) * S, (cy - 11) * S), ((cx - s * 7) * S, (cy + 11) * S)],
-                      fill=WHITE)
+                      fill=STRONG)
         elif kind == "send":
-            d.text((cx * S, (cy - 3) * S), "Send", font=mid, fill=WHITE, anchor="mm")
+            d.text((cx * S, (cy - 3) * S), "Send", font=mid, fill=STRONG, anchor="mm")
     save(img, name, KB_W, KB_H)
 
 
@@ -266,9 +340,9 @@ def keyboard_art():
     for name, cols in (("kb_hl_1", 1), ("kb_hl_15", 1.5), ("kb_hl_3", 3)):  # the highlighted key: coral, the label shows through
         w = int(KB_COL * cols - 8)
         img, d = canvas(w, KB_KEY)
-        d.rounded_rectangle((0, 0, w * S - 1, KB_KEY * S - 1), 13 * S, fill=(255, 122, 89, 125), outline=CORAL, width=4 * S)
+        d.rounded_rectangle((0, 0, w * S - 1, KB_KEY * S - 1), 13 * S, fill=CORAL_LIGHT, outline=CORAL, width=4 * S)
         save(img, name, w, KB_KEY)
-    rounded("kb_field", KB_W, 72, 18, (24, 26, 31, 250), (70, 74, 82, 255), 2)
+    rounded("kb_field", KB_W, 72, 18, FIELD, EDGE, 2)
 
 
 def kb_glyph(d, k):
@@ -288,48 +362,46 @@ def x_glyph(d, k, cx, cy, r, colour):
 
 def chat_art():
     """The Chat and Mentions tabs (discord_app.inc kStripY and friends)."""
-    rounded("tabs_bg", 519, 64, 20, (22, 24, 29, 255))
+    rounded("tabs_bg", 519, 64, 20, TABS)
     img, d = canvas(167, 56)
     d.rounded_rectangle((0, 0, 167 * S - 1, 56 * S - 1), 16 * S, fill=CARD)
     d.rounded_rectangle((52 * S, 51 * S, 115 * S, 54 * S), 1.5 * S, fill=CORAL)  # the open tab's underline
     save(img, "tab_on", 167, 56)
     ring_dot("badge_dot", 30, CORAL)
     img, d = canvas(64, 64)
-    d.rounded_rectangle((0, 0, 64 * S - 1, 64 * S - 1), 16 * S, fill=(52, 55, 63, 255))
-    d.text((32 * S, 33 * S), "#", font=ImageFont.truetype(FONT, 38 * S), fill=(178, 183, 194, 255), anchor="mm")
+    d.rounded_rectangle((0, 0, 64 * S - 1, 64 * S - 1), 16 * S, fill=DISC)
+    d.text((32 * S, 33 * S), "#", font=ImageFont.truetype(FONT, 38 * S), fill=HINT, anchor="mm")
     save(img, "hash_icon", 64, 64)
-    OUTLINE = (255, 255, 255, 14)
     rounded("msg_row", 519, 126, 16, CARD, OUTLINE, 1)
-    rounded("msg_row_me", 519, 126, 16, (58, 40, 40, 255), (255, 122, 89, 70), 1)  # a message that mentions you
+    rounded("msg_row_me", 519, 126, 16, MENTION, CORAL_EDGE, 1)  # a message that mentions you
     rounded("men_row", 519, 172, 16, CARD, OUTLINE, 1)
     rounded("men_focus", 519, 172, 16, None, CORAL, 3)
     img, d = canvas(150, 48)
     d.rounded_rectangle((0, 0, 150 * S - 1, 48 * S - 1), 24 * S, fill=CORAL)
-    d.ellipse((12 * S, 12 * S, 36 * S, 36 * S), outline=WHITE, width=2 * S)
-    x_glyph(d, S, 24 * S, 24 * S, 4.5 * S, WHITE)
-    d.text((46 * S, 25 * S), "Open chat", font=ImageFont.truetype(FONT, 20 * S), fill=WHITE, anchor="lm")
+    d.ellipse((12 * S, 12 * S, 36 * S, 36 * S), outline=ON, width=2 * S)
+    x_glyph(d, S, 24 * S, 24 * S, 4.5 * S, ON)
+    d.text((46 * S, 25 * S), "Open chat", font=ImageFont.truetype(FONT, 20 * S), fill=ON, anchor="lm")
     save(img, "btn_open", 150, 48)
     text_pill("chip_you", 62, 30, CORAL, "@you", 17)
-    rounded("chat_field", 519, 72, 18, (24, 26, 31, 250), (70, 74, 82, 255), 2)
+    rounded("chat_field", 519, 72, 18, FIELD, EDGE, 2)
     icon("kb_glyph", kb_glyph, 40)
 
 
-def main():
-    os.makedirs(OUT, exist_ok=True)
+def draw_all():
     # A: the call panel.
     # The panel in three slices: discord_app.inc stretches the middle to fit what it holds.
     img, d = canvas(568, 80)
     d.rounded_rectangle((0, 0, 568 * S - 1, 80 * S - 1), 28 * S, fill=DOCK)
     whole = img.resize((568, 80), Image.LANCZOS)
-    whole.crop((0, 0, 568, 40)).save(os.path.join(OUT, "dock_top.png"), optimize=True)
-    whole.crop((0, 40, 568, 80)).save(os.path.join(OUT, "dock_bottom.png"), optimize=True)
+    keep(whole.crop((0, 0, 568, 40)), "dock_top")
+    keep(whole.crop((0, 40, 568, 80)), "dock_bottom")
     rounded("dock_mid", 568, 8, 0, DOCK)
-    ring_dot("avatar_none", 106, (60, 64, 72, 255))
+    ring_dot("avatar_none", 106, FACE)
     rounded("row", 519, 132, 16, CARD)
     rounded("tile", 122, 140, 16, TILE)
     rounded("tile_live", 122, 140, 16, CORAL)
     rounded("tile_leave", 122, 140, 16, LEAVE)
-    rounded("tile_focus", 134, 152, 21, None, WHITE, 3)
+    rounded("tile_focus", 134, 152, 21, None, STRONG, 3)
     rounded("line", 519, 2, 0, LINE)
     rounded("kb_caret", 4, 40, 2, WHITE)  # the keyboard's caret (tinted coral)
     # The mini settings (tabs, rows, inline dropdown): discord_app.inc kTabW and friends.
@@ -344,18 +416,18 @@ def main():
     toggle("toggle_off", False)
     chevron("chevron_down", False)
     chevron("chevron_up", True)
-    rounded("slider_track", 170, 8, 4, (70, 74, 82, 255))
+    rounded("slider_track", 170, 8, 4, EDGE)
     rounded("slider_fill", 170, 8, 4, CORAL)
-    ring_dot("slider_knob", 26)
+    ring_dot("slider_knob", 26, STRONG)
     for k in range(2, 7):
-        rounded("dropdown_%d" % k, 499, 12 + 48 * k, 14, (24, 26, 31, 255))
+        rounded("dropdown_%d" % k, 499, 12 + 48 * k, 14, MENU)
     rounded("option_on", 483, 44, 10, CORAL)
     icon("check", check, 32)
     ring("ring", 106, 4, CORAL)
-    glyph("glyph_cross", 37, (122, 160, 255, 255), "cross")
-    glyph("glyph_circle", 37, (255, 92, 110, 255), "circle")
-    glyph("glyph_triangle", 37, (110, 210, 160, 255), "triangle")
-    glyph("glyph_square", 37, (236, 140, 200, 255), "square")
+    glyph("glyph_cross", 37, CROSS, "cross")
+    glyph("glyph_circle", 37, CIRCLE, "circle")
+    glyph("glyph_triangle", 37, TRIANGLE, "triangle")
+    glyph("glyph_square", 37, SQUARE, "square")
     keyboard_art()
     chat_art()
     text_pill("chip_options", 78, 28, None, "OPTIONS", 12, outline=True)
@@ -364,13 +436,8 @@ def main():
         rounded("glance_%d" % n, 315, 28 + 60 * n, 18, GLANCE)
         rounded("glance_c_%d" % n, 240, 16 + 52 * n, 16, GLANCE)
         rounded("glance_a_%d" % n, 72, 16 + 56 * n, 18, GLANCE)
-    ring("ring_small", 56, 3, CORAL)
+    ring("ring_small", 56, 3, RING)
     icon("eye", eye)
-    # Retired talking-card chrome; no current UI references these pieces.
-    for name in ("glance_0", "glance_line", "you", "pill_live"):
-        old = os.path.join(OUT, name + ".png")
-        if os.path.exists(old):
-            os.remove(old)
     # Icons: white, tinted where they are used.
     icon("mic", lambda d, k: mic(d, k))
     icon("mic_off", lambda d, k: mic(d, k, True))
@@ -380,6 +447,17 @@ def main():
     icon("leave", leave)
     icon("clock", clock)
     icon("bars", bars)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    draw_all()
+    save_twins()
+    # Retired talking-card chrome; no current UI references these pieces.
+    for name in ("glance_0", "glance_line", "you", "pill_live"):
+        old = os.path.join(OUT, name + ".png")
+        if os.path.exists(old):
+            os.remove(old)
 
 
 if __name__ == "__main__":

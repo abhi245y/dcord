@@ -74,6 +74,8 @@ def render(txt):
                 img = Image.open(os.path.join(os.path.dirname(txt), name)).convert("RGBA")
             elif name and os.path.isfile(os.path.join(os.path.dirname(txt), "pill", name)):
                 img = Image.open(os.path.join(os.path.dirname(txt), "pill", name)).convert("RGBA")
+            elif name and os.path.isfile(os.path.join(os.path.dirname(txt), "art", name)):  # a theme's
+                img = Image.open(os.path.join(os.path.dirname(txt), "art", name)).convert("RGBA")
             elif not name or not os.path.exists(os.path.join(ART, name)):
                 continue
             else:

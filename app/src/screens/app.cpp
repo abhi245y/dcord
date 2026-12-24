@@ -22,6 +22,7 @@
 #include "screens/golive_setup.hpp"
 #include "screens/style.hpp"
 #include "screens/settings.hpp"
+#include "screens/theme_preview.hpp"
 #include "screens/update.hpp"
 #include "screens/voice.hpp"
 #include "ui/components/toast.hpp"
@@ -50,13 +51,13 @@ constexpr const char *kTechniques[] = {
     "Springs for focus and scrolling",
 };
 
-const app::ConceptInfo kInfo{
+app::ConceptInfo kInfo{ // accent follows the theme (wear_theme)
     "Dcord",
     "Dcord",
     "Dcord on the TV",
     "src/screens/app.cpp",
     hui::audio::SoundSet::glass,
-    style::kCoral,
+    style::kAccent,
     kTechniques,
 };
 
@@ -161,6 +162,18 @@ constexpr app::TourStep kTour[] = {
     {0.6f, 0, Direction::none, "settings-privacy"},
     {0.4f, 0, Direction::right},
     {0.6f, 0, Direction::none, "settings-privacy-help"},
+    {0.4f, action_bit(Action::back)},
+
+    {0.4f, 0, Direction::down}, // Appearance
+    {0.6f, 0, Direction::none, "settings-appearance"},
+    {0.4f, 0, Direction::right},
+    {0.6f, 0, Direction::none, "settings-theme"},
+    {0.4f, 0, Direction::up}, // the preview: Server, then on to the channel
+    {0.4f, 0, Direction::right},
+    {0.6f, 0, Direction::none, "settings-theme-server"},
+    {0.4f, 0, Direction::right},
+    {0.4f, 0, Direction::right},
+    {0.6f, 0, Direction::none, "settings-theme-dm"},
     {0.4f, action_bit(Action::back)},
 
     {0.4f, 0, Direction::down}, // About
@@ -309,7 +322,7 @@ class DiscordApp final : public app::Concept
   public:
     explicit DiscordApp(app::Context &context)
         : context_(context), ink_{context.fonts, context.art}, home_(ink_), server_(ink_), chat_(ink_), voice_(ink_),
-          settings_(ink_), update_(ink_), system_check_(ink_), setup_(ink_)
+          settings_(ink_), preview_(ink_), update_(ink_), system_check_(ink_), setup_(ink_)
     {
     }
 
@@ -327,10 +340,25 @@ class DiscordApp final : public app::Concept
     {
         toasts_.style.reduced_motion = context_.settings.reduced_motion;
         update_screen(input, dt, feedback);
+        wear_theme(dt);
+        preview_.update(route_ == Route::settings ? settings_.preview() : std::nullopt, dt);
         toasts_.update(dt, feedback);
     }
 
   private:
+    // Until this user's settings are read the last theme stays: no flash of the default.
+    void wear_theme(float dt)
+    {
+        const discord::Snapshot &s = context_.snapshot;
+        if (s.prefs_loaded)
+        {
+            style::set_theme(settings_.theme(s.prefs.theme, route_ == Route::settings, dt));
+            style::remember_theme(theme_ = s.prefs.theme);
+        }
+        kInfo.accent = style::kAccent;
+        toasts_.style.theme = style::widget_theme();
+    }
+
     void update_screen(const hui::InputFrame &input, float dt, app::Feedback &feedback)
     {
         time_ += dt;
@@ -346,6 +374,8 @@ class DiscordApp final : public app::Concept
                 return; // retry next frame, before accepting any new-account input
             account_ = context_.snapshot.account;
             save_warning_shown_ = false;
+            settings_.forget_theme();
+            style::set_theme(theme_); // not the one that was only being looked at
             route_ = voice_from_ = settings_from_ = Route::home;
             joining_.clear();
             join_error_.clear();
@@ -826,7 +856,7 @@ class DiscordApp final : public app::Concept
     {
         frame.backdrop.mode = hui::gfx::BackdropMode::none;
         // A short fade in on every screen change.
-        frame.scene.rounded_rect({0, 0, 1920, 1080}, 0.0f, style::kGround);
+        style::paint_page(frame.scene);
         if (context_.snapshot.reinstall_needed)
         {
             confirm_card(frame.scene, ink_, T(kReinstallTitle), T(kReinstallBody), T("OK"), nullptr);
@@ -855,7 +885,11 @@ class DiscordApp final : public app::Concept
         else if (route_ == Route::voice)
             voice_.draw(context_.snapshot, frame.scene);
         else if (route_ == Route::settings)
+        {
             settings_.draw(context_.snapshot, context_.settings, frame.scene);
+            if (const auto view = settings_.preview())
+                preview_.draw(*view, frame.scene);
+        }
         else if (account_ == context_.snapshot.account) // a pending reset keeps the old account's chat off screen
             chat_.draw(context_.snapshot, frame.scene);
         frame.scene.pop_opacity();
@@ -911,6 +945,7 @@ class DiscordApp final : public app::Concept
     Chat chat_;
     VoiceRoom voice_;
     SettingsScreen settings_;
+    ThemePreview preview_;
     UpdateDialog update_;
     SystemCheck system_check_;
     GoLiveSetup setup_;
@@ -936,6 +971,7 @@ class DiscordApp final : public app::Concept
     HealthSettle overlay_health_, headset_health_;
     std::string mic_warning_channel_;
     Route system_from_ = Route::home;
+    int theme_ = style::theme_id(); // the saved one, last read
     float system_idle_ = 0.0f; // seconds the system check has had no reason to stay
     hui::ui::ToastStack toasts_;
     bool quit_toast_shown_ = false;
@@ -1199,7 +1235,7 @@ class DiscordApp final : public app::Concept
         list.push_opacity(t);
         list.shadow(r, 22.0f, 40.0f, Color::rgb(0, 0.5f));
         list.rounded_rect(r, 22.0f, style::kRaisedHigh);
-        list.rounded_rect({r.x, r.y + 18.0f, 4.0f, r.h - 36.0f}, 2.0f, n.for_me ? style::kCoral : style::kLine);
+        list.rounded_rect({r.x, r.y + 18.0f, 4.0f, r.h - 36.0f}, 2.0f, n.for_me ? style::kAccent : style::kLine);
         avatar(list, ink_, n.author, r.x + 64.0f, r.cy(), 36.0f, false);
         if (b.count > 1)
             count_badge(list, ink_, b.count, r.x + 104.0f, r.cy() + 26.0f, 30.0f);

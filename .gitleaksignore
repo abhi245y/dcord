@@ -2,3 +2,5 @@
 bd170bc9faa3d968b58e77e770ced46e125048fd:tests/capture_backend.c:generic-api-key:1145
 # False positive: a made-up picture name in a test, in a field named "key".
 7510a74311ae175d45ff370c11657834e6198502:tests/overlay_account.c:generic-api-key:654
+# The same line again, brought in by a merge commit.
+a6d5867c44ba7546624efdb5b6316d93c8bb589c:tests/overlay_account.c:generic-api-key:654

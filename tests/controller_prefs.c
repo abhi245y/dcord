@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "../src/languages.h"
 #include "../src/prefs.h"
+#include "../src/themes.h"
 #include "../src/voice_people.h"
 #include "../src/controller_voice.h"
 #include <assert.h>
@@ -180,6 +181,8 @@ int main(void)
     assert(prefs_set("overlay_combo", -1) == -1 && prefs_set("overlay_combo", 1048576) == -1);
     assert(prefs_set("overlay_open", 1) == 0 && prefs_set("overlay_combo", 65535) == 0);
     assert(prefs_get("overlay_card_style") == 0 && prefs_get("overlay_card_opacity") == 0);
+    assert(prefs_get("theme") == 0 && prefs_set("theme", -1) == -1 && prefs_set("theme", THEME_COUNT) == -1);
+    assert(prefs_set("theme", THEME_COUNT - 1) == 0 && prefs_get("theme") == THEME_COUNT - 1);
     assert(prefs_set("overlay_card_style", -1) == -1 && prefs_set("overlay_card_style", 3) == -1);
     assert(prefs_set("overlay_card_opacity", -1) == -1 && prefs_set("overlay_card_opacity", 5) == -1);
     assert(prefs_set("overlay_card_style", 2) == 0 && prefs_set("overlay_card_opacity", 4) == 0);

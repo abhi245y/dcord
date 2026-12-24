@@ -980,6 +980,20 @@ static cJSON *menu_settings_json(void)
     return o;
 }
 
+// The accent of a theme as the menu needs it on Sony's dark popup (tools/themes.py menu()).
+static cJSON *menu_colors_json(int theme)
+{
+    static const char *const names[] = {"fill", "mark", "disc"};
+    const theme_data *t = theme_by_id(theme);
+    cJSON *o = cJSON_CreateObject();
+    for (int i = 0; i < 3; i++) {
+        char hex[8];
+        snprintf(hex, sizeof hex, "#%06x", (unsigned)(t->menu[i] & 0xffffff));
+        cJSON_AddStringToObject(o, names[i], hex);
+    }
+    return o;
+}
+
 // GET /api/menu: what the Control Center menu draws. The call as in GET /api/voice, with its
 // names and people (you first), how many rooms there are, and with ?rooms=1 the rooms, with
 // settings=1 the list of settings.
@@ -1247,8 +1261,12 @@ static char *menu_json(int with_rooms, int with_settings, const char *query)
     cJSON_AddItemToObject(o, "prefs", prefs_json());
     const int language = console_language();
     cJSON_AddNumberToObject(o, "language", language); // the menu asks for the words again when it changes
+    const int theme = prefs_get("theme");
+    cJSON_AddNumberToObject(o, "theme", theme); // the same for its colours
     if (with_settings) {
         cJSON_AddItemToObject(o, "settings", menu_settings_json());
+        if (theme) // the default keeps the menu's own colours
+            cJSON_AddItemToObject(o, "colors", menu_colors_json(theme));
         if (language >= LANGUAGE_FIRST_TRANSLATED)
             cJSON_AddItemToObject(o, "words", cJSON_CreateRaw(kMenuWords[language - LANGUAGE_FIRST_TRANSLATED]));
     }

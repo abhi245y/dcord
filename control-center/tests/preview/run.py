@@ -1,7 +1,8 @@
 """Walks the menu in a browser. Prints focus and overflow, and fails when one is wrong. Run from control-center/.
 
   run.py [code...]   in these languages (de, pt_BR...; en: English, the default), all at once.
-                     scripts: in English, with long names the PS5's font lacks"""
+                     scripts: in English, with long names the PS5's font lacks
+  THEME=32 run.py    in the colours of a theme (src/themes.h id)"""
 import json, os, re, subprocess, sys
 if len(sys.argv)>2:
     runs=[(c,subprocess.Popen([sys.executable,__file__,c],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)) for c in sys.argv[1:]]
@@ -14,7 +15,9 @@ if CODE not in ('en','scripts'):
     table=re.findall(r'^    // (\w+)\n((?:    ".*"\n?)+)',open('../src/menu_words.inc').read().replace('",\n','"\n'),re.M)
     language=2+[c for c,_ in table].index(CODE)
     words=json.loads(''.join(json.loads(x) for x in re.findall(r'^    (".*")$',dict(table)[CODE],re.M)))
-OUT='build/preview'+('' if CODE=='en' else '/'+CODE)
+THEME=int(os.environ.get('THEME',0)) # as GET /api/menu sends it: the default has no colours
+colors=dict(zip(('fill','mark','disc'),('#'+c for c in re.findall(r'\{0x(\w+), 0x(\w+), 0x(\w+)\}\},',open('../src/themes.h').read())[THEME]))) if THEME else None
+OUT='build/preview'+('' if CODE=='en' else '/'+CODE)+(f'/theme{THEME}' if THEME else '')
 bad=[]
 LONG=('Rin the Magnificent','long name','long-name','never ends') # names that are too long on purpose: cut with dots
 def say(*a,ok=True):
@@ -26,7 +29,7 @@ E=os.environ.get('CHROMIUM') # when Playwright's own browser is missing
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=E); pg=b.new_page(viewport=dict(width=1920,height=1080))
     pg.set_default_timeout(4000); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e))); pg.on('console',lambda m:errs.append(m.text) if m.type in('error','warning') else None)
-    pg.add_init_script('globalThis.settingsList='+open('tests/settings.json').read()+';globalThis.menuWords='+json.dumps(dict(language=language,words=words)))
+    pg.add_init_script('globalThis.settingsList='+open('tests/settings.json').read()+';globalThis.menuWords='+json.dumps(dict(language=language,words=words,theme=THEME,colors=colors)))
     pg.goto('file://'+os.path.abspath('tests/preview/index.html')+'#'+CODE); pg.wait_for_timeout(500)
     foc=lambda:pg.evaluate("document.activeElement.dataset.id")
     clip=dict(x=40,y=60,width=1250,height=860)

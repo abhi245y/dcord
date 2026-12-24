@@ -124,7 +124,7 @@ class FakeXhr {
     else if (file === "/api/dm") this.responseText = JSON.stringify({ status: talk.status, body: { id: "77" } });
     else if (file === "/api/ack" && talk.lost) { talk.lost++; this.responseText = JSON.stringify({ status: 500 }); }
     else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; this.responseText = JSON.stringify({ status: 200 }); }
-    else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists ? settings : undefined, waiting: 2,
+    else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists && !fake.bare ? settings : undefined, waiting: 2,
       chats: file.includes("chats=1") ? talk.chats : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
       ...(file.includes("&chat=") ? { chat: file.match(/chat=(\d+)/)[1], newest: talk.newest || talk.all[file.match(/chat=(\d+)/)[1]]?.at(-1)?.id || "", edits: talk.edits } : {}) });
     else if (fake.refuse) { this.status = 409; this.responseText = fake.refuse; }
@@ -629,5 +629,21 @@ speak(4, { You: "Du", "Group call": "Gruppenanruf" });
 assert.deepEqual(state.rooms.slice(-2).map((q) => [q.name, q.names]), [["Group call", "You"], ["Gruppenanruf", "Du, You"]]);
 fake.menu.rooms.length -= 2;
 nav.view = "home"; assert.ok(speak(1, undefined).includes("Rooms"));
+
+// Another theme: its colours come with the list of settings too. The default, and a core without themes: the menu's own.
+const colours = () => { const all = []; (function walk(el) {
+  if (Array.isArray(el)) return el.forEach(walk);
+  if (!el || typeof el !== "object") return;
+  all.push(el.props.style?.backgroundColor, el.props.style?.color); walk(el.props.children);
+})(renderTree(btnEl.props.getMenu(), stateStore)); return all; };
+const dress = (theme, colors) => { Object.assign(fake.menu, { theme, colors }); sandbox.__dcordPanel.sync(); sandbox.__dcordPanel.sync(); return colours(); };
+nav.view = "home"; const plain = dress(0, undefined), before = fake.lists;
+const themed = dress(32, { fill: "#8b6c28", mark: "#f4d38a", disc: "#725921" });
+assert.equal(fake.lists, before + 1, "asked for once"); assert.notDeepEqual(themed, plain);
+const own = Object.values(sandbox.__dcordPanel.OWN);
+for (const view of ["home", "voice", "guilds", "chat", "rooms", "settings", "leave"]) { nav.view = view; assert.ok(!colours().some((c) => own.includes(c)), view + " keeps a colour of its own"); }
+fake.bare = true; const bareAt = fake.lists; dress(33, undefined); // the list is missing from the answers: asked for once an answer, not at once again
+assert.ok(fake.lists - bareAt <= 2, "asks without end"); fake.bare = false;
+nav.view = "home"; assert.deepEqual(dress(0, undefined), plain); assert.deepEqual(dress(undefined, undefined), plain);
 
 console.log("PASS: capture, injection, Customize guard, rooms, settings, and every menu view");

@@ -24,6 +24,10 @@ int ToastStack::push(StatusKind kind, std::string title, std::string, float)
 
 namespace screens
 {
+namespace style
+{
+hui::ui::Theme widget_theme() { return hui::ui::default_theme(); }
+} // namespace style
 struct VoiceRoomTestAccess
 {
     static const auto &face(const VoiceRoom &room) { return room.face_; }

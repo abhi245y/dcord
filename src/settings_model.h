@@ -20,6 +20,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "themes.h"
+
 #ifdef __cplusplus
 #define SETTINGS_CONST inline constexpr const
 #else
@@ -76,7 +78,8 @@ enum { SETTING_BLUETOOTH = -2, SETTING_INPUT = -3, SETTING_OUTPUT = -4, SETTING_
     SETTING(OVERLAY, overlay_pos,          "Position",           CHOICE,  0, 5,  0,  kPlaces,    0,  "",  4,  NONE) \
     SETTING(OVERLAY, overlay_combo,        "Custom buttons",     SLIDER,  0, 1048575, 0, NULL,   0,  "",  15, NONE) \
     SETTING(OVERLAY, overlay_card_style,   "Card style",         SLIDER,  0, 2,  0,  NULL,       0,  "",  16, NONE_KEEP) \
-    SETTING(OVERLAY, overlay_card_opacity, "Background opacity", SLIDER,  0, 4,  0,  NULL,       0,  "",  17, NONE_KEEP)
+    SETTING(OVERLAY, overlay_card_opacity, "Background opacity", SLIDER,  0, 4,  0,  NULL,       0,  "",  17, NONE_KEEP) \
+    SETTING(OVERLAY, theme,                "Theme",              SLIDER,  0, THEME_COUNT - 1, 0, NULL, 0, "", 20, NONE_KEEP)
 // clang-format on
 enum { SETTING_NONE = 0, SETTING_NONE_KEEP = SETTING_KEEP };
 

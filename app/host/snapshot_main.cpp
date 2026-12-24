@@ -23,6 +23,7 @@
 #include "core/i18n.hpp"
 #include "core/save_file.hpp"
 #include "app/art.hpp"
+#include "../../src/themes.h"
 #include "app/text_engine.hpp"
 #include "discord/sample.hpp"
 #include "gfx/gl_program.hpp"
@@ -42,6 +43,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <string>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -236,7 +238,7 @@ int main(int argc, char **argv)
         return 1;
     hui::gfx::Shaper shaper;
     hui::app::attach_text_engine(shaper, renderer, assets + "/fonts", {&regular, &semibold, &display, &mono});
-    const hui::app::ArtSet art = hui::app::load_art(renderer, assets + "/art");
+    hui::app::ArtSet art = hui::app::load_art(renderer, assets + "/art");
     discord::Snapshot snapshot = discord::sample_snapshot();
     snapshot.health = discord::parse_health(R"({"running":false,"finished_ms":123,"checks":[
         {"id":"console_user","status":"ok"},
@@ -395,8 +397,29 @@ int main(int argc, char **argv)
     std::vector<unsigned char> pixels(static_cast<std::size_t>(width * height * 4));
     stbi_flip_vertically_on_write(1);
     bool ok = true;
+    // DCORD_THEME=<id> draws every picture in that theme; DCORD_PICTURES=a,b keeps only those.
+    const char *theme = std::getenv("DCORD_THEME");
+    if (theme)
+    {
+        snapshot.prefs.theme = std::atoi(theme);
+        snapshot.prefs_loaded = true; // the app wears it only once the settings are read
+    }
+    hui::app::Stock stock(assets + "/art");
+    for (int waited = 0; stock.follow(renderer, *theme_by_id(snapshot.prefs.theme), art); ++waited)
+    {
+        if (waited > 120000) // two minutes: no thread to be had
+        {
+            std::fprintf(stderr, "the stock pictures were never finished\n");
+            return 1;
+        }
+        usleep(1000);
+    }
+    const char *wanted = std::getenv("DCORD_PICTURES");
+    const std::string pictures = wanted ? "," + std::string(wanted) + "," : std::string();
     const auto render = [&](const std::string &name)
     {
+        if (!pictures.empty() && pictures.find("," + name + ",") == std::string::npos)
+            return;
         std::string boxes;
         hui::gfx::box_log = &boxes;
         shell.compose(renderer);
@@ -555,7 +578,7 @@ int main(int argc, char **argv)
         render("00-settings-h265-auto-remote-play");
         snapshot = ready;
         step(hui::Direction::none, hui::action_bit(hui::Action::back)); // sections
-        for (int i = 0; i < 5; ++i) step(hui::Direction::down); // About
+        for (int i = 0; i < 6; ++i) step(hui::Direction::down); // About
         step(hui::Direction::right);
         step(hui::Direction::down); // Updates
         step(hui::Direction::down); // System check
