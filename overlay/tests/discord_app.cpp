@@ -2,14 +2,12 @@
 // The Discord overlay UI against a fake Builder: the core's line, the talking card, the
 // call panel, its tiles, focus and paged Live/Other room list.
 #include "../src/app/overlay_ui.hpp"
-static char pill_test_dir[160]{}; // holds the test's 160-byte temp paths
-#define LIVE_PILL_HOST
-#define LIVE_PILL_DIR pill_test_dir
 #define OVERLAY_ART_DIR "build/test-art/"
 #include "../src/app/discord_app.inc"
 #include <algorithm>
 #include <cassert>
 #include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <cstdio>
 #include <cstring>
@@ -179,18 +177,14 @@ int main(){
     audio_line("0.0;in:1:0.0.0~Automatic,4.1.2~"+std::string(2000,'x'));
     assert(parsed.audio[0].count==1); // Oversized fields must not turn into valid partial entries.
     oui::Builder b{&vt,nullptr};
-    char temp_dir[]="/tmp/discord-pill-XXXXXX";assert(mkdtemp(temp_dir));
-    std::snprintf(pill_test_dir,sizeof pill_test_dir,"%s",temp_dir);
-    auto touch=[&](const char* name){char path[240];std::snprintf(path,sizeof path,"%s/%s",temp_dir,name);
-        FILE* f=std::fopen(path,"wb");assert(f);std::fputs("sentinel",f);assert(std::fclose(f)==0);};
     reset();
     assert(build(b));
-    assert(used==249&&used<=256);
+    assert(used==228&&used<=256);
     for(int i=0;i<used;i++)assert(!widgets[i].visible); // nothing before the core says anything
 
     // In a call, only talkers appear: no call title, self row, header or hints.
     on_text("3|c|o|1||0|Raid Night|42:10|720p \xc2\xb7 30 fps|0.5.5.1.0.3.1.1.1.0.0.1.1|1~~|11~11_ab~Mira~t,12~~Kenji~t,13~13_cd~Ana~m,14~14_ef~Theo~-",b);
-    assert(w(card)->visible&&!w(live_background)->visible&&!shows("Raid Night"));
+    assert(w(card)->visible&&!w(live_plate)->visible&&!shows("Raid Night"));
     assert(shows("Mira")&&shows("Kenji")&&!shows("You \xc2\xb7 mic on")&&!shows("Hold Options for controls"));
     assert(ends(w(talk_avatar[0])->path,"/av/11_ab.png")&&ends(w(talk_avatar[1])->path,"avatar_none.png")); // not fetched yet
     assert(w(card)->r.h==148&&ends(w(card)->path,"glance_2.png")&&w(talk_ring[0])->r.y==34+16);
@@ -240,7 +234,6 @@ int main(){
         char line[300];
         std::snprintf(line,sizeof line,"3|c|o|1|%s|3|Raid Night|||0.5.5.2.0.3.1.1.1.0.0.%d.%d.10.0.0.%d.%d|0~~|%s",live,badge,place,style,opacity,people);
         on_text(line,b);
-        while(pump_io())poll_live_io(b);
     };
     const char* crowd[]={"","11~~Mira~t","11~~Mira~t,12~~Kenji~-","11~~Mira~t,12~~Kenji~-,13~~Ana~t","11~~Mira~t,12~~Kenji~-,13~~Ana~t,14~~Theo~t"};
     for(int place=4;place<8;place++)for(int style=0;style<3;style++)for(int n=0;n<5;n++){
@@ -273,13 +266,20 @@ int main(){
     put(1,0,0,crowd[3]);assert(ends(w(card)->path,"glance_3.png")&&w(talk_name[2])->visible&&w(talk_bars[0])->visible); // back in a corner: the chosen style
     put(6,2,0,crowd[3]);assert(ends(w(card)->path,"glance_row_3.png")); // same style and count, another plate
     put(5,2,0,crowd[3]);assert(ends(w(card)->path,"glance_a_3.png"));
-    // The live badge has the corners only: no middle place moves for it or lies under it.
-    for(int badge=0;badge<4;badge++)for(int place=4;place<8;place++)for(int style=0;style<3;style++){
-        put(place,style,0,crowd[3],"1:18:42",badge);
-        assert(w(live_background)->visible);
-        const oui::Rect l=w(live_background)->r,c=w(card)->r;
-        assert(l.x>=c.x+c.w||l.x+l.w<=c.x||l.y>=c.y+c.h||l.y+l.h<=c.y);
+    // The live badge never touches the card, as a notch or as a bar, and the card stays where it is.
+    for(int badge=0;badge<2;badge++)for(int place=0;place<8;place++)for(int style=0;style<3;style++){
+        put(place,style,0,crowd[3]);put(place,style,0,crowd[3],"1:18:42",badge);
+        const oui::Rect c=w(card)->r;
+        for(int frame:{0,3,kLiveGrow,kLiveHold,kLiveHold+3,kLiveHold+kLiveGrow,kLiveHold+900}){
+            while(frame_now<live_from+std::uint64_t(frame)){alive_at=frame_now;on_tick(frame_now+1,b);}
+            assert(w(live_plate)->visible);
+            const oui::Rect l=w(live_plate)->r,now=w(card)->r;
+            assert(now.x==c.x&&now.y==c.y);
+            assert(l.x>=c.x+c.w||l.x+l.w<=c.x||l.y>=c.y+c.h||l.y+l.h<=c.y);
+        }
+        if(place<kPlaceSides)assert(c.y==34||c.y+c.h==1080-34); // a corner keeps its own distance
     }
+    frame_now=alive_at=live_from=0;live_was=false; // the steps below count from the start
     on_text("3|c|o|1||0|Raid Night|||0.5.5.2.0.3.1.1.1.0.0.1.1|0~~|",b);
     appearance(0,4);
     assert(!w(card)->visible&&w(talk_bars[0])->visible&&w(talk_shadow[2])->visible);
@@ -287,15 +287,13 @@ int main(){
     assert(!w(talk_bars[0])->visible&&!w(talk_name[0])->visible&&!w(talk_shadow[2])->visible);
     on_gesture(oui::Gesture::Chord,b);
 
-    // Live and muted: independent compact pill; one-talker card below it.
+    // Live: the notch says so, without the time, the viewers or the microphone.
     on_text("3|c|m|1|18:42|3|Raid Night|1:02:03|720p|0.5.5.1.0.3.1.1.1.0.0.1.1|1~~|11~11_ab~Mira~t",b);
-    while(pump_io())poll_live_io(b);
-    assert(w(live_background)->visible&&shows("18:42")&&shows("3")&&!shows("Raid Night")&&!shows("You \xc2\xb7 muted"));
-    assert(w(card)->r.h==88&&w(card)->r.y==pill::get(pill::Height)+14&&ends(w(live_mic)->path,"mic_off.png"));
+    assert(w(live_plate)->visible&&shows("You're live")&&!shows("18:42")&&!shows("3")&&!shows("Raid Night")&&!shows("You \xc2\xb7 muted"));
+    assert(w(card)->r.h==88&&w(card)->r.y==34);
     assert(w(card)->tint.a==1&&!w(talk_shadow[0])->visible&&!w(talk_shadow[2])->visible&&!w(talk_name[2])->visible);
-    assert(w(live_background)->r.y==0&&w(live_background)->r.h==pill::get(pill::Height)&&w(live_background)->r.x+w(live_background)->r.w==1920);
-    on_gesture(oui::Gesture::Chord,b);assert(!w(live_background)->visible&&!w(card)->visible);
-    on_gesture(oui::Gesture::Chord,b);assert(w(live_background)->visible&&w(card)->visible);
+    on_gesture(oui::Gesture::Chord,b);assert(!w(live_plate)->visible&&!w(live_light)->visible&&!w(live_word)->visible&&!w(card)->visible);
+    on_gesture(oui::Gesture::Chord,b);assert(w(live_plate)->visible&&w(live_light)->visible&&w(live_word)->visible&&w(card)->visible);
 
     // The panel: four rows (talking ring on Mira), the tiles, focus on Mute, capture on.
     on_text("3|c|o|1||0|Raid Night|42:10|720p \xc2\xb7 30 fps|0.5.5.1.0.3.1.1.1.0.0.1.1|1~~|11~11_ab~Mira~t,13~13_cd~Ana~m,14~14_ef~Theo~d,15~~Sam~-,16~~Nova~-",b);
@@ -416,7 +414,7 @@ int main(){
     }
     const char* tabs[]={"Voice","Go Live","Overlay","Alerts","Headset"};
     const int voice_rows[]={1,2,kHeadsetVolume,kChatAudio,kInput,kOutput};
-    const int overlay_rows[]={kOpenMode,kSetButtons,5,3,kCardCorner,kPillCorner};
+    const int overlay_rows[]={kOpenMode,kSetButtons,5,3,kCardCorner,kBadgePlace};
     for(int i=0;i<kTabCount;i++)assert(!std::strcmp(kTabs[i].name,tabs[i]));
     for(int i=0;i<6;i++)assert(kTabs[0].rows[i]==voice_rows[i]);
     for(int i=0;i<6;i++)assert(kTabs[2].rows[i]==overlay_rows[i]);
@@ -488,9 +486,9 @@ int main(){
     on_pad(kCross,0,0,b);assert(!std::strcmp(sent,"set golive_quality 1")&&!expanded);
     on_pad(kR1,0,0,b);assert(tab==2&&shows("Overlay button")&&shows("Record combo"));
     assert(shows("Card position")&&shows("Badge position")&&shows("Button hold time"));
-    row=5;on_pad(kCross,0,0,b);assert(expanded&&shows("Bottom left"));
+    row=5;on_pad(kCross,0,0,b);assert(expanded&&shows("Top middle")&&shows("Bottom middle")&&!shows("Bottom left"));
     assert(w(drop_check)->r.y==w(drop_bg)->r.y+6+48+10);
-    on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);assert(!std::strcmp(sent,"set overlay_pill_corner 2"));
+    on_pad(kUp,0,0,b);on_pad(kCross,0,0,b);assert(!std::strcmp(sent,"set overlay_pill_corner 0"));
     row=4;on_pad(kCross,0,0,b);on_pad(kUp,0,0,b);on_pad(kCross,0,0,b);
     assert(!std::strcmp(sent,"set overlay_card_corner 0"));
     row=2;on_pad(kLeft,0,0,b);assert(!std::strcmp(sent,"set overlay_hold 2")&&hold_ms==500);
@@ -984,13 +982,13 @@ int main(){
     assert(!w(card)->visible&&!w(dock)->visible);
     State s;
     assert(parse("3|c|o|1||0|Big|||||a~~A~t,b~~B~t,c~~C~-,d~~D~-,e~~E~-,f~~F~-,g~~G~-,h~~H~-,i~~I~-",s)&&s.count==8);
-    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.7.6|0~~|",s)&&s.set[kPillCorner]==3&&s.set[kCardCorner]==6); // the badge has corners only
+    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.7.6|0~~|",s)&&s.set[kBadgePlace]==1&&s.set[kCardCorner]==6); // the badge has two places only
     assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.1.99|0~~|",s)&&s.set[kCardCorner]==7);
-    // New settings append to the wire format. Older lines keep both TR defaults.
+    // New settings append to the wire format. Older lines keep both defaults.
     assert(parse("3|c|o|0|12:34|12|Raid Night|||0.5.5.0.0.3.1.1.1.0.0|0~~|",s));
-    assert(s.set[kPillCorner]==1&&s.set[kCardCorner]==1);
-    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.2.3|0~~|",s));
-    assert(s.set[kPillCorner]==2&&s.set[kCardCorner]==3);
+    assert(s.set[kBadgePlace]==1&&s.set[kCardCorner]==1);
+    assert(parse("3|c|o|1||||||0.5.5.1.0.3.1.1.1.0.0.0.3|0~~|",s));
+    assert(s.set[kBadgePlace]==0&&s.set[kCardCorner]==3);
     assert(s.set[kOpenMode]==0&&s.set[kOpenCombo]==0);
     assert(parse("3|c|o|1||||||0.5.5.1.0.12.1.2.1.4.1.2.3.10.1.65535|0~~|",s));
     assert(s.set[5]==12&&s.set[kHeadsetVolume]==10&&s.set[kOpenMode]==1&&s.set[kOpenCombo]==65535);
@@ -1026,100 +1024,80 @@ int main(){
         std::snprintf(line,sizeof line,"3|c|%c|%d|%s|%d|Raid Night|||0.5.5.%d.0.3.1.1.1.0.0.%d.%d|0~~|%s",
                       me,glance,duration,viewers,mode,pc,cc,people);
         on_text(line,b);
-        while(pump_io())poll_live_io(b);
     };
     // Card Off never suppresses live status, even with talkers.
     live_feed(0,0,1,1,"11~~Mira~t");
-    assert(w(live_background)->visible&&!w(card)->visible&&!w(talk_name[0])->visible);
-    // Mode 1 + live + nobody talking: pill only. Even mode 2 cannot show an empty card.
-    live_feed(1,0,1,1,"11~~Mira~-");assert(w(live_background)->visible&&!w(card)->visible);
-    live_feed(2,1,1,1,"");assert(w(live_background)->visible&&!w(card)->visible);
+    assert(w(live_plate)->visible&&!w(card)->visible&&!w(talk_name[0])->visible);
+    // Mode 1 + live + nobody talking: the badge only. Even mode 2 cannot show an empty card.
+    live_feed(1,0,1,1,"11~~Mira~-");assert(w(live_plate)->visible&&!w(card)->visible);
+    live_feed(2,1,1,1,"");assert(w(live_plate)->visible&&!w(card)->visible);
     // Always: the call's people even when nobody talks; ring and bars only on talkers.
     live_feed(2,1,1,1,"11~~Mira~-,12~~Kenji~m");
     assert(w(card)->visible&&shows("Mira")&&shows("Kenji")&&!w(talk_ring[0])->visible&&!w(talk_bars[1])->visible);
     live_feed(2,1,1,1,"12~~Kenji~t,11~~Mira~-");
     assert(w(card)->visible&&w(talk_ring[0])->visible&&w(talk_bars[0])->visible&&!w(talk_ring[1])->visible);
     live_feed(1,1,1,1,"11~~Mira~-");assert(!w(card)->visible); // defensive: stale glance bit
-    // All corner pairs: flush pill, independent card insets, shared 14 px gap.
-    for(int pc=0;pc<4;pc++)for(int cc=0;cc<4;cc++){
-        live_feed(1,1,pc,cc,"11~~Mira~t,12~~Kenji~t");
-        assert(w(live_background)->visible&&w(card)->visible&&w(card)->r.h==148);
-        assert(w(live_background)->r.y==(pc<2?0:1080-pill::get(pill::Height)));
-        if(pc%2)assert(w(live_background)->r.x+w(live_background)->r.w==1920);
-        else assert(w(live_background)->r.x==0);
-        const auto layout=pill::layout(pc,0,0,live_time_w,live_count_w);
-        char suffix[64];std::snprintf(suffix,sizeof suffix,"_%d_%d.png",pc,int(layout.background.w*2));
-        assert(ends(w(live_background)->path,suffix));
-        const auto shape=pill::shape(layout.background.w,layout.divider_x,pc);
-        assert(shape.radius[pc]==6&&shape.radius[pc^3]==shape.h/2); // shared clamp, raw inner=16
-        assert(w(live_icon)->r.x==layout.live.x&&w(live_time)->r.y==layout.time.y);
-        assert(w(live_eye)->r.x==layout.eye.x&&w(live_count)->r.x==layout.count.x&&w(live_mic)->r.x==layout.mic.x);
-        const float inset=pc==cc?pill::get(pill::Height)+14:34;
-        assert(w(card)->r.x==(cc%2?1574:31));
-        assert(w(card)->r.y==(cc<2?inset:1080-inset-148));
+    // At the badge's own place the card keeps clear of the open notch, everywhere else of the edge only.
+    for(int badge=0;badge<2;badge++)for(int cc=0;cc<8;cc++){
+        live_feed(1,1,badge,cc,"11~~Mira~t,12~~Kenji~t");
+        const bool same=cc==(badge?7:6);const float inset=same?kNotchH+14:34,h=cc<6?148:72;
+        assert(w(live_plate)->visible&&w(card)->visible&&w(card)->r.h==h);
+        if(cc<4)assert(w(card)->r.x==(cc%2?1574:31));
+        if(cc<4||cc>=6)assert(w(card)->r.y==(cc<2||cc==6?inset:1080-inset-h));
     }
     // Bottom card grows upward; live ending restores the ordinary bottom inset.
-    live_feed(1,1,3,3,"11~~Mira~t");const float bottom=w(card)->r.y+w(card)->r.h;
-    live_feed(1,1,3,3,"11~~Mira~t,12~~Kenji~t,13~~Ana~t");
+    live_feed(1,1,1,3,"11~~Mira~t");const float bottom=w(card)->r.y+w(card)->r.h;
+    live_feed(1,1,1,3,"11~~Mira~t,12~~Kenji~t,13~~Ana~t");
     assert(w(card)->r.h==208&&w(card)->r.y+w(card)->r.h==bottom);
-    live_feed(1,1,3,3,"11~~Mira~t","",0);
-    assert(!w(live_background)->visible&&w(card)->r.y==1080-34-88);
-    // Mic state: normal white mic; muted and deafened both use the red slash.
-    live_feed(1,1,1,1,"11~~Mira~t");assert(ends(w(live_mic)->path,"/mic.png"));
-    live_feed(1,1,1,1,"11~~Mira~t","12:34",12,'m');assert(ends(w(live_mic)->path,"mic_off.png"));
-    live_feed(1,1,1,1,"11~~Mira~t","12:34",12,'d');assert(ends(w(live_mic)->path,"mic_off.png"));
-    on_tick(frame_now+1,b);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
-    const float short_width=live_time_w,short_viewers=live_count_w;
-    live_feed(1,1,1,1,"11~~Mira~t","1:02:45",128);
-    assert(shows("1:02:45")&&shows("128"));
-    assert(w(live_count)->r.x+w(live_count)->r.w<pill::layout(live_time_w,live_count_w).divider.x);
-    on_tick(frame_now+1,b);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
-    while(pump_io())poll_live_io(b);
-    assert(live_time_w==105.5f&&live_count_w==45.5f&&live_time_w>short_width&&live_count_w>short_viewers); // shared lab measurement slack
-    assert(w(live_background)->r.x+w(live_background)->r.w==1920);
-    live_feed(1,1,1,1,"11~~Mira~t","1:02:46",129);
-    assert(live_probe_wait==0&&live_time_w==105.5f); // stable format: no width jitter
-    assert(w(live_time)->size==14&&w(live_time)->weight==1&&w(live_time)->align==1&&w(live_time)->valign==2);
-    assert(w(live_count)->r.y==2.5f&&w(live_eye)->r.w==21.5f&&w(live_mic)->r.w==21.5f);
-    assert(w(live_mic)->tint.r==1&&w(live_mic)->tint.g==1&&w(live_mic)->tint.b==1);
-    live_feed(1,1,1,1,"11~~Mira~t","1:02:46",129,'m');
-    assert(w(live_mic)->tint.r==237.f/255&&w(live_mic)->tint.g==60.f/255&&w(live_mic)->tint.b==69.f/255);
-    char cached[200];std::snprintf(cached,sizeof cached,"%s",live_image_path);
-    struct stat before{},after{};assert(stat(cached,&before)==0);
-    const float fixed_width=w(live_background)->r.w;
-    for(int i=0;i<20;i++){
-        char duration[20];std::snprintf(duration,sizeof duration,"1:02:%02d",i);
-        live_feed(0,0,1,1,"",duration,100+i);
-        on_tick(frame_now+1,b);
-        assert(live_probe_wait==0&&w(live_background)->r.w==fixed_width&&!std::strcmp(cached,live_image_path));
-        assert(w(live_time)->visible&&w(live_icon)->visible&&!w(card)->visible);
+    live_feed(1,1,1,3,"11~~Mira~t","",0);
+    assert(!w(live_plate)->visible&&w(card)->r.y==1080-34-88);
+    // The badge from the start: out of the edge, open, then a bar for as long as the stream runs.
+    auto tick_to=[&](std::uint64_t frame){while(frame_now<live_from+frame){alive_at=frame_now;on_tick(frame_now+1,b);}};
+    for(int badge=0;badge<2;badge++){
+        live_feed(0,0,badge,1,"","",0);assert(!w(live_plate)->visible&&!w(live_light)->visible);
+        live_feed(0,0,badge,1,"","0:01",0);
+        const auto shown=[&]{ // the part of the plate on the screen
+            const oui::Rect r=w(live_plate)->r;return badge?1080-r.y:r.y+r.h;};
+        assert(shown()==0&&w(live_light)->tint.a==0);
+        float last=0;for(int i=1;i<=kLiveGrow;i++){tick_to(std::uint64_t(i));assert(shown()>last);last=shown();}
+        assert(shown()==kNotchH&&w(live_plate)->r.w==kNotchWord+live_word_w+kNotchPad&&w(live_plate)->r.x==(1920-w(live_plate)->r.w)/2);
+        assert(w(live_word)->ink.a==1&&w(live_disc)->tint.a==1&&w(live_light)->tint.a==0);
+        const oui::Rect word=w(live_word)->r,disc=w(live_disc)->r;
+        assert(word.x>disc.x+disc.w&&word.x+live_word_w<w(live_plate)->r.x+w(live_plate)->r.w);
+        assert(disc.y>=(badge?1080-kNotchH:0)&&disc.y+disc.h<=(badge?1080:kNotchH));
+        const std::uint64_t from=live_from;
+        live_feed(0,0,badge,1,"","0:03",4,'m');assert(live_from==from&&shown()==kNotchH); // news does not start it over
+        for(int i=0;i<=kLiveGrow;i++){ // what the notch says never shows beside it
+            tick_to(std::uint64_t(kLiveHold+i));
+            assert(w(live_disc)->tint.a==0||w(live_disc)->r.x>=w(live_plate)->r.x);
+        }
+        assert(shown()==kBarH&&w(live_plate)->r.w==kBarW);
+        const oui::Rect light=w(live_light)->r;
+        assert(light.y>=4&&light.y+light.h<=1080-4&&light.h>=6&&w(live_light)->tint.a>=0.8f&&w(live_light)->tint.a<1);
+        assert(w(live_word)->ink.a==0&&w(live_disc)->tint.a==0&&w(live_waves)->tint.a==0); // only the light is left
+        // Nothing moves or blinks afterwards, over the panel and back included.
+        const float alpha=w(live_light)->tint.a;
+        for(int i=0;i<400;i++){alive_at=frame_now;on_tick(frame_now+1,b);assert(shown()==kBarH&&w(live_light)->tint.a==alpha);}
+        on_gesture(oui::Gesture::Chord,b);assert(!w(live_light)->visible);
+        on_gesture(oui::Gesture::Chord,b);assert(w(live_light)->visible&&shown()==kBarH);
+        // The stream broke off and came back: the notch opens again. So it does after the core's restart.
+        live_feed(0,0,badge,1,"","",0);assert(!w(live_light)->visible);
+        live_feed(0,0,badge,1,"","0:01",4);tick_to(kLiveGrow);assert(shown()==kNotchH);
+        tick_to(kLiveHold+kLiveGrow);assert(shown()==kBarH);
+        on_text("3|x|o|0|0:02|4||||||",b);assert(!w(live_plate)->visible&&!w(live_light)->visible&&!w(card)->visible);
+        live_feed(0,0,badge,1,"","0:03",4);tick_to(kLiveGrow);assert(shown()==kNotchH);
     }
-    assert(stat(cached,&after)==0&&before.st_ino==after.st_ino&&before.st_mtime==after.st_mtime);
-    // Corner switch then return must reuse the original PNG without rewriting it.
-    live_feed(0,0,0,1,"","1:02:45",128);live_feed(0,0,1,1,"","1:02:45",128);
-    assert(stat(cached,&after)==0&&before.st_ino==after.st_ino&&before.st_mtime==after.st_mtime);
-    live_feed(0,0,1,1,"","12:34",1);
-    assert(w(live_count)->visible&&!std::strcmp(w(live_count)->text,"1"));
-    // The shared rasterizer also rejects invalid geometry without hiding native content.
-    pill::parameters[pill::RenderScale].value=0;
-    live_feed(0,0,3,1,"","1:02:45",9999);
-    assert(!live_background_ready&&!w(live_background)->visible&&shows("1:02:45")&&shows("9999"));
-    assert(w(live_icon)->visible&&w(live_eye)->visible&&w(live_mic)->visible);
-    pill::set(pill::RenderScale,2);
-    live_feed(0,0,2,1,"","1:02:45",9999);assert(live_background_ready&&w(live_background)->visible);
-    on_text("3|x|o|0|1:02:46|129||||||",b);assert(!w(live_background)->visible&&!w(card)->visible);
-    // An unwritable cache (a regular file in place of the directory) never breaks build
-    // or native pill content. No console path is used by this test.
-    touch("blocked");
-    std::snprintf(pill_test_dir,sizeof pill_test_dir,"%s/blocked",temp_dir);
+    // A scene built while live opens the notch; every language has the words.
     reset();used=0;
     st.state='c';st.me='d';st.set[3]=0;st.viewers=1;std::snprintf(st.live,sizeof st.live,"12:34");
-    assert(build(b)); // Includes an attempted raster write while constructing the live scene.
-    live_feed(0,0,1,1,"","12:34",1,'d');
-    on_tick(frame_now+1,b);on_tick(frame_now+1,b);on_tick(frame_now+1,b);
-    assert(!live_background_ready&&!w(live_background)->visible);
-    assert(shows("12:34")&&shows("1")&&w(live_icon)->visible&&w(live_eye)->visible&&w(live_mic)->visible);
-    assert(ends(w(live_mic)->path,"mic_off.png")&&w(live_mic)->tint.g==60.f/255);
+    assert(build(b));
+    live_feed(0,0,1,1,"","12:34",1,'d');assert(w(live_plate)->visible&&shows("You're live"));
+    for(int l=LANGUAGE_ENGLISH;l<LANGUAGE_COUNT;l++){
+        language=l;const char* word=tr("You're live");
+        assert(l<LANGUAGE_FIRST_TRANSLATED||std::strcmp(word,"You're live"));
+        assert(help_width(word,21)<400); // the box never cuts it
+    }
+    language=LANGUAGE_ENGLISH;
     // Full recording UI: navigation/gestures suppressed, release gate, ordered saves.
     on_text("3|c|o|0||0|Raid Night|||0.5.5.1.0.3.1.1.1.0.0.1.1.10.0.0|0~~|",b);
     if(!open)on_gesture(oui::Gesture::Chord,b);
@@ -1180,24 +1158,6 @@ int main(){
     on_text("3|x|o|0||0|||||0~~|",b);assert(!recording&&!recorder_active&&!capturing);
 
     // ---- Wave 3 regressions: R9-15, R9-19, R9-10, R9-11, R9-17, R9-18, R9-31 ----
-    // R9-15: on_text()/render() queues LIVE pill PNG generation without writing on the UI thread.
-    {
-        char async_dir[128];
-        std::snprintf(async_dir,sizeof async_dir,"%s/async_pill",temp_dir);
-        std::snprintf(pill_test_dir,sizeof pill_test_dir,"%s",async_dir);
-        reset();used=0;assert(build(b));
-        on_text("3|c|o|0|4:56|7|Raid Night|||0.5.5.0.0.3.1.1.1.0.0.0.1|0~~|",b);
-        // Before worker pump_io(), no directory or PNG has been created synchronously.
-        struct stat st_dir{};
-        assert(!live_background_ready&&!w(live_background)->visible&&stat(async_dir,&st_dir)!=0);
-        // Worker thread executes raster I/O, then UI on_tick publishes the asset.
-        assert(pump_io());
-        assert(!live_background_ready); // still not published until UI tick
-        on_tick(frame_now+1,b);
-        assert(live_background_ready&&w(live_background)->visible&&live_image_path[0]);
-        assert(stat(live_image_path,&st_dir)==0&&S_ISREG(st_dir.st_mode));
-        assert(unlink(live_image_path)==0&&rmdir(async_dir)==0);
-    }
     // R9-19 & R9-10: per-channel drafts never leak across channels; failed send_text keeps draft/kb open.
     {
         reset();used=0;assert(build(b));
@@ -1632,73 +1592,6 @@ int main(){
         on_pad(kCircle,0,0,b);
         assert(!settings&&page==2&&!std::strcmp(sent,"seen")&&chat.unseen==0);
     }
-    // R9-13 (no-follow raster) & R9-16 (transient failure retries with bounded backoff).
-    {
-        char sym_dir[160],real_dir[160],victim[180];
-        std::snprintf(real_dir,sizeof real_dir,"%s/real_pill",temp_dir);
-        std::snprintf(sym_dir,sizeof sym_dir,"%s/sym_pill",temp_dir);
-        std::snprintf(victim,sizeof victim,"%s/victim.txt",temp_dir);
-        assert(mkdir(real_dir,0700)==0);
-        assert(symlink(real_dir,sym_dir)==0);
-        touch("victim.txt");
-        // Symlinked cache directory must be rejected.
-        std::snprintf(pill_test_dir,sizeof pill_test_dir,"%s",sym_dir);
-        reset();used=0;assert(build(b));
-        on_tick(100,b);
-        on_text("3|c|o|0|12:34|5|Call|||0.5.5.0.0.3.1.1.1.0.0.1.1|0~~|",b);
-        assert(pump_io());on_tick(101,b);
-        on_tick(102,b);on_tick(103,b); // finish 3-frame font-probe measurement
-        while(pump_io())poll_live_io(b);
-        assert(!live_background_ready&&!w(live_background)->visible&&live_probe_wait==0);
-        assert(unlink(sym_dir)==0);
-        // Symlinked temp file inside real directory must be rejected without clobbering victim.
-        std::snprintf(pill_test_dir,sizeof pill_test_dir,"%s",real_dir);
-        const auto layout=pill::layout(1,0,0,live_time_w,live_count_w);
-        char temp_sym[256];
-        std::snprintf(temp_sym,sizeof temp_sym,"%s/%016llx_%d_%d.png.tmp",
-            real_dir,(unsigned long long)OVERLAY_BUILD,layout.corner,int(layout.background.w*2));
-        assert(symlink(victim,temp_sym)==0);
-        // R9-16: same layout key retries after bounded backoff once obstacle is removed.
-        const std::uint64_t retry1=live_retry_at;
-        assert(retry1==103+kLiveRetryMin);
-        on_tick(retry1-1,b);
-        assert(!pump_io()); // still inside backoff window
-        on_tick(retry1,b);
-        assert(pump_io()); // retry attempted, hits temp symlink and fails cleanly
-        on_tick(retry1+1,b);
-        assert(!live_background_ready);
-        // Verify victim file untouched.
-        FILE* vf=std::fopen(victim,"rb");assert(vf);
-        char vbuf[16]{};assert(std::fread(vbuf,1,sizeof vbuf-1,vf)==8&&!std::strcmp(vbuf,"sentinel"));
-        std::fclose(vf);
-        assert(unlink(temp_sym)==0);
-        // Second failure doubled backoff to 2*kLiveRetryMin; FIFO at temp must fail without blocking.
-        const std::uint64_t retry2=live_retry_at;
-        assert(retry2==retry1+1+kLiveRetryMin*2);
-        assert(mkfifo(temp_sym,0600)==0);
-        on_tick(retry2-1,b);
-        assert(!pump_io());
-        on_tick(retry2,b);
-        assert(pump_io()); // hits FIFO at temp and rejects without blocking
-        on_tick(retry2+1,b);
-        assert(!live_background_ready);
-        assert(unlink(temp_sym)==0);
-        // Stale regular temp file is removed before exclusive fopen("wbx") creation.
-        FILE* stale=std::fopen(temp_sym,"wb");assert(stale);
-        assert(std::fwrite("stale",1,5,stale)==5&&std::fclose(stale)==0);
-        const std::uint64_t retry3=live_retry_at;
-        assert(retry3==retry2+1+kLiveRetryMin*4);
-        on_tick(retry3-1,b);
-        assert(!pump_io());
-        on_tick(retry3,b);
-        assert(pump_io());
-        on_tick(retry3+1,b);
-        assert(live_background_ready&&w(live_background)->visible&&live_image_path[0]);
-        struct stat st_tmp{};
-        assert(stat(temp_sym,&st_tmp)!=0);
-        assert(unlink(live_image_path)==0&&rmdir(real_dir)==0);
-    }
-
     // Compose destination stays visible with text and stays bound across feed/call changes.
     {
         reset();used=0;assert(build(b));
@@ -1730,7 +1623,7 @@ int main(){
 
     // Call roster is independent of the chat destination and the line's talker order.
     {
-        reset();used=0;assert(build(b)&&used==249);
+        reset();used=0;assert(build(b)&&used==228);
         on_text(kCall,b);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto roster=[&](const char* ids,int gain=130,int muted=0,int since=123){
@@ -1820,12 +1713,12 @@ int main(){
         on_text("3|-|o|0||0||||1~~||",b);
         assert(shows("Not in a call")&&w(title)->r.w==kDockW-74-170&&!w(chat_position)->visible);
         on_text(kCall,b);roster("01234");press(kUp);press(kCross);
-        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==249);
+        reset();assert(person_sel<0&&control<0&&person_top==0&&!chat.count&&used==228);
     }
 
     // Rooms: only complete pages are actionable. No input falls through to tiles.
     {
-        reset();used=0;assert(build(b)&&used==249);
+        reset();used=0;assert(build(b)&&used==228);
         auto press=[&](std::uint32_t key){on_pad(key,0,0,b);};
         auto settle=[&]{for(int i=0;i<kSlide;i++)on_tick(frame_now+1,b);};
         const char* idle="3|-|o|0||0||||||";
@@ -1857,7 +1750,7 @@ int main(){
         st.audio_vid[0]=4660;on_tick(frame_now+30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
         st.audio_pid[0]=22136;on_tick(frame_now+30,b);assert(!audio_pick.active);deferred("set microphone 4");
 
-        reset();used=0;assert(build(b)&&used==249);
+        reset();used=0;assert(build(b)&&used==228);
         on_text(idle,b);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
         assert(page==3&&shows("Finding rooms…")&&!std::strcmp(sent,"rooms 0"));
         live("L\t0\t1\t-\nR\t1\t+5\t2\tServer\tRoom\tBob\n");
@@ -2020,7 +1913,7 @@ int main(){
             on_gesture(oui::Gesture::Chord,b);press(kL1);settle();if(!cached)live(five);
             assert(rooms.sel==1&&!rooms.top&&shows("In call")&&shows("1–4 / 5"));
         }
-        reset();used=0;assert(build(b)&&used==249);
+        reset();used=0;assert(build(b)&&used==228);
         on_text(kCall,b);live(mixed);on_gesture(oui::Gesture::Chord,b);press(kL1);
         assert(!w(live_heading)->visible&&!w(other_heading)->visible&&!w(men_focus)->visible);settle();
         auto room_bottom=[&](int end){
@@ -2133,7 +2026,7 @@ int main(){
         assert(shows("Room ended"));press(kDown);assert(!w(hint_icon[3])->visible&&shows("Live rooms · 4"));
         live("L\t0\t3\t-\t3\n"+raid+moon+last);
         assert(shows("Room ended")&&shows("Crew"));press(kCircle);
-        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==249);
+        assert(!open&&!w(live_heading)->visible&&!w(other_heading)->visible&&used==228);
 
         // Only the focus changes. The first page made for this room decides, without a timeout.
         section_page(0,140,13);on_gesture(oui::Gesture::Chord,b);press(kL1);settle();
@@ -2367,14 +2260,6 @@ int main(){
     }
 
     // Bounded removal of this test's own flat temporary cache .
-    DIR* dir=opendir(temp_dir);assert(dir);
-    for(unsigned i=0;i<256;i++){
-        const auto* entry=readdir(dir);if(!entry)break;
-        if(entry->d_name[0]=='.')continue;
-        char path[300];const int n=std::snprintf(path,sizeof path,"%s/%s",temp_dir,entry->d_name);
-        assert(n>0&&std::size_t(n)<sizeof path);assert(unlink(path)==0);
-    }
-    closedir(dir);assert(rmdir(temp_dir)==0);
     std::puts("discord app: ok");
     return 0;
 }

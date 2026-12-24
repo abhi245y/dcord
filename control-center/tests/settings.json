@@ -214,10 +214,8 @@
    },
    {
     "labels": [
-     "Top left",
-     "Top right",
-     "Bottom left",
-     "Bottom right"
+     "Top middle",
+     "Bottom middle"
     ],
     "key": "overlay_pill_corner",
     "title": "Badge position",

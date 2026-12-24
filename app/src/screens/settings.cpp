@@ -127,7 +127,7 @@ constexpr const char *kGlance[] = {TN("Off"), TN("While someone talks"), TN("Alw
 constexpr const char *kCardStyle[] = {TN("Full"), TN("Compact"), TN("Avatar only")};
 constexpr const char *kLanguages[] = {TN("Automatic"), LANGUAGE_NAMES}; // by languages.h value
 constexpr const char *kCardOpacity[] = {"100%", "75%", "50%", "25%", TN("None")};
-constexpr const char *kCorners[] = {TN("Top left"), TN("Top right"), TN("Bottom left"), TN("Bottom right")};
+constexpr const char *kBadgePlaces[] = {TN("Top middle"), TN("Bottom middle")};
 constexpr const char *kCardPlaces[] = {TN("Top left"), TN("Top right"), TN("Bottom left"), TN("Bottom right"),
                                        TN("Middle left"), TN("Middle right"), TN("Top middle"), TN("Bottom middle")};
 constexpr const char *kHold[] = {"0.3 s", "0.4 s", "0.5 s", "0.6 s", "0.7 s", "0.8 s", "0.9 s",
@@ -356,7 +356,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
             choice_row(T("Card style"), "", "overlay_card_style", kCardStyle, s.prefs.overlay_card_style),
             choice_row(T("Background opacity"), "", "overlay_card_opacity", kCardOpacity, s.prefs.overlay_card_opacity),
             choice_row(T("Speaker card position"), "", "overlay_card_corner", kCardPlaces, s.prefs.overlay_card_corner),
-            choice_row(T("Live badge position"), "", "overlay_pill_corner", kCorners, s.prefs.overlay_pill_corner),
+            choice_row(T("Live badge position"), "", "overlay_pill_corner", kBadgePlaces, s.prefs.overlay_pill_corner),
             toggle_row(T("Load when Dcord starts"), "", "overlay_load_on_start", s.prefs.overlay_load_on_start),
             reload,
         })

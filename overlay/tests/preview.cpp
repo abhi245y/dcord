@@ -19,14 +19,12 @@ static std::uint64_t lab_host_ms=100000;
 #define PILL_LAB_NOW_MS() lab_host_ms
 #include "../src/app/pill_lab.inc"
 #else
-static char pill_host_dir[160]="build/preview-out/pill";
-#define LIVE_PILL_HOST
-#define LIVE_PILL_DIR pill_host_dir
 #include "../src/app/discord_app.inc"
 #endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sys/stat.h>
 
 namespace {
 struct Widget {
@@ -118,9 +116,7 @@ int main(int argc,char** argv){
     if(dn<0||std::size_t(dn)>=sizeof lab_host_dir)return 1;
     (void)mkdir(dir,0700);(void)mkdir(lab_host_dir,0700);
 #else
-    const int dn=std::snprintf(pill_host_dir,sizeof pill_host_dir,"%s/pill",dir);
-    if(dn<0||std::size_t(dn)>=sizeof pill_host_dir)return 1;
-    (void)mkdir(dir,0700);(void)mkdir(pill_host_dir,0700);
+    (void)mkdir(dir,0700);
 #endif
     using namespace oui::app;
     oui::Builder b{&vt,nullptr};
@@ -172,7 +168,7 @@ int main(int argc,char** argv){
         std::snprintf(line,sizeof line,"3|c|%c|%d|%s|%d|Raid Night|42:10|720p \xc2\xb7 30 fps|%s|2~68:A5~68:A5^AirPods Pro;00:1B^Buds|%s",
             me,glance,live,live[0]?viewers:0,set,people);
         std::strcat(line,"|4660.22136;in:0:0.0.0~Automatic (TV / Controller),1.0.0~TV / Controller,3.0.0~AirPods Pro,4.4660.22136~USB microphone;out:0:0.0.0~Automatic (Headphone Zone x ddHiFi DAC),1.0.0~TV / Controller,3.0.0~AirPods Pro,4.4660.22136~USB headset");
-        on_text(line,b);while(pump_io())poll_live_io(b);};
+        on_text(line,b);};
     bool dump_ok=true;
     const int id=argc>2?std::atoi(argv[2]):0; // also where a scene has no settings
     auto snap=[&](const char* name){wear_theme(b,id);if(!dump(dir,name))dump_ok=false;};
@@ -195,19 +191,18 @@ int main(int argc,char** argv){
     }
     feed("11~11_ab~Mira~t","18:42");snap("card-live");
     const char* two="11~11_ab~Mira~t,12~~Kenji~t";
-    for(int corner=0;corner<4;corner++){
+    // The live badge at both places: growing, open, shrinking and the bar that stays; alone and with a card there.
+    for(int place=0;place<2;place++){
         char settings[80],name[40];
-        std::snprintf(settings,sizeof settings,"0.5.5.1.0.3.1.1.1.0.0.%d.1",corner);
-        std::snprintf(name,sizeof name,"pill-corner-%d-card-tr",corner);
-        feed(two,"12:34",settings,'o',12);snap(name);
+        std::snprintf(settings,sizeof settings,"0.5.5.2.0.3.1.1.1.0.0.%d.%d",place,6+place);
+        const int frames[]={6,kLiveGrow,kLiveHold+6,kLiveHold+kLiveGrow};const char* phase[]={"growing","notch","shrinking","bar"};
+        feed("","",settings);feed("","0:01",settings);
+        for(int i=0;i<4;i++){
+            while(frame_now<live_from+std::uint64_t(frames[i]))on_tick(frame_now+1,b);
+            std::snprintf(name,sizeof name,"live-%s-%s",place?"bottom":"top",phase[i]);snap(name);
+        }
+        feed(two,"12:34",settings);std::snprintf(name,sizeof name,"live-%s-card",place?"bottom":"top");snap(name);
     }
-    feed(two,"12:34",kSet,'o',12);snap("shared-tr");
-    feed(two,"12:34","0.5.5.1.0.3.1.1.1.0.0.3.3",'o',12);snap("shared-br");
-    feed(two,"12:34",kSet,'m',12);snap("pill-muted");
-    feed(two,"1:02:45",kSet,'o',128);snap("pill-long-session");
-    feed(two,"12:34",kSet,'o',1);snap("pill-one-viewer");
-    feed("11~11_ab~Mira~-","12:34",kSet,'o',12,0);snap("pill-only");
-    feed(two,"12:34","0.5.5.0.0.3.1.1.1.0.0.1.1",'o',12,0);snap("pill-card-off");
     feed("");on_gesture(oui::Gesture::Chord,b);snap("call-empty");on_gesture(oui::Gesture::Chord,b);
     feed("11~11_ab~Mira~t");on_gesture(oui::Gesture::Chord,b);snap("call-one");on_gesture(oui::Gesture::Chord,b);
     feed(four);on_gesture(oui::Gesture::Chord,b);snap("call-four");
@@ -324,7 +319,7 @@ int main(int argc,char** argv){
         const State saved=st;
         st.audio[0].selected=st.audio[1].selected=1;render(b);snap("settings-voice-tv");
         tab=1;st.set[0]=2;render(b);snap("settings-golive-1080p");
-        tab=2;st.set[kOpenCombo]=kL3|kR3;st.set[kCardCorner]=st.set[kPillCorner]=3;
+        tab=2;st.set[kOpenCombo]=kL3|kR3;st.set[kCardCorner]=st.set[kBadgePlace]=3;
         render(b);snap("settings-overlay-combo");
         row=4;expanded=true;option=6;render(b);snap("settings-card-position");expanded=false;row=0;
         st=saved;tab=0;render(b);

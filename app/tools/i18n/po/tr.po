@@ -3453,5 +3453,9 @@ msgid "You"
 msgstr "Sen"
 
 msgctxt "overlay"
+msgid "You're live"
+msgstr "Yayındasın"
+
+msgctxt "overlay"
 msgid "your call"
 msgstr "araman"

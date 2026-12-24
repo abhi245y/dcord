@@ -3466,5 +3466,9 @@ msgid "You"
 msgstr "Ты"
 
 msgctxt "overlay"
+msgid "You're live"
+msgstr "Ты в эфире"
+
+msgctxt "overlay"
 msgid "your call"
 msgstr "твой звонок"

@@ -3453,5 +3453,9 @@ msgid "You"
 msgstr "Tu"
 
 msgctxt "overlay"
+msgid "You're live"
+msgstr "Sei in diretta"
+
+msgctxt "overlay"
 msgid "your call"
 msgstr "la tua call"

@@ -3466,5 +3466,9 @@ msgid "You"
 msgstr "Ty"
 
 msgctxt "overlay"
+msgid "You're live"
+msgstr "Jesteś na żywo"
+
+msgctxt "overlay"
 msgid "your call"
 msgstr "twoja rozmowa"

@@ -440,6 +440,10 @@ def draw_all():
         rounded("glance_row_%d" % n, 14 + 58 * n, 72, 18, GLANCE)
     ring("ring_small", 56, 3, RING)
     icon("eye", eye)
+    # The live badge: longer than it shows, the rest stays over the edge of the screen.
+    rounded("live_notch", 216, 72, 22, WHITE)
+    rounded("live_light", 84, 6, 3, WHITE)
+    ring_dot("live_disc", 64, WHITE)
     # Icons: white, tinted where they are used.
     icon("mic", lambda d, k: mic(d, k))
     icon("mic_off", lambda d, k: mic(d, k, True))

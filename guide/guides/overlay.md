@@ -48,7 +48,7 @@ With the menu closed, a small **speaker card** shows who is talking.
 
 - **Speaker card**: **Off**, **While someone talks** (default) or **Always**.
 - **Speaker card position**: Put the card in any corner or at the middle of any side. The default is top right. At the top and bottom middle it shows only avatars, in one row.
-- **Live badge position**: any corner (default top right).
+- **Live badge position**: Choose **Top middle** or **Bottom middle** (default). When your stream starts, or comes back after breaking off, a small dark notch grows out of that screen edge and says "You're live" with a red live symbol. After about five seconds it shrinks to a small dark bar with a red light.
 
 ![Card settings and positions in the Control Center](../screenshots/control-center/card-position.webp)
 
