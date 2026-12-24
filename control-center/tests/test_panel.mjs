@@ -370,11 +370,12 @@ for (const [muted, deaf, isLive, want] of [[0, 0, 0, "dock-mic"], [1, 0, 0, "doc
 Object.assign(state, { connected: false, muted: true, deaf: true, live: true });
 assert.equal(icon(), "dock.png"); assert.equal(spoken(), "Online"); assert.ok(JSON.stringify(dockButton().props.getIcon({})).includes("status-online.png"));
 state.connected = true;
-// The badge sits in the icon's notch, and all of it inside the white circle Sony draws when selected.
-{
-  const box = dockButton().props.getIcon({}).props.children[1].props.style;
-  assert.equal(box.width, box.height);
-  assert.ok(Math.hypot(box.left + box.width / 2 - 32, box.top + box.height / 2 - 32) + box.width / 2 < 27, "inside the circle (radius 28 in the 64 box)");
+// All of the badge sits inside the white circle Sony draws when selected, whatever the button's size; the preview checks
+// the place in Sony's layout.
+for (const [style, size] of [[{ width: 56, height: 56 }, 56], [{ width: 64, height: 64 }, 64], [undefined, 56]]) {
+  const box = dockButton().props.getIcon({ style }).props.children[1].props.style;
+  const x = box.left + box.width / 2 - size / 2, y = box.top + box.height / 2 - size / 2;
+  assert.deepEqual([x, y, box.width], [13.5, -10.5, box.height]); assert.ok(Math.hypot(x, y) + box.width / 2 < 27, "circle of radius 28");
 }
 Object.assign(state, { muted: false, deaf: false, live: true });
 

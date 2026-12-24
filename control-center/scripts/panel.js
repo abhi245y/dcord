@@ -1645,13 +1645,15 @@
   function statusMark(size, style) { return P("status-" + badge(), size, style); }
 
   // Sony tints the icon dark while selected. The status badge is its own view on top, like
-  // Sony's badges, so it keeps its colour. Offsets are inside ControlButton's 64x64 icon box; the
-  // icon has a notch there (render_assets.py). The dark disc shows through the holes of the status
-  // shapes, which would vanish on Sony's white circle.
+  // Sony's badges, so it keeps its colour. It lies over the corner of the speech bubble, counted from
+  // the middle of the button, where Sony also centres the 48x48 icon. Not with 50%: the view around
+  // the 56 wide button is squeezed to 48. The dark disc fills the holes of Do Not Disturb and Offline,
+  // which would vanish on white.
   function dockIcon(props) {
+    var middle = ((props.style || {}).width || 56) / 2;
     return h(React.Fragment, {}, h(RN.Button, props),
-      h(RN.View, { renderFrontOfFocus: true, testID: "dcord-status", style: { position: "absolute", left: 37, top: 12, width: 17, height: 17 } },
-        h(RN.View, { style: { position: "absolute", left: 0.5, top: 0.5, width: 16, height: 16, borderRadius: 8, backgroundColor: "#0b0e10" } }),
+      h(RN.View, { renderFrontOfFocus: true, testID: "dcord-status", style: { position: "absolute", left: middle + 5, top: middle - 19, width: 17, height: 17 } },
+        /dnd|offline/.test(badge()) ? h(RN.View, { style: { position: "absolute", left: 1.5, top: 1.5, width: 14, height: 14, borderRadius: 7, backgroundColor: "#0b0e10" } }) : null,
         statusMark(17)));
   }
 

@@ -6,7 +6,6 @@ own browser is missing.
 """
 import os
 from pathlib import Path
-from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,25 +38,19 @@ def _place(x, y, scale):  # the bubble's middle (22 23.25) goes to x y
 
 _INNER = {  # shape, where it sits in the bubble, and where that sits in the icon
     "": ('<g fill="#fff"><rect x="14.400" y="17" width="4.700" height="8" rx="2.350"/><rect x="24.900" y="17" width="4.700" height="8" rx="2.350"/></g>'
-         + _line("M15.800 29.200q6.200 4.300 12.400 0", 2.9), "0 0", _place(21.55, 25.9, .92)),
-    "mic": (_MIC, "21.8 23.3", _place(21.55, 25.9, .92)),
-    "muted": (_slashed(_MIC, "M-8.900 -8.900L8.900 8.900", 2.5, 1.7), "21.8 23.3", _place(21.55, 25.9, .92)),
-    "deaf": (_slashed(_HEADSET, "M-8.500 -8.500L1.500 9.500", 2.6, 1.6), "22 22.6", _place(21.65, 26, .92)),  # steeper than the mic's, so the two differ
+         + _line("M15.800 29.200q6.200 4.300 12.400 0", 2.9), "0 0", _place(22.3, 25.3, .95)),
+    "mic": (_MIC, "21.8 23.3", _place(22.3, 25.3, .95)),
+    "muted": (_slashed(_MIC, "M-8.900 -8.900L8.900 8.900", 2.5, 1.7), "21.8 23.3", _place(22.3, 25.3, .95)),
+    "deaf": (_slashed(_HEADSET, "M-8.500 -8.500L1.500 9.500", 2.6, 1.6), "22 22.6", _place(22.4, 25.4, .95)),  # steeper than the mic's, so the two differ
 }
 
 
 def dock(voice):
     shape, at, place = _INNER[voice]
-    # The notch leaves an even gap around the badge panel.js draws there (in the image, Sony would tint
-    # it): centre 37.5 12.5, 17 wide. All of it stays inside the white circle Sony draws when selected.
-    # The filter rounds the two points the notch leaves.
-    return (f'<svg viewBox="0 0 48 48" style="stroke:none"><defs>'
-            f'<mask id="notch" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/><circle cx="37.500" cy="12.500" r="10.600" fill="#000"/></mask>'
-            f'<filter id="soft" filterUnits="userSpaceOnUse" x="0" y="0" width="48" height="48" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation=".9"/>'
-            f'<feComponentTransfer><feFuncA type="linear" slope="9" intercept="-4"/></feComponentTransfer></filter>'
+    return (f'<svg viewBox="0 0 48 48" style="stroke:none">'
             f'<mask id="holes" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/>'
-            f'<g transform="{place}"><g transform="translate({at})" style="filter:brightness(0)">{shape}</g></g></mask></defs>'
-            f'<g mask="url(#holes)"><g mask="url(#notch)"><g filter="url(#soft)"><g mask="url(#notch)"><g transform="{_place(22.35, 25.4, .9)}">{_BUBBLE}</g></g></g></g></g></svg>')
+            f'<g transform="{place}"><g transform="translate({at})" style="filter:brightness(0)">{shape}</g></g></mask>'
+            f'<g mask="url(#holes)"><g transform="{_place(23, 24.75, 1)}">{_BUBBLE}</g></g></svg>')
 
 
 # Discord's own status shapes: unit-square masks, black parts are cut out.
@@ -86,17 +79,15 @@ with sync_playwright() as p:
     page.add_style_tag(content="html,body{background:transparent!important;min-height:0}"
                        "#x{display:inline-block;position:absolute;left:0;top:0}#x svg{display:block}")
 
-    def save(name, html, color=WHITE, size=48):
-        page.evaluate("([h,c,s])=>{document.body.innerHTML='<div id=x>'+h+'</div>';x.style.color=c;const v=x.firstElementChild.style;v.width=v.height=s+'px'}", [html, color, size])
+    def save(name, html, color=WHITE):
+        page.evaluate("([h,c])=>{document.body.innerHTML='<div id=x>'+h+'</div>';x.style.color=c;const v=x.firstElementChild.style;v.width=v.height='48px'}", [html, color])
         page.wait_for_timeout(40)
         page.locator("#x").screenshot(path=str(OUT / f"{name}.png"), omit_background=True)
-        if size != 48:  # drawn large for the filter, then made small
-            Image.open(OUT / f"{name}.png").resize((96, 96), Image.LANCZOS).save(OUT / f"{name}.png", optimize=True)
 
     for name, (glyph, color) in GLYPHS.items():
         save(name, page.evaluate("n=>icon(n)", glyph), color)
     for voice in _INNER:
-        save("dock" + (voice and "-" + voice), dock(voice), size=48 * 8)
+        save("dock" + (voice and "-" + voice), dock(voice))
     save("status-live", LIVE)
     for name, shape in STATUS.items():
         save("status-" + name, status_svg(*shape))
