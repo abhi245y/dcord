@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "prefs.h"
+#include "data_path_errors.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -206,14 +207,17 @@ void prefs_load(const char *data_dir, int32_t user)
     for (int i = 0; i < COUNT; i++)
         values[i] = prefs[i].def;
     int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
-    if (fd < 0 && (errno == ENOENT || errno == EPERM)) {
+    int there = fd >= 0 || !data_path_absent_error(errno); // one that cannot be read is there all the same
+    if (!there) {
         // The one file of before per-user settings goes to the first real user who runs.
         char legacy[220];
         int ln = snprintf(legacy, sizeof legacy, "%s/prefs", data_dir);
-        if (ln > 0 && (size_t)ln < sizeof legacy && rename(legacy, path) == 0)
+        if (ln > 0 && (size_t)ln < sizeof legacy && rename(legacy, path) == 0) {
+            there = 1;
             fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+        }
     }
-    atomic_store(&found, fd >= 0 || errno != ENOENT); // one that cannot be read is there all the same
+    atomic_store(&found, there);
     prefs_read_lines(fd, parse_pref_line, values);
     voice_people_load(data_dir, user);
     pthread_mutex_lock(&lock);

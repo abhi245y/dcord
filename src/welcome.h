@@ -9,7 +9,8 @@
 
 // known: this user had settings or a sign-in before now. version: this core's.
 void welcome_load(const char *data_dir, int32_t user, int known, const char *version);
-const char *welcome_kind(void); // "new", "upgrade" or "" (seen)
-int welcome_check(void);        // the system check is still to be shown for this version
-// The app finished them. 0 when saved.
-int welcome_seen(int pages, int check);
+// "new", "upgrade" or "" (seen); NULL between two users. check: the system check is still to be
+// shown for this version.
+const char *welcome_state(int *check);
+// The app finished them, for that user. 0 when saved.
+int welcome_seen(int32_t user, int pages, int check);

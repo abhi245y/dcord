@@ -921,15 +921,18 @@ static void api_prefs(int c, const char *body)
         refuse(c, "400 Bad Request", "Unknown setting or value out of range.");
 }
 
-// The app finished the welcome or "What's new" ({"pages":true}), or the system check ({"check":true}).
+// The app finished the welcome or "What's new" ({"pages":true}), or the system check
+// ({"check":true}); "user" is the console user who saw them.
 static void api_welcome(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     const int pages = cJSON_IsTrue(cJSON_GetObjectItem(in, "pages")), check = cJSON_IsTrue(cJSON_GetObjectItem(in, "check"));
+    const cJSON *user = cJSON_GetObjectItem(in, "user");
+    const int32_t seen_by = cJSON_IsNumber(user) ? user->valueint : -1;
     cJSON_Delete(in);
     if (!pages && !check)
         refuse(c, "400 Bad Request", "Nothing was finished.");
-    else if (welcome_seen(pages, check) != 0)
+    else if (welcome_seen(seen_by, pages, check) != 0)
         refuse(c, "503 Service Unavailable", "Could not save it.");
     else
         reply_ok(c);
@@ -1393,10 +1396,12 @@ static char *voice_json(void)
         cJSON_Delete(o);
         return NULL;
     }
-    cJSON_AddBoolToObject(o, "prefs_loaded", loaded);
-    if (loaded) { // before that nobody is new
-        cJSON_AddStringToObject(o, "welcome", welcome_kind());
-        cJSON_AddBoolToObject(o, "welcome_check", welcome_check());
+    int check;
+    const char *kind = welcome_state(&check);
+    cJSON_AddBoolToObject(o, "prefs_loaded", loaded && kind);
+    if (loaded && kind) { // before that nobody is new
+        cJSON_AddStringToObject(o, "welcome", kind);
+        cJSON_AddBoolToObject(o, "welcome_check", check);
     }
     cJSON_AddItemToObject(o, "bt", hs_state_json());
     cJSON *usb = cJSON_AddArrayToObject(o, "usb_devices");

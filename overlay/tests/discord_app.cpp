@@ -2194,6 +2194,7 @@ int main(){
         if(!open)on_gesture(oui::Gesture::Chord,b);
         assert(open&&!w(card)->visible);
         say(".0");assert(!open&&configured_mask==0&&w(card)->visible&&!w(dock)->visible);
+        on_gesture(oui::Gesture::Chord,b);assert(!open); // a press from just before
         say("");assert(configured_mask==0x100); // an older core
     }
 

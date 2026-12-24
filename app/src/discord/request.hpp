@@ -43,7 +43,7 @@ struct Request
         voice_person, // local playback: user_id, value (0..200 percent), mute
         voice_output, // the call's audio while the app is on screen: tv, or the USB controller
         voice_broadcast, // Go Live on or off: on
-        welcome_seen, // value: 1 the welcome or "What's new", 2 this version's system check
+        welcome_seen, // user_id: the console user; value: 1 the welcome or "What's new", 2 this version's system check
         set_pref,     // a console-side setting (Prefs): content = its key, value
         sign_out,     // end the session with Discord and forget it on the console
         quit,         // stop the core (no alerts or calls) and close the app

@@ -2971,7 +2971,8 @@ void Client::handle(const Request &request)
     }
     case Request::Kind::welcome_seen:
         hui::sys::log("[CLIENT] /api/welcome answered %d", http(port_, "POST", "/api/welcome",
-            json{{"pages", (request.value & 1) != 0}, {"check", (request.value & 2) != 0}}.dump()).status);
+            json{{"user", std::atoi(request.user_id.c_str())}, {"pages", (request.value & 1) != 0},
+                 {"check", (request.value & 2) != 0}}.dump()).status);
         last_voice_ms_ = 0;
         break;
     case Request::Kind::reconnect:

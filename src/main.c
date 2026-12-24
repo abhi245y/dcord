@@ -221,6 +221,7 @@ static void use_user(int32_t user)
     const int signed_in = f != NULL;
     if (f)
         fclose(f);
+    welcome_load(DATA_DIR, -1, 0, CORE_VERSION); // never the last user's pages with the next one's settings
     prefs_load(DATA_DIR, user);
     welcome_load(DATA_DIR, user, signed_in || prefs_found(), CORE_VERSION);
     notify_set_owner(user);

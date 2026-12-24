@@ -2755,7 +2755,8 @@ void on_gesture(Gesture gesture,Builder& b){
         open=false;
     }else{
         if(recording||record_release)return;
-        if(!open&&st.state=='x')return; // the core is gone: nothing to show or do
+        // The core is gone: nothing to show or do. Or the menu was switched off after the press.
+        if(!open&&(st.state=='x'||!st.set[kMenu]))return;
         open=!open;
     }
     close_reader(b);close_picker();if(pend_auto){clear_pending_chat();latest_pending=false;}

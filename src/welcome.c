@@ -15,22 +15,30 @@
 // checked: the version whose system check was finished.
 typedef struct {
     int pages;
+    int setup; // a new user's settings are not saved yet
     char checked[64];
 } mark;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static mark now;
 static char file[220], version[64];
+static int32_t owner = -1;
 
 static void parse(const char *line, void *ctx)
 {
     mark *m = ctx;
     int pages;
-    char junk;
-    if (sscanf(line, "pages %d %c", &pages, &junk) == 1 && pages >= 0)
-        m->pages = pages;
-    else
-        sscanf(line, "checked %63s", m->checked);
+    char junk, checked[64];
+    if (!strncmp(line, "pages ", 6)) {
+        if (sscanf(line + 6, "%9d %c", &pages, &junk) == 1 && pages >= 0)
+            m->pages = pages;
+    } else if (!strncmp(line, "checked ", 8)) {
+        // A version that cannot be compared would count as seen for ever.
+        if (sscanf(line + 8, "%63s %c", checked, &junk) == 1 && update_version_ok(checked))
+            memcpy(m->checked, checked, sizeof checked);
+    } else if (!strncmp(line, "setup ", 6)) {
+        m->setup = 1;
+    }
 }
 
 static int save(const mark *m)
@@ -38,7 +46,7 @@ static int save(const mark *m)
     char text[128];
     int n = 0;
     if (m->pages >= 0)
-        n = snprintf(text, sizeof text, "pages %d\n", m->pages);
+        n = snprintf(text, sizeof text, "pages %d\n%s", m->pages, m->setup ? "setup 1\n" : "");
     if (m->checked[0])
         n += snprintf(text + n, sizeof text - (size_t)n, "checked %s\n", m->checked);
     return prefs_save_file(file, text, (size_t)n);
@@ -48,10 +56,10 @@ void welcome_load(const char *data_dir, int32_t user, int known, const char *v)
 {
     pthread_mutex_lock(&lock);
     now = (mark){.pages = -1};
+    owner = user;
     snprintf(version, sizeof version, "%s", v);
     snprintf(file, sizeof file, "%s/welcome-%08x", data_dir, (unsigned)user);
     if (user < 0) {
-        file[0] = 0;
         pthread_mutex_unlock(&lock);
         return;
     }
@@ -62,9 +70,16 @@ void welcome_load(const char *data_dir, int32_t user, int known, const char *v)
         // Saved at once: the sign-in and the settings made during the welcome would make the next
         // start look like an update.
         now.pages = 0;
-        if (save(&now) == 0)
-            prefs_set("overlay_menu", 0); // only here: a choice made later is the user's
-    } else if (now.checked[0] && update_version_cmp(now.checked, version) > 0) {
+        now.setup = 1;
+        if (save(&now) != 0)
+            now.setup = 0; // nothing can be saved here
+    }
+    // Once: a choice made later is the user's.
+    if (now.setup && prefs_set("overlay_menu", 0) == 0) {
+        now.setup = 0;
+        save(&now);
+    }
+    if (now.checked[0] && update_version_cmp(now.checked, version) > 0) {
         snprintf(now.checked, sizeof now.checked, "%s", version); // went back: the next update shows it again
         save(&now);
     }
@@ -73,30 +88,27 @@ void welcome_load(const char *data_dir, int32_t user, int known, const char *v)
     pthread_mutex_unlock(&lock);
 }
 
-const char *welcome_kind(void)
+const char *welcome_state(int *check)
 {
     pthread_mutex_lock(&lock);
-    const int pages = file[0] ? now.pages : WELCOME_PAGES;
+    const int here = owner >= 0, pages = now.pages;
+    *check = here && (!now.checked[0] || update_version_cmp(version, now.checked) > 0);
     pthread_mutex_unlock(&lock);
-    return pages == 0 ? "new" : pages < WELCOME_PAGES ? "upgrade" : "";
+    return !here ? NULL : pages == 0 ? "new" : pages < WELCOME_PAGES ? "upgrade" : "";
 }
 
-int welcome_check(void)
+int welcome_seen(int32_t user, int pages, int check)
 {
     pthread_mutex_lock(&lock);
-    const int due = file[0] && (!now.checked[0] || update_version_cmp(version, now.checked) > 0);
-    pthread_mutex_unlock(&lock);
-    return due;
-}
-
-int welcome_seen(int pages, int check)
-{
-    pthread_mutex_lock(&lock);
-    if (pages)
+    if (user < 0 || user != owner) { // the console changed users while the answer was on its way
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
+    if (pages && now.pages < WELCOME_PAGES)
         now.pages = WELCOME_PAGES;
     if (check)
         snprintf(now.checked, sizeof now.checked, "%s", version);
-    const int saved = file[0] ? save(&now) : -1; // seen for this run even if it cannot be saved
+    const int saved = save(&now); // seen for this run even if it cannot be saved
     pthread_mutex_unlock(&lock);
     return saved;
 }
