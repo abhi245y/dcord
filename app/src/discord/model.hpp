@@ -585,6 +585,7 @@ struct Snapshot
     Connection connection = Connection::starting;
     Health health;
     AudioOutputStartup audio_output_startup = AudioOutputStartup::unknown;
+    bool in_background = false; // the PS5 home screen is in front; not its menus, keyboard or our overlay
     unsigned mic_input_failures = 0; // consecutive local capture failures, not core route failures
     std::string core_error; // known launcher, core API or app-key failure; empty during normal progress
     bool session_unsaved = false;
