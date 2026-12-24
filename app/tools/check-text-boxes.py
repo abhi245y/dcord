@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 READABLE = 18  # px on a 1080p television
+SAMPLES = {"@you in #game-night"}  # English in every language: from app/src/discord/sample.cpp, long on purpose
 __doc__ %= READABLE
 
 
@@ -54,7 +55,7 @@ def inside(a, b, slack=1.0):
 
 def problems(raw):
     found = [("cut" if k == "C" else "small", text, "at %.0f px" % size) for k, _, _, size, _, text in raw
-             if (text in OURS or FILLED.fullmatch(text)) and (k == "C" or k == "S" and size < READABLE)]
+             if text not in SAMPLES and (text in OURS or FILLED.fullmatch(text)) and (k == "C" or k == "S" and size < READABLE)]
     raw = [r for r in raw if r[0] in "TR"]
     # A shape is what its clip leaves of it.
     items = [(k, b if k == "T" else shared(b, c), a, size, c, text) for k, b, a, size, c, text in raw]
@@ -115,10 +116,6 @@ def main(folders):
         for path in files:
             for kind, text, note in problems(read(path)):
                 seen.setdefault((str(folder), kind, text[:60], note[:70]), []).append(path.stem)
-    # The same text cut in every language is the pictures' sample data, not a translation.
-    for key in [k for k in seen if k[1] == "cut" and len(folders) > 1 and all((str(Path(f)), *k[1:]) in seen for f in folders)]:
-        seen[key] = None
-    seen = {k: v for k, v in seen.items() if v}
     for (folder, kind, text, note), places in seen.items():
         print("%s  %-9s %r  %s  [%s%s]" % (folder, kind, text, note, places[0], " +%d" % (len(places) - 1) if len(places) > 1 else ""))
     print("%d problems" % len(seen))

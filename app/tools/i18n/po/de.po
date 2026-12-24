@@ -2883,7 +2883,7 @@ msgstr "DMs, Erwähnungen"
 
 msgctxt "overlay"
 msgid "Deafen"
-msgstr "Taub"
+msgstr "Ton aus"
 
 msgctxt "overlay"
 msgid "Direct message"
@@ -3023,7 +3023,7 @@ msgstr "Mitte rechts"
 
 msgctxt "overlay"
 msgid "Mute"
-msgstr "Stumm"
+msgstr "Mikro aus"
 
 msgctxt "overlay"
 msgid "Mute for me"
@@ -3279,7 +3279,7 @@ msgstr "Ton an"
 
 msgctxt "overlay"
 msgid "Unmute"
-msgstr "Laut"
+msgstr "Mikro an"
 
 msgctxt "overlay"
 msgid "Voice"
