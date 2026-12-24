@@ -449,6 +449,9 @@ msgstr "Devam"
 msgid "Control Center menu"
 msgstr "Kontrol Merkezi menüsü"
 
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Kontrol Merkezi menüsü 1 dakika içinde geri gelecek."
+
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Oyun kumandası sesi hâlâ serbest bırakılıyor. Yayın Aç'ı tekrar dene."
 
@@ -1406,6 +1409,9 @@ msgstr "Kaplama yüklenmedi. Oyunlarda aramaları duymak için yükle."
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Kaplama yüklenmedi. Oyunlarda konsol mikrofonunu kullanmak için yükle."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Kaplama durdu. Ayarlar'da “Kaplamayı yeniden yükle”."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Güç > PS5'i Yeniden Başlat"
 
@@ -1558,6 +1564,9 @@ msgstr "Kaplamayı yeniden yükle"
 
 msgid "Reload the home screen?"
 msgstr "Ana ekran yeniden yüklensin mi?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Menü güncelleniyor: ana ekran 5 saniyede yeniden yüklenir."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Kaplamayı yüklemek için ana ekran 5 saniye içinde yeniden yüklenecek."

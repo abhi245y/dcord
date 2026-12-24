@@ -317,11 +317,19 @@ static int lc_fake_reload_result(void)
     return result;
 }
 static int lc_fake_running(void) { return lc_up_state; }
+static int lc_gone_state;
+static int lc_fake_gone(void) { return lc_gone_state; }
+static int lc_menu_did;
+static int lc_fake_menu_did(uint64_t since) { assert(since); return lc_menu_did; }
 static int lc_fake_outdated(void) { return lc_outdated_state; }
+static int lc_give_ups; // the notice that it is not loaded again
 static void lc_fake_notify(const char *title, const char *body)
 {
-    assert(title && body && strstr(body, "5 seconds"));
-    lc_notify_calls++;
+    assert(title && body);
+    if (strstr(body, "5 seconds"))
+        lc_notify_calls++;
+    else
+        lc_give_ups++;
 }
 static int mn_launches, mn_count, mn_gave_up, mn_launch_ok;
 static int mn_launch(void) { mn_launches++; return mn_launch_ok; }
@@ -332,7 +340,126 @@ static void mn_give_up(void) { mn_gave_up++; }
 static int mn_absent, mn_ended;
 static int mn_installed(void) { return !mn_absent; }
 static int mn_gone(void) { return mn_ended; }
-static const menu_lifecycle_ops mn_ops = {mn_launch, mn_unproven, mn_clear, mn_installed, mn_gone, mn_give_up};
+static int mn_old, mn_reloads, mn_reload_fails, mn_loading_notes, mn_update_notes;
+static int mn_outdated(void) { return mn_old; }
+static int mn_reload(void) { mn_reloads++; return mn_reload_fails ? -1 : 0; }
+static void mn_notify(const char *title, const char *body)
+{
+    assert(title && body);
+    if (strstr(body, "5 seconds"))
+        mn_update_notes++;
+    else
+        mn_loading_notes++;
+}
+static const menu_lifecycle_ops mn_ops = {mn_launch, mn_unproven, mn_clear, mn_installed, mn_gone, mn_give_up,
+                                          mn_outdated, mn_reload, mn_notify};
+// The menu in the home screen is from before an update, and the overlay does not reload it.
+static void menu_updates_itself(void)
+{
+    menu_lifecycle m = {0};
+    mn_ended = mn_count = 0;
+    mn_launch_ok = mn_old = 1;
+    mn_launches = mn_loading_notes = mn_update_notes = mn_reloads = 0;
+    menu_lifecycle_step(&m, 1000, 1, 1, 1, &mn_ops); // the overlay goes first
+    assert(mn_update_notes == 0);
+    menu_lifecycle_step(&m, 3000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 7000, 1, 1, 0, &mn_ops);
+    assert(mn_update_notes == 1 && mn_reloads == 0);
+    mn_reload_fails = 1; // the overlay is just loading
+    menu_lifecycle_step(&m, 8000, 1, 1, 0, &mn_ops);
+    mn_reload_fails = 0;
+    menu_lifecycle_step(&m, 10000, 1, 1, 0, &mn_ops);
+    assert(mn_reloads == 1);
+    menu_lifecycle_step(&m, 18000, 1, 1, 0, &mn_ops);
+    assert(mn_reloads == 2);
+    // It went: said once, when the home screen is back, then loaded.
+    menu_lifecycle_step(&m, 20000, 1, 0, 1, &mn_ops);
+    assert(mn_loading_notes == 0);
+    mn_ended = 55;
+    menu_lifecycle_step(&m, 28000, 1, 0, 1, &mn_ops);
+    assert(mn_loading_notes == 0);
+    menu_lifecycle_step(&m, 30000, 1, 0, 1, &mn_ops); // it is back, the overlay is not
+    assert(mn_loading_notes == 1);
+    menu_lifecycle_step(&m, 50000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 52000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 65000, 1, 0, 0, &mn_ops);
+    assert(mn_loading_notes == 1 && mn_launches == 1);
+    // Still not the right one (its build could not be noted): never a second reload.
+    menu_lifecycle_step(&m, 70000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 90000, 1, 1, 0, &mn_ops);
+    assert(mn_reloads == 2 && mn_update_notes == 1);
+    mn_ended = 0;
+    // Its lock could not be read for a moment: nothing is said, and the reload still comes.
+    m = (menu_lifecycle){0};
+    menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 3000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 5000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 7000, 1, 1, 0, &mn_ops);
+    assert(mn_loading_notes == 1 && mn_update_notes == 2 && mn_reloads == 3);
+    // The home screen restarted by itself before that: the new one is not reloaded.
+    m = (menu_lifecycle){0};
+    menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
+    mn_ended = 56;
+    menu_lifecycle_step(&m, 3000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 18000, 1, 0, 0, &mn_ops);
+    mn_ended = 0;
+    menu_lifecycle_step(&m, 21000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 40000, 1, 1, 0, &mn_ops);
+    assert(mn_loading_notes == 2 && mn_update_notes == 3 && mn_reloads == 3);
+    // Sent by this core: right, even when that could not be noted.
+    m = (menu_lifecycle){0};
+    menu_lifecycle_step(&m, 1000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 16000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 20000, 1, 1, 0, &mn_ops);
+    assert(m.checked && mn_update_notes == 3);
+    mn_reloads = 2;
+    mn_update_notes = mn_loading_notes = 1;
+    // The app's files are not there yet: asked again. The right menu stays.
+    m = (menu_lifecycle){0};
+    mn_old = -1;
+    menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
+    assert(!m.checked);
+    mn_old = 0;
+    menu_lifecycle_step(&m, 3000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 9000, 1, 1, 0, &mn_ops);
+    assert(m.checked && mn_reloads == 2 && mn_update_notes == 1);
+    // The first load of a console says nothing, and neither does one that is given up.
+    m = (menu_lifecycle){0};
+    menu_lifecycle_step(&m, 1000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 16000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 20000, 1, 1, 0, &mn_ops);
+    mn_count = 2;
+    mn_ended = 60;
+    menu_lifecycle_step(&m, 22000, 1, 0, 0, &mn_ops);
+    menu_lifecycle_step(&m, 32000, 1, 0, 0, &mn_ops);
+    assert(mn_loading_notes == 1);
+    mn_count = 0; // a reload that was asked for lifted the limit: now it comes, and that is said
+    menu_lifecycle_step(&m, 34000, 1, 0, 1, &mn_ops);
+    menu_lifecycle_step(&m, 36000, 1, 0, 1, &mn_ops);
+    assert(!m.lost_at && mn_loading_notes == 2);
+    // Its lock stays unreadable, but the home screen runs: nothing is said until that has ended.
+    m = (menu_lifecycle){0};
+    mn_ended = 0;
+    menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 3000, 1, 0, 1, &mn_ops);
+    menu_lifecycle_step(&m, 13000, 1, 0, 1, &mn_ops);
+    menu_lifecycle_step(&m, 15000, 1, 0, 1, &mn_ops);
+    assert(mn_loading_notes == 2);
+    mn_ended = 61;
+    menu_lifecycle_step(&m, 17000, 1, 0, 1, &mn_ops);
+    menu_lifecycle_step(&m, 19000, 1, 0, 1, &mn_ops);
+    assert(mn_loading_notes == 3);
+    mn_ended = 0;
+    // Turned off while its reload was due: none.
+    m = (menu_lifecycle){0};
+    mn_old = 1;
+    mn_count = 0;
+    menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 3000, 0, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 9000, 0, 1, 0, &mn_ops);
+    assert(mn_reloads == 2);
+    mn_old = mn_count = 0;
+}
 static void menu_loads_itself(void)
 {
     menu_lifecycle m = {0};
@@ -418,6 +545,8 @@ static const overlay_lifecycle_ops lc_ops = {
     .running = lc_fake_running,
     .outdated = lc_fake_outdated,
     .notify = lc_fake_notify,
+    .gone = lc_fake_gone,
+    .menu_did = lc_fake_menu_did,
 };
 
 static int picture_asked;
@@ -1091,6 +1220,133 @@ int main(void)
     }
 
     menu_loads_itself();
+    menu_updates_itself();
+    {   // The home screen restarted by itself: the overlay is loaded again, without another reload.
+        const uint64_t gen = account_gen;
+        lc_reset_fakes(1);
+        overlay_lifecycle lc = {.started = 1000, .launched = 1};
+        lc_gone_state = 55;
+        overlay_lifecycle_step(&lc, 9000, gen, 1, 1, 1, 0, &lc_ops); // its last beat still counts
+        assert(!lc.gone && lc.launched);
+        lc_up_state = 0;
+        for (uint64_t t = 10000; t < 25000; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 0); // the system UI settles first
+        overlay_lifecycle_step(&lc, 25000, gen, 1, 1, 0, 0, &lc_ops);
+        for (uint64_t t = 26000; t < 90000; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 1 && lc_reload_calls == 0 && lc_notify_calls == 0);
+        lc_gone_state = 56; // and the next one too
+        for (uint64_t t = 90000; t < 110000; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 2 && lc_reload_calls == 0);
+        // Off: not loaded. On again in the new home screen: loaded, no reload needed for it.
+        lc = (overlay_lifecycle){.started = 1000, .stopped_gen = gen};
+        lc_reset_fakes(0);
+        overlay_lifecycle_step(&lc, 200000, gen, 0, 1, 0, 0, &lc_ops);
+        overlay_lifecycle_step(&lc, 205000, gen, 1, 1, 0, 0, &lc_ops);
+        overlay_lifecycle_step(&lc, 209000, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 1 && lc_reload_calls == 0);
+        // Loaded by a core before this one: the same.
+        lc = (overlay_lifecycle){.started = 300000};
+        lc_reset_fakes(1);
+        lc_gone_state = 0;
+        overlay_lifecycle_step(&lc, 300000, gen, 1, 1, 1, 0, &lc_ops);
+        assert(!lc.launched);
+        lc_gone_state = 57;
+        lc_up_state = 0;
+        for (uint64_t t = 301000; t < 316000; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 0);
+        overlay_lifecycle_step(&lc, 316000, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 1 && lc_reload_calls == 0);
+        // It restarts while our reload is due: that reload is not needed any more.
+        lc = (overlay_lifecycle){.started = 1000, .launched = 1, .auto_reloaded = 1, .reload_at = 405000, .reload_toggle_gen = gen};
+        lc_reset_fakes(0);
+        lc_gone_state = 58;
+        for (uint64_t t = 401000; t < 430000; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 1 && lc_reload_calls == 0 && !lc.stopped_gen);
+        // Even while its last beat still counts.
+        lc = (overlay_lifecycle){.started = 1000, .launched = 1, .auto_reloaded = 1, .reload_at = 503000};
+        lc_reset_fakes(1);
+        lc_outdated_state = 1;
+        lc_gone_state = 59;
+        for (uint64_t t = 501000; t < 505000; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 1, 0, &lc_ops);
+        lc_up_state = 0;
+        // Off and on again meanwhile: the new home screen still gets its time.
+        overlay_lifecycle_step(&lc, 505000, gen, 0, 1, 0, 0, &lc_ops);
+        for (uint64_t t = 506000; t < 516000; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 0 && lc_reload_calls == 0);
+        overlay_lifecycle_step(&lc, 516000, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 1 && lc_reload_calls == 0);
+        lc_outdated_state = 0;
+        // It takes the home screen down each time: two loads, one notice, then only when asked.
+        lc = (overlay_lifecycle){.started = 1000};
+        lc_reset_fakes(0);
+        lc_gone_state = lc_give_ups = 0;
+        uint64_t t = 600000;
+        for (int end = 0; end < 3; end++) {
+            for (const uint64_t to = t + 25000; t < to; t += 1000)
+                overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+            lc_gone_state = 70 + end;
+        }
+        assert(lc_launch_calls == 2 && lc_give_ups == 1 && lc_reload_calls == 0);
+        for (const uint64_t to = t + 200000; t < to; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 2 && lc_give_ups == 1);
+        overlay_lifecycle off = lc; // off and on: a new try
+        overlay_lifecycle_step(&off, t, gen, 0, 1, 0, 0, &lc_ops);
+        for (uint64_t u = t + 1000; u < t + 10000; u += 1000)
+            overlay_lifecycle_step(&off, u, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 3 && !off.quick_ends);
+        overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 1, &lc_ops); // and so is Reload overlay
+        assert(!lc.quick_ends);
+        // The menu's doing does not count: that one has its own limit.
+        lc = (overlay_lifecycle){.started = 1000};
+        lc_reset_fakes(0);
+        lc_menu_did = 1;
+        for (int end = 0; end < 3; end++) {
+            for (const uint64_t to = t + 25000; t < to; t += 1000)
+                overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+            lc_gone_state = 80 + end;
+        }
+        assert(lc_launch_calls == 3 && lc_give_ups == 1);
+        // The end came at 58 s, and its last beat counts until after the minute: still a quick one.
+        lc_menu_did = 0;
+        lc = (overlay_lifecycle){.started = 1000, .launched = 1, .loaded_at = t, .quick_ends = 1};
+        lc_reset_fakes(1);
+        lc_gone_state = 84;
+        overlay_lifecycle_step(&lc, t + 58000, gen, 1, 1, 1, 0, &lc_ops);
+        assert(lc.quick_ends == 2 && lc_give_ups == 2);
+        lc_give_ups = 1;
+        // Switched off while only that last beat still counts, and on again: loaded, without a reload.
+        lc = (overlay_lifecycle){.started = 1000, .launched = 1};
+        lc_reset_fakes(1);
+        lc_gone_state = 85;
+        overlay_lifecycle_step(&lc, t, gen, 0, 1, 1, 0, &lc_ops);
+        overlay_lifecycle_step(&lc, t + 1500, gen, 0, 1, 1, 0, &lc_ops);
+        lc_up_state = 0;
+        for (const uint64_t to = t + 40000; t < to; t += 1000)
+            overlay_lifecycle_step(&lc, t + 3000, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 1 && lc_reload_calls == 0 && lc_notify_calls == 0);
+        // Ten good minutes after a quick end: loaded again, and the count starts over.
+        lc = (overlay_lifecycle){.started = 1000, .launched = 1, .loaded_at = t, .quick_ends = 1};
+        lc_reset_fakes(0);
+        lc_gone_state = 90;
+        t += 600000;
+        for (const uint64_t to = t + 20000; t < to; t += 1000)
+            overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &lc_ops);
+        assert(lc_launch_calls == 1 && !lc.quick_ends && lc_give_ups == 1);
+        // A reload of ours is not that.
+        lc = (overlay_lifecycle){.started = 1000, .launched = 1};
+        lc_reset_fakes(0);
+        overlay_lifecycle_step(&lc, 210000, gen, 1, 1, 0, 1, &lc_ops);
+        assert(!lc.gone && lc.launched);
+        lc_gone_state = 0;
+    }
 
     // 12. R14-11: toggle-off keeps stop_service(); toggle-on after a stop in the same ShellUI
     //     session calls the 5 s reload path once; first enable, startup, and account switch do not.

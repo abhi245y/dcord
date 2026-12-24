@@ -96,6 +96,11 @@ the Spanish translation and for building the way texts are looked up (#108).
 
 ### Fixed
 
+- **Control Center menu**: After the home screen restarts, a notification now says that the menu
+  is coming back. After a Dcord update, an older menu is replaced by reloading the home screen once.
+- **Overlay**: The overlay now comes back on its own if the home screen restarts by itself. If the
+  home screen restarts within a minute of loading the overlay twice in a row, Dcord stops loading it
+  by itself and tells you how to load it again.
 - Opening the app could occasionally freeze the console's home screen until a reboot.
 - Quitting and reopening the app within a few seconds no longer shows Reconnecting.
 - In-app message banners show again on consoles whose clock has drifted from Discord's.
