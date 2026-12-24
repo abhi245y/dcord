@@ -3,7 +3,7 @@
 The Control Center menu lets you use Dcord for your call, rooms, messages, streaming and
 settings without leaving your game.
 
-![The Dcord Control Center menu open over a game](../screenshots/control-center/menu.webp)
+![The Dcord Control Center menu open on the home screen](../screenshots/control-center/menu.webp)
 
 ## How to open it
 
@@ -20,10 +20,12 @@ Press <kbd>Circle</kbd> to go back. On the first page, <kbd>Circle</kbd> closes 
 
 ![The bottom row of the Control Center with the Dcord icon selected](../screenshots/control-center/icon.webp)
 
-The icon can show your Discord status as a coloured dot (Online, Idle, Do Not Disturb or
-Offline). It also shows a crossed-out microphone when you are muted, a crossed-out headset when
-you are deafened, and a red broadcast symbol while you are live. The muted and live symbols can
-show together.
+The Dcord icon in the bottom row of the Control Center is a speech bubble that shows a smiling
+face when you are not in a call, a microphone when you are in one, a crossed-out microphone
+when you are muted, or a crossed-out headset when you are deafened. The round badge at the top
+right shows your status: Online, Idle, Do Not Disturb or Offline, where Offline can also mean
+that you are Invisible or that Dcord is not running. While you stream in a call, you see a red
+badge with a broadcast symbol there instead.
 
 ## What each page does
 

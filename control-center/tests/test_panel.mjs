@@ -270,7 +270,9 @@ const btnEl = barEl.props.unfilteredFunctionControls[1].Component();
 assert.equal(btnEl.props.label, "Dcord");
 assert.ok(btnEl.props.icon.uri.endsWith("/dock.png"));
 
-const icon = () => path.basename(barEl.props.unfilteredFunctionControls[1].Component().props.icon.uri);
+const dockButton = () => barEl.props.unfilteredFunctionControls[1].Component();
+const icon = () => path.basename(dockButton().props.icon.uri);
+const spoken = () => dockButton().props.additionalAccessibilityLabel;
 const assets = new Set(fs.readdirSync(path.join(here, "../assets")));
 function screen() {
   const found = { pictures: [], drawn: [], failing: [], loaded: [], text: [], tap: {}, back: null, square: null, picker: null };
@@ -352,16 +354,28 @@ fake.refuse = "Join a call first."; press("live"); press("broadcast"); assert.eq
 assert.ok(screen().text.includes("Join a call first.")); fake.refuse = null;
 
 // Dock icon follows the call.
-for (const [muted, deaf, isLive, want] of [[0, 0, 0, "dock"], [1, 0, 0, "dock-muted"], [1, 1, 0, "dock-deaf"], [0, 0, 1, "dock-live"], [1, 0, 1, "dock-muted-live"], [0, 1, 1, "dock-deaf-live"]]) {
+for (const [muted, deaf, isLive, want] of [[0, 0, 0, "dock-mic"], [1, 0, 0, "dock-muted"], [1, 1, 0, "dock-deaf"], [0, 1, 0, "dock-deaf"], [0, 0, 1, "dock-mic"], [1, 0, 1, "dock-muted"], [0, 1, 1, "dock-deaf"]]) {
   Object.assign(state, { muted: !!muted, deaf: !!deaf, live: !!isLive });
   for (const [i, name] of ["online", "idle", "dnd", "offline"].entries()) {
     state.status = i;
     const want = `status-${isLive ? "live" : name}.png`;
-    assert.ok(JSON.stringify(barEl.props.unfilteredFunctionControls[1].Component().props.getIcon({})).includes(want), want);
+    assert.ok(JSON.stringify(dockButton().props.getIcon({})).includes(want), want);
     assert.ok(assets.has(want));
   }
   state.status = 0;
   assert.equal(icon(), want + ".png"); assert.ok(assets.has(icon()));
+  assert.equal(spoken(), (isLive ? "Streaming, " : "Online, ") + (deaf ? "Deafened" : muted ? "Muted" : "Connected"));
+}
+// Outside a call it is the face, muted or not, and the status instead of live.
+Object.assign(state, { connected: false, muted: true, deaf: true, live: true });
+assert.equal(icon(), "dock.png"); assert.equal(spoken(), "Online"); assert.ok(JSON.stringify(dockButton().props.getIcon({})).includes("status-online.png"));
+state.connected = true;
+// All of the badge sits inside the white circle Sony draws when selected, whatever the button's size; the preview checks
+// the place in Sony's layout.
+for (const [style, size] of [[{ width: 56, height: 56 }, 56], [{ width: 64, height: 64 }, 64], [undefined, 56]]) {
+  const box = dockButton().props.getIcon({ style }).props.children[1].props.style;
+  const x = box.left + box.width / 2 - size / 2, y = box.top + box.height / 2 - size / 2;
+  assert.deepEqual([x, y, box.width], [13.5, -10.5, box.height]); assert.ok(Math.hypot(x, y) + box.width / 2 < 27, "circle of radius 28");
 }
 Object.assign(state, { muted: false, deaf: false, live: true });
 
@@ -603,8 +617,19 @@ assert.equal(pullAt(106, "3|x|o|0||"), "offline"); assert.equal(pullAt(108, "3|c
 
 // With the menu closed the state line alone drives the icon.
 pullAt(110, "3|c1|mo|0|||Room|"); pullAt(112, "3|c2|mo|0|||Room|"); assert.equal(icon(), "dock-muted.png");
-assert.equal(pullAt(114, "3|c3|do|0|18:42|2|Room|"), "live"); assert.equal(icon(), "dock-deaf-live.png");
+pullAt(113, "3|j5|oo|0|||Room|"); assert.equal(icon(), "dock-mic.png", "joining"); assert.equal(spoken(), "Online, Connecting");
+pullAt(113.5, "3|c5|oo|0|||Room|"); assert.equal(spoken(), "Online, Connected");
+assert.equal(pullAt(114, "3|c3|do|0|18:42|2|Room|"), "live"); assert.equal(icon(), "dock-deaf.png");
 pullAt(116, "3|-4|oo|0||0||"); assert.equal(icon(), "dock.png");
+// A core that dies in a call leaves its last line behind: no call comes back from it, not after a pause either.
+for (const me of ["o", "m", "d"]) {
+  const dead = "3|c5|" + me + "o|0|18:42|2|Room|", gone = (t, why) => { pullAt(t, dead); assert.equal(icon() + " " + spoken(), "dock.png Offline", me + " " + why); };
+  pullAt(116.1, "3|c4|oo|0||0||"); assert.equal(pullAt(116.2, dead), "live");
+  for (const t of [120, 124]) assert.equal(pullAt(t, dead), "live"); // not over the 10 s yet
+  gone(128, "timed out"); gone(130, "the same line again"); gone(160, "first line after a pause"); gone(162, "second line after a pause");
+  assert.equal(pullAt(164, "3|c6|mo|0||0|Room|"), "online", "back at once"); assert.equal(icon(), "dock-muted.png");
+  now = 1e6 + 116000; pullAt(116, "3|-4|oo|0||0||"); pullAt(116.05, "3|-5|oo|0||0||");
+}
 
 // A late event of an earlier list leaves the next one alone.
 nav.view = "set-Go Live"; press("pref-golive_quality"); const old = screen().picker; back({}); back({}); nav.view = "settings"; press("status");
