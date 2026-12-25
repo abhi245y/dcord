@@ -649,6 +649,36 @@ static void test_r7_7_generation_teardown(void)
 
     stream_stop();
     stream_forget_gateway();
+
+    // The new stream is deleted while the old connection still ends: nobody else stops its picture.
+    // And stopping while the connection opens is no error.
+    for (int again = 0; again < 2; again++) {
+        pthread_mutex_lock(&ws_mu);
+        fake_ws_entered = fake_ws_release = 0;
+        pthread_mutex_unlock(&ws_mu);
+        assert(stream_start() == 0);
+        dispatch_json("STREAM_CREATE", "{\"stream_key\":\"guild:100:200:42\",\"rtc_server_id\":\"1000\"}");
+        dispatch_json("STREAM_SERVER_UPDATE",
+                      "{\"stream_key\":\"guild:100:200:42\",\"endpoint\":\"example.invalid\",\"token\":\"tok\"}");
+        pthread_mutex_lock(&ws_mu);
+        wait_flag(&ws_cv, &ws_mu, &fake_ws_entered);
+        pthread_mutex_unlock(&ws_mu);
+        stream_stop();
+        if (again) {
+            assert(stream_start() == 0);
+            dispatch_json("STREAM_CREATE", "{\"stream_key\":\"guild:100:200:42\",\"rtc_server_id\":\"1001\"}");
+            fake_bc_stops = 0;
+            dispatch_json("STREAM_DELETE", "{\"stream_key\":\"guild:100:200:42\",\"reason\":\"ended\"}");
+            assert(fake_bc_stops == 1 && !strcmp(stream_state(), "off"));
+        }
+        pthread_mutex_lock(&ws_mu);
+        fake_ws_release = 1;
+        pthread_cond_broadcast(&ws_cv);
+        pthread_mutex_unlock(&ws_mu);
+        wait_not_running();
+        assert(!strcmp(stream_state(), "off") && !stream_error()[0]);
+        stream_forget_gateway();
+    }
     fake_ws_open_gate = 0;
 
     // 4. Logging happens after capture startup and unlock, so a replacement

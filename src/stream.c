@@ -102,6 +102,7 @@ static int created;
 // Each stream_start is a generation: a connection ending after Go Live was stopped and
 // started again (same key) must not take the new stream down with it.
 static unsigned gen;
+static unsigned running_gen; // the one the running connection serves
 static char guild[IDS], channel[IDS], self[IDS], session[64], key_[160];
 static char rtc_server[IDS], endpoint[256], token[256];
 static cJSON *gw_queue[4];
@@ -1426,6 +1427,8 @@ static void *stream_main(void *arg)
     pthread_mutex_lock(&lock);
     const int current = c->gen == gen;
     if (current) {
+        if (!want && code != -2)
+            why = NULL; // stopped while connecting: nothing was lost
         if (want) { // ended by itself: take the stream down at Discord too
             cJSON *d = cJSON_CreateObject();
             cJSON_AddStringToObject(d, "stream_key", key_);
@@ -1476,9 +1479,10 @@ static void connect_locked(void)
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&attr, 512 * 1024);
     pthread_t th;
-    if (pthread_create(&th, &attr, stream_main, c) == 0)
+    if (pthread_create(&th, &attr, stream_main, c) == 0) {
         running = 1;
-    else
+        running_gen = gen;
+    } else
         free(c);
 }
 
@@ -1596,7 +1600,7 @@ void stream_on_dispatch(const char *type, cJSON *d)
         LOG("stream: Discord ended the stream (%s)", str(d, "reason") ? str(d, "reason") : "?");
         gw_cancel_unsent_start_locked();
         want = 0;
-        if (!running) { // no connection to end it: say so here, and stop the picture
+        if (!running || running_gen != gen) { // no connection to end it: say so here, and stop the picture
             set_state_locked("off", "");
             bc_stop();
         }
