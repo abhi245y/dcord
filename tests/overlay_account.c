@@ -691,7 +691,7 @@ int main(void)
     on_message("MESSAGE_CREATE", live, 1);
     cJSON_Delete(live);
     assert(chat_state.nmen == 2 && chat_state.unseen == 2);
-    live = cJSON_Parse("{\"id\":\"19\",\"channel_id\":\"640\",\"content\":\"ping\"}");
+    live = cJSON_Parse("{\"id\":\"19\",\"channel_id\":\"640\",\"content\":\"ping\",\"author\":{\"id\":\"7\"}}");
     on_message("MESSAGE_UPDATE", live, 0);
     int at = strcmp(chat_state.men[0].id, "19") ? 1 : 0;
     assert(!strcmp(chat_state.men[at].text, "ping"));

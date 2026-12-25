@@ -2472,6 +2472,7 @@ void settings_pad(std::uint32_t down,Builder& b){
                 const int dir=s==kOutput;
                 if(option>=0&&option<st.audio[dir].count){
                     const AudioOption d=st.audio[dir].options[option];
+                    if(audio_next.direction==dir)audio_next.active=false; // this one is newer
                     if(audio_pick.active&&audio_pick.direction!=dir)audio_next={true,dir,d};
                     else if(d.choice==4){audio_pick={true,dir,d,frame_now,frame_now+600};send_audio(b);}
                     else{

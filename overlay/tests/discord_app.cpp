@@ -1584,10 +1584,15 @@ int main(){
         st.audio_pid[0]=22136;on_tick(60,b);assert(!std::strcmp(sent,"set microphone 4"));
         on_tick(61,b);assert(!std::strcmp(sent,"set microphone 4")); // the core has to read it first
         on_tick(90,b);assert(!std::strcmp(sent,"set speaker 1")&&!audio_pick.active&&!audio_next.active);
+        // Automatic picked while TV still waits for its turn: the newer choice stays.
+        audio_next={true,1,st.audio[1].options[1]};
+        row=5;on_pad(kCross,0,0,b);option=0;on_pad(kCross,0,0,b);assert(!std::strcmp(sent,"set speaker 0"));
+        on_tick(150,b);on_tick(200,b);assert(!std::strcmp(sent,"set speaker 0")&&!audio_pick.active&&!audio_next.active);
         st.audio_vid[0]=st.audio_pid[0]=0;
         row=4;on_pad(kCross,0,0,b);option=1;on_pad(kCross,0,0,b);assert(audio_pick.active);
-        on_chat("H\t-\t\t\t\t\t0\t\nA\t1\n",b);assert(audio_pick.active);
-        on_chat("H\t-\t\t\t\t\t0\t\nA\t2\n",b);assert(!audio_pick.active);
+        row=5;on_pad(kCross,0,0,b);option=1;on_pad(kCross,0,0,b);assert(audio_next.active);
+        on_chat("H\t-\t\t\t\t\t0\t\nA\t1\n",b);assert(audio_pick.active&&audio_next.active);
+        on_chat("H\t-\t\t\t\t\t0\t\nA\t2\n",b);assert(!audio_pick.active&&!audio_next.active);
     }
     // R9-17 & R9-31: pending USB pick cancels when device disappears, and retries final route on send failure.
     {
