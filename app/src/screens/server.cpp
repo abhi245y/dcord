@@ -162,6 +162,7 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
     // The rows change order while people talk: the focus stays on what it was on. When that is
     // gone, or moves in this very frame, Cross does nothing: nobody has seen the new one focused.
     bool seen = !fresh_ && input.nav == Direction::none;
+    std::array<bool, kZones> gone{};
     for (int z = 0; z < kZones; ++z)
     {
         const std::size_t at = static_cast<std::size_t>(z);
@@ -169,6 +170,7 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
         for (int i = 0; i < v.count(z) && found < 0; ++i)
             if (v.id(z, i) == focus_[at])
                 found = i;
+        gone[at] = found < 0;
         seen = seen && (z != zone_ || found >= 0);
         index_[at] = found >= 0 ? found : std::clamp(index_[at], 0, std::max(0, v.count(z) - 1));
     }
@@ -237,7 +239,7 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
         scroll.target = std::clamp(scroll.target, std::max(0.0f, x + w - kRowWidth), x);
         const float end = std::max(0.0f, all - kRowWidth);
         scroll.target = std::min(scroll.target, end);
-        if (scroll.value > end) // no gliding there: the card that has the focus now must be in view
+        if (gone[at] || scroll.value > end) // no gliding: the card that has the focus now must be in view
             scroll.snap(scroll.target);
         scroll.update(dt, 16.0f);
     }

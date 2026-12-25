@@ -6,9 +6,12 @@
 #endif
 #include <cassert>
 #include <cstdio>
+#include <sstream>
 
-#include "../app/src/screens/server.cpp"
 #include "discord/sample.hpp"
+#define private public // where a card is drawn
+#include "../app/src/screens/server.cpp"
+#undef private
 
 using hui::Action;
 using hui::Direction;
@@ -45,6 +48,22 @@ struct Page
         return channel ? "#" + *channel : "";
     }
     discord::Guild &guild() { return s.guilds[0]; }
+    void fill(int more) // channels m0, m1, ... after the first
+    {
+        const discord::Channel one = guild().channels[0];
+        guild().channels.resize(1);
+        for (int i = 0; i < more; ++i)
+        {
+            guild().channels.push_back(one);
+            guild().channels.back().id = "m" + std::to_string(i);
+        }
+    }
+    bool in_view() const // the focused card, as this frame draws it
+    {
+        const int zone = server.zone_;
+        const auto r = server.item_rect(server.view(s), zone, server.index_[static_cast<std::size_t>(zone)], 0.0f);
+        return r.x >= 0.0f && r.x + r.w <= 1920.0f;
+    }
 };
 } // namespace
 
@@ -121,5 +140,21 @@ int main()
         p.press(Direction::left);
         assert(p.cross().empty());
     }
+    for (const int left : {0, 1, 5, 11, 12, 13, 20, 30, 45})
+        for (const int wait : {0, 3, 120}) // frames: the row still glides, or stands
+        {
+            Page p; // many channels go at once: what has the focus then is in view before Cross works
+            p.fill(60);
+            for (int i = 0; i < 25; ++i)
+                p.press(Direction::right);
+            for (int i = 0; i < wait; ++i)
+                p.press();
+            const std::string before = p.cross();
+            std::erase_if(p.guild().channels, [&](const auto &c) { return "#" + c.id == before; });
+            p.guild().channels.resize(static_cast<std::size_t>(1 + left));
+            assert(p.cross().empty());
+            assert(p.in_view());
+            assert(!p.cross().empty());
+        }
     std::puts("server page: ok");
 }
