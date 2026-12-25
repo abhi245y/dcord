@@ -1475,6 +1475,7 @@ static void settings_model(void)
         const struct setting_def *d = kSettingDefs + i;
         if (d->where & SETTING_BOTH) // a row somewhere: it has help
             assert(setting_help_text(d->key));
+        panel += (d->where & SETTING_PANEL) != 0;
         if (d->type == SETTING_SPECIAL)
             continue;
         assert(d->slot >= 0 && d->slot < SETTINGS_SLOTS);
@@ -1483,7 +1484,6 @@ static void settings_model(void)
         assert(prefs_valid(d->key, d->min) && prefs_valid(d->key, d->max) && !prefs_valid(d->key, d->max + 1));
         assert(d->def >= d->min && d->def <= d->max);
         line += (size_t)snprintf(NULL, 0, "%d.", d->max);
-        panel += (d->where & SETTING_PANEL) != 0;
     }
     assert(line <= 80); // overlay_line's room for them; raise it, settings[] and the overlay's values[] together
     cJSON *o = menu_settings_json(), *g, *r;
@@ -1491,7 +1491,7 @@ static void settings_model(void)
     {
         panel--;
         const char *type = cJSON_GetStringValue(cJSON_GetObjectItem(r, "type"));
-        assert(!strcmp(type, "toggle") || !strcmp(type, "choice") || !strcmp(type, "slider"));
+        assert(!strcmp(type, "toggle") || !strcmp(type, "choice") || !strcmp(type, "slider") || !strcmp(type, "device"));
         if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "overlay_hold"))
             assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 12)), "1.5 s"));
         if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "mic_gain"))
@@ -1610,6 +1610,12 @@ static void menu_chats(const char *key)
     cJSON *p = cJSON_Parse("{\"user\":{\"id\":\"4\"},\"status\":\"idle\",\"activities\":[]}");
     chat_dispatch("PRESENCE_UPDATE", p);
     cJSON_Delete(p);
+    assert(!cJSON_GetObjectItem((o = menu_get(key, "?rooms=1", menu)), "audio")); // only for the page that shows it
+    cJSON_Delete(o);
+    o = menu_get(key, "?audio=1", menu);
+    const char *devices = text_of(cJSON_GetObjectItem(o, "audio"), "list"), *loaded = text_of(cJSON_GetObjectItem(o, "audio"), "overlay");
+    assert(devices && strstr(devices, ";in:0:0.0.0~Automatic,1.0.0~TV / Controller;out:0:") && !strcmp(loaded, "off"));
+    cJSON_Delete(o);
     o = menu_get(key, "?chats=1&guild=10&chat=11", menu);
     assert(json_int(o, "waiting", -1) == 3); // two from bob, and the mention in #news
     cJSON *chats = cJSON_GetObjectItem(o, "chats"), *list = cJSON_GetObjectItem(chats, "recent"), *r = cJSON_GetArrayItem(list, 0);

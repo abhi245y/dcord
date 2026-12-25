@@ -63,6 +63,9 @@ int overlay_audio_field_policy(char *out, int cap, int controller, const char *b
                                const usb_headset_device *usb, int count, int usb_policy, int speaker, int microphone,
                                int out_vid, int out_pid, int in_vid, int in_pid,
                                const char *output_owner, const char *input_owner);
+// The same with everything as it is now; also the lists of the Control Center menu.
+#define OVERLAY_AUDIO_MAX 1440
+void overlay_audio_now(char *out, int cap);
 int overlay_audio_field(char *out, int cap, int controller, const char *bt_name, int bt_mic,
                         const usb_headset_device *usb, int count, int speaker, int microphone, int out_vid, int out_pid, int in_vid, int in_pid,
                         const char *output_owner, const char *input_owner);

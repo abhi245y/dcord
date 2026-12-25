@@ -132,7 +132,7 @@
 
   // The settings: the same list as the in-game overlay's (src/settings_model.h), sent by the
   // core. A setting added there gets its row here by its type, with no code of its own.
-  // "pref-" + key -> { title, help, type: toggle, choice or slider, min, labels }; labels: each value's text.
+  // "pref-" + key -> { title, help, type: toggle, choice, slider or device, min, labels }; labels: each value's text.
   var SETTINGS = {
     status: { title: "Status", type: "choice", min: 0, labels: ["Online", "Idle", "Do Not Disturb", "Invisible"], help: "How other people see you on Discord." } // gen.py: menu
   };
@@ -147,7 +147,7 @@
       var title = JOINS[group.title] || group.title, id = "set-" + title;
       if (!PAGES[id]) PAGES[id] = { title: title, glyph: GLYPHS[title] || "settings", rows: [] };
       group.rows.forEach(function (q) {
-        if (q.type !== "toggle" && q.type !== "choice" && q.type !== "slider") return; // from a newer core
+        if (!/^(toggle|choice|slider)$/.test(q.type) && !(q.type === "device" && /^(in|out)put$/.test(q.key))) return; // from a newer core
         SETTINGS["pref-" + q.key] = q; // the prefix: a key may be the name of a button here
         PAGES[id].rows.push("pref-" + q.key);
       });
@@ -166,12 +166,37 @@
   function rowsOf(view) {
     return PAGES[view].rows.filter(function (id) { return !/^pref-overlay_(open|hold)$/.test(id) || !SETTINGS["pref-overlay_menu"] || valueOf("pref-overlay_menu"); });
   }
+  // The microphones or outputs to choose from. An open list stays as it was opened, whatever is
+  // plugged in or out meanwhile.
+  function devices(id) { return nav.picker === id && nav.devices || state.audio[id.slice(5)] || { at: 0, all: [] }; }
+  // Bluetooth has no numbers here: another headset shows by its name.
+  function sameDevice(a, b) { return a.choice === b.choice && a.vid === b.vid && a.pid === b.pid && (a.choice !== 3 || a.name === b.name); }
+  // src/overlay.c overlay_audio_field_policy: "o.o.i.i;in:selected:choice.vid.pid~name,...;out:..."
+  function readDevices(text) {
+    var out = {};
+    text.split(";").slice(1).forEach(function (part) {
+      var f = part.split(":");
+      out[f[0] + "put"] = { at: +f[1], all: f[2].split(",").map(function (one) {
+        var n = /^(\d+)\.(\d+)\.(\d+)~(.*)$/.exec(one), name = n[4]; // anything else: no list (apply)
+        try { name = decodeURIComponent(name); } catch (e) { name = unescape(name); } // not UTF-8
+        return { choice: +n[1], vid: +n[2], pid: +n[3], name: name };
+      }) };
+    });
+    return out;
+  }
+  function deviceText(d) {
+    var inside = d.choice ? null : /^Automatic \((.*)\)$/.exec(d.name); // the device in use now
+    if (inside) return tr("Automatic") + " (" + (inside[1] === "TV / Controller" ? tr("TV / Controller") : inside[1]) + ")";
+    return d.choice < 2 ? tr(d.name) : d.name;
+  }
   function valueOf(id) {
+    if (SETTINGS[id].type === "device") return devices(id).at;
     var v = id === "status" ? state.status : state.prefs[id];
     return typeof v === "number" ? v : SETTINGS[id].min;
   }
   // The value texts to choose from. A 720p stream sends at most 10 Mbit/s: broadcast.c bitrate_for.
   function labelsOf(id) {
+    if (SETTINGS[id].type === "device") return devices(id).all.map(deviceText);
     var all = SETTINGS[id].labels;
     return (id === "pref-golive_bitrate" && valueOf("pref-golive_quality") < 2 ? all.slice(0, 10) : all).map(tr);
   }
@@ -180,7 +205,7 @@
   var state = {
     connected: false, joining: false, muted: false, deaf: false, live: false,
     loaded: false, ready: false, rooms: [], roomsTotal: 0, roomsLive: 0, error: "",
-    prefs: {}, status: 0,
+    prefs: {}, status: 0, audio: {},
     room: "", guild: "", icon: "", name: "", server_name: "", target: null,
     waiting: 0, chats: null, chatsAt: 0, channels: [], channelsOf: "", // chats: { recent, friends, servers }
     joinedAt: 0,
@@ -190,7 +215,7 @@
       clips: [["Rin", "2:33 PM", "Did you save that last play?"], ["Kai", "2:35 PM", "Uploading it now."], ["Rin", "2:38 PM", "Send it here!"]]
     }
   };
-  var nav = { view: "home", cursor: "rooms", top: 0, ids: [], order: "", refocus: false, stack: [], picker: null, pickerOpen: false, pickerRun: 0, visit: 0, server: "", guild: "", message: "", empty: -1, opening: -1 };
+  var nav = { view: "home", cursor: "rooms", top: 0, ids: [], order: "", refocus: false, stack: [], picker: null, devices: null, pickerOpen: false, pickerRun: 0, visit: 0, server: "", guild: "", message: "", empty: -1, opening: -1 };
   var ui = { broken: false, listeners: [] };
 
   function emit() {
@@ -315,6 +340,7 @@
     state.waiting = d.waiting || 0;
     if (d.chats) { state.chats = d.chats; state.chatsAt = Date.now(); }
     if (d.channels) { state.channels = d.channels; state.channelsOf = d.guild; }
+    if (d.audio) { try { state.audio = readDevices(d.audio.list); } catch (e) { state.audio = {}; log("devices: " + e); } state.audio.overlay = d.audio.overlay; }
     if (nav.empty === nav.visit && nav.cursor === "back") { // the list arrived
       if (nav.view === "rooms") nav.cursor = startRoom();
       else if (LISTS[nav.view]) nav.cursor = firstItem();
@@ -367,6 +393,7 @@
       case "rooms": case "server": case "switch": return "&rooms=1";
       case "chats": case "friends": case "guilds": return state.chats && Date.now() - state.chatsAt < 3000 ? "" : "&chats=1";
       case "channels": return "&guild=" + nav.guild;
+      case "set-Voice": return "&audio=1";
       case "chat": case "message": return chat ? "&chat=" + chat.id + missingFaces() : "";
     }
     return "";
@@ -419,6 +446,7 @@
 
   function openView(view, focus) {
     nav.picker = null;
+    if (view === "set-Voice") { state.audio = {}; era++; } // the last visit's devices may be gone: none to pick until a new answer
     var seen = -1;
     for (var i = 0; i < nav.stack.length; i++) {
       if (nav.stack[i][0] === view) { seen = i; break; }
@@ -733,13 +761,28 @@
   function pref(id) {
     var body = {};
     body[id.slice(5)] = state.prefs[id];
+    return forUser(body);
+  }
+  function forUser(body) {
     if (prefsOf !== null) body.user = prefsOf; // not for the next user when the PS5 changes them just now
     return body;
   }
 
-  function choose(id, at) {
+  // The route and its USB device are saved together.
+  function chooseDevice(id, d) {
+    var now = state.audio[id.slice(5)] || { all: [] }, i, body = {}, usb = id === "pref-input" ? "usb_in_" : "usb_out_";
+    for (i = 0; i < now.all.length; i++) if (sameDevice(now.all[i], d)) break;
+    if (i === now.all.length) { state.error = tr("That device is no longer connected."); return; }
+    now.at = i;
+    if (d.choice === 4) { body[usb + "vid"] = d.vid; body[usb + "pid"] = d.pid; }
+    body[id === "pref-input" ? "microphone" : "speaker"] = d.choice;
+    act("/api/prefs", forUser(body));
+  }
+  // list: the devices the choice was made from.
+  function choose(id, at, list) {
     if (fixedWhileLive(id)) return emit(); // went live elsewhere while the list was open
-    if (id !== "status") {
+    if (SETTINGS[id].type === "device") chooseDevice(id, (list || devices(id)).all[at]);
+    else if (id !== "status") {
       state.prefs[id] = SETTINGS[id].min + at;
       act("/api/prefs", pref(id));
     } else {
@@ -753,7 +796,8 @@
   function fixedWhileLive(id) { return state.live && /^pref-golive_(quality|bitrate)$/.test(id); }
   function openPicker(id) {
     if (fixedWhileLive(id)) return;
-    if (nav.picker) return; // the last list is still closing
+    if (nav.picker || !labelsOf(id).length) return; // the last list is still closing, or none has arrived
+    nav.devices = SETTINGS[id].type === "device" ? devices(id) : null;
     clearTimeout(shutTimer);
     if (hasPicker() && refs[id] && RN.findNodeHandle(refs[id])) { nav.picker = id; nav.pickerOpen = true; nav.pickerRun++; }
     else choose(id, valueOf(id) - SETTINGS[id].min + 1 < labelsOf(id).length ? valueOf(id) - SETTINGS[id].min + 1 : 0);
@@ -830,7 +874,7 @@
         if (item && item.chat) return openChat(item.chat);
         if (item && item.friend) return openFriend(item.friend);
         if (PAGES[id]) return openView(id, rowsOf(id)[0]);
-        if (SETTINGS[id] && SETTINGS[id].type === "choice") return openPicker(id);
+        if (SETTINGS[id] && /^(choice|device)$/.test(SETTINGS[id].type)) return openPicker(id);
         if (SETTINGS[id] && SETTINGS[id].type === "toggle") return choose(id, valueOf(id) ? 0 : 1);
     }
     emit();
@@ -1311,7 +1355,7 @@
       return row(id, null, title, V({ width: 60, height: 34, borderRadius: 17, padding: 4, alignItems: on ? "flex-end" : "flex-start", backgroundColor: on ? ACCENT.on : "#ffffff40" },
         V({ width: 26, height: 26, borderRadius: 13, backgroundColor: "#ffffff" })), mix({ accessibilityLabel: title + ", " + tr(on ? "On" : "Off") }, keys), 82, last);
     }
-    return row(id, null, title, T(text, 23, { color: DIM }), mix({ accessibilityLabel: title + ", " + text }, keys), 82, last);
+    return row(id, null, title, T(text, 23, { color: DIM, maxWidth: 420 }, 420), mix({ accessibilityLabel: title + ", " + text }, keys), 82, last);
   }
 
   // Sony's own list, set up the way its DropdownPS does it: over the row's value, with a
@@ -1327,6 +1371,7 @@
     var run = nav.pickerRun;
     function mine(f) { return function (e) { if (nav.pickerRun === run) f(e); }; }
     if (!target) { setTimeout(mine(closePicker), 0); return null; } // its row is gone
+    var names = labelsOf(id), list = nav.devices, chosen = Math.min(valueOf(id) - SETTINGS[id].min, names.length - 1);
     return h(RN.PopupMenuPS, {
       key: "picker-" + run,
       testID: "dcord-picker",
@@ -1335,14 +1380,14 @@
       menuStyle: { menuPosition: "center", verticalAlign: "center", horizontalAlign: "right", collision: "fit", verticalOffset: 0 },
       style: { minWidth: 280, maxWidth: 560 },
       targetComponent: target,
-      initialFocusItem: { sectionIndex: 0, itemIndex: Math.min(valueOf(id) - SETTINGS[id].min, labelsOf(id).length - 1) },
+      initialFocusItem: { sectionIndex: 0, itemIndex: chosen },
       soundEffectsEnabled: true,
-      contextItems: labelsOf(id).map(function (name, i) {
-        return h(RN.MenuListItemPS.Selectable, { key: name, value: i, label: name, checked: name === valueText(id) });
+      contextItems: names.map(function (name, i) { // two headsets can have the same name
+        return h(RN.MenuListItemPS.Selectable, { key: i, value: i, label: name, checked: i === chosen });
       }),
       onItemSelect: mine(function (e) {
         var at = e && e.nativeEvent ? e.nativeEvent.position : -1;
-        if (typeof at === "number" && at >= 0 && at < labelsOf(id).length) choose(id, at);
+        if (names[at] !== undefined) choose(id, at, list);
         shutPicker();
       }),
       onRequestClose: mine(shutPicker),
@@ -1350,7 +1395,15 @@
     });
   }
 
-  function help() { return state.error ? note(state.error) : SETTINGS[nav.cursor] ? note(tr(SETTINGS[nav.cursor].help)) : null; }
+  // The PS5's own audio goes through the overlay.
+  function needsOverlay(id) {
+    var d = SETTINGS[id].type === "device" && devices(id).all[valueOf(id)];
+    return d && d.choice === 1 && /^(off|stopped)$/.test(state.audio.overlay);
+  }
+  function help() {
+    var id = nav.cursor;
+    return state.error ? note(state.error) : !SETTINGS[id] ? null : note(needsOverlay(id) ? tr("TV / Controller needs the overlay. Load it in the Dcord app first.") : tr(SETTINGS[id].help));
+  }
 
   function settingIds() { return Object.keys(PAGES).concat(SINGLES, "status"); }
   function settings() {

@@ -2396,6 +2396,9 @@ msgstr "Você não pode ler este canal."
 msgid "You can't send messages in this channel."
 msgstr "Você não pode enviar mensagens neste canal."
 
+msgid "You hear friends in your controller headset, the game on TV. It needs Output: TV / Controller, the overlay and PS5 Output to Headphones: Chat Audio."
+msgstr "Você ouve os amigos no headset do controle e o jogo na TV. Use Saída em TV / Controle, o overlay e, no PS5, a saída para fones em Áudio do bate-papo."
+
 msgid "You'll need to sign in again next time."
 msgstr "Você terá que entrar de novo na próxima vez."
 
@@ -2765,6 +2768,14 @@ msgstr "Status"
 msgctxt "menu"
 msgid "Streaming"
 msgstr "Transmitindo"
+
+msgctxt "menu"
+msgid "TV / Controller needs the overlay. Load it in the Dcord app first."
+msgstr "Para usar TV / Controle, você precisa do overlay. Carregue-o no app Dcord."
+
+msgctxt "menu"
+msgid "That device is no longer connected."
+msgstr "Esse dispositivo não está mais conectado."
 
 msgctxt "menu"
 msgid "The call ended."

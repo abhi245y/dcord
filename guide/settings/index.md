@@ -146,3 +146,9 @@ settings as in the app, so a change in one shows in the other. Status is availab
 the menu. It sets how others see you: Online, Idle, Do Not Disturb or Invisible. Your status
 applies to your entire Discord account on every device. The menu tells you if Dcord can't save
 your status. Learn more in [The Control Center menu](../guides/control-center.md).
+
+The Voice page also has "Chat audio to headphones", "Input" (the microphone the call uses) and
+"Output" (where you hear the call). The Input and Output lists show the devices that are connected,
+such as Automatic, TV / Controller, a connected Bluetooth headset and USB audio devices. If you pick
+a device and the menu has noticed that it is gone, the choice is not saved and the menu tells you
+so. TV / Controller and "Chat audio to headphones" need the overlay to be loaded.

@@ -1031,23 +1031,26 @@ static const char *broadcast_state(void)
 // value. The values are "prefs" in GET /api/menu; POST /api/prefs changes them.
 static cJSON *menu_settings_json(void)
 {
-    static const char *const types[] = {"toggle", "choice", "slider", "choice", ""}; // a stepper is a list there
+    static const char *const types[] = {"toggle", "choice", "slider", "choice", "device"}; // a stepper is a list there
     cJSON *o = cJSON_CreateArray();
     for (int g = 0; g < SETTING_GROUPS; g++) {
         cJSON *group = cJSON_CreateObject(), *rows = cJSON_AddArrayToObject(group, "rows");
         cJSON_AddStringToObject(group, "title", kSettingGroups[g]);
         for (int i = 0; i < SETTINGS_COUNT; i++) {
             const struct setting_def *d = kSettingDefs + i;
-            if ((int)d->group != g || !(d->where & SETTING_PANEL) || d->type == SETTING_SPECIAL)
+            if ((int)d->group != g || !(d->where & SETTING_PANEL))
                 continue;
-            const char *help = setting_help_text(d->key);
+            char brief[40]; // a shorter text for the menu, where the app's is too long for it
+            snprintf(brief, sizeof brief, "%s_menu", d->key);
+            const char *help = setting_help_text(brief);
+            if (!help) help = setting_help_text(d->key);
             cJSON *r = cJSON_CreateObject(), *labels = cJSON_AddArrayToObject(r, "labels");
             cJSON_AddStringToObject(r, "key", d->key);
             cJSON_AddStringToObject(r, "title", d->title);
             cJSON_AddStringToObject(r, "help", help ? help : "");
             cJSON_AddStringToObject(r, "type", types[d->type]);
             cJSON_AddNumberToObject(r, "min", d->min);
-            for (int v = d->min; v <= d->max; v++) {
+            for (int v = d->min; v <= d->max && d->type != SETTING_SPECIAL; v++) { // a device list is in "audio"
                 char text[64];
                 setting_text(d, v, text, sizeof text);
                 cJSON_AddItemToArray(labels, cJSON_CreateString(text));
@@ -1125,7 +1128,7 @@ static cJSON *faces_json(char *list)
 }
 
 // What else the open page of the menu needs: chats=1 the chats, friends and servers,
-// guild= a server's text channels, chat= the newest message of the open chat, and
+// guild= a server's text channels, audio=1 the microphones and outputs, chat= the newest message of the open chat, and
 // faces= pictures of people in it.
 static void menu_add_page(cJSON *o, const char *query)
 {
@@ -1142,6 +1145,13 @@ static void menu_add_page(cJSON *o, const char *query)
         row_pictures(list);
         cJSON_AddStringToObject(o, "guild", id);
         cJSON_AddItemToObject(o, "channels", list);
+    }
+    if (query_get(query, "audio", id, sizeof id) == 0 && strcmp(id, "1") == 0) {
+        char list[OVERLAY_AUDIO_MAX];
+        overlay_audio_now(list, sizeof list);
+        cJSON *audio = cJSON_AddObjectToObject(o, "audio");
+        cJSON_AddStringToObject(audio, "list", list); // the overlay's own format, see overlay.c
+        cJSON_AddStringToObject(audio, "overlay", overlay_state()); // TV / Controller goes through it
     }
     if (query_get(query, "chat", id, sizeof id) == 0 && is_id(id)) {
         chat_newest(id, newest, sizeof newest);
