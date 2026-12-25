@@ -267,6 +267,17 @@ void SettingsScreen::draw(const discord::Snapshot &, const hui::Settings &, Draw
 int main()
 {
     hui::gfx::Font dummy_font;
+    {
+        // The PS menu opened with the stick held to the right: nothing moves behind it.
+        hui::InputTracker tracker;
+        hui::PadSample stick;
+        stick.connected = true;
+        stick.left_x = 255;
+        assert(tracker.update({&stick, 1}, 0).nav == hui::Direction::right);
+        stick.buttons = hui::pad_bits::kIntercepted;
+        assert(tracker.update({&stick, 1}, 1000000).nav == hui::Direction::none);
+        assert(tracker.update({}, 2000000).nav == hui::Direction::none);
+    }
     hui::ui::Fonts fonts;
     fonts.regular.font = fonts.semibold.font = fonts.display.font = &dummy_font;
     hui::app::ArtSet art;
