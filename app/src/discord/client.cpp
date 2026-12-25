@@ -2527,12 +2527,15 @@ bool Client::poll_events()
             for (Message &m : ms)
                 if (m.id == text(ev, "id"))
                 {
-                    if (ev.contains("content"))
+                    // Discord sends the same event for a link's preview: then the text may be missing (null
+                    // here), or empty as before. That is no edit, and what the message shows stays.
+                    if (ev.contains("content") && ev["content"].is_string() &&
+                        !(m.notice != nullptr && text(ev, "content").empty()))
                     {
                         m.emojis.clear();
                         m.content = readable(text(ev, "content"), ev, &m.emojis);
                         m.notice = nullptr;
-                        m.edited = true;
+                        m.edited |= !text(ev, "edited_timestamp").empty();
                     }
                     if (ev.contains("mentions") && ev["mentions"].is_array())
                         m.mentions_me = mentions_me(ev, m.author_id, snapshot_.me.id);

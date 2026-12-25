@@ -887,6 +887,10 @@ int main()
             const auto held = client.snapshot_.live.at("g7"); // a snapshot handed out does not change
             poll(31, say(159, "MESSAGE_UPDATE", "edited") + "," + say(158, "MESSAGE_DELETE", ""));
             assert(live().size() == 49 && live().back().content == "edited" && held->back().content == "hello");
+            // A link's preview arrives as an update without text or edit time: nothing was edited.
+            assert(!live().back().edited);
+            poll(31, R"({"t":"MESSAGE_UPDATE","id":"159","channel_id":"far","guild_id":"g7","content":null,"edited_timestamp":null})");
+            assert(live().back().content == "edited" && !live().back().edited);
             exchange(R"({"me":{"id":")" + client.snapshot_.me.id + R"("},"version":1})", 200, [&] { client.poll_chat(); });
             assert(live().size() == 49);
             poll(32, R"({"t":"MESSAGE_CREATE","id":"9","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
