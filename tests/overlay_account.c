@@ -695,6 +695,14 @@ int main(void)
     const int calls_after_a = fake_http_calls;
     assert(mentions_step(&checked) == 1 && fake_http_calls == calls_after_a);
 
+    // A new gateway session: the open chat is loaded again.
+    fetch_busy = 1;
+    const uint64_t seq_before = fetch_seq;
+    on_message("READY", NULL, 0);
+    assert(!chat_chan[0] && !fetch_busy && fetch_seq != seq_before && !strcmp(open_chan, "600"));
+    run_fetch("600", "601", gen_a);
+    assert(!strcmp(chat_chan, "600"));
+
     // 2. Console switches user: overlay_account_reset() clears all User A state & bumps rev/gen.
     const int rev_before = open_rev;
     const int revision_before_reset = chat_state.target_rev;

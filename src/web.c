@@ -214,8 +214,29 @@ static int query_get(const char *q, const char *key, char *out, size_t cap)
     return -1;
 }
 
+// The app's JSON reader refuses a whole answer for one broken letter. The name of a headset or
+// a console can be cut inside one, or not be UTF-8 at all: such bytes are sent as '?'.
+static void whole_letters(char *text)
+{
+    for (unsigned char *b = (unsigned char *)text; *b;) {
+        const int len = *b < 0x80 ? 1 : *b >= 0xc2 && *b < 0xe0 ? 2 : (*b & 0xf0) == 0xe0 ? 3 : *b >= 0xf0 && *b < 0xf5 ? 4 : 0;
+        int n = len > 0;
+        while (n && n < len && (b[n] & 0xc0) == 0x80)
+            n++;
+        // The first bytes with a smaller range for the second: longer forms of a shorter letter, surrogates, too high.
+        const int odd = n > 1 && ((*b == 0xe0 && b[1] < 0xa0) || (*b == 0xed && b[1] >= 0xa0) ||
+                                  (*b == 0xf0 && b[1] < 0x90) || (*b == 0xf4 && b[1] >= 0x90));
+        if (len == 0 || n < len || odd)
+            *b++ = '?';
+        else
+            b += len;
+    }
+}
+
 static void reply_json(int c, char *j)
 {
+    if (j)
+        whole_letters(j);
     reply(c, j ? "200 OK" : "503 Service Unavailable", "application/json", j ? j : "null", j ? strlen(j) : 4);
     free(j);
 }
@@ -638,8 +659,9 @@ const char *web_join_room(const char *guild, const char *channel, int wait)
     return active ? NULL : *guild ? "Room ended" : "The call has ended.";
 }
 
-// Chat sends {channel}. Live rooms sends {join_only: {channel}} and must never ring.
-static void api_voice_call(int c, const char *body)
+// Chat sends {channel}. Live rooms sends {join_only: {channel}} and must never ring. Neither must
+// an answer: the caller may have hung up before it got here.
+static void api_voice_call(int c, const char *body, int answer)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     cJSON *join_only = cJSON_GetObjectItem(in, "join_only");
@@ -648,6 +670,15 @@ static void api_voice_call(int c, const char *body)
         const char *why = web_join_room("", channel, 1);
         if (why) refuse(c, "409 Conflict", why);
         else reply_ok(c);
+    } else if (channel && answer) {
+        if (chat_call_active(channel)) {
+            stream_forget_error();
+            pthread_mutex_lock(&setup_lock);
+            voice_join_live(NULL, channel); // checked again just before it is sent
+            pthread_mutex_unlock(&setup_lock);
+            reply_ok(c);
+        } else
+            refuse(c, "409 Conflict", "The call has ended.");
     } else if (channel) {
         const int ring = !chat_call_active(channel);
         stream_forget_error();
@@ -1878,7 +1909,7 @@ static void handle(int c, int local)
         else if (strcmp(path, "/api/voice/join") == 0)
             api_voice_join(c, body);
         else if (strcmp(path, "/api/voice/call") == 0 || strcmp(path, "/api/voice/answer") == 0)
-            api_voice_call(c, body);
+            api_voice_call(c, body, strcmp(path, "/api/voice/answer") == 0);
         else if (strcmp(path, "/api/voice/decline") == 0)
             api_voice_decline(c, body);
         else if (strcmp(path, "/api/voice/leave") == 0)

@@ -1923,6 +1923,23 @@ static void menu_api(const char *key)
     assert(chat_dm_friend("20", &friend) && !strcmp(friend.avatar, "b0b") && !chat_dm_friend("21", &friend));
     cJSON *ring = cJSON_Parse("{\"channel_id\":\"21\",\"message_id\":\"5\",\"ringing\":[]}");
     chat_dispatch("CALL_CREATE", ring);
+    // Answer joins a call that is on. Once the caller hung up it must not start one and ring them.
+    int voice_wanted(void); // the real one: web.c itself asks the stand-in above
+    for (int on = 0; on < 2; on++) {
+        int sv[2];
+        char response[512], answer[40];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        snprintf(answer, sizeof answer, "{\"channel\":\"%s\"}", on ? "21" : "20"); // 20: no call any more
+        api_voice_call(sv[0], answer, 1);
+        shutdown(sv[0], SHUT_WR); // no reply fails the read instead of blocking it
+        ssize_t got = read(sv[1], response, sizeof response - 1);
+        assert(got > 0);
+        response[got] = 0;
+        assert(strstr(response, on ? "202 Accepted" : "409 Conflict") && voice_wanted() == on);
+        close(sv[0]);
+        close(sv[1]);
+    }
+    voice_leave();
     o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(o, "icons"), "21")), "channel-icons/21_c4e4"));
     cJSON_Delete(o);
@@ -2026,6 +2043,34 @@ static void welcome_api(void)
     assert(rmdir(dir) == 0);
 }
 
+// One name the app cannot read must not cost it the whole answer (a headset's, cut after 63 bytes).
+static void broken_names(void)
+{
+    static const char *const names[][2] = {
+        {"\xe0\xb4\x85\xe0\xb4", "\xe0\xb4\x85??"}, // cut inside its second letter
+        {"\xb0\xd7 \xf0\x9f\x8e\xa7 \xc3\xa9", "?? \xf0\x9f\x8e\xa7 \xc3\xa9"}, // another encoding, then whole letters
+        {"\xc0\xaf \xed\xa0\x80 \xf4\x90\x80\x80 \xe0\x80\x80 \xff", "?? ??? ???? ??? ?"},
+    };
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        int sv[2];
+        char response[512];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", names[i][0]);
+        reply_json(sv[0], cJSON_PrintUnformatted(o));
+        cJSON_Delete(o);
+        shutdown(sv[0], SHUT_WR); // no reply fails the read instead of blocking it
+        ssize_t got = read(sv[1], response, sizeof response - 1);
+        assert(got > 0);
+        response[got] = 0;
+        o = cJSON_Parse(strstr(response, "\r\n\r\n") + 4);
+        assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(o, "name")), names[i][1]));
+        cJSON_Delete(o);
+        close(sv[0]);
+        close(sv[1]);
+    }
+}
+
 int main(void)
 {
     // Replies may land on a socketpair end the test already closed (R20-11); the core ignores SIGPIPE too.
@@ -2037,6 +2082,7 @@ int main(void)
     usb_prefs_api();
     h265_prefs_api();
     welcome_api();
+    broken_names();
     assert(is_id("1165665327712063540") && !is_id("") && !is_id("12a") && !is_id("1/../2"));
     assert(!is_id("123456789012345678901234")); // 24 digits: longer than any snowflake
 

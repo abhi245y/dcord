@@ -940,7 +940,15 @@ static void test_calls(void)
     c = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"calls\":[{\"channel_id\":\"21\",\"message_id\":\"78\",\"ringing\":[],"
                     "\"voice_states\":[{\"user_id\":\"2\",\"channel_id\":\"21\"}]},{\"channel_id\":\"22\",\"ringing\":[\"3\"]}]}");
     chat_set_alert(unexpected_alert);
+    cJSON *seen = parse_free(chat_events_json(0, 0));
+    const long next = (long)cJSON_GetNumberValue(cJSON_GetObjectItem(seen, "next"));
+    cJSON_Delete(seen);
     chat_dispatch("READY", c);
+    // A new session in place of the old one: what was sent in between never comes, so the app
+    // must load its chats again.
+    seen = parse_free(chat_events_json(next, 0));
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(seen, "gap")));
+    cJSON_Delete(seen);
     chat_set_alert(NULL);
     cJSON_Delete(c);
     assert(chat_call_active("21") && chat_call_active("22"));
@@ -2308,6 +2316,28 @@ static void test_overlay_sink(void)
     chat_dispatch("TYPING_START", d); // not a message
     assert(sink_calls == 2);
     cJSON_Delete(d);
+    // A moderator deletes several at once: one deletion each, for the overlay and the app.
+    char *e = chat_events_json(0, 0);
+    cJSON *j = cJSON_Parse(e);
+    const long cursor = (long)cJSON_GetNumberValue(cJSON_GetObjectItem(j, "next"));
+    cJSON_Delete(j);
+    free(e);
+    d = cJSON_Parse("{\"ids\":[\"7\",\"8\"],\"channel_id\":\"11\",\"guild_id\":\"10\"}");
+    chat_dispatch("MESSAGE_DELETE_BULK", d);
+    cJSON_Delete(d);
+    assert(sink_calls == 4 && !strcmp(sink_type, "MESSAGE_DELETE"));
+    e = chat_events_json(cursor, 0);
+    j = cJSON_Parse(e);
+    cJSON *list = cJSON_GetObjectItem(j, "events"), *second = cJSON_GetArrayItem(list, 1);
+    assert(cJSON_GetArraySize(list) == 2 && !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(second, "t")), "MESSAGE_DELETE") &&
+           !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(second, "id")), "8") &&
+           !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(second, "channel_id")), "11"));
+    cJSON_Delete(j);
+    free(e);
+    j = cJSON_Parse("{\"session_id\":\"again\",\"user\":{\"id\":\"1\"},\"guilds\":[],\"private_channels\":[]}");
+    chat_dispatch("READY", j); // a new session: the overlay's chat has a gap too
+    cJSON_Delete(j);
+    assert(sink_calls == 5 && !strcmp(sink_type, "READY"));
     chat_set_message_sink(NULL);
 }
 
