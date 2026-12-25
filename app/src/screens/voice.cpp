@@ -675,11 +675,11 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
     }
     if (update_faces(s, input, feedback, requests))
         return true;
-    auto set = [&](bool mute, bool deaf) {
+    auto set = [&](const char *which, bool on) {
         discord::Request r;
         r.kind = discord::Request::Kind::voice_set;
-        r.mute = mute;
-        r.deaf = deaf;
+        r.content = which;
+        r.mute = r.deaf = on;
         requests.push_back(r);
         feedback.play(hui::audio::Cue::toggle);
     };
@@ -700,9 +700,9 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
             feedback.play(hui::audio::Cue::error, 1.0f, 0.0f, 0.5f);
     }
     if (input.is_pressed(Action::west) && live)
-        set(!(v.muted || v.system_mute), v.deafened);
+        set("mute", !(v.muted || v.system_mute));
     if (input.is_pressed(Action::north) && live)
-        set(v.muted || v.system_mute, !v.deafened); // keep the system mute as is
+        set("deaf", !v.deafened);
     if (false && input.is_pressed(Action::page_prev) && live) // parked with controller audio
     {
         discord::Request r;
@@ -714,9 +714,9 @@ bool VoiceRoom::update(const discord::Snapshot &s, const hui::InputFrame &input,
     if (input.is_pressed(Action::confirm))
     {
         if (focus_ == kMute && live)
-            set(!(v.muted || v.system_mute), v.deafened);
+            set("mute", !(v.muted || v.system_mute));
         else if (focus_ == kDeafen && live)
-            set(v.muted || v.system_mute, !v.deafened); // keep the system mute as is
+            set("deaf", !v.deafened);
         else if (focus_ == kAudio)
         {
             audio_open_ = true;

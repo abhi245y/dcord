@@ -2878,7 +2878,8 @@ void Client::handle(const Request &request)
             break;
         case Request::Kind::voice_set:
             path = "/api/voice/set";
-            body = {{"mute", request.mute}, {"deaf", request.deaf}};
+            // Never the other one too: the screen may not show yet what was pressed just before.
+            body = request.content == "deaf" ? json{{"deaf", request.deaf}} : json{{"mute", request.mute}};
             break;
         case Request::Kind::voice_output:
             path = "/api/voice/output";

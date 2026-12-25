@@ -216,6 +216,21 @@ int main()
         no_connection();
     }
     {
+        discord::Client call(ntohs(address.sin_port));
+        // Mute, then undeafen before the screen shows it: neither says anything about the other.
+        for (const char *which : {"mute", "deaf"}) {
+            discord::Request r;
+            r.kind = discord::Request::Kind::voice_set;
+            r.content = which;
+            std::string request;
+            std::thread server([&] { serve_one("{}", 200, &request); });
+            call.handle(r);
+            server.join();
+            const auto posted = nlohmann::json::parse(request.substr(request.find("\r\n\r\n") + 4));
+            assert(posted.size() == 1 && posted[which] == false);
+        }
+    }
+    {
         discord::Client setup(ntohs(address.sin_port));
         discord::Request r;
         r.kind = discord::Request::Kind::remoteplay_activate;

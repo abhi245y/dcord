@@ -908,8 +908,9 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         {
             discord::Request r;
             r.kind = list_index_ - n == 2 ? discord::Request::Kind::voice_leave : discord::Request::Kind::voice_set;
-            r.mute = list_index_ - n == 0 ? !(v.muted || v.system_mute) : (v.muted || v.system_mute);
-            r.deaf = list_index_ - n == 1 ? !v.deafened : v.deafened;
+            r.content = list_index_ - n == 0 ? "mute" : "deaf";
+            r.mute = !(v.muted || v.system_mute);
+            r.deaf = !v.deafened;
             requests.push_back(r);
             if (r.kind == discord::Request::Kind::voice_leave)
                 list_index_ = std::max(0, n - 1);
