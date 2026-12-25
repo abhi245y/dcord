@@ -214,8 +214,29 @@ static int query_get(const char *q, const char *key, char *out, size_t cap)
     return -1;
 }
 
+// The app's JSON reader refuses a whole answer for one broken letter. The name of a headset or
+// a console can be cut inside one, or not be UTF-8 at all: such bytes are sent as '?'.
+static void whole_letters(char *text)
+{
+    for (unsigned char *b = (unsigned char *)text; *b;) {
+        const int len = *b < 0x80 ? 1 : *b >= 0xc2 && *b < 0xe0 ? 2 : (*b & 0xf0) == 0xe0 ? 3 : *b >= 0xf0 && *b < 0xf5 ? 4 : 0;
+        int n = len > 0;
+        while (n && n < len && (b[n] & 0xc0) == 0x80)
+            n++;
+        // The first bytes with a smaller range for the second: longer forms of a shorter letter, surrogates, too high.
+        const int odd = n > 1 && ((*b == 0xe0 && b[1] < 0xa0) || (*b == 0xed && b[1] >= 0xa0) ||
+                                  (*b == 0xf0 && b[1] < 0x90) || (*b == 0xf4 && b[1] >= 0x90));
+        if (len == 0 || n < len || odd)
+            *b++ = '?';
+        else
+            b += len;
+    }
+}
+
 static void reply_json(int c, char *j)
 {
+    if (j)
+        whole_letters(j);
     reply(c, j ? "200 OK" : "503 Service Unavailable", "application/json", j ? j : "null", j ? strlen(j) : 4);
     free(j);
 }
