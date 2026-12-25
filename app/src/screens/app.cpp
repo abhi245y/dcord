@@ -740,7 +740,7 @@ class DiscordApp final : public app::Concept
                 r.channel_id = ring->channel_id;
                 requests.push_back(r);
                 dismissed_ring_ = ring->channel_id;
-                await_voice(context_.snapshot, ring->channel_id);
+                await_voice(context_.snapshot, ring->channel_id, true); // like a live room: nothing to join once it ended
                 feedback.play(hui::audio::Cue::select);
             }
             else if (input.is_pressed(Action::back))

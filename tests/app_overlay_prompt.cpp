@@ -448,6 +448,19 @@ int main()
             g_incoming_drawn = 0;
             draw_app(*app);
             assert(g_incoming_drawn == 1);
+            const auto joining = [&](float dt) {
+                app->update({}, dt, feedback);
+                g_busy_titles.clear();
+                draw_app(*app);
+                return !g_busy_titles.empty();
+            };
+            app->update(confirm, 0.016f, feedback);
+            assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::voice_answer);
+            assert(joining(2.0f)); // the call is on: wait for the core, however late it shows the join
+            snapshot.calls.clear();
+            assert(!joining(0.016f)); // the caller hung up first: the core refused, nothing to wait for
+            submitted.clear();
+            snapshot.calls = {ring}; // they call again
             app->update(confirm, 0.016f, feedback);
             assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::voice_answer);
             snapshot.calls.clear();
