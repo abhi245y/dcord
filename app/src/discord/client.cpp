@@ -2066,6 +2066,18 @@ void Client::show_language(int choice)
 void Client::poll_chat()
 {
     chat_dirty_ = false; // before asking: an event during the request asks again
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        bool expired = false;
+        for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
+            if (std::any_of(list->begin(), list->end(),
+                            [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
+                for (Message &m : edit_messages(snapshot_, channel))
+                    if (m.pending && now_ms() - m.time_ms > 60000)
+                        m.pending = false, m.failed = expired = true;
+        if (expired)
+            publish();
+    }
     const int language = hui::i18n::language();
     const long long held = language == chat_language_ ? chat_version_.load() : -1; // labels are translated as built
     const Reply reply = http(port_, "GET", held >= 0 ? "/api/chat?v=" + std::to_string(held) : "/api/chat", {},
@@ -2127,12 +2139,6 @@ void Client::poll_chat()
                     for (Message &m : edit_list(list))
                         if (m.notice != nullptr)
                             say_notice(m, m.notice, std::string(m.notice_with));
-    for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
-        if (std::any_of(list->begin(), list->end(),
-                        [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
-            for (Message &m : edit_messages(snapshot_, channel))
-                if (m.pending && now_ms() - m.time_ms > 60000)
-                    m.pending = false, m.failed = true;
     if (!prefetched_)
     {
         // Warm the conversations people open first, so they show at once.

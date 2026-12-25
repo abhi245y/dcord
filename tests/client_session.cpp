@@ -989,6 +989,13 @@ int main()
             exchange(R"({"status":200,"body":[{"id":"9001","channel_id":"dm","content":"x","author":{"id":"u2"}}]})", 200,
                      [&] { client.handle(load); });
             assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "9002");
+            // A message nobody answered for is "not sent" after a minute, also when nothing else changed.
+            discord::Message waiting;
+            waiting.id = "pending-2";
+            waiting.pending = true; // time_ms 0: long ago
+            discord::edit_messages(client.snapshot_, "dm").push_back(waiting);
+            exchange("", 304, [&] { client.poll_chat(); });
+            assert(client.snapshot_.messages.at("dm")->back().failed && !client.snapshot_.messages.at("dm")->back().pending);
             client.open_ = {};
             client.queue_.clear();
             client.snapshot_.live.clear();
