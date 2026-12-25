@@ -641,6 +641,11 @@ static int try_release(cJSON *rel, const char *installed, int force, char *why, 
     why[0] = 0;
     char *notes = notes_of(cJSON_GetStringValue(cJSON_GetObjectItem(rel, "body")));
     pthread_mutex_lock(&lock);
+    if (u.want_start) { // Update was pressed meanwhile: that one is downloaded
+        pthread_mutex_unlock(&lock);
+        free(notes);
+        return -1;
+    }
     u.manifest = m;
     snprintf(u.zip_url, sizeof u.zip_url, "%s", zip);
     snprintf(u.version, sizeof u.version, "%s", m.version);
@@ -678,7 +683,7 @@ static int check(int force)
     const char *keep = strcmp(u.state, "available") == 0 || strcmp(u.state, "ready") == 0 ? u.state : "none";
     if (strcmp(keep, "ready") == 0)
         snprintf(staged, sizeof staged, "%s", u.version);
-    if (strcmp(keep, "none") == 0) {
+    if (strcmp(keep, "none") == 0 && !u.want_start) {
         u.state = "checking";
         if (!recovery)
             u.error[0] = 0; // of an earlier download: it would hide what this check finds
@@ -720,7 +725,7 @@ static int check(int force)
     snprintf(u.check_error, sizeof u.check_error, "%s", why);
     if (!why[0])
         u.checked = time(NULL);
-    if (found != 0) { // a list without a newer release ends an offer; a staged update stays
+    if (found != 0 && !u.want_start) { // a list without a newer release ends an offer; a staged update stays
         u.state = why[0] || strcmp(keep, "ready") == 0 ? keep : "none";
         if (strcmp(u.state, "none") == 0) {
             memset(&u.manifest, 0, sizeof u.manifest);

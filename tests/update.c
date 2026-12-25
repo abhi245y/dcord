@@ -936,6 +936,7 @@ static struct {
     char *body;
     size_t len;
 } served[4]; // changed only while the thread waits: update_check's lock orders it
+static _Atomic int press_update;
 static _Atomic int cuts, asked; // the next so many replies are cut off; how often the list was asked for
 
 int fake_get_url(const char *url, int (*allowed)(const char *), unsigned long long limit, http_sink sink, void *user)
@@ -946,6 +947,9 @@ int fake_get_url(const char *url, int (*allowed)(const char *), unsigned long lo
         if (strcmp(served[i].url, url) != 0)
             continue;
         asked += i == 0;
+        char why[96];
+        if (i == 0 && press_update) // while the list is on its way
+            press_update = 0, assert(update_start(why, sizeof why) == 0);
         if (cuts > 0 && served[i].status == 200) { // a part of it, then the end
             cuts--;
             sink(user, served[i].body, served[i].len / 2);
@@ -1194,8 +1198,15 @@ static void flow(void)
     assert(asked == 0 && strcmp(u.state, "failed") == 0 && u.error[0]);
     assert(rmdir(mount) == 0 && rmdir(title) == 0);
     served[3].status = 200;
-    assert(update_start(why, sizeof why) == 0);
+    // Update pressed during a check that ends the offer: the accepted one is still downloaded.
+    update_check(1);
+    wait_for("available", 0);
+    serve(0, RELEASES, 200, "[]", 2);
+    press_update = 1;
+    update_check(1);
     wait_for("ready", -1);
+    assert(!press_update && strcmp(u.version, "0.5.0") == 0);
+    serve(0, RELEASES, 200, list, strlen(list));
     char state[16], version[64], from[64];
     assert(journal_read(state, version, from) == 0 && strcmp(state, "staged") == 0 && strcmp(from, "0.4.0") == 0);
     update_check(1); // the staged version again: nothing new, no error
