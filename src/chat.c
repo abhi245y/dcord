@@ -424,7 +424,7 @@ static cJSON *guild_tree(cJSON *g, const char *me, cJSON *my_roles)
     return og;
 }
 
-// GUILD_CREATE (joined or created a server) and GUILD_DELETE (left it).
+// GUILD_CREATE (joined or created a server, or opened a chat in one) and GUILD_DELETE (left it).
 static void guild_changed(cJSON *d, int created)
 {
     cJSON *guilds = cJSON_GetObjectItem(tree, "guilds"), *g;
@@ -446,7 +446,7 @@ static void guild_changed(cJSON *d, int created)
     cJSON_ArrayForEach(m, cJSON_GetObjectItem(d, "members"))
         if (me && str(cJSON_GetObjectItem(m, "user"), "id") && strcmp(str(cJSON_GetObjectItem(m, "user"), "id"), me) == 0)
             my_roles = cJSON_GetObjectItem(m, "roles");
-    cJSON_AddItemToArray(guilds, guild_tree(d, me, my_roles));
+    cJSON_InsertItemInArray(guilds, i, guild_tree(d, me, my_roles)); // the same place, or the end when new
 }
 
 static void put_notify(cJSON *e);
