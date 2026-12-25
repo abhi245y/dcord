@@ -265,6 +265,18 @@ cJSON *stream_take_gateway(void)
     return m;
 }
 
+void stream_return_gateway(cJSON *op)
+{
+    pthread_mutex_lock(&lock);
+    if (gw_count < 4 && op && (want || num(op, "op") == 19)) { // stopped meanwhile: only the end still counts
+        memmove(gw_queue + 1, gw_queue, (size_t)gw_count++ * sizeof *gw_queue);
+        gw_queue[0] = op;
+        op = NULL;
+    }
+    pthread_mutex_unlock(&lock);
+    cJSON_Delete(op);
+}
+
 // ---- media: frames from the broadcast -------------------------------------------
 
 // mlock held. RTX shares the nonce space with both original media streams.

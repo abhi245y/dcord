@@ -678,8 +678,22 @@ static void test_silent_server_and_unsent_op(void)
     fake_ws_silent = 0;
     fake_ws_open_rc = -1;
     stream_forget_gateway();
+
+    assert(stream_start() == 0);
+    cJSON *create = stream_take_gateway();
+    assert(create && num(create, "op") == 18);
+    stream_return_gateway(create);
+    int ops[8];
+    assert(drain_gw_ops(ops) == 2 && ops[0] == 18 && ops[1] == 22);
     stream_stop();
     stream_forget_gateway();
+
+    // Stopped while that op was on its way out: it is not asked for again.
+    assert(stream_start() == 0);
+    create = stream_take_gateway();
+    stream_stop();
+    stream_return_gateway(create);
+    assert(drain_gw_ops(ops) == 1 && ops[0] == 19);
 }
 
 // ---- R1-17: paced sender rejects reused connection address across unlock ------------------

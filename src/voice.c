@@ -771,6 +771,13 @@ int voice_take_request(voice_op4 *out)
     return due;
 }
 
+void voice_request_lost(void)
+{
+    pthread_mutex_lock(&lock);
+    op4_due = 1; // op4 still holds it, or what replaced it
+    pthread_mutex_unlock(&lock);
+}
+
 void voice_on_state(cJSON *d)
 {
     const char *uid = str(d, "user_id"), *cid = str(d, "channel_id");
