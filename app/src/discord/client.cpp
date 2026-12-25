@@ -3042,7 +3042,8 @@ void Client::handle(const Request &request)
         const char *path = request.kind == Request::Kind::update_apply ? "/api/update/apply" : "/api/update/restore";
         const int status = http(port_, "POST", path).status;
         hui::sys::log("[CLIENT] %s answered %d", path, status);
-        quit_ = status == 200;
+        if (status == 200) // a second press is refused, and must not take the first one back
+            quit_ = true;
         break;
     }
     case Request::Kind::sign_out: {

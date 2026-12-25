@@ -229,6 +229,12 @@ int main()
             const auto posted = nlohmann::json::parse(request.substr(request.find("\r\n\r\n") + 4));
             assert(posted.size() == 1 && posted[which] == false);
         }
+        // Restart pressed twice: the refused second one does not keep the app open.
+        discord::Request r;
+        r.kind = discord::Request::Kind::update_apply;
+        exchange("{}", 200, [&] { call.handle(r); });
+        exchange("{}", 409, [&] { call.handle(r); });
+        assert(call.quit_);
     }
     {
         discord::Client setup(ntohs(address.sin_port));
