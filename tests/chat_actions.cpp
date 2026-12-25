@@ -173,6 +173,22 @@ int main()
         assert(react(true) == "x2");
     }
 
+    // Editing starts from what Discord has. A banner's chat opened over it gives the edit up: the
+    // next text goes out as a new message, not onto the old one.
+    {
+        discord::Message own;
+        own.id = "own";
+        own.author_id = "me";
+        own.content = "plan";
+        own.raw = "[plan](https://x.y)";
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(1, own);
+        chat.open(s, "", "dm1", requests);
+        move(hui::Direction::up);
+        confirm();
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(chat.mode_ == screens::Chat::Mode::keys && chat.editing_id_ == "own" && chat.keys_.text() == own.raw);
+    }
+
     // The ninth card is reachable. Cross during a Recent reorder still opens its chat.
     screens::Home home(ink);
     s.live_rooms.resize(1);

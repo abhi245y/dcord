@@ -891,6 +891,8 @@ int main()
             assert(!live().back().edited);
             poll(31, R"({"t":"MESSAGE_UPDATE","id":"159","channel_id":"far","guild_id":"g7","content":null,"edited_timestamp":null})");
             assert(live().back().content == "edited" && !live().back().edited);
+            poll(31, R"j({"t":"MESSAGE_UPDATE","id":"159","channel_id":"far","guild_id":"g7","content":"[plan](https://x.y)","edited_timestamp":"2026-12-25T10:00:00Z"})j");
+            assert(live().back().content == "plan" && live().back().edited && live().back().raw == "[plan](https://x.y)");
             exchange(R"({"me":{"id":")" + client.snapshot_.me.id + R"("},"version":1})", 200, [&] { client.poll_chat(); });
             assert(live().size() == 49);
             poll(32, R"({"t":"MESSAGE_CREATE","id":"9","channel_id":"dm","content":"hi","author":{"id":"u2"}})");

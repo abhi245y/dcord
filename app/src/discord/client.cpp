@@ -851,7 +851,8 @@ Message message_from(const json &m, const std::string &me_id)
     Message out;
     out.id = text(m, "id");
     out.channel_id = text(m, "channel_id");
-    out.content = readable(text(m, "content"), m, &out.emojis);
+    out.raw = text(m, "content");
+    out.content = readable(out.raw, m, &out.emojis);
     out.time_ms = snowflake_ms(out.id);
     // Messages without text of their own: say what they are.
     const int type = clamp_num(num(m, "type", 0.0), 0);
@@ -2533,7 +2534,8 @@ bool Client::poll_events()
                         !(m.notice != nullptr && text(ev, "content").empty()))
                     {
                         m.emojis.clear();
-                        m.content = readable(text(ev, "content"), ev, &m.emojis);
+                        m.raw = text(ev, "content");
+                        m.content = readable(m.raw, ev, &m.emojis);
                         m.notice = nullptr;
                         m.edited |= !text(ev, "edited_timestamp").empty();
                     }

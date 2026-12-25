@@ -805,7 +805,7 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
             // Edit: the keyboard opens on the message's text; the draft waits.
             editing_id_ = fm.id;
             draft_before_edit_ = keys_.text();
-            keys_.open(T("Editing your message"), discord::plain_text(fm, true));
+            keys_.open(T("Editing your message"), fm.raw.empty() ? discord::plain_text(fm, true) : fm.raw);
             mode_ = Mode::keys;
             feedback.play(hui::audio::Cue::open);
         }
