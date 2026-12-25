@@ -2743,6 +2743,8 @@ void Client::handle(const Request &request)
             snapshot_.load_failed.erase(request.channel_id);
             if (page.size() < 50) // Discord's page size: a short page reached the start
                 snapshot_.history_start.insert(request.channel_id);
+            else if (request.kind != Request::Kind::load_older)
+                snapshot_.history_start.erase(request.channel_id); // the newest page alone again
             std::vector<Message> &ms = edit_messages(snapshot_, request.channel_id);
             if (request.kind == Request::Kind::load_older)
                 ms.insert(ms.begin(), page.begin(), page.end());

@@ -944,6 +944,12 @@ int main()
             assert(client.snapshot_.messages.at("near")->size() == 1 && client.snapshot_.messages.at("near")->front().pending);
             client.snapshot_.messages.erase("near");
             // Events were missed: everything loads again, but what never went out is kept.
+            const auto body = [](int from, int count) {
+                std::string list;
+                for (int i = from + count - 1; i >= from; --i)
+                    list += (list.empty() ? "" : ",") + (R"({"id":")" + std::to_string(i) + R"(","channel_id":"far","content":"x","author":{"id":"u2"}})");
+                return R"({"status":200,"body":[)" + list + "]}";
+            };
             discord::Message unsent;
             unsent.id = "pending-1";
             unsent.failed = true;
@@ -972,6 +978,10 @@ int main()
             assert(client.snapshot_.messages.at("far")->size() == 5 && client.snapshot_.messages.at("far")->back().id == "pending-4");
             std::erase_if(discord::edit_messages(client.snapshot_, "far"),
                           [](const discord::Message &m) { return m.id == "pending-3" || m.id == "pending-4"; });
+            // Read up to its start, then opened again: only the newest page is there, with more above it.
+            client.snapshot_.history_start.insert("far");
+            exchange(body(200, 50), 200, [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 51 && !client.snapshot_.history_start.count("far"));
             client.events_next_ = next;
         }
 
