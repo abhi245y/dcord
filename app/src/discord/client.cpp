@@ -1434,7 +1434,8 @@ void Client::submit(const Request &incoming)
         m.nonce = request.nonce;
         m.channel_id = request.channel_id;
         m.author_id = snapshot_.me.id;
-        m.content = readable(request.content, json::object(), &m.emojis); // drawn as the echo will be
+        m.raw = request.content;
+        m.content = readable(m.raw, json::object(), &m.emojis); // drawn as the echo will be
         if (!request.sticker_id.empty())
             m.stickers.push_back({request.sticker_id, request.sticker_name, request.sticker_format});
         m.time_ms = now_ms();
@@ -2774,9 +2775,17 @@ void Client::handle(const Request &request)
                 // One of ours that is new on the page went out, and its echo was missed. A message
                 // that was here before is another one with the same text.
                 std::set<std::string> taken; // one message on the page stands for one of ours
+                const auto same = [](const Message &a, const Message &b) {
+                    const auto words = [](const std::string &s) { // Discord drops the spaces around a text
+                        const std::size_t from = s.find_first_not_of(" \t\r\n");
+                        return from == std::string::npos ? "" : s.substr(from, s.find_last_not_of(" \t\r\n") - from + 1);
+                    };
+                    const auto sticker = [](const Message &m) { return m.stickers.empty() ? "" : m.stickers.front().id; };
+                    return words(a.raw) == words(b.raw) && sticker(a) == sticker(b);
+                };
                 const auto went_out = [&](const Message &m) {
-                    return !m.content.empty() && std::any_of(page.begin(), page.end(), [&](const Message &p) {
-                        return p.author_id == m.author_id && p.content == m.content && p.time_ms > m.time_ms - 60000 &&
+                    return std::any_of(page.begin(), page.end(), [&](const Message &p) {
+                        return p.author_id == m.author_id && same(p, m) && p.time_ms > m.time_ms - 60000 &&
                                std::none_of(ms.begin(), ms.end(), [&](const Message &x) { return x.id == p.id; }) &&
                                taken.insert(p.id).second;
                     });

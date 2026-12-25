@@ -973,7 +973,7 @@ int main()
             // One that did go out, only its echo was missed: it is on the page, and there once.
             unsent.id = "pending-0";
             unsent.author_id = "u2";
-            unsent.content = "x";
+            unsent.raw = unsent.content = "x";
             discord::edit_messages(client.snapshot_, "far").push_back(unsent);
             exchange(R"({"status":200,"body":[{"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200,
                      [&] { client.handle(load); });
@@ -993,7 +993,7 @@ int main()
             unsent.id = "pending-3";
             discord::edit_messages(client.snapshot_, "far").push_back(unsent);
             unsent.id = "pending-4";
-            unsent.content = "y";
+            unsent.raw = unsent.content = "y";
             unsent.time_ms = 9000000000000;
             discord::edit_messages(client.snapshot_, "far").push_back(unsent);
             exchange(R"({"status":200,"body":[{"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}},)"
@@ -1039,6 +1039,34 @@ int main()
                 client.handle(above);
                 again.join();
                 assert(asked.find("&before=9003") != std::string::npos);
+            }
+            // Which of ours went out is told by what Discord has, not by what is drawn: a link's address
+            // and a sticker count, the spaces around a text do not.
+            {
+                discord::Request ours;
+                ours.kind = discord::Request::Kind::send;
+                ours.account = client.account_;
+                ours.channel_id = load.channel_id = "mine";
+                for (const char *words : {"[plan](https://c.d)", " [plan](https://a.b) ", ""})
+                {
+                    ours.content = words;
+                    ours.sticker_id = *words ? "" : "77";
+                    client.submit(ours);
+                }
+                ours.sticker_id = "78";
+                client.submit(ours);
+                std::vector<discord::Message> &mine = discord::edit_messages(client.snapshot_, "mine");
+                assert(mine.size() == 4);
+                for (discord::Message &m : mine)
+                    m.time_ms = 0; // the page's small ids are from long ago
+                const std::string by_me = R"(,"channel_id":"mine","author":{"id":")" + client.snapshot_.me.id + R"("}})";
+                exchange(R"({"status":200,"body":[{"id":"9102","content":"","sticker_items":[{"id":"78","name":"s","format_type":1}])" + by_me +
+                         R"j(,{"id":"9101","content":"[plan](https://a.b)")j" + by_me + "]}", 200, [&] { client.handle(load); });
+                const std::vector<discord::Message> &now = *client.snapshot_.messages.at("mine");
+                assert(now.size() == 4 && now[0].id == "9101" && now[1].id == "9102");
+                assert(now[2].raw == "[plan](https://c.d)" && now[3].stickers.front().id == "77");
+                client.snapshot_.messages.erase("mine");
+                load.channel_id = "dm";
             }
             // A message nobody answered for is "not sent" after a minute, also when nothing else changed.
             discord::Message waiting;
