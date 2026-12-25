@@ -3325,7 +3325,9 @@ done:
 
 void overlay_init(void)
 {
-    epoch_base = (uint64_t)time(NULL);
+    struct timespec t; // milliseconds: no two starts are as close as the few account changes counted on top
+    clock_gettime(CLOCK_REALTIME, &t);
+    epoch_base = (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
     (void)overlay_start_workers(feed, avatar_thread, mentions_thread);
 }
 #else
