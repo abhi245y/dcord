@@ -21,6 +21,7 @@ Capture cleanup failed.
 Capture could not start.
 Capture did not start.
 Capture stopped.
+Control Center menu is coming back. Ready within a minute.
 Controller audio is still releasing. Try Go Live again.
 Could not connect. Is the headset on and close by?
 Could not open Discord again. Try again in a moment.
@@ -75,9 +76,11 @@ Opening Discord. Sign in, then close the browser to return here.
 Overlay not loaded. Call audio switched to your headset.
 Overlay not loaded. Load it to hear calls in games.
 Overlay not loaded. Load it to use the console mic in games.
+Overlay stopped. Press "Reload overlay" in Settings.
 Pairing could not start.
 Pairing needs the console.
 Plug the controller in by USB to broadcast.
+Reloading home screen in 5 seconds to update the menu.
 Reloading the home screen in 5 seconds to load the overlay.
 Reloading the home screen in 5 seconds to update the overlay.
 Remote Play could not start.

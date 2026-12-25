@@ -1,7 +1,7 @@
 {
   "$description": "Pure black, for the deepest contrast.",
   "$extensions": {
-    "io.github.dcord": { "id": 4, "name": "Onyx", "group": "Solid", "mode": "dark", "art": ["atlas", "marble"] }
+    "io.github.dcord": { "id": 4, "name": "Onyx", "group": "Solid", "mode": "dark" }
   },
   "role": {
     "$type": "color",

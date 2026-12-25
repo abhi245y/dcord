@@ -452,6 +452,9 @@ msgstr "Continuar"
 msgid "Control Center menu"
 msgstr "Menú del centro de control"
 
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "El menú del centro de control vuelve en menos de 1 minuto."
+
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "El audio del mando aún se está liberando. Vuelve a probar En vivo."
 
@@ -1403,6 +1406,9 @@ msgstr "Superposición no cargada. Cárgala para oír las llamadas en los juegos
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Superposición no cargada. Cárgala para usar el micro de la consola en los juegos."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Superposición parada. «Recargar superposición» en Ajustes."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Alimentación > Reiniciar PS5"
 
@@ -1555,6 +1561,9 @@ msgstr "Recargar superposición"
 
 msgid "Reload the home screen?"
 msgstr "¿Recargar la pantalla de inicio?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Pantalla de inicio: recarga en 5 segundos, menú nuevo."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "La pantalla de inicio se recargará en 5 segundos para cargar la superposición."

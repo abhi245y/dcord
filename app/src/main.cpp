@@ -52,6 +52,9 @@
 
 extern "C" void hui_heap_stats(std::size_t *live_bytes, std::size_t *peak_bytes,
                                std::size_t *blocks, std::size_t *failures);
+extern "C" int sceKernelAvailableDirectMemorySize(off_t start, off_t end, std::size_t alignment, off_t *at,
+                                                  std::size_t *size);
+extern "C" std::size_t sceKernelGetDirectMemorySize(void);
 
 namespace
 {
@@ -166,8 +169,12 @@ void log_heap(std::uint64_t frames)
     std::size_t blocks = 0;
     std::size_t failures = 0;
     hui_heap_stats(&live, &peak, &blocks, &failures);
-    hui::sys::log("[HUI] heap frames=%llu live=%zu peak=%zu blocks=%zu failures=%zu",
-                  static_cast<unsigned long long>(frames), live, peak, blocks, failures);
+    // The driver keeps textures outside that heap. The largest free block shrinks when they pile up.
+    off_t at = 0;
+    std::size_t free_block = 0;
+    sceKernelAvailableDirectMemorySize(0, static_cast<off_t>(sceKernelGetDirectMemorySize()), 0x10000, &at, &free_block);
+    hui::sys::log("[HUI] heap frames=%llu live=%zu peak=%zu blocks=%zu failures=%zu free_block=%zu",
+                  static_cast<unsigned long long>(frames), live, peak, blocks, failures, free_block);
 }
 
 // Opens at *resolution (an index into Settings::kResolutions), falling back
@@ -489,6 +496,8 @@ int main()
     double collect_wait = -1.0; // seconds a finished tour has waited to be collected
 
     std::int64_t previous = sys::monotonic_us();
+    std::int64_t stock_since = 0; // since when a theme's pictures are being read; 0: they are here
+    int stock_theme = 0;
     std::uint64_t frames = 0;
     FrameStats stats;
     // The FPS readout averages over half a second so the number is readable.
@@ -602,7 +611,17 @@ int main()
             texture_bytes += t.bytes;
         }
         evict_textures();
-        stock.follow(renderer, screens::style::stock_art(dt), art);
+        const theme_data &theme = screens::style::stock_art(dt);
+        const bool stocking = stock.follow(renderer, theme, art);
+        if (stocking && (!stock_since || stock_theme != theme.id))
+            stock_since = sys::monotonic_us(), stock_theme = theme.id;
+        else if (!stocking && stock_since)
+        {
+            sys::log("[HUI] pictures of theme %d took %lld ms", theme.id,
+                     static_cast<long long>(sys::monotonic_us() - stock_since) / 1000);
+            log_heap(frames);
+            stock_since = 0;
+        }
         shell.update(input, dt);
         if (shell.take_settings_changed())
         {

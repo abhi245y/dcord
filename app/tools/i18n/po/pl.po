@@ -452,6 +452,9 @@ msgstr "Kontynuuj"
 msgid "Control Center menu"
 msgstr "Menu w centrum sterowania"
 
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Menu w centrum sterowania wróci w ciągu minuty."
+
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Kontroler nadal zwalnia dźwięk. Spróbuj ponownie rozpocząć transmisję na żywo."
 
@@ -1403,6 +1406,9 @@ msgstr "Nakładka niezaładowana. Załaduj ją, aby słyszeć rozmowy w grach."
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Nakładka niezaładowana. Załaduj ją, aby używać mikrofonu konsoli w grach."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Nakładka zatrzymana. „Przeładuj nakładkę” w Ustawieniach."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Zasilanie > Uruchom ponownie PS5"
 
@@ -1555,6 +1561,9 @@ msgstr "Przeładuj nakładkę"
 
 msgid "Reload the home screen?"
 msgstr "Przeładować ekran główny?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Ekran główny przeładuje się za 5 sekund: nowe menu."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Ekran główny przeładuje się za 5 sekund, aby załadować nakładkę."

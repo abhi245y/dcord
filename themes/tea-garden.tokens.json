@@ -1,7 +1,7 @@
 {
   "$description": "Blush, cream and mint, light as porcelain.",
   "$extensions": {
-    "io.github.dcord": { "id": 8, "name": "Tea Garden", "group": "Colour blends", "mode": "light", "art": ["leaves", "petals"] }
+    "io.github.dcord": { "id": 8, "name": "Tea Garden", "group": "Colour blends", "mode": "light" }
   },
   "page": {
     "$type": "gradient",

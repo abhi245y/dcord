@@ -1,7 +1,7 @@
 {
   "$description": "Night violet meeting the orange glow of a fire.",
   "$extensions": {
-    "io.github.dcord": { "id": 13, "name": "Bonfire", "group": "Colour blends", "mode": "dark", "art": ["flow", "strata"] }
+    "io.github.dcord": { "id": 13, "name": "Bonfire", "group": "Colour blends", "mode": "dark" }
   },
   "page": {
     "$type": "gradient",

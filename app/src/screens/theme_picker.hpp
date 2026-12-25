@@ -15,7 +15,7 @@ namespace screens
 {
 
 // The screens of the preview, in order; ThemePreview draws them.
-inline constexpr std::array<const char *, 5> kPreviewPages{TN("Home"), TN("Server page"), TN("Text channel"), TN("Direct message"), TN("Voice channel")};
+inline constexpr std::array<const char *, 6> kPreviewPages{TN("Home"), TN("Servers"), TN("Server page"), TN("Text channel"), TN("Direct message"), TN("Voice channel")};
 
 // Where the preview goes this frame: page 0 fills frame when page is 0, the others lie beside it.
 struct PreviewView

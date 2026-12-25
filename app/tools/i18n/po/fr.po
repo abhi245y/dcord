@@ -452,6 +452,9 @@ msgstr "Continuer"
 msgid "Control Center menu"
 msgstr "Menu du centre de contrôle"
 
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Le menu du centre de contrôle revient dans la minute."
+
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "L'audio de la manette se libère encore. Réessaie Go Live."
 
@@ -1403,6 +1406,9 @@ msgstr "Overlay non chargé. Charge-le pour entendre les appels en jeu."
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Overlay non chargé. Charge-le pour utiliser le micro de la console en jeu."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Overlay arrêté. « Recharger l'overlay » dans Paramètres."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Alimentation > Redémarrer la PS5"
 
@@ -1555,6 +1561,9 @@ msgstr "Recharger l'overlay"
 
 msgid "Reload the home screen?"
 msgstr "Recharger l'écran d'accueil ?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Écran d'accueil rechargé dans 5 secondes : menu à jour."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Rechargement de l'écran d'accueil dans 5 secondes pour charger l'overlay."

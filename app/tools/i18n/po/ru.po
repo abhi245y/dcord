@@ -452,6 +452,9 @@ msgstr "Продолжить"
 msgid "Control Center menu"
 msgstr "Меню в центре управления"
 
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Меню в центре управления вернётся в течение минуты."
+
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Звук контроллера ещё освобождается. Начни прямой эфир ещё раз."
 
@@ -1403,6 +1406,9 @@ msgstr "Оверлей не загружен. Загрузи его, чтобы 
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Оверлей не загружен. Загрузи его, чтобы микрофон консоли работал в играх."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Оверлей остановлен. «Перезагрузить оверлей» в настройках."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Питание > Перезагрузить PS5"
 
@@ -1555,6 +1561,9 @@ msgstr "Перезагрузить оверлей"
 
 msgid "Reload the home screen?"
 msgstr "Перезагрузить главный экран?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Главный экран перезагрузится через 5 секунд: новое меню."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Главный экран перезагрузится через 5 секунд, чтобы загрузить оверлей."

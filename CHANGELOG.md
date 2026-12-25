@@ -15,8 +15,10 @@ All notable changes to this project are documented here. The format follows
   **Settings → About**.
 - **Overlay menu**: turn the panel over the game on or off. The speaker card, live badge
   and call audio still work without it. It is off for new users and stays on for people who update.
-- **Themes**: 38 colour themes under **Appearance** in Settings, for the app and the overlay. Choosing a theme has its own page, with a live preview of five screens.
-  Each has its own stock pictures for servers, voice rooms and people without a picture.
+- **Themes**: 38 colour themes under **Appearance** in Settings, for the app and the overlay. Choosing a theme has its own page, with a live preview of six screens.
+  Servers, voice rooms and people without a picture of their own now get stock pictures made
+  from one large abstract painting for each theme. The default Dcord theme keeps its painted
+  scenes and gets eight new ones.
   The theme also colours the buttons, switches, sliders and names in chat in Dcord's Control
   Center menu, which keeps the PS5's own dark background; the default theme, Dcord, keeps the
   menu's usual blue.
@@ -69,6 +71,11 @@ the Spanish translation and for building the way texts are looked up (#108).
 - Made the app check the console language again each time it returned to the front.
 - Fixed Microphone volume help asking players already in a call to join one and System check
   saying "Everything is ready." before Go Live had been tested.
+- **Control Center menu**: After the home screen restarts, a notification now says that the menu
+  is coming back. After a Dcord update, an older menu is replaced by reloading the home screen once.
+- **Overlay**: The overlay now comes back on its own if the home screen restarts by itself. If the
+  home screen restarts within a minute of loading the overlay twice in a row, Dcord stops loading it
+  by itself and tells you how to load it again.
 
 ## [0.8.2-alpha.1] - 2026-12-06
 
