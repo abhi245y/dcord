@@ -121,6 +121,7 @@ float voice_dock(DrawList &list, const Ink &ink, const discord::Snapshot &snapsh
 std::string compact(int n);
 
 // Controller glyphs for hint rows: each face button ringed in its own colour.
+extern bool swapped_hints; // the "Swap Cross and Circle" setting, for the hints
 hui::ui::GlyphStyle hint_glyphs(bool on_dark = false); // on_dark: over a veil that is dark in every theme
 
 // An emoji in r: a server's (id) from Discord, a Unicode one (text) from the baked

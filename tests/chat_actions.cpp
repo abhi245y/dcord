@@ -173,6 +173,89 @@ int main()
         assert(react(true) == "x2");
     }
 
+    // Editing starts from what Discord has. A banner's chat opened over it gives the edit up: the
+    // next text goes out as a new message, not onto the old one.
+    {
+        discord::Message own;
+        own.id = "own";
+        own.author_id = "me";
+        own.content = "plan";
+        own.raw = "[plan](https://x.y)";
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(1, own);
+        chat.open(s, "", "dm1", requests);
+        move(hui::Direction::up);
+        confirm();
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(chat.mode_ == screens::Chat::Mode::keys && chat.editing_id_ == "own" && chat.keys_.text() == own.raw);
+        chat.older_asked_for_ = "own";
+        chat.open(s, "", "dm2", requests);
+        assert(chat.editing_id_.empty() && chat.keys_.text().empty() && chat.older_asked_for_.empty());
+
+        // A picture without words: its edit starts empty, and the draft stays out of it.
+        own.content = own.raw = "";
+        own.attachments.resize(1);
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(1, own);
+        chat.open(s, "", "dm1", requests);
+        chat.keys_.set_text("not for them");
+        move(hui::Direction::up);
+        confirm();
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(chat.editing_id_ == "own" && chat.keys_.text().empty() && chat.draft_before_edit_ == "not for them");
+        frame(hui::Direction::none, hui::Action::back, true);
+        assert(chat.editing_id_.empty() && chat.keys_.text() == "not for them");
+
+        // The system keyboard goes on with the draft.
+        std::string given;
+        art.keyboard_open = [&](const std::string &, const std::string &text) { given = text; return true; };
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(given == "not for them" && chat.mode_ == screens::Chat::Mode::typing);
+        // Cancelled it keeps the draft, accepted it is the draft: with its last space, or empty.
+        int state = 2;
+        std::string text = "dropped";
+        art.keyboard_poll = [&](std::string &out) { out = text; return state; };
+        idle();
+        assert(chat.mode_ == screens::Chat::Mode::browse && chat.keys_.text() == "not for them");
+        state = 1;
+        for (const char *accepted : {"hello ", " ", ""})
+        {
+            frame(hui::Direction::none, hui::Action::north, true);
+            assert(chat.mode_ == screens::Chat::Mode::typing);
+            chat.reply_to_ = "own";
+            text = accepted;
+            idle();
+            assert(chat.mode_ == screens::Chat::Mode::browse && chat.keys_.text() == accepted);
+            assert(chat.reply_to_.empty() == text.empty()); // nothing written: no reply either
+            requests.clear();
+            frame(hui::Direction::none, hui::Action::jump_next, true);
+            assert(requests.size() == (text == "hello " ? 1u : 0u)); // spaces alone are not sent
+            assert(requests.empty() || requests[0].content == "hello");
+        }
+        // A draft it cannot take whole: the app's own keyboard goes on with all of it.
+        chat.keys_.set_text("too long");
+        art.keyboard_open = [](const std::string &, const std::string &) { return false; };
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(chat.mode_ == screens::Chat::Mode::keys && chat.keys_.text() == "too long");
+        art.keyboard_open = nullptr;
+        art.keyboard_poll = nullptr;
+        chat.mode_ = screens::Chat::Mode::browse;
+        chat.reply_to_.clear();
+        chat.keys_.clear();
+
+        // The message goes while its reaction is being picked: the pick is not for its neighbour.
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(2, own);
+        (*s.messages["dm1"])[0].id = "other";
+        chat.open(s, "", "dm1", requests);
+        move(hui::Direction::up);
+        confirm();
+        assert(chat.focus_id_ == "own");
+        chat.picker_.open(s, "", "React", false, false);
+        chat.pick_for_ = screens::Chat::PickFor::react;
+        chat.mode_ = screens::Chat::Mode::emoji;
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(1, s.messages["dm1"]->front());
+        idle();
+        assert(chat.mode_ == screens::Chat::Mode::browse);
+    }
+
     // The ninth card is reachable. Cross during a Recent reorder still opens its chat.
     screens::Home home(ink);
     s.live_rooms.resize(1);

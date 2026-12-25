@@ -95,6 +95,16 @@ int main()
     missing_abort = false;
     assert(ime.open(1, "Old account", "secret"));
 
+    assert(ime.close());
+    // A draft it would cut is left to the app's own keyboard.
+    std::string smiles;
+    for (int i = 0; i < 1000; ++i)
+        smiles += "\xf0\x9f\x98\x80";
+    assert(!ime.open(1, "Long", smiles + "a") && !ime.open(1, "Long", smiles + smiles) && dialog_status == 0);
+    assert(ime.open(1, "Long", smiles) && ime.close());
+    aborts = terms = 0;
+    assert(ime.open(1, "Old account", "secret"));
+
     hui::ui::Fonts fonts;
     hui::app::ArtSet art;
     screens::Ink ink{fonts, art};

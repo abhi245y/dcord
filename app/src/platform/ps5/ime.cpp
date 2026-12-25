@@ -178,11 +178,14 @@ bool Ime::open(int user_id, const std::string &title, const std::string &initial
 {
     if (state_ == State::open)
         return false;
-    to_utf16(initial, buffer_, sizeof buffer_ / sizeof buffer_[0]);
+    constexpr std::size_t kMaxText = 2000; // Discord's limit for a message
+    // A draft that does not fit (an emoji counts double here) would come back cut.
+    if (to_utf16(initial, buffer_, sizeof buffer_ / sizeof buffer_[0]) > kMaxText || to_utf8(buffer_) != initial)
+        return false;
     to_utf16(title, title_, sizeof title_ / sizeof title_[0]);
     ImeDialogParam param{};
     param.user_id = user_id;
-    param.max_text_length = 2000; // Discord's limit for a message
+    param.max_text_length = kMaxText;
     param.input_text_buffer = buffer_;
     param.pos_x = 960.0f;
     param.pos_y = 540.0f;

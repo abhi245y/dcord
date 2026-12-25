@@ -27,6 +27,7 @@
 #include "platform/ps5/audio_out.hpp"
 #include "platform/ps5/display_egl.hpp"
 #include "platform/ps5/ime.hpp"
+#include "screens/draw.hpp"
 #include "screens/emoji_picker.hpp"
 #include "screens/style.hpp"
 #include "platform/ps5/voice_audio.hpp"
@@ -374,7 +375,9 @@ int main()
     InputTracker tracker;
     ps5::Ime ime;
     art.keyboard_close = [&] { return ime.close(); };
-    art.keyboard_open = [&](const std::string &title) { return pad.is_open() && ime.open(pad.user(), title, ""); };
+    art.keyboard_open = [&](const std::string &title, const std::string &text) {
+        return pad.is_open() && ime.open(pad.user(), title, text);
+    };
     art.keyboard_poll = [&](std::string &out) {
         switch (ime.poll())
         {
@@ -630,7 +633,7 @@ int main()
             mixer.set_bus_gain(audio::Bus::sfx, Settings::gain(settings.sfx_volume));
             mixer.set_bus_gain(audio::Bus::ui, Settings::gain(settings.ui_volume));
             InputSettings input_settings = tracker.settings();
-            input_settings.swap_confirm = settings.swap_confirm;
+            input_settings.swap_confirm = screens::swapped_hints = settings.swap_confirm;
             tracker.set_settings(input_settings);
         }
         const app::Feedback &feedback = shell.feedback();

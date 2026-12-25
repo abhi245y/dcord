@@ -37,6 +37,7 @@ static int status_save_ms = 25000;
 #define bc_needs_pairing web_bc_needs_pairing
 #define bc_dummy_active web_bc_dummy_active
 #define bc_notice web_bc_notice
+#define overlay_note_channel web_note_channel
 #include "../src/web.c"
 #include <mbedtls/base64.h>
 #undef health_start
@@ -71,6 +72,7 @@ static int status_save_ms = 25000;
 #undef bc_needs_pairing
 #undef bc_dummy_active
 #undef bc_notice
+#undef overlay_note_channel
 
 #include <assert.h>
 #include <signal.h>
@@ -1546,6 +1548,20 @@ static cJSON *menu_reply(void (*api)(int, const char *), const char *query)
 
 static cJSON *menu_messages(const char *query) { return menu_reply(api_menu_messages, query); }
 
+static char noted[32];
+void web_note_channel(const char *channel_id) { snprintf(noted, sizeof noted, "%s", channel_id); }
+
+// The overlay's chat follows what is opened in the app, not what the app loads ahead.
+static void overlay_follows(void)
+{
+    menu_body = "[]"; // Discord's answer: nothing here goes out to the network
+    cJSON_Delete(menu_reply(api_messages, "channel=20"));
+    assert(!strcmp(noted, "20"));
+    cJSON_Delete(menu_reply(api_messages, "channel=21&prefetch=1"));
+    assert(!strcmp(noted, "20"));
+    menu_body = NULL;
+}
+
 // Text as pictures: what is asked for reaches the drawing, in order, and nothing out of range does.
 static void menu_text(void)
 {
@@ -1902,6 +1918,7 @@ static void menu_api(const char *key)
     status_api();
     settings_model();
     menu_text();
+    overlay_follows();
     menu_chats(key);
     chat_reset();
     app_seen = 0;
