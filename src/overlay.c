@@ -1684,6 +1684,12 @@ static char fail_chan[24];
 static time_t fail_at;
 static uint64_t account_gen = 1; // bumped on overlay_account_reset(): invalidates in-flight jobs and re-arms mentions
 static uint64_t mentions_done_gen;
+static uint64_t epoch_base; // this core's start: the overlay stays loaded and keeps drafts, the next core counts anew
+
+static int account_epoch(uint64_t gen)
+{
+    return (int)((epoch_base + gen) % 2147483646) + 1;
+}
 
 static void current_chat_target_locked(const char **target, const char **around)
 {
@@ -1733,7 +1739,7 @@ void overlay_account_reset(void)
     memset(&chat_state, 0, sizeof chat_state);
     rooms_until = 0;
     chat_state.target_rev = target_revision;
-    chat_state.account_epoch = (int)(next_gen % 2147483646) + 1;
+    chat_state.account_epoch = account_epoch(next_gen);
     chat_chan[0] = loaded_focus[0] = 0;
     app_chan[0] = 0;
     open_chan[0] = open_focus[0] = 0;
@@ -2727,7 +2733,7 @@ static void chat_tick(char call_state)
     snprintf(snap.focus, sizeof snap.focus, "%s", focused ? loaded_focus : "");
     snap.rev = open_rev;
     snprintf(snap.target, sizeof snap.target, "%s", target[0] ? target : "-");
-    snap.account_epoch = (int)(account_gen % 2147483646) + 1;
+    snap.account_epoch = account_epoch(account_gen);
     pthread_mutex_unlock(&chat_mu);
     if (job) {
         pthread_attr_t attr;
@@ -3285,6 +3291,7 @@ done:
 
 void overlay_init(void)
 {
+    epoch_base = (uint64_t)time(NULL);
     (void)overlay_start_workers(feed, avatar_thread, mentions_thread);
 }
 #else
