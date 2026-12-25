@@ -44,6 +44,7 @@ typedef struct {
     uint16_t seq;
     uint32_t ts, ssrc;
     size_t off, len;
+    int silence; // vau_open_packet: Discord's silence frame, which ends a stretch of speech
 } vau_rtp;
 int vau_rtp_parse(const uint8_t *p, size_t n, vau_rtp *out);
 
@@ -52,9 +53,10 @@ int vau_rtp_parse(const uint8_t *p, size_t n, vau_rtp *out);
 size_t vau_build_packet(DAVEEncryptorHandle enc, const uint8_t key[32], uint32_t ssrc, uint16_t seq,
                         uint32_t ts, uint32_t counter, const uint8_t *opus, size_t n, uint8_t *out, size_t cap);
 // Receiver: transport open, RTP parse, DAVE-decrypt (dec NULL = plain). Returns the Opus
-// length in out (0 when dropped) and the packet's ssrc.
+// length in out (0 when dropped, with the step that refused it in *why) and the packet's header.
+typedef enum { VAU_NOT_VOICE, VAU_BAD_KEY, VAU_BAD_RTP, VAU_BAD_DAVE, VAU_BAD_DAVE_PLAIN, VAU_REFUSALS } vau_refusal;
 size_t vau_open_packet(DAVEDecryptorHandle dec, const uint8_t key[32], const uint8_t *pkt, size_t n,
-                       uint8_t *out, size_t cap, uint32_t *ssrc);
+                       uint8_t *out, size_t cap, vau_rtp *rtp, vau_refusal *why);
 
 // Per-speaker playback queue of decoded stereo frames: starts after two frames, drops the oldest.
 typedef struct {

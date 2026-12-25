@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Go Live's sound: the game's stereo float PCM (48 kHz) cut into exact 10 ms frames (480
+// Go Live's sound: the game's stereo float PCM (48 kHz) cut into exact 20 ms frames (960
 // samples per channel) and encoded to Opus, whatever the sizes the capture's records come in.
 // Its own encoder state, never voice_audio.c's mono VOIP one.
 #pragma once
@@ -8,7 +8,7 @@
 
 typedef struct gl_opus gl_opus;
 
-// frame is called once per 10 ms frame, from gl_opus_feed's caller (copy and return).
+// frame is called once per 20 ms frame, from gl_opus_feed's caller (copy and return).
 gl_opus *gl_opus_new(void (*frame)(void *user, const uint8_t *opus, size_t n), void *user);
 void gl_opus_free(gl_opus *g);
 // Interleaved stereo float; any number of frames (one frame = a left and a right sample).

@@ -564,13 +564,13 @@ $(HOST_BUILD)/capture-io-test: tests/capture_io.c src/capture_io.h
 	$(HOST_CC) $(HOST_SAN_FLAGS) -std=gnu11 -Wall -Wextra -Werror -g -O1 $(HOST_LEGACY_ASAN) -pthread -o $@ $< $(HOST_LDFLAGS)
 
 STREAM_TEST_FLAGS = $(HOST_SAN_FLAGS) -std=gnu11 -O1 -g -Wall -Wextra -Werror $(HARDEN) \
-	-Isrc -Isrc/dave_fallback -I$(CJSON) -I$(MBED)/include \
+	-Isrc -Isrc/dave_fallback -I$(CJSON) -I$(MBED)/include -I$(OPUS)/include \
 	'-DMBEDTLS_USER_CONFIG_FILE="platform/mbedtls_config_core.h"' $(HOST_LEGACY_ASAN)
 $(HOST_BUILD)/stream-test: tests/stream.c src/stream.c src/stream.h src/broadcast.h src/voice.h src/voice_proto.h src/ws.h src/tls.h src/json_num.h src/capture_proto.h src/platform/mbedtls_config_core.h src/dave_fallback/dave/dave.h \
-		$(HOST_BUILD)/src/voice_proto.o $(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(wildcard $(MBED)/library/*.c))
+		$(HOST_BUILD)/src/voice_proto.o $(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(OPUS_SRC) $(wildcard $(MBED)/library/*.c))
 	@mkdir -p $(@D)
 	$(HOST_CC) $(STREAM_TEST_FLAGS) -o $@ tests/stream.c $(HOST_BUILD)/src/voice_proto.o \
-		$(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(wildcard $(MBED)/library/*.c)) -lpthread -lm $(HOST_LDFLAGS)
+		$(patsubst %.c,$(HOST_BUILD)/%.o,$(CJSON)/cJSON.c $(OPUS_SRC) $(wildcard $(MBED)/library/*.c)) -lpthread -lm $(HOST_LDFLAGS)
 
 # The external sender is libdave's test helper (C++, tests/dave): it signs the group's proposals.
 # The media leg links the engine's packet code, Opus and mbedTLS (GCM) as objects.
