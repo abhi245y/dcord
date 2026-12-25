@@ -1931,6 +1931,7 @@ static void menu_api(const char *key)
         assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
         snprintf(answer, sizeof answer, "{\"channel\":\"%s\"}", on ? "21" : "20"); // 20: no call any more
         api_voice_call(sv[0], answer, 1);
+        shutdown(sv[0], SHUT_WR); // no reply fails the read instead of blocking it
         ssize_t got = read(sv[1], response, sizeof response - 1);
         assert(got > 0);
         response[got] = 0;
@@ -2058,6 +2059,7 @@ static void broken_names(void)
         cJSON_AddStringToObject(o, "name", names[i][0]);
         reply_json(sv[0], cJSON_PrintUnformatted(o));
         cJSON_Delete(o);
+        shutdown(sv[0], SHUT_WR); // no reply fails the read instead of blocking it
         ssize_t got = read(sv[1], response, sizeof response - 1);
         assert(got > 0);
         response[got] = 0;
