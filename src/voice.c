@@ -1113,7 +1113,6 @@ static void users_remove(vthread *t, const char *id)
 // Opcode 1 (READY): pick the mode, open UDP, discover our address, then select it.
 static int on_ready(vthread *t, cJSON *d)
 {
-    t->ready = 1;
     t->ssrc = (uint32_t)num(d, "ssrc");
     int chosen = 0;
     cJSON *m;
@@ -1165,6 +1164,7 @@ static int on_session(vthread *t, cJSON *d)
     for (int i = 0; i < 32; i++)
         t->key[i] = (uint8_t)json_item_int(cJSON_GetArrayItem(k, i), 0);
     dave_start(t, (int)num(d, "dave_protocol_version"));
+    t->ready = 1; // not at READY: a resume brings neither the UDP socket nor the key
     attach_audio(t);
     LOG("voice: session up, DAVE version %d", t->dave_version);
     return send_key_package(t) == 0 ? 0 : -1; // Discord's clients send it at once, not only on op 24
