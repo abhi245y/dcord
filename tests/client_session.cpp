@@ -1012,6 +1012,10 @@ int main()
             exchange(R"({"status":200,"body":[{"id":"9001","channel_id":"dm","content":"x","author":{"id":"u2"}}]})", 200,
                      [&] { client.handle(load); });
             assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "9002");
+            // Its reload after missed events fails: the chat says so instead of loading for ever.
+            exchange(R"({"status":500,"body":null})", 200, [&] { client.handle(load); });
+            assert(client.snapshot_.load_failed.count("dm"));
+            client.snapshot_.load_failed.clear();
             // A message nobody answered for is "not sent" after a minute, also when nothing else changed.
             discord::Message waiting;
             waiting.id = "pending-2";

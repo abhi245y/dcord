@@ -2735,7 +2735,8 @@ void Client::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_);
             if (discord_status == 403)
                 snapshot_.no_access.insert(request.channel_id);
-            else if (request.kind == Request::Kind::open_channel)
+            else if (request.kind == Request::Kind::open_channel ||
+                     (request.kind == Request::Kind::prefetch && request.channel_id == open_.channel_id)) // its reload
                 snapshot_.load_failed.insert(request.channel_id);
             publish();
             return;

@@ -1682,7 +1682,10 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
                 if (c->id == channel_id_)
                     name = "#" + c->name;
             const bool start = s.history_start.count(channel_id_) > 0;
-            ui::text(list, ink_.fonts.regular, start ? Tf("This is the start of {0}.", {name}) : T("Loading older messages…"),
+            ui::text(list, ink_.fonts.regular,
+                     start                              ? Tf("This is the start of {0}.", {name})
+                     : s.load_failed.count(channel_id_) ? T("Couldn't load messages. Switch channels to try again.")
+                                                        : T("Loading older messages…"),
                      left() + kAvatarCol, first.y - 22.0f, 22.0f, kFaint);
         }
     }
