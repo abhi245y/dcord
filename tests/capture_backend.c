@@ -28,6 +28,7 @@
 #include "../src/capture_proto.h"
 #include "../src/console_user.h"
 #include "../src/encoder_check.h"
+#include "../src/prefs.h"
 
 // ---- stubs for the rest of the core -----------------------------------------------------------
 
@@ -104,6 +105,12 @@ int prefs_set(const char *key, int value)
     assert(!strcmp(key, "golive_h265") || !strcmp(key, "golive_rp_hevc"));
     *(!strcmp(key, "golive_h265") ? &pref_h265 : &pref_rp_hevc) = value;
     return 0;
+}
+static int32_t pref_owner = 1;
+int prefs_set_many(int32_t user, const pref_update *u, size_t count)
+{
+    assert(count == 1);
+    return user >= 0 && user != pref_owner ? -2 : prefs_set(u->key, u->value);
 }
 int32_t rp_used(void)
 {
@@ -820,7 +827,7 @@ static void normal_run(int quality, unsigned selector, unsigned flag, unsigned b
     bc_profile(&pw, &ph, &pfps);
     assert((unsigned)pw == w && (unsigned)ph == h && (unsigned)pfps == fps);
     ga_go = 1;
-    WAIT(count_videos() >= 13 && count_opus() >= (ga_disc_at < 0 ? 50u : 49u), 5000);
+    WAIT(count_videos() >= 13 && count_opus() >= (ga_disc_at < 0 ? 25u : 24u), 5000);
     usleep(150000);
     pthread_mutex_lock(&seen_mu);
     // The headers first as an access unit of their own (stream.c keeps them for the IDRs), then
@@ -833,21 +840,21 @@ static void normal_run(int quality, unsigned selector, unsigned flag, unsigned b
         assert(videos[i].checksum == checksum(sample + offsets[i], sizes[i]));
         assert(!memcmp(videos[i].first, "\0\0\0\1", 4));
     }
-    // Sound: half a second is exactly 50 frames of 10 ms, each a stereo Opus frame.
-    // 24000 frames are exactly 50 frames of 10 ms; a flagged cut drops the half frame waiting
-    // (10 records of 1024 = 10240 frames: 21 whole frames, 160 left over, thrown away) so the rest
-    // starts a clean frame: 13760 frames more = 28 whole, never 50 spliced across the cut.
-    assert(n_opus == (ga_disc_at < 0 ? 50u : 49u));
+    // Sound: 24000 frames are exactly 25 packets of 20 ms, each stereo Opus; a flagged cut drops the
+    // part of a packet waiting (10 records of 1024 = 10240 frames: 10 whole packets, 640 left over,
+    // thrown away) so the rest starts a clean packet: 13760 frames more = 14 whole, never one
+    // spliced across the cut.
+    assert(n_opus == (ga_disc_at < 0 ? 25u : 24u));
     assert(ga_stale_seen == 100);
     int err;
     OpusDecoder *dec = opus_decoder_create(48000, 2, &err);
     double energy = 0;
     for (unsigned i = 0; i < n_opus; i++) {
         assert(opus_packet_get_nb_channels(opus_frames[i]) == 2);
-        assert(opus_packet_get_samples_per_frame(opus_frames[i], 48000) == 480);
-        int16_t out[960];
-        assert(opus_decode(dec, opus_frames[i], (opus_int32)opus_len[i], out, 480, 0) == 480);
-        for (int s = 0; s < 960; s++)
+        assert(opus_packet_get_samples_per_frame(opus_frames[i], 48000) == 960);
+        int16_t out[960 * 2];
+        assert(opus_decode(dec, opus_frames[i], (opus_int32)opus_len[i], out, 960, 0) == 960);
+        for (int s = 0; s < 960 * 2; s++)
             energy += (double)out[s] * out[s];
     }
     opus_decoder_destroy(dec);
@@ -1017,11 +1024,11 @@ static int encoder_cases(const char *dir)
               outcome == 2 ? H_PROBE_WAIT : H_STUCK);
         call_on = 0; fresh_encoder(); pref_h265 = 1;
         assert(!bc_video_h265() && !bc_encoder_download_skip());
-        pref_h265 = bc_encoder_h265_enable(1);
+        pref_h265 = bc_encoder_h265_enable(-1, 1);
         assert(!pref_h265 && !strcmp(bc_encoder_h265_state(), "testing"));
         bc_encoder_tick(); WAIT(hs.started, 5000);
         assert(started_h265() && hs.start[3] == 1280 && hs.start[4] == 720);
-        if (outcome == 2) bc_encoder_h265_enable(0);
+        if (outcome == 2) bc_encoder_h265_enable(-1, 0);
         WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
         assert(!strcmp(bc_encoder_state(), outcome == 3 ? "stuck" : ""));
         if (outcome == 0) {
@@ -1052,11 +1059,11 @@ static int encoder_cases(const char *dir)
     // Built-in 13 still needs an explicit toggle probe; saved proof skips a repeat.
     core_kernel = 0x13000000u;
     reset(H_NORMAL); call_on = 0; fresh_encoder(); pref_h265 = 0;
-    assert(!bc_encoder_h265_enable(1));
+    assert(!bc_encoder_h265_enable(-1, 1));
     assert(!strcmp(bc_encoder_h265_state(), "testing"));
     bc_encoder_tick(); WAIT(hs.started, 5000);
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
-    assert(started_h265() && pref_h265 && bc_encoder_h265_enable(1));
+    assert(started_h265() && pref_h265 && bc_encoder_h265_enable(-1, 1));
     assert(!strcmp(bc_encoder_h265_state(), "ok"));
     // A real H.265 picture also clears the shared current-run H.264 jam.
     reset(H_STUCK); call_on = 0; fresh_encoder(); pref_h265 = 0;
@@ -1086,26 +1093,40 @@ static int encoder_cases(const char *dir)
 
     // A second press during the test does not replace its result.
     reset(H_PROBE_WAIT); call_on = 0; fresh_encoder(); pref_h265 = 0;
-    assert(!bc_encoder_h265_enable(1));
+    assert(!bc_encoder_h265_enable(-1, 1));
     bc_encoder_tick(); WAIT(hs.started, 5000);
-    assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "testing"));
-    bc_encoder_h265_enable(0);
+    assert(!bc_encoder_h265_enable(-1, 1) && !strcmp(bc_encoder_h265_state(), "testing"));
+    bc_encoder_h265_enable(-1, 0);
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
     assert(!pref_h265);
+
+    // Another console user came in the meantime: their setting stays as it is.
+    reset(H_NORMAL); call_on = 0; fresh_encoder(); pref_h265 = 0;
+    assert(!bc_encoder_h265_enable(1, 1));
+    pref_owner = 2;
+    bc_encoder_tick(); WAIT(hs.started, 5000);
+    WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
+    assert(started_h265() && !pref_h265);
+    pref_h265 = 1;
+    bc_encoder_h265_enable(1, 0);
+    assert(pref_h265);
+    bc_encoder_h265_enable(2, 0);
+    assert(!pref_h265);
+    pref_owner = 1;
 
     // Outside a call the answer is never "busy": Settings would show nothing.
     reset(H_NORMAL); call_on = 0; fresh_encoder(); pref_h265 = 0;
     voice_active = 1; // the call is still closing
-    assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "unknown"));
+    assert(!bc_encoder_h265_enable(-1, 1) && !strcmp(bc_encoder_h265_state(), "unknown"));
     voice_active = 0;
-    assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "testing"));
+    assert(!bc_encoder_h265_enable(-1, 1) && !strcmp(bc_encoder_h265_state(), "testing"));
     fake_fg_raw = -1; bc_encoder_tick(); fake_fg_raw = 5;
     assert(!launches && !strcmp(bc_encoder_h265_state(), "unknown"));
 
     // An H.264 probe occupying the helper is unknown, never call-busy.
     reset(H_PROBE_WAIT); call_on = 0; fresh_encoder(); pref_h265 = 0;
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000);
-    assert(!bc_encoder_h265_enable(1));
+    assert(!bc_encoder_h265_enable(-1, 1));
     assert(!strcmp(bc_encoder_h265_state(), "unknown"));
     call_on = 1; bc_encoder_tick();
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
@@ -1117,10 +1138,10 @@ static int encoder_cases(const char *dir)
         gate_stop = 1; stop_entered = release_stop = 0;
         pthread_mutex_unlock(&stop_mu);
         if (action == 3) bc_encoder_check_again();
-        else assert(!bc_encoder_h265_enable(1));
+        else assert(!bc_encoder_h265_enable(-1, 1));
         bc_encoder_tick(); WAIT(hs.started, 5000);
         pthread_mutex_lock(&stop_mu); wait_stop_flag(&stop_entered); pthread_mutex_unlock(&stop_mu);
-        if (action == 1) bc_encoder_h265_enable(0);
+        if (action == 1) bc_encoder_h265_enable(-1, 0);
         else {
             call_on = 1;
             if (action == 2) { WAIT(bc_start() == 0, 2000); bc_stop(); }
@@ -1142,7 +1163,7 @@ static int encoder_cases(const char *dir)
         call_on = 0; fresh_encoder(); pref_h265 = 0;
         snprintf(state, sizeof state, "%s", bc_state());
         snprintf(error, sizeof error, "%s", bc_error());
-        assert(!bc_encoder_h265_enable(1));
+        assert(!bc_encoder_h265_enable(-1, 1));
         bc_encoder_tick(); WAIT(hs.started, 5000);
         assert(started_h265());
         call_on = 1; bc_encoder_tick();
@@ -1181,7 +1202,7 @@ static int encoder_cases(const char *dir)
 
     // A real refusal before the first picture clears persisted H.265 success.
     reset(H_NORMAL); call_on = 0;
-    assert(!bc_encoder_h265_enable(1));
+    assert(!bc_encoder_h265_enable(-1, 1));
     bc_encoder_tick(); WAIT(hs.started, 5000);
     WAIT(!bc_encoder_busy(), 5000); WAIT(!helpers_alive, 5000);
     assert(pref_h265 && bc_video_h265());
@@ -1200,13 +1221,13 @@ static int encoder_cases(const char *dir)
     assert(strcmp(bc_encoder_h265_state(), "ok") && !bc_video_h265());
 
     reset(H_NORMAL); call_on = 0; fresh_encoder();
-    assert(!bc_encoder_h265_enable(1));
-    bc_encoder_h265_enable(0); bc_encoder_tick();
+    assert(!bc_encoder_h265_enable(-1, 1));
+    bc_encoder_h265_enable(-1, 0); bc_encoder_tick();
     assert(!launches && !bc_encoder_busy() && strcmp(bc_encoder_h265_state(), "testing"));
     call_on = 1;
-    assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "busy"));
+    assert(!bc_encoder_h265_enable(-1, 1) && !strcmp(bc_encoder_h265_state(), "busy"));
     call_on = 0; fake_remote_hevc_fw = 0;
-    assert(!bc_encoder_h265_enable(1) && !strcmp(bc_encoder_h265_state(), "unavailable"));
+    assert(!bc_encoder_h265_enable(-1, 1) && !strcmp(bc_encoder_h265_state(), "unavailable"));
     fake_remote_hevc_fw = core_kernel; // the download arrives
     assert(!strcmp(bc_encoder_h265_state(), ""));
     fake_remote_hevc_fw = 0;
@@ -1272,7 +1293,7 @@ static int encoder_cases(const char *dir)
     bc_encoder_check_again(); bc_encoder_tick(); WAIT(hs.started, 5000); WAIT(!bc_encoder_busy(), 5000);
     assert(!strcmp(bc_encoder_state(), "failed") && encoder_snapshot().refusals == 2);
     rp_paired = -1;
-    assert(bc_encoder_h265_enable(1) == 1);
+    assert(bc_encoder_h265_enable(-1, 1) == 1);
     assert(!bc_encoder_busy()); // Fallback preference needs no ready dummy or hardware test.
     rp_paired = fake_dummy_uid;
     assert(bc_needs_pairing()); // failed encoder selects ready dummy even with method zero

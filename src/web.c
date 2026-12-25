@@ -929,11 +929,17 @@ static void api_bt(int c, const char *path, const char *body)
 
 // The console-side settings (prefs.h): {"golive_quality": 2, ...}, any of them.
 // Validate the entire request before persisting any setting.
+// "user", when given, is the console user whose settings were on screen: never saved for the next one.
 static void api_prefs(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
+    cJSON *whose = cJSON_DetachItemFromObjectCaseSensitive(in, "user");
+    const int32_t user = whose ? whose->valueint : -1;
+    const int whole = !whose || (cJSON_IsNumber(whose) && whose->valuedouble == user && user >= -1);
+    const int nobody = whose && user < 0; // shown between two users
+    cJSON_Delete(whose);
     size_t count = 0;
-    int valid = cJSON_IsObject(in) && in->child;
+    int valid = cJSON_IsObject(in) && in->child && whole;
     for (cJSON *k = valid ? in->child : NULL; valid && k; k = k->next) {
         valid = k->string && cJSON_IsNumber(k) &&
                 k->valuedouble >= (double)INT_MIN && k->valuedouble <= (double)INT_MAX &&
@@ -944,7 +950,8 @@ static void api_prefs(int c, const char *body)
     int rc = -1;
     if (valid && count > 0) {
         pref_update *updates = malloc(count * sizeof *updates);
-        if (!updates || (cJSON_GetObjectItemCaseSensitive(in, "overlay_menu") && welcome_menu_chosen() != 0)) {
+        if (!updates || nobody ||
+            (cJSON_GetObjectItemCaseSensitive(in, "overlay_menu") && welcome_menu_chosen(user) != 0)) {
             free(updates);
             rc = -2;
         } else {
@@ -960,10 +967,10 @@ static void api_prefs(int c, const char *body)
                     updates[i].value = 0;
                 }
             }
-            rc = prefs_set_many(updates, count);
+            rc = prefs_set_many(user, updates, count);
             free(updates);
-            if (rc == 0 && h265_request >= 0 && bc_encoder_h265_enable(h265_request))
-                rc = prefs_set("golive_h265", 1) == 0 ? 0 : -2;
+            if (rc == 0 && h265_request >= 0 && bc_encoder_h265_enable(user, h265_request))
+                rc = prefs_set_many(user, &(pref_update){"golive_h265", 1}, 1) == 0 ? 0 : -2;
         }
     }
     cJSON_Delete(in);
@@ -1024,23 +1031,26 @@ static const char *broadcast_state(void)
 // value. The values are "prefs" in GET /api/menu; POST /api/prefs changes them.
 static cJSON *menu_settings_json(void)
 {
-    static const char *const types[] = {"toggle", "choice", "slider", "choice", ""}; // a stepper is a list there
+    static const char *const types[] = {"toggle", "choice", "slider", "choice", "device"}; // a stepper is a list there
     cJSON *o = cJSON_CreateArray();
     for (int g = 0; g < SETTING_GROUPS; g++) {
         cJSON *group = cJSON_CreateObject(), *rows = cJSON_AddArrayToObject(group, "rows");
         cJSON_AddStringToObject(group, "title", kSettingGroups[g]);
         for (int i = 0; i < SETTINGS_COUNT; i++) {
             const struct setting_def *d = kSettingDefs + i;
-            if ((int)d->group != g || !(d->where & SETTING_PANEL) || d->type == SETTING_SPECIAL)
+            if ((int)d->group != g || !(d->where & SETTING_PANEL))
                 continue;
-            const char *help = setting_help_text(d->key);
+            char brief[40]; // a shorter text for the menu, where the app's is too long for it
+            snprintf(brief, sizeof brief, "%s_menu", d->key);
+            const char *help = setting_help_text(brief);
+            if (!help) help = setting_help_text(d->key);
             cJSON *r = cJSON_CreateObject(), *labels = cJSON_AddArrayToObject(r, "labels");
             cJSON_AddStringToObject(r, "key", d->key);
             cJSON_AddStringToObject(r, "title", d->title);
             cJSON_AddStringToObject(r, "help", help ? help : "");
             cJSON_AddStringToObject(r, "type", types[d->type]);
             cJSON_AddNumberToObject(r, "min", d->min);
-            for (int v = d->min; v <= d->max; v++) {
+            for (int v = d->min; v <= d->max && d->type != SETTING_SPECIAL; v++) { // a device list is in "audio"
                 char text[64];
                 setting_text(d, v, text, sizeof text);
                 cJSON_AddItemToArray(labels, cJSON_CreateString(text));
@@ -1118,7 +1128,7 @@ static cJSON *faces_json(char *list)
 }
 
 // What else the open page of the menu needs: chats=1 the chats, friends and servers,
-// guild= a server's text channels, chat= the newest message of the open chat, and
+// guild= a server's text channels, audio=1 the microphones and outputs, chat= the newest message of the open chat, and
 // faces= pictures of people in it.
 static void menu_add_page(cJSON *o, const char *query)
 {
@@ -1135,6 +1145,13 @@ static void menu_add_page(cJSON *o, const char *query)
         row_pictures(list);
         cJSON_AddStringToObject(o, "guild", id);
         cJSON_AddItemToObject(o, "channels", list);
+    }
+    if (query_get(query, "audio", id, sizeof id) == 0 && strcmp(id, "1") == 0) {
+        char list[OVERLAY_AUDIO_MAX];
+        overlay_audio_now(list, sizeof list);
+        cJSON *audio = cJSON_AddObjectToObject(o, "audio");
+        cJSON_AddStringToObject(audio, "list", list); // the overlay's own format, see overlay.c
+        cJSON_AddStringToObject(audio, "overlay", overlay_state()); // TV / Controller goes through it
     }
     if (query_get(query, "chat", id, sizeof id) == 0 && is_id(id)) {
         chat_newest(id, newest, sizeof newest);

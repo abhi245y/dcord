@@ -252,10 +252,12 @@ static void bluetooth_power(void)
 static int health_starts, health_snapshots;
 void web_health_start(void) { ++health_starts; }
 static int h265_enable_calls, h265_enable_value;
+static int32_t h265_enable_user;
 static const char *h265_state = "";
-int web_encoder_h265_enable(int value)
+int web_encoder_h265_enable(int32_t user, int value)
 {
     ++h265_enable_calls;
+    h265_enable_user = user;
     return value && h265_enable_value;
 }
 const char *web_encoder_h265_state(void) { return h265_state; }
@@ -412,7 +414,7 @@ static void h265_prefs_api(void)
     prefs_load(directory, 1);
     prefs_set("golive_h265", 0);
     const char *bodies[] = {"{\"golive_h265\":1}", "{\"golive_h265\":1}",
-                            "{\"golive_h265\":0}", "{\"golive_h265\":1,\"bogus\":1}"};
+                            "{\"golive_h265\":0,\"user\":1}", "{\"golive_h265\":1,\"bogus\":1}"};
     for (int i = 0; i < 4; ++i) {
         h265_enable_value = i == 1;
         int before = h265_enable_calls;
@@ -424,6 +426,7 @@ static void h265_prefs_api(void)
         assert(n > 0); response[n] = 0;
         assert(strstr(response, i == 3 ? "400 Bad Request" : "202 Accepted"));
         assert(h265_enable_calls == before + (i != 3));
+        assert(i == 3 || h265_enable_user == (i == 2 ? 1 : -1));
         assert(prefs_get("golive_h265") == (i == 1));
         close(sv[0]); close(sv[1]);
     }
@@ -1472,6 +1475,7 @@ static void settings_model(void)
         const struct setting_def *d = kSettingDefs + i;
         if (d->where & SETTING_BOTH) // a row somewhere: it has help
             assert(setting_help_text(d->key));
+        panel += (d->where & SETTING_PANEL) != 0;
         if (d->type == SETTING_SPECIAL)
             continue;
         assert(d->slot >= 0 && d->slot < SETTINGS_SLOTS);
@@ -1480,7 +1484,6 @@ static void settings_model(void)
         assert(prefs_valid(d->key, d->min) && prefs_valid(d->key, d->max) && !prefs_valid(d->key, d->max + 1));
         assert(d->def >= d->min && d->def <= d->max);
         line += (size_t)snprintf(NULL, 0, "%d.", d->max);
-        panel += (d->where & SETTING_PANEL) != 0;
     }
     assert(line <= 80); // overlay_line's room for them; raise it, settings[] and the overlay's values[] together
     cJSON *o = menu_settings_json(), *g, *r;
@@ -1488,7 +1491,7 @@ static void settings_model(void)
     {
         panel--;
         const char *type = cJSON_GetStringValue(cJSON_GetObjectItem(r, "type"));
-        assert(!strcmp(type, "toggle") || !strcmp(type, "choice") || !strcmp(type, "slider"));
+        assert(!strcmp(type, "toggle") || !strcmp(type, "choice") || !strcmp(type, "slider") || !strcmp(type, "device"));
         if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "overlay_hold"))
             assert(!strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "labels"), 12)), "1.5 s"));
         if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(r, "key")), "mic_gain"))
@@ -1521,6 +1524,7 @@ static void settings_model(void)
 
 static const char *text_of(cJSON *o, const char *key) { return cJSON_GetStringValue(cJSON_GetObjectItem(o, key)); }
 
+static int menu_status; // of the last menu_reply
 static cJSON *menu_reply(void (*api)(int, const char *), const char *query)
 {
     int sv[2];
@@ -1535,6 +1539,7 @@ static cJSON *menu_reply(void (*api)(int, const char *), const char *query)
     close(sv[1]);
     char *body = strstr(response, "\r\n\r\n");
     cJSON *o = body ? cJSON_Parse(body + 4) : NULL;
+    menu_status = strncmp(response, "HTTP/1.1 ", 9) == 0 ? atoi(response + 9) : 0;
     free(response);
     return o;
 }
@@ -1605,6 +1610,12 @@ static void menu_chats(const char *key)
     cJSON *p = cJSON_Parse("{\"user\":{\"id\":\"4\"},\"status\":\"idle\",\"activities\":[]}");
     chat_dispatch("PRESENCE_UPDATE", p);
     cJSON_Delete(p);
+    assert(!cJSON_GetObjectItem((o = menu_get(key, "?rooms=1", menu)), "audio")); // only for the page that shows it
+    cJSON_Delete(o);
+    o = menu_get(key, "?audio=1", menu);
+    const char *devices = text_of(cJSON_GetObjectItem(o, "audio"), "list"), *loaded = text_of(cJSON_GetObjectItem(o, "audio"), "overlay");
+    assert(devices && strstr(devices, ";in:0:0.0.0~Automatic,1.0.0~TV / Controller;out:0:") && !strcmp(loaded, "off"));
+    cJSON_Delete(o);
     o = menu_get(key, "?chats=1&guild=10&chat=11", menu);
     assert(json_int(o, "waiting", -1) == 3); // two from bob, and the mention in #news
     cJSON *chats = cJSON_GetObjectItem(o, "chats"), *list = cJSON_GetObjectItem(chats, "recent"), *r = cJSON_GetArrayItem(list, 0);
@@ -1985,6 +1996,23 @@ static void welcome_api(void)
         cJSON_Delete(menu_reply(api_welcome, refused[i]));
         assert(!strcmp(welcome_state(&who, &check), "new") && check);
     }
+    // A setting names its user the same way: one shown for user 2 is not saved for user 1, nor is their
+    // choice of the menu counted as made. Without a name it goes to whoever is there, as before.
+    static const struct { const char *body; int volume, status; } settings[] = {
+        {"{\"call_volume\":7,\"user\":2}", 5, 503}, {"{\"overlay_menu\":1,\"user\":2}", 5, 503},
+        {"{\"call_volume\":7,\"user\":-1}", 5, 503}, {"{\"user\":1}", 5, 400},
+        {"{\"call_volume\":7,\"user\":\"1\"}", 5, 400}, {"{\"call_volume\":7,\"user\":1.9}", 5, 400},
+        {"{\"call_volume\":7,\"user\":-2}", 5, 400}, {"{\"call_volume\":7,\"user\":4294967297}", 5, 400},
+        {"{\"call_volume\":7,\"user\":1}", 7, 202}, {"{\"call_volume\":5}", 5, 202}};
+    for (size_t i = 0; i < sizeof settings / sizeof *settings; i++) {
+        cJSON_Delete(menu_reply(api_prefs, settings[i].body));
+        assert(menu_status == settings[i].status);
+        assert(prefs_get("call_volume") == settings[i].volume && !prefs_get("overlay_menu"));
+        assert(!strcmp(welcome_state(&who, &check), "new"));
+    }
+    cJSON *shown = prefs_json();
+    assert(json_int(shown, "user", -1) == 1);
+    cJSON_Delete(shown);
     cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":false,\"check\":true}"));
     assert(!strcmp(welcome_state(&who, &check), "new") && !check);
     cJSON_Delete(menu_reply(api_welcome, "{\"user\":1,\"pages\":true}"));

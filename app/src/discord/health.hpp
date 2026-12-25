@@ -44,6 +44,7 @@ struct Health
 Health parse_health(const std::string &body);
 bool blocks(const Health &health);         // any block row; an unread reply is not a block
 bool warns(const Health &health);          // any warning row
+bool untested(const Health &health);       // a row that waits for the user's own test (Go Live's encoder)
 bool checks_running(const Health &health); // unread, envelope or any non-Go-Live row still running
 
 std::string health_check_title(const std::string &id);

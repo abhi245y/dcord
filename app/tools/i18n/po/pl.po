@@ -119,6 +119,9 @@ msgstr "Dostosuj"
 msgid "All"
 msgstr "Wszystkie"
 
+msgid "All checks passed so far. Go Live is still untested."
+msgstr "Wszystkie dotychczasowe testy wypadły pomyślnie. Transmisja na żywo nie została jeszcze sprawdzona."
+
 msgid "All messages"
 msgstr "Wszystkie wiadomości"
 
@@ -448,6 +451,9 @@ msgstr "Kontynuuj"
 
 msgid "Control Center menu"
 msgstr "Menu w centrum sterowania"
+
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Menu w centrum sterowania wróci w ciągu minuty."
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Kontroler nadal zwalnia dźwięk. Spróbuj ponownie rozpocząć transmisję na żywo."
@@ -908,14 +914,8 @@ msgstr "Jak długo trzymać przycisk nakładki, zanim otworzy się menu. Dłużs
 msgid "How loud other people sound in calls, on every output."
 msgstr "Jak głośno słychać innych w rozmowach, na każdym wyjściu."
 
-msgid "How loud others hear you. Join a call to see your level move as you speak."
-msgstr "Jak głośno słyszą cię inni. Dołącz do rozmowy, aby widzieć poziom podczas mówienia."
-
 msgid "How loud the others sound to you."
 msgstr "Jak głośno słyszysz innych."
-
-msgid "How loud you are in calls. Join one to see your level here."
-msgstr "Jak głośno mówisz w rozmowach. Dołącz do rozmowy, aby zobaczyć tu swój poziom."
 
 msgid "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live."
 msgstr "Ile danych zużywa transmisja. Auto to około 9 Mbit/s z Nitro i 4 Mbit/s bez niego, ze względu na limity Discorda. Działa od następnej transmisji na żywo."
@@ -1409,6 +1409,9 @@ msgstr "Nakładka niezaładowana. Załaduj ją, aby słyszeć rozmowy w grach."
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Nakładka niezaładowana. Załaduj ją, aby używać mikrofonu konsoli w grach."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Nakładka zatrzymana. „Przeładuj nakładkę” w Ustawieniach."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Zasilanie > Uruchom ponownie PS5"
 
@@ -1561,6 +1564,9 @@ msgstr "Przeładuj nakładkę"
 
 msgid "Reload the home screen?"
 msgstr "Przeładować ekran główny?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Ekran główny przeładuje się za 5 sekund: nowe menu."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Ekran główny przeładuje się za 5 sekund, aby załadować nakładkę."
@@ -1759,6 +1765,9 @@ msgstr "Strona serwera"
 
 msgid "Servers"
 msgstr "Serwery"
+
+msgid "Set how loud others hear you in calls."
+msgstr "Ustaw, jak głośno słyszą cię inni podczas rozmów."
 
 msgid "Set the console's date and time."
 msgstr "Ustaw datę i godzinę konsoli."
@@ -2390,6 +2399,9 @@ msgstr "Nie możesz czytać tego kanału."
 msgid "You can't send messages in this channel."
 msgstr "Nie możesz wysyłać wiadomości na tym kanale."
 
+msgid "You hear friends in your controller headset, the game on TV. It needs Output: TV / Controller, the overlay and PS5 Output to Headphones: Chat Audio."
+msgstr "Znajomych słyszysz w słuchawkach w kontrolerze, a grę z TV. Ustaw Wyjście na TV / kontroler, wczytaj nakładkę, a w PS5 wyjście do słuchawek na Dźwięk czatu."
+
 msgid "You'll need to sign in again next time."
 msgstr "Następnym razem trzeba będzie zalogować się ponownie."
 
@@ -2425,6 +2437,9 @@ msgstr "Mikrofon słuchawek jest niedostępny. Wybierz inne wejście."
 
 msgid "Your microphone and the call's sound."
 msgstr "Twój mikrofon i dźwięk rozmowy."
+
+msgid "Your microphone level appears below during a call."
+msgstr "Podczas rozmowy poniżej widać poziom mikrofonu."
 
 msgid "Your sign-in is encrypted to this console, and nothing on your network can reach the app."
 msgstr "Logowanie jest zaszyfrowane dla tej konsoli, a nic w twojej sieci nie ma dostępu do aplikacji."
@@ -2766,6 +2781,14 @@ msgstr "Status"
 msgctxt "menu"
 msgid "Streaming"
 msgstr "Transmisja"
+
+msgctxt "menu"
+msgid "TV / Controller needs the overlay. Load it in the Dcord app first."
+msgstr "Opcja TV / kontroler wymaga nakładki. Wczytaj ją w aplikacji Dcord."
+
+msgctxt "menu"
+msgid "That device is no longer connected."
+msgstr "To urządzenie nie jest już podłączone."
 
 msgctxt "menu"
 msgid "The call ended."

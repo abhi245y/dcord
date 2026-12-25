@@ -1490,6 +1490,7 @@ int main()
             snapshot.update = {};
             snapshot.overlay_state = "running";
             snapshot.prefs = {};
+            snapshot.prefs.user = 7;
             snapshot.prefs_loaded = true;
             snapshot.welcome = kind;
             snapshot.welcome_check = check;
@@ -1531,6 +1532,7 @@ int main()
         press(*app, hui::Action::back);
         press(*app, hui::Action::confirm);
         assert(front(*app, "Choose your menus") && sent(Kind::set_pref, 5, "theme") == 1);
+        assert(submitted.back().user_id == "7"); // for the user on screen
         move(*app, hui::Direction::up);
         press(*app, hui::Action::confirm);
         assert(sent(Kind::set_pref, 0, "control_center") == 1);

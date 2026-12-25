@@ -337,7 +337,7 @@ int prefs_valid(const char *key, int value)
     return p && value >= p->min && value <= p->max;
 }
 
-int prefs_set_many(const pref_update *updates, size_t count)
+int prefs_set_many(int32_t user, const pref_update *updates, size_t count)
 {
     if (!updates || count == 0)
         return -1;
@@ -348,7 +348,7 @@ int prefs_set_many(const pref_update *updates, size_t count)
     }
     pthread_mutex_lock(&io_lock);
     pthread_mutex_lock(&lock);
-    if (!atomic_load(&loaded) || !file[0]) {
+    if (!atomic_load(&loaded) || !file[0] || (user >= 0 && user != owner)) {
         pthread_mutex_unlock(&lock);
         pthread_mutex_unlock(&io_lock);
         return -2;
@@ -387,7 +387,7 @@ int prefs_set(const char *key, int value)
     if (!key)
         return -1;
     pref_update u = {key, value};
-    return prefs_set_many(&u, 1) == 0 ? 0 : -1;
+    return prefs_set_many(-1, &u, 1) == 0 ? 0 : -1;
 }
 
 uint64_t prefs_overlay_preview(void)
@@ -447,6 +447,7 @@ cJSON *prefs_json(void)
     pthread_mutex_lock(&lock);
     for (int i = 0; i < COUNT; i++)
         cJSON_AddNumberToObject(o, prefs[i].key, effective_value(&prefs[i]));
+    cJSON_AddNumberToObject(o, "user", owner);
     pthread_mutex_unlock(&lock);
     return o;
 }

@@ -280,6 +280,7 @@ static unsigned starts; // bc_start calls: one during run()'s teardown runs it a
 // Probe and Go Live reserve the same capture runner before launching either backend.
 static encoder_check encoder, encoder_h265;
 static int probe_h265, pending_h265, enable_h265, chain_h265;
+static int32_t enable_user; // who switched H.265 on: the setting is saved for nobody else
 static const char *h265_attempt = "";
 static char encoder_h265_path[1024];
 static char encoder_path[1024], encoder_layouts[1024];
@@ -404,7 +405,7 @@ const char *bc_encoder_h265_state(void)
     return state;
 }
 
-int bc_encoder_h265_enable(int on)
+int bc_encoder_h265_enable(int32_t user, int on)
 {
     if (!on) {
         pthread_mutex_lock(&encoder_io_lock);
@@ -413,7 +414,7 @@ int bc_encoder_h265_enable(int on)
         if (probe_running && probe_h265) probe_cancel = 1;
         h265_attempt = "";
         pthread_mutex_unlock(&run_lock);
-        prefs_set("golive_h265", 0);
+        prefs_set_many(user, &(pref_update){"golive_h265", 0}, 1);
         pthread_mutex_unlock(&encoder_io_lock);
         return 0;
     }
@@ -437,6 +438,7 @@ int bc_encoder_h265_enable(int on)
     else if (!layout) h265_attempt = "unavailable";
     else {
         pending_h265 = enable_h265 = 1;
+        enable_user = user;
         manual_at = probe_clock();
         h265_attempt = "testing";
     }
@@ -566,9 +568,10 @@ static void *encoder_probe(void *arg)
     int next_h265 = !probe_h265 && chain_h265 && encoder.state == ENCODER_WORKS && !probe_cancel;
     chain_h265 = 0;
     if (probe_h265) enable_h265 = 0;
+    const int32_t user = enable_user;
     pthread_mutex_unlock(&run_lock);
-    if (set_pref) prefs_set("golive_h265", 1);
-    else if (clear_pref) prefs_set("golive_h265", 0);
+    if (set_pref) prefs_set_many(user, &(pref_update){"golive_h265", 1}, 1);
+    else if (clear_pref) prefs_set("golive_h265", 0); // the console cannot do it, whoever plays
     pthread_mutex_lock(&run_lock);
     if (next_h265 && !probe_cancel && !want && !encoder_quitting) {
         pending_h265 = 1;

@@ -6,8 +6,8 @@
 #include <string.h>
 
 #define RATE 48000
-#define FRAME 480 // 10 ms
-#define BITRATE 96000
+#define FRAME 960 // 20 ms, as Discord's own clients send
+#define BITRATE 128000
 #define MAX_PACKET 1275 // an Opus frame is never longer
 
 struct gl_opus {
