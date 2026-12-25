@@ -142,6 +142,8 @@ static int ping_ms, secure;
 static char refused[160];
 static int64_t joined_ms, since_ms;
 static int op4_due;
+static int leaving;      // we left and Discord has not said so yet: older answers may still come
+static int server_first; // token and endpoint came before the room they are for was confirmed
 static char checked[IDS]; // the DM call voice_check_live_join just found going on
 static int join_only; // from voice_join_live until Discord confirms it: op4 must not start a call
 static char listed[32]; // the channel Discord last said we are in (our VOICE_STATE_UPDATE); "" none
@@ -488,6 +490,7 @@ static void join(const char *guild_id, const char *channel_id, int only)
         if (strcmp(want_channel, channel_id) && ++call_serial == 0) ++call_serial;
         copy(want_channel, sizeof want_channel, channel_id);
         prev_gw_session[0] = 0;
+        leaving = server_first = 0;
         op4 = (voice_op4){.mute = mute, .deaf = deaf, .leave_first = !cur && listed[0]};
         copy(op4.guild, sizeof op4.guild, guild_id);
         copy(op4.channel, sizeof op4.channel, channel_id);
@@ -653,6 +656,7 @@ void voice_leave_deferred(void)
     pthread_mutex_lock(&lock);
     stop_locked();
     queue_leave_locked();
+    leaving = 1;
     prev_gw_session[0] = 0;
     want_guild[0] = want_channel[0] = guild[0] = channel[0] = 0;
     session_id[0] = token[0] = endpoint[0] = 0;
@@ -793,10 +797,14 @@ void voice_on_state(cJSON *d)
     if (elsewhere)
         LOG("voice: this account joined voice on another device");
     copy(listed, sizeof listed, elsewhere ? NULL : cid);
-    if (!cid || elsewhere) { // we left (or were moved out by the server, or to another device)
+    if (cid && !elsewhere && leaving) {
+        // The answer to a join we have left again since: our leave is on its way.
+    } else if (!cid || elsewhere) { // we left (or were moved out by the server, or to another device)
+        leaving = 0;
         stop_locked();
         guild[0] = channel[0] = session_id[0] = token[0] = endpoint[0] = 0;
         if (state != V_JOINING && state != V_ERROR) { // a join we just sent stays pending
+            op4_due = 0; // a mute change still waiting would join the ended call again
             want_guild[0] = want_channel[0] = 0;
             set_state_locked(V_IDLE);
         }
@@ -804,8 +812,9 @@ void voice_on_state(cJSON *d)
         const char *gid = str(d, "guild_id");
         if (strcmp(channel, cid) != 0 || strcmp(session_id, sid ? sid : "") != 0) {
             stop_locked();
-            if (session_id[0]) // server details of the old call; on a first join Discord may
-                token[0] = endpoint[0] = 0; // send the server update first, and it is ours
+            if (session_id[0] && !server_first) // server details of the old call; Discord may send
+                token[0] = endpoint[0] = 0; // the new ones first, and then they are ours
+            server_first = 0;
             copy(session_id, sizeof session_id, sid);
             if (state != V_ERROR)
                 set_state_locked(V_JOINING);
@@ -840,6 +849,7 @@ void voice_on_server(cJSON *d)
         copy(bare, sizeof bare, strncmp(ep, "wss://", 6) == 0 ? ep + 6 : ep);
         if (!cur || strcmp(token, tok ? tok : "") != 0 || strcmp(endpoint, bare) != 0) { // a re-send changes nothing
             stop_locked();
+            server_first = state == V_JOINING && strcmp(channel, want_channel) != 0;
             copy(token, sizeof token, tok);
             copy(endpoint, sizeof endpoint, bare);
             maybe_start_locked();

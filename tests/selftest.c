@@ -814,6 +814,42 @@ static void test_voice_state(void)
     assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
     cJSON_Delete(in);
     cJSON_Delete(server);
+
+    // A switch whose server details come before the room is confirmed: they are used, not dropped.
+    voice_join(NULL, "72");
+    voice_take_request(&op);
+    server = cJSON_Parse("{\"channel_id\":\"72\",\"token\":\"u\",\"endpoint\":\"127.0.0.1:9\"}");
+    voice_on_server(server);
+    in = cJSON_Parse("{\"user_id\":\"1\",\"session_id\":\"D\",\"channel_id\":\"72\"}");
+    voice_on_state(in);
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "connecting"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "channel")), "72"));
+    cJSON_Delete(j);
+    // Discord ends the call while a mute change waits to be sent: it must not join again.
+    assert(voice_set_flags(0, -1) == 0 && voice_request_pending());
+    cJSON *out = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":null}");
+    voice_on_state(out);
+    assert(!voice_wanted() && !voice_take_request(&op));
+    // Left before Discord answered the join: the late answer does not bring the call back.
+    voice_join(NULL, "72");
+    voice_take_request(&op);
+    voice_leave();
+    assert(voice_take_request(&op) && !op.channel[0]);
+    voice_on_state(in);
+    voice_on_server(server);
+    assert(!voice_wanted());
+    voice_on_state(out);
+    voice_join(NULL, "72"); // and the next join works as ever
+    voice_take_request(&op);
+    voice_on_state(in);
+    voice_on_server(server);
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "connecting"));
+    cJSON_Delete(j);
+    cJSON_Delete(in);
+    cJSON_Delete(out);
+    cJSON_Delete(server);
     voice_leave();
     assert(voice_wait_stopped(10000) == 0);
     voice_take_request(&op);
