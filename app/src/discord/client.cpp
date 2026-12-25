@@ -2250,6 +2250,7 @@ void Client::poll_voice()
         {
             const json &p = v["prefs"];
             Prefs &prefs = snapshot_.prefs;
+            prefs.user = clamp_num(num(p, "user", -2.0), -2, -2);
             prefs.golive_quality = clamp_num(num(p, "golive_quality", 0.0), 0, 0, 3);
             prefs.golive_method = clamp_num(num(p, "golive_method", 0.0), 0, 0, 1);
             prefs.golive_h265 = clamp_num(num(p, "golive_h265", 0.0), 0, 0, 1);
@@ -2952,7 +2953,10 @@ void Client::handle(const Request &request)
             show_language(snapshot_.prefs.language);
             publish();
         }
-        const Reply reply = http(port_, "POST", "/api/prefs", json{{request.content, request.value}}.dump());
+        json body{{request.content, request.value}};
+        if (!request.user_id.empty())
+            body["user"] = std::atoi(request.user_id.c_str());
+        const Reply reply = http(port_, "POST", "/api/prefs", body.dump());
         if (reply.status != 202)
             hui::sys::log("[CLIENT] /api/prefs answered %d", reply.status);
         last_voice_ms_ = 0;

@@ -119,6 +119,9 @@ msgstr "Dostosuj"
 msgid "All"
 msgstr "Wszystkie"
 
+msgid "All checks passed so far. Go Live is still untested."
+msgstr "Wszystkie dotychczasowe testy wypadły pomyślnie. Transmisja na żywo nie została jeszcze sprawdzona."
+
 msgid "All messages"
 msgstr "Wszystkie wiadomości"
 
@@ -911,14 +914,8 @@ msgstr "Jak długo trzymać przycisk nakładki, zanim otworzy się menu. Dłużs
 msgid "How loud other people sound in calls, on every output."
 msgstr "Jak głośno słychać innych w rozmowach, na każdym wyjściu."
 
-msgid "How loud others hear you. Join a call to see your level move as you speak."
-msgstr "Jak głośno słyszą cię inni. Dołącz do rozmowy, aby widzieć poziom podczas mówienia."
-
 msgid "How loud the others sound to you."
 msgstr "Jak głośno słyszysz innych."
-
-msgid "How loud you are in calls. Join one to see your level here."
-msgstr "Jak głośno mówisz w rozmowach. Dołącz do rozmowy, aby zobaczyć tu swój poziom."
 
 msgid "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live."
 msgstr "Ile danych zużywa transmisja. Auto to około 9 Mbit/s z Nitro i 4 Mbit/s bez niego, ze względu na limity Discorda. Działa od następnej transmisji na żywo."
@@ -1766,6 +1763,9 @@ msgstr "Strona serwera"
 msgid "Servers"
 msgstr "Serwery"
 
+msgid "Set how loud others hear you in calls."
+msgstr "Ustaw, jak głośno słyszą cię inni podczas rozmów."
+
 msgid "Set the console's date and time."
 msgstr "Ustaw datę i godzinę konsoli."
 
@@ -2431,6 +2431,9 @@ msgstr "Mikrofon słuchawek jest niedostępny. Wybierz inne wejście."
 
 msgid "Your microphone and the call's sound."
 msgstr "Twój mikrofon i dźwięk rozmowy."
+
+msgid "Your microphone level appears below during a call."
+msgstr "Podczas rozmowy poniżej widać poziom mikrofonu."
 
 msgid "Your sign-in is encrypted to this console, and nothing on your network can reach the app."
 msgstr "Logowanie jest zaszyfrowane dla tej konsoli, a nic w twojej sieci nie ma dostępu do aplikacji."

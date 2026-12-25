@@ -490,6 +490,17 @@ back({}); assert.equal(nav.view, "home");
 
 // A setting may be called what a button is called.
 press("settings"); press("set-Alerts"); const toggles = fake.posts.length; press("pref-mic"); assert.equal(fake.posts.length, toggles + 1); assert.deepEqual(lastPost(), ["/api/prefs", { mic: 0 }]);
+// A setting goes out with the PS5 user it was shown for.
+fake.menu.prefs.user = 7; sync(); press("pref-mic"); assert.deepEqual(lastPost(), ["/api/prefs", { mic: 1, user: 7 }]);
+// Another PS5 user: a level still moving and a list still open were the last one's, and go to nobody.
+{ const sent = fake.posts.length, before = fake.menu.prefs.mic_gain; back({}); press("set-Voice"); screen().tap["pref-mic_gain"].onRightKeyDown({}); assert.equal(state.prefs["pref-mic_gain"], before + 1);
+  fake.menu.prefs.user = 8; fake.menu.prefs.mic_gain = 8; sync(); assert.equal(state.prefs["pref-mic_gain"], 8); runTimers(250); assert.equal(fake.posts.length, sent);
+  screen().tap["pref-mic_gain"].onRightKeyDown({}); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 9, user: 8 }]);
+  back({}); press("set-Go Live"); press("pref-golive_quality"); const list = screen().picker, open = fake.posts.length; assert.ok(list);
+  fake.menu.prefs.user = 9; sync(); assert.equal(screen().picker, null); list.onItemSelect({ nativeEvent: { position: 2 } }); runTimers(250); assert.equal(fake.posts.length, open);
+  back({}); press("set-Voice"); fake.menu.prefs.user = -1; sync(); screen().tap["pref-mic_gain"].onLeftKeyDown({}); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 8, user: -1 }]);
+  delete fake.menu.prefs.user; sync(); screen().tap["pref-mic_gain"].onRightKeyDown({}); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 9 }], "a core that does not say");
+  fake.menu.prefs.mic_gain = before; back({}); press("set-Alerts"); }
 // A restarted core without the open page: back home, not a broken menu.
 press("back"); press("set-Extras"); settings.pop(); sandbox.__dcordKey("ef".repeat(32)); sync(); sync(); assert.equal(nav.view, "home"); assert.equal(ui.broken, false);
 press("settings"); assert.ok(!screen().tap["set-Extras"]); back({});
@@ -525,6 +536,13 @@ talk.all[20].push(lines(203, 203)[0]); wait(3); assert.equal(nav.cursor, "msg-20
 // Rows that move take the focus with them, but nothing takes it from the message box.
 screen(); nav.refocus = false; screen(); assert.equal(nav.refocus, false); talk.all[20].splice(-2, 1); wait(15); talk.newest = "x"; wait(3); screen(); assert.equal(nav.refocus, true, "a deleted message moves the rows");
 talk.all[20].splice(-1, 0, lines(202, 202)[0]); nav.cursor = "compose"; nav.refocus = false; talk.newest = "y"; wait(3); screen(); assert.equal(nav.refocus, false); assert.equal(nav.cursor, "compose"); talk.newest = ""; wait(3);
+
+// An open message stays when so many new ones come that the list lets go of it, and says so when it is deleted.
+{ const all = talk.all[20], n = all.length; screen(); press("msg-203"); assert.ok(screen().text.includes("Line 203"));
+  all.push(...lines(204, 250)); wait(3); assert.ok(screen().text.includes("Line 203")); assert.ok(!screen().text.includes("This message was deleted."));
+  back({}); screen(); press("msg-250"); assert.ok(screen().text.includes("Line 250")); all.pop(); talk.edits++; wait(3); assert.ok(screen().text.includes("This message was deleted."));
+  all.push(...lines(251, 300)); wait(3); assert.ok(screen().text.includes("This message was deleted."), "also when the list lets go of its place");
+  back({}); all.length = n; talk.edits++; wait(3); }
 
 // An edited message shows its new text and a deleted one goes, with no new message to say so.
 { const all = talk.all[20], at = all.length - 2, old = all[at]; all[at] = { ...old, text: "Edited now" }; talk.edits++; wait(3); assert.ok(screen().text.includes("Edited now"));

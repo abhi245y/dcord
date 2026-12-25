@@ -17,7 +17,7 @@
     ],
     "key": "mic_gain",
     "title": "Mic volume",
-    "help": "How loud others hear you. Join a call to see your level move as you speak.",
+    "help": "Set how loud others hear you in calls.",
     "type": "slider",
     "min": 0
    },

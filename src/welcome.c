@@ -123,9 +123,13 @@ int welcome_seen(int32_t user, int pages, int check)
     return saved;
 }
 
-int welcome_menu_chosen(void)
+int welcome_menu_chosen(int32_t user)
 {
     pthread_mutex_lock(&lock);
+    if (user >= 0 && user != owner) {
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
     if (owner >= 0)
         setup_done();
     const int waiting = now.setup;

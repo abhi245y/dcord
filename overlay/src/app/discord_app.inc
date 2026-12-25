@@ -345,6 +345,7 @@ constexpr int kSlide=8;
 // The talking card.
 void* card=nullptr;
 int card_style=-1,card_rows=0; // the plate's picture; a row across is negative
+bool card_waits=false;         // it could not be loaded: again with the next beat
 // The live badge, back to front.
 void *live_plate=nullptr,*live_light=nullptr,*live_disc=nullptr,*live_waves=nullptr,*live_word=nullptr;
 bool live_was=false,live_new=false;std::uint64_t live_from=0; // the frame the notch began to grow
@@ -436,7 +437,8 @@ void wear_theme(Builder& b,int id){
     theme=id;
     for(const Worn& wear:worn){
         if(!wear.w)break;
-        if(wear.art[0]){char p[160];path(p,sizeof p,kArt,wear.art);b.set_image(wear.w,p);}
+        if(wear.art[0]){char p[160];path(p,sizeof p,kArt,wear.art);
+            if(!b.set_image(wear.w,p)&&wear.w==card)card_style=-1;} // the card asks again, and hides its plate until then
         if(wear.tinted)b.set_tint(wear.w,color_of(wear.tint));
         if(wear.inked)b.set_text_style(wear.w,wear.size,wear.weight,color_of(wear.ink),wear.align);
     }
@@ -2045,6 +2047,7 @@ void render(Builder& b){
         char bg[24];std::snprintf(bg,sizeof bg,"%s_%d",across&&talking>1?"glance_row":layout.art,talking);
         if(art(b,card,bg)){card_style=style;card_rows=plate_rows;}
     }
+    card_waits=plate&&(card_style!=style||card_rows!=plate_rows);
     if(card)b.set_rect(card,{cx,cy,cw,ch});
     if(plate)b.set_tint(card,{1,1,1,1-0.25f*opacity});
     show(b,card,plate&&card_style==style&&card_rows==plate_rows);
@@ -2170,7 +2173,7 @@ void reset(){
     title_is_pic=false;dock=dock_mid=dock_end=title=title_pic=clock=timer=timer_probe=tile_sub=tile_focus=rule=nullptr;std::snprintf(timer_shown,sizeof timer_shown,"\x01");probe_wait=0;timer_w=0;
     theme=0;for(Worn& wear:worn)wear=Worn{};
     card=live_plate=live_light=live_disc=live_waves=live_word=nullptr;live_was=live_new=live_lit=false;live_from=0;live_place=-1;live_said=-1;live_word_w=110;
-    card_style=-1;card_rows=0;
+    card_style=-1;card_rows=0;card_waits=false;
     for(int i=0;i<kRows;i++)row_bg[i]=row_avatar[i]=row_ring[i]=row_name[i]=row_icon[i]=nullptr;
     for(int i=0;i<kTiles;i++)tile[i]=tile_icon[i]=tile_label[i]=nullptr;
     for(int i=0;i<4;i++)hint_icon[i]=hint_text[i]=nullptr;
@@ -2837,7 +2840,11 @@ void on_text(const char* line,Builder& b){
     std::snprintf(seen,sizeof seen,"%s",now);
     bool pending_expired=false;
     for(const Pending& p:pending)if(p.until&&frame_now>=p.until){pending_expired=true;break;}
-    if(same&&!combo_save&&!pending_expired&&st.state!='x'){alive_at=frame_now;return;}
+    if(same&&!combo_save&&!pending_expired&&st.state!='x'){
+        alive_at=frame_now;
+        if(card_waits)render(b); // only the picture again: an old line confirms no setting
+        return;
+    }
     const int hold=st.set[5];
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,3); // state parse
     if(!parse(line,st))return;
@@ -2847,13 +2854,13 @@ void on_text(const char* line,Builder& b){
     if(combo_save==1&&st.set[kOpenCombo]==recorded_combo){combo_save=2;combo_next=0;}
     if(combo_save==2&&st.set[kOpenMode]==1){combo_save=0;combo_status=TN("Buttons saved");}
     alive_at=frame_now;
-    for(int i=0;i<kSettingCount;i++){ // confirmed, or given up on: the core's value again
+    for(int i=0;i<kSettingCount;i++){ // confirmed by a new line, or given up on: the core's value again
         Pending& p=pending[i];
         if(!p.until)continue;
-        if(frame_now>=p.until||st.set[i]==p.value)p.until=0;else st.set[i]=p.value;}
+        if(frame_now>=p.until||(!same&&st.set[i]==p.value))p.until=0;else st.set[i]=p.value;}
     if(st.state!='x')wear_theme(b,st.set[kTheme]); // the core's last line has no settings
     Pending& bt=pending[kSettingCount];
-    if(bt.until){if(frame_now>=bt.until||st.bt_on==(bt.value!=0))bt.until=0;else st.bt_on=bt.value!=0;}
+    if(bt.until){if(frame_now>=bt.until||(!same&&st.bt_on==(bt.value!=0)))bt.until=0;else st.bt_on=bt.value!=0;}
     if(audio_pick.active&&(!st.audio_wire||!audio_option_present(audio_pick.direction,audio_pick.device)))
         audio_pick.active=false;
     if(expanded){

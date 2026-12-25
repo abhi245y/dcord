@@ -119,6 +119,9 @@ msgstr "Ajuster"
 msgid "All"
 msgstr "Tout"
 
+msgid "All checks passed so far. Go Live is still untested."
+msgstr "Toutes les vérifications ont réussi jusqu'ici. Go Live reste à tester."
+
 msgid "All messages"
 msgstr "Tous les messages"
 
@@ -911,14 +914,8 @@ msgstr "Durée de maintien de la touche de l'overlay avant l'ouverture du menu. 
 msgid "How loud other people sound in calls, on every output."
 msgstr "Volume des autres participants dans les appels, sur toutes les sorties."
 
-msgid "How loud others hear you. Join a call to see your level move as you speak."
-msgstr "Volume auquel les autres t'entendent. Rejoins un appel pour voir ton niveau bouger quand tu parles."
-
 msgid "How loud the others sound to you."
 msgstr "Volume auquel tu entends les autres."
-
-msgid "How loud you are in calls. Join one to see your level here."
-msgstr "Ton volume dans les appels. Rejoins-en un pour voir ton niveau ici."
 
 msgid "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live."
 msgstr "Quantité de données utilisée par ton stream. Auto utilise environ 9 Mbit/s avec Nitro et 4 Mbit/s sans, selon les limites de Discord. S'applique au prochain Go Live."
@@ -1766,6 +1763,9 @@ msgstr "Page du serveur"
 msgid "Servers"
 msgstr "Serveurs"
 
+msgid "Set how loud others hear you in calls."
+msgstr "Règle le volume de ta voix pour les autres pendant les appels."
+
 msgid "Set the console's date and time."
 msgstr "Règle la date et l'heure de la console."
 
@@ -2431,6 +2431,9 @@ msgstr "Le microphone de ton casque n'est pas disponible. Choisis une autre entr
 
 msgid "Your microphone and the call's sound."
 msgstr "Ton microphone et le son de l'appel."
+
+msgid "Your microphone level appears below during a call."
+msgstr "Le niveau de ton micro s'affiche ci-dessous pendant un appel."
 
 msgid "Your sign-in is encrypted to this console, and nothing on your network can reach the app."
 msgstr "Ta connexion est chiffrée pour cette console et rien sur ton réseau ne peut atteindre l'application."

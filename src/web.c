@@ -929,11 +929,17 @@ static void api_bt(int c, const char *path, const char *body)
 
 // The console-side settings (prefs.h): {"golive_quality": 2, ...}, any of them.
 // Validate the entire request before persisting any setting.
+// "user", when given, is the console user whose settings were on screen: never saved for the next one.
 static void api_prefs(int c, const char *body)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
+    cJSON *whose = cJSON_DetachItemFromObjectCaseSensitive(in, "user");
+    const int32_t user = whose ? whose->valueint : -1;
+    const int whole = !whose || (cJSON_IsNumber(whose) && whose->valuedouble == user && user >= -1);
+    const int nobody = whose && user < 0; // shown between two users
+    cJSON_Delete(whose);
     size_t count = 0;
-    int valid = cJSON_IsObject(in) && in->child;
+    int valid = cJSON_IsObject(in) && in->child && whole;
     for (cJSON *k = valid ? in->child : NULL; valid && k; k = k->next) {
         valid = k->string && cJSON_IsNumber(k) &&
                 k->valuedouble >= (double)INT_MIN && k->valuedouble <= (double)INT_MAX &&
@@ -944,7 +950,8 @@ static void api_prefs(int c, const char *body)
     int rc = -1;
     if (valid && count > 0) {
         pref_update *updates = malloc(count * sizeof *updates);
-        if (!updates || (cJSON_GetObjectItemCaseSensitive(in, "overlay_menu") && welcome_menu_chosen() != 0)) {
+        if (!updates || nobody ||
+            (cJSON_GetObjectItemCaseSensitive(in, "overlay_menu") && welcome_menu_chosen(user) != 0)) {
             free(updates);
             rc = -2;
         } else {
@@ -960,10 +967,10 @@ static void api_prefs(int c, const char *body)
                     updates[i].value = 0;
                 }
             }
-            rc = prefs_set_many(updates, count);
+            rc = prefs_set_many(user, updates, count);
             free(updates);
-            if (rc == 0 && h265_request >= 0 && bc_encoder_h265_enable(h265_request))
-                rc = prefs_set("golive_h265", 1) == 0 ? 0 : -2;
+            if (rc == 0 && h265_request >= 0 && bc_encoder_h265_enable(user, h265_request))
+                rc = prefs_set_many(user, &(pref_update){"golive_h265", 1}, 1) == 0 ? 0 : -2;
         }
     }
     cJSON_Delete(in);

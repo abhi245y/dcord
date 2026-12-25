@@ -21,9 +21,10 @@ int prefs_get(const char *key);                  // the default when never set
 int prefs_set(const char *key, int value);       // 0 when known and in range; saved at once
 int prefs_valid(const char *key, int value);
 // Validate every entry before changing or saving any. Returns 0 on success,
-// -1 on invalid key/range, -2 when preferences are not loaded or save failed.
-int prefs_set_many(const pref_update *updates, size_t count);
-cJSON *prefs_json(void);                         // every key and its value
+// -1 on invalid key/range, -2 when preferences are not loaded or save failed, or when they are no
+// longer those of user (-1: whoever they belong to).
+int prefs_set_many(int32_t user, const pref_update *updates, size_t count);
+cJSON *prefs_json(void);                         // every key and its value, and whose they are as "user" (-1: nobody's yet)
 
 // RAM-only overlay preview. Any explicit overlay write/user load invalidates it.
 uint64_t prefs_overlay_preview(void);

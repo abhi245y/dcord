@@ -427,6 +427,7 @@ struct Bluetooth
 // The settings kept by the core (its /api/voice "prefs"), so they outlast the app.
 struct Prefs
 {
+    int user = -1; // the console user they belong to; -1 between two users, -2 from a core that does not say
     int golive_quality = 0; // 0 720p30, 1 720p60, 2 1080p30, 3 1080p60
     int golive_method = 0; // 0 automatic (default), 1 prefer Remote Play
     int golive_h265 = 0; // experimental SDR HEVC, requires encoder proof

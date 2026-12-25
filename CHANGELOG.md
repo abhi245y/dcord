@@ -61,6 +61,16 @@ the Spanish translation and for building the way texts are looked up (#108).
 
 ### Fixed
 
+- Fixed a false "This message was deleted." notice when many new messages arrived while a
+  message was open in the Control Center menu.
+- Fixed a loop between calls and Settings when pressing Circle.
+- Prevented settings changed in the app or Control Center menu during a PS5 user switch from
+  being saved for the next user.
+- Fixed the overlay speaker card showing the old theme's background when the new one failed to
+  load.
+- Made the app check the console language again each time it returned to the front.
+- Fixed Microphone volume help asking players already in a call to join one and System check
+  saying "Everything is ready." before Go Live had been tested.
 - **Control Center menu**: After the home screen restarts, a notification now says that the menu
   is coming back. After a Dcord update, an older menu is replaced by reloading the home screen once.
 - **Overlay**: The overlay now comes back on its own if the home screen restarts by itself. If the
