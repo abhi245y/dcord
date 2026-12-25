@@ -218,6 +218,10 @@ static void stop_locked(void)
 {
     if (cur) {
         cur->stop = 1;
+        if (att_owner == cur) { // the microphone too, not only once the thread's network call returns
+            att_owner = NULL;
+            vau_detach();
+        }
         cur = NULL;
     }
 }
