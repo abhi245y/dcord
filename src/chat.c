@@ -963,6 +963,17 @@ void chat_set_message_sink(void (*sink)(const char *type, cJSON *d, int mention)
 
 void chat_dispatch(const char *type, cJSON *d)
 {
+    if (strcmp(type, "MESSAGE_DELETE_BULK") == 0) { // the app and the overlay know single ones
+        cJSON *id;
+        cJSON_ArrayForEach(id, cJSON_GetObjectItem(d, "ids")) {
+            cJSON *one = cJSON_CreateObject();
+            cJSON_AddItemToObject(one, "id", cJSON_Duplicate(id, 1));
+            copy(one, d, "channel_id");
+            copy(one, d, "guild_id");
+            chat_dispatch("MESSAGE_DELETE", one);
+            cJSON_Delete(one);
+        }
+    }
     int changed = 1; // the tree changed (tree_version): not for typing, edits, reactions and the rest
     int mention = 0; // a new message that counts as a mention (see message_created)
     pthread_mutex_lock(&lock);
