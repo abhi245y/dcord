@@ -724,6 +724,18 @@ static void test_silent_server_and_unsent_op(void)
     stream_stop();
     stream_return_gateway(create);
     assert(drain_gw_ops(ops) == 1 && ops[0] == 19);
+
+    // Stopped and started again meanwhile: the new stream asks for itself, after the old one's end.
+    assert(stream_start() == 0);
+    create = stream_take_gateway();
+    stream_stop();
+    assert(stream_start() == 0);
+    stream_return_gateway(create);
+    assert(drain_gw_ops(ops) == 3 && ops[0] == 19 && ops[1] == 18 && ops[2] == 22);
+    dispatch_json("STREAM_DELETE", "{\"stream_key\":\"guild:100:200:42\"}");
+    assert(!strcmp(stream_state(), "starting"));
+    stream_stop();
+    stream_forget_gateway();
 }
 
 // ---- R1-17: paced sender rejects reused connection address across unlock ------------------

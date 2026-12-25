@@ -107,6 +107,7 @@ static char guild[IDS], channel[IDS], self[IDS], session[64], key_[160];
 static char rtc_server[IDS], endpoint[256], token[256];
 static cJSON *gw_queue[4];
 static int gw_count;
+static unsigned taken_gen; // gen when the gateway thread took its op
 static conn *media; // the live connection, for the frame senders (mlock)
 static uint64_t media_id, next_media_id; // unique per published media connection (mlock)
 static uint8_t sps_pps[512];
@@ -260,6 +261,7 @@ cJSON *stream_take_gateway(void)
     cJSON *m = NULL;
     if (gw_count) {
         m = gw_queue[0];
+        taken_gen = gen;
         memmove(gw_queue, gw_queue + 1, (size_t)--gw_count * sizeof *gw_queue);
     }
     pthread_mutex_unlock(&lock);
@@ -269,7 +271,9 @@ cJSON *stream_take_gateway(void)
 void stream_return_gateway(cJSON *op)
 {
     pthread_mutex_lock(&lock);
-    if (gw_count < 4 && op && (want || num(op, "op") == 19)) { // stopped meanwhile: only the end still counts
+    // Stopped meanwhile, also if started again: only the end still counts. The old create's answer
+    // would pass for the new stream's, and the old end would then stop the new stream.
+    if (gw_count < 4 && op && ((want && taken_gen == gen) || num(op, "op") == 19)) {
         memmove(gw_queue + 1, gw_queue, (size_t)gw_count++ * sizeof *gw_queue);
         gw_queue[0] = op;
         op = NULL;
