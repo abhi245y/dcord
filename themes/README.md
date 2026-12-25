@@ -12,7 +12,7 @@ The folder follows these standards:
 ## Add a theme
 
 1. Copy the file of a theme close to what you want, as `themes/my-theme.tokens.json`.
-2. In `$extensions` → `io.github.dcord`, set the next free `id`, a `name`, a `group` (the picker's heading), a `mode` (`light` or `dark`) and `art`, the two patterns of its [stock pictures](#stock-pictures). Write a short `$description`.
+2. In `$extensions` → `io.github.dcord`, set the next free `id`, a `name`, a `group` (the picker's heading) and a `mode` (`light` or `dark`). Write a short `$description`. The theme also needs a painting, see [Stock pictures](#stock-pictures).
 3. Under `role`, set `text`, `dim` and `accent`.
 4. Give the page: either `role.ground` for a flat colour, or a top-level `page` gradient with 2 to 5 stops, positions rising from 0 to 1. A gradient also needs `angle` and `veil` in its own `$extensions` → `io.github.dcord`. `angle` is in CSS degrees (180 runs top to bottom). `veil`, from 0 to 1, is how much black (dark) or white (light) is laid over the colours.
 5. Edit the `hex` values, then run `python3 tools/themes.py sync` to rewrite `components` to match. `sync` rewrites every token file.
@@ -32,7 +32,14 @@ To override one, add it under `role` with the same name. The given value is used
 
 ## Stock pictures
 
-Under `$extensions` → `io.github.dcord`, `art` names two patterns, and pictures take turns between the two. The list of patterns is `ARTS` in `tools/themes.py`, in the same order as `kPatterns` in `app/src/app/painter.cpp`. The name `paintings` means the hand-made pictures in `app/assets/art` and is for theme 0. The six colours come from the theme by `paints()` in `tools/themes.py`. To add a pattern, add a function to `painter.cpp` and add its name at the same place in both lists. `tests/painter.cpp` checks that every picture is the same each time, is not plain, and that a white initial can be read on it.
+Servers, voice rooms and people without a picture get a stock picture. Theme 0 has 16 paintings for servers and rooms (`scene-00.jpg` to `scene-15.jpg`) and 12 for people (`avatar-00.jpg` to `avatar-11.jpg`). Every other theme has one large painting, `app/assets/art/canvas-<id>.webp`, with a two digit id and a size of 2172 x 724 pixels. The app cuts it into 16 pieces, in four rows of four. Two whole rows make the banner of a server's page. `app/src/discord/pictures.hpp` picks the pieces so that none shows twice on one screen, and `tests/pictures.cpp` tests that.
+
+To add a painting:
+
+- Paint it so that every part is interesting on its own. Do not add text, logos or people.
+- Run `python3 tools/canvases.py make <id> painting.png`.
+- Run `python3 tools/canvases.py check`. It tests that names and initials can be read on every piece. It needs Pillow and numpy.
+- Write down the prompt or source in `app/assets/art/PROVENANCE.md`.
 
 ## Rules
 

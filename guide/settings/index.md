@@ -106,7 +106,7 @@ The languages other than Spanish, and the Spanish texts added since the first co
 
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
-| **Theme** | 38 themes | Dcord | Colours the app, in-game overlay and, while Dcord is in front, the controller light bar. **Appearance** opens a full page, with a live preview of five screens above the themes. Themes show when highlighted; <kbd>Cross</kbd> keeps, <kbd>Circle</kbd> goes back. Each has stock pictures for servers, voice rooms and people without one. Real Discord avatars, icons, banners and the live badge don't change. Saved per PS5 user; your Discord account and other devices aren't affected. |
+| **Theme** | 38 themes | Dcord | Colours the app, in-game overlay and, while Dcord is in front, the controller light bar. **Appearance** opens a full page, with a live preview of six screens above the themes. Themes show when highlighted; <kbd>Cross</kbd> keeps, <kbd>Circle</kbd> goes back. Each has its own painting (the standard theme has several); pieces stand in for servers, voice rooms and people without a picture. Real Discord avatars, icons, banners and the live badge don't change. Saved per PS5 user; your Discord account and other devices aren't affected. |
 
 See [what every theme looks like](../themes/index.md).
 

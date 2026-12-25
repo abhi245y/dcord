@@ -516,7 +516,7 @@ int main()
     assert(home.live_rooms.size() == 4 && home.unread_total == 0);
     const auto &first = home.live_rooms.front();
     assert(first.id == "old" && first.guild_id.empty() && first.name == "Bob, Cara");
-    assert(first.art == discord::art_for("old", discord::kSceneArt));
+    assert(first.art != home.live_rooms[1].art && first.art != home.live_rooms[2].art); // more in tests/pictures.cpp
     assert(first.member_count == 1 && first.member_ids == std::vector<std::string>{"2"});
     assert(home.live_rooms[1].id == "crew" && home.live_rooms[1].member_count == 0 &&
            home.live_rooms[1].member_ids.empty());

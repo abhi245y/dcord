@@ -1,7 +1,7 @@
 {
   "$description": "A quiet lavender room where nothing can hurt you.",
   "$extensions": {
-    "io.github.dcord": { "id": 33, "name": "Save Room", "group": "Dcord", "mode": "dark", "art": ["sprites", "glass"] }
+    "io.github.dcord": { "id": 33, "name": "Save Room", "group": "Dcord", "mode": "dark" }
   },
   "page": {
     "$type": "gradient",
