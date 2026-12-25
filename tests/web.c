@@ -1554,10 +1554,12 @@ void web_note_channel(const char *channel_id) { snprintf(noted, sizeof noted, "%
 // The overlay's chat follows what is opened in the app, not what the app loads ahead.
 static void overlay_follows(void)
 {
+    menu_body = "[]"; // Discord's answer: nothing here goes out to the network
     cJSON_Delete(menu_reply(api_messages, "channel=20"));
     assert(!strcmp(noted, "20"));
     cJSON_Delete(menu_reply(api_messages, "channel=21&prefetch=1"));
     assert(!strcmp(noted, "20"));
+    menu_body = NULL;
 }
 
 // Text as pictures: what is asked for reaches the drawing, in order, and nothing out of range does.
