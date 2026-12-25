@@ -2487,7 +2487,7 @@ void settings_pad(std::uint32_t down,Builder& b){
     const int switch_tab=((down&kR1)?1:0)-((down&kL1)?1:0);
     if(switch_tab){tab=((tab+switch_tab)%kTabCount+kTabCount)%kTabCount;row=0;render(b);return;}
     const int n=rows_in(t);
-    if(move&&n)row=((row+move)%n+n)%n;
+    if(move&&n){row=((row+move)%n+n)%n;render(b);return;} // s is the old row: Cross in the same frame would open the new one with it
     if(s>=0&&change){
         const Kind k=kind_of(s);
         if(k==Kind::slider||k==Kind::stepper)apply(s,st.set[s]+change,b);}
@@ -2505,7 +2505,7 @@ void settings_pad(std::uint32_t down,Builder& b){
             const char* names[kOptions];int current=0;
             const int count=choices(s,names,current);
             if(count>0){expanded=true;option=(current>=0&&current<count)?current:0;}}}
-    if(move||change||(down&kCross))render(b);
+    if(change||(down&kCross))render(b);
 }
 }  // namespace
 

@@ -1559,6 +1559,16 @@ int main(){
         on_pad(kCross,0,0,b);
         assert(!expanded&&sent[0]==0&&st.set[0]==0);
     }
+    // Down and Cross in one frame: the row moves, and nothing opens with the old row's choices.
+    {
+        reset();used=0;assert(build(b));
+        on_text("3|c|o|0||0|Call||720p|0.5.5.1.0.3.1.1.1.0.0.1.1|0~~||0.0.0.0;in:0:0.0.0~Automatic;out:0:0.0.0~Automatic,1.0.0~TV / Controller",b);
+        on_gesture(oui::Gesture::Chord,b);on_pad(kOptionsButton,0,0,b);
+        for(int from=0;from<rows_in(kTabs[tab]);from++){
+            row=from;expanded=false;sent[0]=0;
+            on_pad(kDown|kCross,0,0,b);assert(row==(from+1)%rows_in(kTabs[tab])&&!expanded&&!sent[0]);
+        }
+    }
     // R9-17 & R9-31: pending USB pick cancels when device disappears, and retries final route on send failure.
     {
         reset();used=0;assert(build(b));
