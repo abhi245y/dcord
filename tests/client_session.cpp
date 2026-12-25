@@ -942,8 +942,36 @@ int main()
             assert(client.snapshot_.messages.at("near")->size() == 2 && client.snapshot_.live.at("g7")->empty());
             poll(36, near("MESSAGE_DELETE"));
             assert(client.snapshot_.messages.at("near")->size() == 1 && client.snapshot_.messages.at("near")->front().pending);
+            client.snapshot_.messages.erase("near");
+            // Events were missed: everything loads again, but what never went out is kept.
+            discord::Message unsent;
+            unsent.id = "pending-1";
+            unsent.failed = true;
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
             exchange(R"({"next":37,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
-            assert(client.snapshot_.live.empty()); // events were missed
+            assert(client.snapshot_.live.empty());
+            assert(client.snapshot_.messages.size() == 1 && client.snapshot_.messages.at("far")->size() == 1 &&
+                   client.snapshot_.messages.at("far")->front().id == "pending-1");
+            // One that did go out, only its echo was missed: it is on the page, and there once.
+            unsent.id = "pending-0";
+            unsent.author_id = "u2";
+            unsent.content = "x";
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            exchange(R"({"status":200,"body":[{"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 2 && client.snapshot_.messages.at("far")->back().id == "pending-1");
+            // The same text again, refused: the first one on the page is not this one. Nor is one from long before.
+            unsent.id = "pending-3";
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            unsent.id = "pending-4";
+            unsent.content = "y";
+            unsent.time_ms = 9000000000000;
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            exchange(R"({"status":200,"body":[{"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}},)"
+                     R"({"id":"150","channel_id":"far","content":"y","author":{"id":"u2"}}]})", 200, [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 5 && client.snapshot_.messages.at("far")->back().id == "pending-4");
+            std::erase_if(discord::edit_messages(client.snapshot_, "far"),
+                          [](const discord::Message &m) { return m.id == "pending-3" || m.id == "pending-4"; });
             client.events_next_ = next;
         }
 

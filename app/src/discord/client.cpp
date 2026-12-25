@@ -2421,7 +2421,13 @@ bool Client::poll_events()
     {
         events_next_ = next;
         hui::sys::log("[CLIENT] events missed: reloading the chats");
-        snapshot_.messages.clear();
+        for (auto it = snapshot_.messages.begin(); it != snapshot_.messages.end();)
+        {
+            // Discord does not have our own unsent ones: they stay, to be seen and copied.
+            std::vector<Message> &list = edit_list(it->second);
+            std::erase_if(list, [](const Message &m) { return !m.pending && !m.failed; });
+            it = list.empty() ? snapshot_.messages.erase(it) : std::next(it);
+        }
         snapshot_.live.clear();
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
@@ -2744,9 +2750,17 @@ void Client::handle(const Request &request)
             {
                 // What arrived while the page was on its way (newer than its newest), and our
                 // own sends still pending, stay after it.
+                // One of ours that is new on the page went out, and its echo was missed. A message
+                // that was here before is another one with the same text.
+                const auto went_out = [&](const Message &m) {
+                    return !m.content.empty() && std::any_of(page.begin(), page.end(), [&](const Message &p) {
+                        return p.author_id == m.author_id && p.content == m.content && p.time_ms > m.time_ms - 60000 &&
+                               std::none_of(ms.begin(), ms.end(), [&](const Message &x) { return x.id == p.id; });
+                    });
+                };
                 std::vector<Message> later;
                 for (const Message &m : ms)
-                    if (m.pending || newer_id(m.id, newest))
+                    if (m.pending || m.failed ? !went_out(m) : newer_id(m.id, newest))
                         later.push_back(m);
                 for (const Message &m : take_live(snapshot_, request.channel_id)) // the same, of a channel not loaded until now
                     if (newer_id(m.id, newest) &&
