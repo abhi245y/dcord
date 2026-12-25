@@ -298,6 +298,13 @@ static void cancelledHfpRetry()
     assert(retry.attempts == 0 && !retry.failed);
     retry.failure(false);
     assert(retry.attempts == 1 && retry.failed);
+    retry.ended(true);
+    assert(retry.attempts == 1); // a failure stays counted
+    retry = {2, false};
+    retry.ended(false);
+    assert(retry.attempts == 2); // so does a lost link
+    retry.ended(true);
+    assert(retry.attempts == 0); // another microphone was picked: not a failure
 }
 int main()
 {

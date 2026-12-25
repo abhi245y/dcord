@@ -911,6 +911,7 @@ class Radio
             }
         }
         LOG("bt: hands-free ended: %ld frames from the headset", voice->frames());
+        m_hfpRetry.ended(m_bt.linkUp());
         g_iso.stop();
         m_hfp.closeAudio();
         return stopped;
