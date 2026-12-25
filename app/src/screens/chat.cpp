@@ -290,8 +290,8 @@ void Chat::set_text_level(int level)
     if (level == g_text_level)
         return;
     apply_text_level(level);
-    hui::save::write_atomic(kTextSizePath, std::to_string(g_text_level));
-    g_text_stored = true;
+    if (hui::save::write_atomic(kTextSizePath, std::to_string(g_text_level)).empty())
+        g_text_stored = true;
 }
 
 Chat::Chat(const Ink &ink) : ink_(ink), keys_(ink), picker_(ink)
