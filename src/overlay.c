@@ -712,8 +712,9 @@ int overlay_mention_add(overlay_chat *c, const overlay_mention *m)
             c->nmen--;
             break;
         }
-    int pos = 0;
-    while (pos < c->nmen && c->men[pos].at >= m->at)
+    int pos = 0; // the newest first, by id within one second: the unseen ones are the first ones
+    while (pos < c->nmen && (c->men[pos].at > m->at ||
+                             (c->men[pos].at == m->at && strtoull(c->men[pos].id, NULL, 10) > strtoull(m->id, NULL, 10))))
         pos++;
     if (pos >= OVERLAY_MENTIONS)
         return 0; // older than the ten kept
@@ -1684,6 +1685,12 @@ static char fail_chan[24];
 static time_t fail_at;
 static uint64_t account_gen = 1; // bumped on overlay_account_reset(): invalidates in-flight jobs and re-arms mentions
 static uint64_t mentions_done_gen;
+static uint64_t epoch_base; // this core's start: the overlay stays loaded and keeps drafts, the next core counts anew
+
+static int account_epoch(uint64_t gen)
+{
+    return (int)((epoch_base + gen) % 2147483646) + 1;
+}
 
 static void current_chat_target_locked(const char **target, const char **around)
 {
@@ -1733,7 +1740,7 @@ void overlay_account_reset(void)
     memset(&chat_state, 0, sizeof chat_state);
     rooms_until = 0;
     chat_state.target_rev = target_revision;
-    chat_state.account_epoch = (int)(next_gen % 2147483646) + 1;
+    chat_state.account_epoch = account_epoch(next_gen);
     chat_chan[0] = loaded_focus[0] = 0;
     app_chan[0] = 0;
     open_chan[0] = open_focus[0] = 0;
@@ -1795,6 +1802,25 @@ static void to_mention(const chat_msg *m, overlay_mention *out)
         snprintf(out->place, sizeof out->place, "%s \xc2\xb7 %s%s%s", p.server, p.voice ? "" : "#", p.name, p.voice ? " (voice)" : "");
 }
 
+// The mention with this id got a new text, or was deleted (NULL). chat_mu held.
+static void mention_change(const char *id, const char *text)
+{
+    for (int i = 0; i < chat_state.nmen; i++) {
+        overlay_mention *m = chat_state.men + i;
+        if (strcmp(m->id, id) != 0)
+            continue;
+        if (text) {
+            snprintf(m->text, sizeof m->text, "%.*s", (int)sizeof m->text - 1, text);
+            return;
+        }
+        memmove(m, m + 1, (size_t)(chat_state.nmen - i - 1) * sizeof *m);
+        chat_state.nmen--;
+        if (i < chat_state.unseen) // the newest are the unseen ones
+            chat_state.unseen--;
+        return;
+    }
+}
+
 // A message event from the gateway (gateway thread).
 static void on_message(const char *type, cJSON *d, int mention)
 {
@@ -1816,6 +1842,7 @@ static void on_message(const char *type, cJSON *d, int mention)
     pthread_mutex_lock(&chat_mu);
     const uint64_t gen = account_gen;
     if (strcmp(type, "MESSAGE_DELETE") == 0) {
+        mention_change(id, NULL);
         if (strcmp(chan, chat_chan) == 0)
             overlay_msg_remove(&chat_state, id);
         if (fetch_busy && strcmp(chan, fetch_chan) == 0) {
@@ -1842,6 +1869,8 @@ static void on_message(const char *type, cJSON *d, int mention)
         to_mention(&m, &men);
     pthread_mutex_lock(&chat_mu);
     if (account_gen == gen) {
+        if (edit)
+            mention_change(m.id, m.text);
         if (strcmp(m.channel, chat_chan) == 0) {
             if (edit)
                 overlay_msg_edit(&chat_state, om.id, om.text);
@@ -2738,7 +2767,7 @@ static void chat_tick(char call_state)
     snprintf(snap.focus, sizeof snap.focus, "%s", focused ? loaded_focus : "");
     snap.rev = open_rev;
     snprintf(snap.target, sizeof snap.target, "%s", target[0] ? target : "-");
-    snap.account_epoch = (int)(account_gen % 2147483646) + 1;
+    snap.account_epoch = account_epoch(account_gen);
     pthread_mutex_unlock(&chat_mu);
     if (job) {
         pthread_attr_t attr;
@@ -3296,6 +3325,9 @@ done:
 
 void overlay_init(void)
 {
+    struct timespec t; // milliseconds: no two starts are as close as the few account changes counted on top
+    clock_gettime(CLOCK_REALTIME, &t);
+    epoch_base = (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
     (void)overlay_start_workers(feed, avatar_thread, mentions_thread);
 }
 #else

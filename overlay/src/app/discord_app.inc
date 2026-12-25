@@ -264,7 +264,7 @@ Chat chat;
 // A change the core has not confirmed yet wins over its lines for a moment (fast slider
 // presses otherwise step back to a value from a line already on its way).
 Pending pending[kSettingCount+1]; // the last: Bluetooth on/off
-struct AudioPick { bool active=false; int direction=0; AudioOption device; std::uint64_t next=0,until=0; } audio_pick;
+struct AudioPick { bool active=false; int direction=0; AudioOption device; std::uint64_t next=0,until=0; } audio_pick,audio_next; // next: picked for the other direction meanwhile
 std::uint64_t frame_now=0,rooms_after=0,sent_at=0,last_join_seq=0;
 std::uint64_t alive_at=0; char seen[2048]=""; // the last line without its beat
 // the frame of the core's last line: it changes every second (the beat)
@@ -2159,7 +2159,7 @@ void reset(){
     kb_draft_clock=0;
     open=false;focus=0;stick=0;settings=false;settings_help=false;tab=row=option=0;expanded=false;frame_now=0;alive_at=0;seen[0]=0;
     for(Pending& p:pending)p=Pending{};
-    audio_pick=AudioPick{};
+    audio_pick=audio_next=AudioPick{};
     recording=record_release=false;recorder=ButtonRecorder{};combo_save=recorded_combo=0;combo_next=combo_deadline=0;combo_status="";
     for(void*& w:combo_note)w=nullptr;
     chip_l1=chip_r1=set_focus=drop_bg=drop_on=drop_check=nullptr;
@@ -2327,7 +2327,11 @@ bool audio_option_present(int dir,const AudioOption& d){
 }
 // cmd.bin holds one command: wait for the core's echoed identity before the next write.
 void send_audio(Builder& b){
-    if(!audio_pick.active)return;
+    if(!audio_pick.active){
+        if(!audio_next.active)return;
+        audio_next.next=audio_pick.next;audio_next.until=frame_now+600;
+        audio_pick=audio_next;audio_next.active=false;
+    }
     if(frame_now>=audio_pick.until||!st.audio_wire||!audio_option_present(audio_pick.direction,audio_pick.device)){
         audio_pick.active=false;return;
     }
@@ -2468,7 +2472,9 @@ void settings_pad(std::uint32_t down,Builder& b){
                 const int dir=s==kOutput;
                 if(option>=0&&option<st.audio[dir].count){
                     const AudioOption d=st.audio[dir].options[option];
-                    if(d.choice==4){audio_pick={true,dir,d,frame_now,frame_now+600};send_audio(b);}
+                    if(audio_next.direction==dir)audio_next.active=false; // this one is newer
+                    if(audio_pick.active&&audio_pick.direction!=dir)audio_next={true,dir,d};
+                    else if(d.choice==4){audio_pick={true,dir,d,frame_now,frame_now+600};send_audio(b);}
                     else{
                         audio_pick.active=false;
                         char command[48];std::snprintf(command,sizeof command,"set %s %d",dir?"speaker":"microphone",d.choice);
@@ -2487,7 +2493,7 @@ void settings_pad(std::uint32_t down,Builder& b){
     const int switch_tab=((down&kR1)?1:0)-((down&kL1)?1:0);
     if(switch_tab){tab=((tab+switch_tab)%kTabCount+kTabCount)%kTabCount;row=0;render(b);return;}
     const int n=rows_in(t);
-    if(move&&n)row=((row+move)%n+n)%n;
+    if(move&&n){row=((row+move)%n+n)%n;render(b);return;} // s is the old row: Cross in the same frame would open the new one with it
     if(s>=0&&change){
         const Kind k=kind_of(s);
         if(k==Kind::slider||k==Kind::stepper)apply(s,st.set[s]+change,b);}
@@ -2505,7 +2511,7 @@ void settings_pad(std::uint32_t down,Builder& b){
             const char* names[kOptions];int current=0;
             const int count=choices(s,names,current);
             if(count>0){expanded=true;option=(current>=0&&current<count)?current:0;}}}
-    if(move||change||(down&kCross))render(b);
+    if(change||(down&kCross))render(b);
 }
 }  // namespace
 
@@ -2861,8 +2867,8 @@ void on_text(const char* line,Builder& b){
     if(st.state!='x')wear_theme(b,st.set[kTheme]); // the core's last line has no settings
     Pending& bt=pending[kSettingCount];
     if(bt.until){if(frame_now>=bt.until||(!same&&st.bt_on==(bt.value!=0)))bt.until=0;else st.bt_on=bt.value!=0;}
-    if(audio_pick.active&&(!st.audio_wire||!audio_option_present(audio_pick.direction,audio_pick.device)))
-        audio_pick.active=false;
+    AudioPick* const picks[]={&audio_pick,&audio_next};
+    for(AudioPick* p:picks)if(p->active&&(!st.audio_wire||!audio_option_present(p->direction,p->device)))p->active=false;
     if(expanded){
         const int s=setting_at(kTabs[tab],row);
         if(!can_open(s))expanded=false;
@@ -3006,6 +3012,7 @@ void on_chat(const char* feed,Builder& b){
     last_join_seq=next.join_seq; // a restarted core counts from 1 again; its first feed has no J
     chat=next;
     if(account_changed){
+        audio_pick.active=audio_next.active=false; // not into the next user's settings
         rooms=Rooms{};
         if(page==3)rooms.deadline=frame_now+180;
         close_reader(b,true);close_picker();clear_pending_chat();latest_pending=false;
