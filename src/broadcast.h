@@ -61,5 +61,5 @@ int bc_encoder_busy(void);
 void bc_encoder_shutdown(void);
 
 const char *bc_encoder_h265_state(void);
-int bc_encoder_h265_enable(int on);
+int bc_encoder_h265_enable(int32_t user, int on); // user: whose setting it is, as in prefs_set_many
 int bc_encoder_download_skip(void);

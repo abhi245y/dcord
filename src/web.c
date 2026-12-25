@@ -969,7 +969,7 @@ static void api_prefs(int c, const char *body)
             }
             rc = prefs_set_many(user, updates, count);
             free(updates);
-            if (rc == 0 && h265_request >= 0 && bc_encoder_h265_enable(h265_request))
+            if (rc == 0 && h265_request >= 0 && bc_encoder_h265_enable(user, h265_request))
                 rc = prefs_set_many(user, &(pref_update){"golive_h265", 1}, 1) == 0 ? 0 : -2;
         }
     }

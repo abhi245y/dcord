@@ -2160,7 +2160,11 @@ int main(){
             for(const char* name:{plain,themed}){FILE* f=std::fopen(name,"wb");assert(f);std::fputs("x",f);assert(std::fclose(f)==0);}
             view(0,0,0);assert(w(card)->visible&&!std::strcmp(w(card)->path,plain));
             image_fails=true;line(29,"o");image_fails=false;assert(theme==29&&!w(card)->visible);
+            // A setting changed and changed back meanwhile: the same line again does not confirm it.
+            pending[1]={st.set[1],frame_now+kPendingFrames};
             line(29,"o");assert(w(card)->visible&&!std::strcmp(w(card)->path,themed));
+            frame_now+=2;pending[2]={st.set[2],frame_now-1};line(29,"o");assert(!pending[2].until&&pending[1].until); // nor when another one is given up on
+            pending[1].until=0;
             line(0,"o");assert(theme==0);
             for(const char* name:{plain,themed})assert(std::remove(name)==0);
         }

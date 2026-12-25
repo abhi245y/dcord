@@ -541,6 +541,7 @@ talk.all[20].splice(-1, 0, lines(202, 202)[0]); nav.cursor = "compose"; nav.refo
 { const all = talk.all[20], n = all.length; screen(); press("msg-203"); assert.ok(screen().text.includes("Line 203"));
   all.push(...lines(204, 250)); wait(3); assert.ok(screen().text.includes("Line 203")); assert.ok(!screen().text.includes("This message was deleted."));
   back({}); screen(); press("msg-250"); assert.ok(screen().text.includes("Line 250")); all.pop(); talk.edits++; wait(3); assert.ok(screen().text.includes("This message was deleted."));
+  all.push(...lines(251, 300)); wait(3); assert.ok(screen().text.includes("This message was deleted."), "also when the list lets go of its place");
   back({}); all.length = n; talk.edits++; wait(3); }
 
 // An edited message shows its new text and a deleted one goes, with no new message to say so.

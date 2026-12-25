@@ -252,10 +252,12 @@ static void bluetooth_power(void)
 static int health_starts, health_snapshots;
 void web_health_start(void) { ++health_starts; }
 static int h265_enable_calls, h265_enable_value;
+static int32_t h265_enable_user;
 static const char *h265_state = "";
-int web_encoder_h265_enable(int value)
+int web_encoder_h265_enable(int32_t user, int value)
 {
     ++h265_enable_calls;
+    h265_enable_user = user;
     return value && h265_enable_value;
 }
 const char *web_encoder_h265_state(void) { return h265_state; }
@@ -412,7 +414,7 @@ static void h265_prefs_api(void)
     prefs_load(directory, 1);
     prefs_set("golive_h265", 0);
     const char *bodies[] = {"{\"golive_h265\":1}", "{\"golive_h265\":1}",
-                            "{\"golive_h265\":0}", "{\"golive_h265\":1,\"bogus\":1}"};
+                            "{\"golive_h265\":0,\"user\":1}", "{\"golive_h265\":1,\"bogus\":1}"};
     for (int i = 0; i < 4; ++i) {
         h265_enable_value = i == 1;
         int before = h265_enable_calls;
@@ -424,6 +426,7 @@ static void h265_prefs_api(void)
         assert(n > 0); response[n] = 0;
         assert(strstr(response, i == 3 ? "400 Bad Request" : "202 Accepted"));
         assert(h265_enable_calls == before + (i != 3));
+        assert(i == 3 || h265_enable_user == (i == 2 ? 1 : -1));
         assert(prefs_get("golive_h265") == (i == 1));
         close(sv[0]); close(sv[1]);
     }

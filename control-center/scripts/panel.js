@@ -1477,6 +1477,7 @@
     if (m) nav.opened = m;
     // The list lets go of it when much is new: gone only if the part we do hold should have it.
     else if (chat && chat.more && older(nav.message, chat.oldest)) m = nav.opened;
+    else if (chat) nav.opened = null; // deleted: it stays so when the list moves on
     return [header(m ? m.name : tr("Message"), m ? T(clock(m.at), 23, { color: DIM }) : null, true, 0, undefined, m && avatar({ name: m.name, avatar: m.icon }, 52)),
       V({ paddingHorizontal: 37, paddingTop: 20 }, lines(m ? m.text : tr("This message was deleted."), 20, 23, W_CHAT - 74))];
   }

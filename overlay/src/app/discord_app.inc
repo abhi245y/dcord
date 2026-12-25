@@ -2840,7 +2840,11 @@ void on_text(const char* line,Builder& b){
     std::snprintf(seen,sizeof seen,"%s",now);
     bool pending_expired=false;
     for(const Pending& p:pending)if(p.until&&frame_now>=p.until){pending_expired=true;break;}
-    if(same&&!combo_save&&!pending_expired&&!card_waits&&st.state!='x'){alive_at=frame_now;return;}
+    if(same&&!combo_save&&!pending_expired&&st.state!='x'){
+        alive_at=frame_now;
+        if(card_waits)render(b); // only the picture again: an old line confirms no setting
+        return;
+    }
     const int hold=st.set[5];
     overlay::hook_diag::stage(overlay::hook_diag::text_feed,3); // state parse
     if(!parse(line,st))return;
@@ -2850,13 +2854,13 @@ void on_text(const char* line,Builder& b){
     if(combo_save==1&&st.set[kOpenCombo]==recorded_combo){combo_save=2;combo_next=0;}
     if(combo_save==2&&st.set[kOpenMode]==1){combo_save=0;combo_status=TN("Buttons saved");}
     alive_at=frame_now;
-    for(int i=0;i<kSettingCount;i++){ // confirmed, or given up on: the core's value again
+    for(int i=0;i<kSettingCount;i++){ // confirmed by a new line, or given up on: the core's value again
         Pending& p=pending[i];
         if(!p.until)continue;
-        if(frame_now>=p.until||st.set[i]==p.value)p.until=0;else st.set[i]=p.value;}
+        if(frame_now>=p.until||(!same&&st.set[i]==p.value))p.until=0;else st.set[i]=p.value;}
     if(st.state!='x')wear_theme(b,st.set[kTheme]); // the core's last line has no settings
     Pending& bt=pending[kSettingCount];
-    if(bt.until){if(frame_now>=bt.until||st.bt_on==(bt.value!=0))bt.until=0;else st.bt_on=bt.value!=0;}
+    if(bt.until){if(frame_now>=bt.until||(!same&&st.bt_on==(bt.value!=0)))bt.until=0;else st.bt_on=bt.value!=0;}
     if(audio_pick.active&&(!st.audio_wire||!audio_option_present(audio_pick.direction,audio_pick.device)))
         audio_pick.active=false;
     if(expanded){
