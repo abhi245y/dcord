@@ -190,6 +190,19 @@ int main()
         chat.older_asked_for_ = "own";
         chat.open(s, "", "dm2", requests);
         assert(chat.editing_id_.empty() && chat.keys_.text().empty() && chat.older_asked_for_.empty());
+
+        // A picture without words: its edit starts empty, and the draft stays out of it.
+        own.content = own.raw = "";
+        own.attachments.resize(1);
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(1, own);
+        chat.open(s, "", "dm1", requests);
+        chat.keys_.set_text("not for them");
+        move(hui::Direction::up);
+        confirm();
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(chat.editing_id_ == "own" && chat.keys_.text().empty() && chat.draft_before_edit_ == "not for them");
+        frame(hui::Direction::none, hui::Action::back, true);
+        assert(chat.editing_id_.empty() && chat.keys_.text() == "not for them");
     }
 
     // The ninth card is reachable. Cross during a Recent reorder still opens its chat.
