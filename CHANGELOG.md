@@ -71,6 +71,12 @@ the Spanish translation and for building the way texts are looked up (#108).
 
 ### Fixed
 
+- **Breaking voices**: Each friend's voice now has a receive buffer that reorders late packets,
+  repairs or fills in lost ones, and grows on a bad connection. Lost packets can be repaired when
+  the sender includes copies.
+- **Call sound timing**: Dcord now sends call sound to its app steadily, also between words, and
+  catches up during pauses. Dcord's voice packets now carry a small copy of the previous packet so
+  friends' apps can repair losses.
 - Fixed a false "This message was deleted." notice when many new messages arrived while a
   message was open in the Control Center menu.
 - Fixed a loop between calls and Settings when pressing Circle.
