@@ -94,7 +94,10 @@ with sync_playwright() as p:
     go('set-Voice')
     while foc()!='dcord-pref-bt_handsfree': was=foc(); step(); assert foc()!=was,'no such row'
     press('Enter'); pg.wait_for_timeout(300); print('PICKER',pg.evaluate('document.activeElement.innerText')); pg.focus('[data-id=opt1]'); press('Enter'); chk('picked','pref-bt_handsfree'); print('VALUE',pg.inner_text('[data-id=dcord-pref-bt_handsfree]')); shot('picked')
-    go('pref-output'); shot('devices'); pg.focus('[data-id=opt1]'); press('Enter'); chk('device picked','pref-output'); pg.wait_for_timeout(1300); shot('needs-overlay'); press('Escape')
+    for x in ('pref-input','pref-output'):
+        go(x); shot('devices'); pg.focus('[data-id=opt1]'); press('Enter'); chk('device picked',x); was=pg.inner_text('[data-id=dcord-'+x+']'); pg.wait_for_timeout(1300)
+        now=pg.inner_text('[data-id=dcord-'+x+']'); say('KEPT',x,now.split(chr(10)),ok=now==was and '(' not in now)
+    shot('needs-overlay'); press('Escape')
     press('Escape')
     go('chat'); go('chat-22'); pg.focus('[data-id=dcord-compose]'); pg.keyboard.type('half a mess'); pg.evaluate("Object.assign(fake.call,{state:'idle',channel:'',people:[]})"); pg.wait_for_timeout(1500); chk('typing survives the end of a call','compose')
     pg.focus('[data-id=dcord-send]'); press('Escape'); chk('chats again','chat-22'); press('Escape'); chk('home again','chat'); go('rooms'); go('room-2'); pg.wait_for_timeout(300); press('Escape')

@@ -149,6 +149,6 @@ your status. Learn more in [The Control Center menu](../guides/control-center.md
 
 The Voice page also has "Chat audio to headphones", "Input" (the microphone the call uses) and
 "Output" (where you hear the call). The Input and Output lists show the devices that are connected,
-such as Automatic, TV / Controller, a connected Bluetooth headset and USB audio devices. If you
-pick a device that has been unplugged since you opened the list, nothing is saved and the menu
-says so. TV / Controller and "Chat audio to headphones" need the overlay to be loaded.
+such as Automatic, TV / Controller, a connected Bluetooth headset and USB audio devices. If you pick
+a device and the menu has noticed that it is gone, the choice is not saved and the menu tells you
+so. TV / Controller and "Chat audio to headphones" need the overlay to be loaded.

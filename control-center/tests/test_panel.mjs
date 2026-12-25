@@ -526,6 +526,12 @@ late.onItemSelect({ nativeEvent: { position: 1 } }); assert.deepEqual(lastPost()
 // TV / Controller without the overlay says so.
 const needs = () => screen().text.some((t) => t.startsWith("TV / Controller needs")); nav.cursor = "pref-output"; assert.equal(needs(), false);
 for (const overlay of ["off", "stopped"]) { gear.overlay = overlay; sync(); assert.equal(needs(), true); } nav.cursor = "pref-input"; assert.equal(needs(), false); gear.overlay = "running";
+// Unplugged while another page was open: nothing to choose until this visit's list is there.
+back({}); assert.ok(gear.out.some((x) => x.endsWith("USB audio"))); gear.out = gear.out.filter((x) => !x.endsWith("USB audio")); fake.held = []; press("set-Voice"); press("pref-output"); assert.equal(screen().picker, null, "the list of the last visit");
+settleAll(); press("pref-output"); assert.ok(names().length > 1 && !names().includes("USB audio")); screen().picker.onClose({});
+// An answer to the last visit that comes only now does not bring its list back.
+const kept = gear.out; gear.out = [...kept, "4.30.40~USB audio"]; fake.held = []; sync(); back({}); gear.out = kept; press("set-Voice"); release(); press("pref-output"); assert.equal(screen().picker, null, "an answer to the last visit");
+settleAll(); press("pref-output"); assert.ok(names().length > 1 && !names().includes("USB audio")); screen().picker.onClose({});
 back({}); back({}); assert.equal(nav.view, "home");
 }
 
@@ -544,7 +550,6 @@ fake.menu.prefs.user = 7; sync(); press("pref-mic"); assert.deepEqual(lastPost()
   fake.menu.prefs.user = 7; sync(); press("pref-output"); choose(1); assert.deepEqual(lastPost(), ["/api/prefs", { speaker: 1, user: 7 }]);
   press("pref-output"); const theirs = screen().picker, held = fake.posts.length; assert.ok(theirs); fake.menu.prefs.user = 8; fake.menu.prefs.speaker = 0; sync();
   assert.equal(screen().picker, null); assert.equal(state.audio.output.at, 0); theirs.onItemSelect({ nativeEvent: { position: 1 } }); assert.equal(fake.posts.length, held);
-  back({}); press("set-Alerts"); assert.ok(state.audio.output); fake.menu.prefs.user = 9; sync(); assert.equal(state.audio.output, undefined); back({}); press("set-Voice"); assert.ok(state.audio.output);
   delete fake.menu.prefs.user; sync(); screen().tap["pref-mic_gain"].onRightKeyDown({}); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 9 }], "a core that does not say");
   fake.menu.prefs.mic_gain = before; back({}); press("set-Alerts"); }
 // A restarted core without the open page: back home, not a broken menu.

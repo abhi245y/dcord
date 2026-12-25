@@ -354,7 +354,6 @@
     if (whose !== prefsOf) { // the PS5 changed users: nothing half done goes to the next one
       for (var wait in later) { clearTimeout(later[wait]); later[wait] = 0; }
       state.prefs = {};
-      if (!d.audio) state.audio = {}; // one that came along is the new user's
       nav.pickerRun++; // an open list was theirs
       closePicker();
       prefsOf = whose;
@@ -447,6 +446,7 @@
 
   function openView(view, focus) {
     nav.picker = null;
+    if (view === "set-Voice") { state.audio = {}; era++; } // the last visit's devices may be gone: none to pick until a new answer
     var seen = -1;
     for (var i = 0; i < nav.stack.length; i++) {
       if (nav.stack[i][0] === view) { seen = i; break; }

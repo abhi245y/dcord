@@ -59,7 +59,7 @@ globalThis.XMLHttpRequest=class{open(m,u){this.m=m;this.u=u}setRequestHeader(){}
   if(p==='/api/menu/join'){const r=f.rooms.find(x=>x.channel===b.channel);Object.assign(f.call,{state:'connected',channel:r.channel,name:r.name,server:r.server,live:'off',since_ms:Date.now(),people:[who('1','Me',{self:true})]})}}
  const q=new URL(this.u).searchParams,all=talk.all,end=q.get('before')?all.findIndex(m=>m.id===q.get('before')):all.length;
  let extra=q.get('chats')?{chats:talk.chats}:q.get('guild')?{guild:q.get('guild'),channels:talk.channels}:q.get('chat')?{chat:q.get('chat'),newest:all[all.length-1].id}:{};
- if(q.get('audio'))extra={audio:{overlay:'off',list:'0.0.0.0;in:0:0.0.0~Automatic (TV / Controller),1.0.0~TV / Controller;out:'+(f.prefs.speaker||0)+':0.0.0~Automatic (Headphone Zone x ddHiFi DA),1.0.0~TV / Controller,3.0.0~Rin%E2%80%99s Buds'}};
+ if(q.get('audio'))extra={audio:{overlay:'off',list:'0.0.0.0;in:'+(f.prefs.microphone||0)+':0.0.0~Automatic (TV / Controller),1.0.0~TV / Controller;out:'+Math.min(f.prefs.speaker||0,2)+':0.0.0~Automatic (Headphone Zone x ddHiFi DA),1.0.0~TV / Controller,3.0.0~Rin%E2%80%99s Buds'}};
  if(p==='/api/menu/text')extra={texts:b.texts.map(drawText)};
  if(p==='/api/menu/messages')extra={status:200,messages:all.slice(Math.max(0,end-30),end),more:end>30,oldest:all[Math.max(0,end-30)].id,last:all[Math.max(0,end-1)].id,newest:all[all.length-1].id,unread:false};
  if(p==='/api/send')all.push({id:String(+all[all.length-1].id+1),name:'Me',icon:'',text:b.content,at:Date.now()/1000,self:true,mention:false});
