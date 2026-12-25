@@ -314,7 +314,7 @@ int ws_open_cancel(ws_conn *ws, const char *url, tls_cancel_fn cancel, void *ctx
 }
 
 static int sent_self_mute;
-static int presence_sends, fail_presence;
+static int presence_sends, fail_presence, fail_voice;
 static cJSON *sent_presence;
 
 int ws_send(ws_conn *ws, int opcode, const void *data, size_t len)
@@ -338,7 +338,7 @@ int ws_send(ws_conn *ws, int opcode, const void *data, size_t len)
     cJSON *seq = cJSON_GetObjectItem(d, "seq");
     sent_seq = cJSON_IsNumber(seq) ? seq->valuedouble : -2;
     cJSON_Delete(m);
-    return sent_op == OP_PRESENCE && fail_presence ? -1 : 0;
+    return (sent_op == OP_PRESENCE && fail_presence) || (sent_op == OP_VOICE_STATE && fail_voice) ? -1 : 0;
 }
 
 int ws_recv(ws_conn *ws, int timeout_ms)
@@ -659,6 +659,16 @@ int main(void)
         voice_set_session_dir(NULL);
         unlink(sfile);
         rmdir(dir);
+
+        // A join the line dropped is sent again on the next connection: a resumed session asks for nothing.
+        voice_join("9", "56");
+        fail_voice = 1;
+        assert(send_pending(&g) == -1 && sent_op == OP_VOICE_STATE);
+        fail_voice = 0;
+        assert(voice_take_request(&op) && !strcmp(op.guild, "9") && !strcmp(op.channel, "56"));
+        assert(!voice_take_request(&op));
+        voice_leave();
+        voice_take_request(&op);
     }
 
     game_presence();

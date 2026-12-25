@@ -487,9 +487,13 @@ int main()
         const int id = g.acquire(true);
         assert(until([&] { return g.live(); }));
         float buf[960];
+        // Only a game that gives sound counts as listened to; two passes, as the first may have begun before.
+        assert(until([&] { return g.read(id, buf, sizeof buf) > 0; }));
         const int deferred = tv.deferred;
-        g.read(id, buf, sizeof buf);
-        assert(until([&] { return tv.deferred > deferred; }));
+        assert(until([&] {
+            g.read(id, buf, sizeof buf);
+            return tv.deferred > deferred + 1;
+        }));
         assert(tv.calls == calls && tv.inits == inits);
         g.tvAppReady();
         assert(until([] { return tv.initCleanupBlocked.load(); }));
@@ -847,6 +851,8 @@ int main()
         GameAudio g(lib, [] { return true; }, o);
         const int id = g.acquire();
         assert(until([&] { return GameAudioTest::coherentRecovery(g, lib); }, 10000));
+        float none[16];
+        assert(g.read(id, none, sizeof none) == -1); // as if closed: a call goes on without the game
         lib.mode = 0; // and when sound comes it stays
         assert(until([&] { return g.live() && lib.opens >= 3; }));
         const int opens = lib.opens;
