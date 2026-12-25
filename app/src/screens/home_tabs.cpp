@@ -232,13 +232,11 @@ void Home::update_tab(const discord::Snapshot &s, const hui::InputFrame &input, 
     if (tab_ == HomeTab::mentions)
     {
         const auto it = std::find_if(s.mentions.begin(), s.mentions.end(), [&](const auto &m) { return m.message_id == mention_id_; });
-        lost = it == s.mentions.end();
-        lost = lost || input.nav != Direction::none;
-        if (it != s.mentions.end() && it - s.mentions.begin() != focus)
-        {
-            focus = static_cast<int>(it - s.mentions.begin());
+        lost = it == s.mentions.end() || !placed_ || input.nav != Direction::none;
+        if (it == s.mentions.end() || it - s.mentions.begin() != focus)
             placed_ = false; // the outline goes there at once, and so does the list
-        }
+        if (it != s.mentions.end())
+            focus = static_cast<int>(it - s.mentions.begin());
     }
     focus = std::clamp(focus, 0, std::max(0, static_cast<int>(items.size()) - 1));
 
@@ -324,6 +322,7 @@ void Home::update_tab(const discord::Snapshot &s, const hui::InputFrame &input, 
 
     // Keep the focused item between the header and the hints.
     hui::tween::Spring &scroll = tab_scroll_[t];
+    float end = 0.0f;
     if (!items.empty())
     {
         const Rect r = items[static_cast<std::size_t>(focus)].rect;
@@ -332,8 +331,12 @@ void Home::update_tab(const discord::Snapshot &s, const hui::InputFrame &input, 
             target = r.y - kPageTop - 8.0f;
         if (r.y + r.h - target > kPageBottom)
             target = r.y + r.h - kPageBottom;
-        scroll.target = std::max(0.0f, target);
+        scroll.target = target;
+        end = std::max(0.0f, items.back().rect.y + items.back().rect.h - kPageBottom);
     }
+    scroll.target = std::clamp(scroll.target, 0.0f, end);
+    if (scroll.value > end) // the list got shorter: it goes there at once, and so does the outline
+        placed_ = false;
     if (!placed_)
         scroll.snap(scroll.target);
     scroll.update(dt, 14.0f);

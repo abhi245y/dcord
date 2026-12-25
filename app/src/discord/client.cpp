@@ -2468,6 +2468,7 @@ bool Client::poll_events()
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
         last_chat_ms_ = last_mentions_ms_ = 0;
+        ++changes_;
         if (!open_.channel_id.empty())
         {
             Request reload = open_; // no read receipt: the chat may no longer be on screen
@@ -2627,9 +2628,9 @@ void refresh_mentions(Snapshot &s)
 
 void Client::poll_mentions()
 {
+    last_mentions_ms_ = monotonic_ms(); // before the rest: missed events meanwhile ask again
     const unsigned changes = changes_;
     const Reply reply = http(port_, "GET", "/api/mentions");
-    last_mentions_ms_ = monotonic_ms();
     if (reply.status != 200)
         return;
     const json r = json::parse(reply.body, nullptr, false);

@@ -990,8 +990,9 @@ int main()
             unsent.failed = true;
             discord::edit_messages(client.snapshot_, "far").push_back(unsent);
             client.last_mentions_ms_ = 789;
+            const unsigned asked_at = client.changes_;
             exchange(R"({"next":37,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
-            assert(client.last_mentions_ms_ == 0); // edits of those may be among them
+            assert(client.last_mentions_ms_ == 0 && client.changes_ != asked_at); // edits of those may be among them
             assert(client.snapshot_.live.empty());
             assert(client.snapshot_.messages.size() == 1 && client.snapshot_.messages.at("far")->size() == 1 &&
                    client.snapshot_.messages.at("far")->front().id == "pending-1");

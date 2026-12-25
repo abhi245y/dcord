@@ -319,6 +319,8 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
             feedback.play(hui::audio::Cue::error, 1.0f, 0.0f, 0.5f);
         else
         {
+            if (zone == kLive && zone != zone_) // still sliding there: at once, so that the one focused is seen
+                moved[kLive] = true;
             if (zone == zone_)
                 index_[static_cast<std::size_t>(zone_)] = to;
             zone_ = zone;

@@ -404,6 +404,8 @@ class DiscordApp final : public app::Concept
     {
         if (route_ != Route::server)
             server_.away();
+        if (route_ != Route::home)
+            home_.enter();
         time_ += dt;
         if (account_ != context_.snapshot.account)
         {

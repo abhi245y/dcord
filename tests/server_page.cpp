@@ -441,6 +441,23 @@ int main()
         std::erase_if(p.s.mentions, [](const auto &m) { return m.message_id == "m2"; });
         assert(cross().empty());
         assert(cross() == "nightshift/gamenight/m3");
+        // Read far down, and then most of them go: what is left is in view before Cross opens it.
+        p.s.mentions.assign(30, before[0]);
+        for (std::size_t i = 0; i < 30; ++i)
+            p.s.mentions[i].message_id = "k" + std::to_string(i);
+        cross();
+        for (int i = 0; i < 20; ++i)
+            step(Direction::down);
+        for (int i = 0; i < 120; ++i)
+            step(Direction::none);
+        assert(home.mention_id_ >= "k20" && home.tab_scroll_[static_cast<std::size_t>(screens::HomeTab::mentions)].value > 500.0f);
+        p.s.mentions.resize(5);
+        assert(cross().empty());
+        assert(home.tab_scroll_[static_cast<std::size_t>(screens::HomeTab::mentions)].value == 0.0f && cross() == "nightshift/gamenight/k4");
+        // Back from another page: the first frame shows the list as it was left, so Cross waits.
+        p.s.mentions.insert(p.s.mentions.begin(), 3, before[4]);
+        home.enter();
+        assert(cross().empty() && cross() == "nightshift/gamenight/k4");
         p.s.mentions.clear();
         assert(cross().empty() && cross().empty());
     }
