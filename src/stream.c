@@ -740,7 +740,8 @@ static unsigned video_stop(pthread_t thread)
 
 static void on_audio(const uint8_t *opus, size_t n)
 {
-    const int samples = opus_packet_get_nb_samples(opus, (opus_int32)n, 48000); // 10 or 20 ms
+    // 10 or 20 ms. Remote Play reports a lost frame as NULL: nothing to send, but its 10 ms pass.
+    const int samples = opus ? opus_packet_get_nb_samples(opus, (opus_int32)n, 48000) : 480;
     if (samples <= 0)
         return;
     pthread_mutex_lock(&mlock);
@@ -749,7 +750,7 @@ static void on_audio(const uint8_t *opus, size_t n)
         uint8_t body[1500];
         const uint8_t *p = opus;
         size_t m = n;
-        if (c->dave_version > 0) {
+        if (opus && c->dave_version > 0) {
             size_t cap = daveEncryptorGetMaxCiphertextByteSize(c->enc, DAVE_MEDIA_TYPE_AUDIO, n);
             if (cap > sizeof body || daveEncryptorEncrypt(c->enc, DAVE_MEDIA_TYPE_AUDIO, c->audio_ssrc, opus, n, body,
                                                           cap, &m) != DAVE_ENCRYPTOR_RESULT_CODE_SUCCESS)

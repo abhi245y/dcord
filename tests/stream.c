@@ -1309,6 +1309,9 @@ static void test_sound_step(void)
     assert(c->ts_a == 48000 * 60 + 480 + 960 && c->sent_audio == 2);
     on_audio(ten, 0);
     assert(c->ts_a == 48000 * 60 + 480 + 960 && c->sent_audio == 2);
+    c->dave_version = 1; // nothing to encrypt either
+    on_audio(NULL, 0); // a frame Remote Play lost: its time passes
+    assert(c->ts_a == 48000 * 60 + 480 + 960 + 480 && c->sent_audio == 2);
     media = NULL;
     free(c);
     close(sv[0]);

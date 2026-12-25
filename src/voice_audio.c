@@ -278,7 +278,8 @@ typedef struct {
     int counted, dry, last_silence;
     uint16_t last_seq;
     uint32_t last_ts;
-    uint32_t seen; // bit n: packet last_seq - n came
+    uint32_t seen;  // bit n: packet last_seq - n came
+    uint32_t fresh; // bit n: it is missing and counted as lost in these five seconds
 } peer;
 
 typedef struct {
@@ -1510,6 +1511,8 @@ static void stats_clear(void)
     st_seal_fail = 0;
     memset(&st_mic, 0, sizeof st_mic);
     memset(&st_net, 0, sizeof st_net);
+    for (int i = 0; i < MAX_PEERS; i++)
+        peers[i].fresh = 0;
 }
 
 // Every UDP datagram waiting: transport open, decrypt, decode, queue for the mixer.
@@ -1599,7 +1602,7 @@ static void count_packet(peer *p, const vau_rtp *r, const uint8_t *opus, size_t 
         } else {
             p->seen |= 1u << -step;
             st_net.late++;
-            if (st_net.lost)
+            if (p->fresh >> -step & 1) // an earlier line's loss stays there
                 st_net.lost--;
         }
     }
@@ -1608,8 +1611,9 @@ static void count_packet(peer *p, const vau_rtp *r, const uint8_t *opus, size_t 
         if (p->dry && !p->last_silence && r->ts - p->last_ts == (uint32_t)step * VAU_FRAME)
             st_net.holes++;
     }
-    p->dry = 0;
     if (!p->counted || follows || step > 100 || step < -100) { // a jump is a new start
+        p->dry = 0;
+        p->fresh = !follows ? 0 : step < 32 ? p->fresh << step | ((1u << step) - 2) : ~1u;
         p->seen = follows && step < 32 ? p->seen << step | 1 : follows ? 1 : ~0u; // unknown is not late
         p->counted = 1;
         p->last_seq = r->seq;
@@ -1934,6 +1938,7 @@ static void *engine_main(void *arg)
     int64_t next = now_ms();
     for (;;) {
         next += TICK_MS;
+        const int64_t due = next;
         unsigned skipped = 0;
         int64_t left = next - now_ms();
         if (left > 0)
@@ -1943,7 +1948,7 @@ static void *engine_main(void *arg)
             skipped = (unsigned)(-left / TICK_MS);
         }
         pthread_mutex_lock(&mu);
-        const int late = skipped ? (int)-left : (int)(now_ms() - next); // the wait for mu included
+        const int late = (int)(now_ms() - due); // the wait for mu included
         if (late > st_net.tick_late)
             st_net.tick_late = late;
         st_net.ticks_skipped += skipped;

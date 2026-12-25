@@ -3186,6 +3186,8 @@ static void network_counters(void)
     ARRIVES(1, 13u, opus, n);
     assert(st_net.twice == 1 && !st_net.cut && !st_net.holes);
     for (int i = 0; i < 6; i++) play(); // five frames, then dry
+    ARRIVES(1, 13u, opus, n); // doubled again: does not hide the hole
+    assert(st_net.twice == 2 && !st_net.holes);
     ARRIVES(2, 14u, opus, n);
     assert(st_net.holes == 1); // the word goes on: that was a hole
     ARRIVES(3, 15u, silence, 3);
@@ -3196,6 +3198,14 @@ static void network_counters(void)
     assert(st_net.cut == 2 && st_net.queue_max == VAU_FIFO);
     ARRIVES(5000, 9u, opus, n); // the friend's app started again
     assert(!st_net.lost && st_net.late == 1);
+    ARRIVES(5002, 11u, opus, n);
+    assert(st_net.lost == 1);
+    stats_clear(); // the next five seconds
+    ARRIVES(5004, 13u, opus, n);
+    ARRIVES(5001, 10u, opus, n); // lost in the line before: this line keeps its own loss
+    assert(st_net.lost == 1 && st_net.late == 1);
+    ARRIVES(5003, 12u, opus, n);
+    assert(!st_net.lost && st_net.late == 2);
     // A receiver report about our voice: 25 of 256 lost, jitter 480 samples.
     uint8_t report[32] = {0x81, 201, 0, 7, 0, 0, 0, 1, 0, 0, 0, 42, 25};
     report[22] = 480 >> 8, report[23] = 480 & 0xff;
