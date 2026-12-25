@@ -305,7 +305,7 @@ http_response web_http_request(const char *method, const char *path, const char 
     }
     pthread_mutex_unlock(&drain_mu);
     if (menu_body) {
-        assert(!strcmp(method, "GET"));
+        assert(!strcmp(method, "GET") || strstr(path, "/ack"));
         snprintf(menu_path, sizeof menu_path, "%s", path);
         if (menu_switch) chat_reset();
         menu_switch = 0;
@@ -1686,6 +1686,42 @@ static void menu_chats(const char *key)
     o = menu_get(key, "?chat=20", menu);
     assert(json_int(o, "edits", -1) == (int)was + 3 && !strcmp(text_of(o, "me"), "1"));
     cJSON_Delete(o);
+    // The channel's newest message, 501, was deleted: the page's end is not enough to read it.
+    menu_status = 200;
+    menu_body = "[{\"id\":\"480\",\"channel_id\":\"20\",\"type\":0,\"content\":\"hi\",\"author\":{\"id\":\"2\"}}]";
+    o = menu_messages("channel=20");
+    assert(!strcmp(text_of(o, "last"), "501"));
+    cJSON_Delete(o);
+    o = menu_reply(api_messages, "channel=20");
+    assert(!strcmp(text_of(o, "newest"), "501") && cJSON_GetArraySize(cJSON_GetObjectItem(o, "body")) == 1);
+    cJSON_Delete(o);
+    o = menu_reply(api_messages, "channel=22"); // it never had one
+    assert(!strcmp(text_of(o, "newest"), ""));
+    cJSON_Delete(o);
+    const struct {
+        const char *type, *event, *shown, *sent;
+    } reading[] = {
+        {NULL, NULL, "501", "501"},
+        {"MESSAGE_ACK", "{\"channel_id\":\"20\",\"message_id\":\"501\"}", "400", NULL}, // read: nothing goes out again
+        {"MESSAGE_ACK", "{\"channel_id\":\"20\",\"message_id\":\"700\"}", "600", NULL}, // never back
+        {"MESSAGE_CREATE", "{\"id\":\"650\",\"channel_id\":\"20\",\"author\":{\"id\":\"2\"}}", "400", "700"}, // its number goes
+        {"MESSAGE_CREATE", "{\"id\":\"701\",\"channel_id\":\"20\",\"author\":{\"id\":\"2\"}}", "701", "701"},
+    };
+    for (size_t i = 0; i < sizeof reading / sizeof *reading; i++) {
+        char body[80], want[80] = "";
+        if (reading[i].type) {
+            p = cJSON_Parse(reading[i].event);
+            chat_dispatch(reading[i].type, p);
+            cJSON_Delete(p);
+        }
+        snprintf(body, sizeof body, "{\"channel\":\"20\",\"message\":\"%s\"}", reading[i].shown);
+        if (reading[i].sent)
+            snprintf(want, sizeof want, "/channels/20/messages/%s/ack", reading[i].sent);
+        menu_path[0] = 0;
+        o = menu_reply(api_ack, body);
+        assert(o && !strcmp(menu_path, want));
+        cJSON_Delete(o);
+    }
     menu_switch = 1; // the account changes while Discord answers: that answer is nobody's
     o = menu_messages("channel=20");
     assert(cJSON_IsNull(o));

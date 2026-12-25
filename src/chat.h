@@ -100,5 +100,12 @@ cJSON *chat_menu_channels(const char *guild_id); // the server's text channels, 
 int chat_menu_waiting(void);                     // how many messages wait: mentions and unread direct chats
 // The channel's newest message ("" when it has none), and whether it is unread.
 int chat_newest(const char *channel_id, char *out, size_t cap);
+// The channel's last_message_id, "" without one. Discord counts up to it even when that message was
+// deleted. Taken before a page is asked for, what is not newer is on the page or deleted: the later one
+// of the two marks the channel read, the page's own newest would leave it unread for good.
+void chat_last_id(const char *channel_id, char *out, size_t cap);
+const char *chat_later_id(const char *a, const char *b);
+// The id to acknowledge once message_id was shown, never one behind what is read; 0: nothing to send.
+int chat_read_upto(const char *channel_id, const char *message_id, char *out, size_t cap);
 // Another number after a message was edited or deleted in the channel chat_newest was last asked for.
 unsigned chat_edits(void);

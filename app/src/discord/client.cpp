@@ -2858,7 +2858,9 @@ void Client::handle(const Request &request)
             }
             publish();
         }
-        // Opening a channel reads it.
+        // Opening a channel reads it, up to the core's id when a later message was deleted.
+        if (const std::string known = text(r, "newest"); newer_id(known, newest))
+            newest = known;
         if (request.kind == Request::Kind::open_channel && !newest.empty())
             http(port_, "POST", "/api/ack", json{{"channel", request.channel_id}, {"message", newest}}.dump());
         break;

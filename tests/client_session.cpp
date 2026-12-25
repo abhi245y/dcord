@@ -161,6 +161,29 @@ int main()
         const std::string body = std::string("{\"api_version\":6,\"state\":\"") + state + "\"" + session + "}";
         exchange(body, 200, [&] { client.poll_state(); });
     };
+    { // Opening a channel reads it, up to the core's id when a later message was deleted.
+        discord::Client chat(ntohs(address.sin_port));
+        discord::Request open;
+        open.kind = discord::Request::Kind::open_channel;
+        open.channel_id = "5";
+        const auto page = [](const std::string &newest, const std::string &id) {
+            return "{\"status\":200,\"newest\":\"" + newest + "\",\"body\":[" +
+                   (id.empty() ? "" : "{\"id\":\"" + id + "\",\"channel_id\":\"5\",\"content\":\"hi\"}") + "]}";
+        };
+        for (const auto &body : {page("501", "400"), page("400", "501"), page("501", ""), page("", "501")}) {
+            std::string ack;
+            std::thread server([&] {
+                serve_one(body, 200);
+                serve_one("{}", 200, &ack);
+            });
+            chat.handle(open);
+            server.join();
+            assert(ack.starts_with("POST /api/ack ") && ack.ends_with("{\"channel\":\"5\",\"message\":\"501\"}"));
+        }
+        open.kind = discord::Request::Kind::prefetch; // nobody opened it
+        exchange(page("501", "400"), 200, [&] { chat.handle(open); });
+        no_connection();
+    }
     {
         discord::Client call(ntohs(address.sin_port));
         auto &s = call.snapshot_;

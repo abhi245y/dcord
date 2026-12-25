@@ -1883,6 +1883,29 @@ int chat_newest(const char *channel_id, char *out, size_t cap)
     return unread;
 }
 
+// Without chat_newest's watch: the app loads many channels ahead.
+void chat_last_id(const char *channel_id, char *out, size_t cap)
+{
+    pthread_mutex_lock(&lock);
+    const char *last = tree ? str(find_channel(channel_id), "last_message_id") : NULL;
+    snprintf(out, cap, "%s", last ? last : "");
+    pthread_mutex_unlock(&lock);
+}
+
+const char *chat_later_id(const char *a, const char *b) { return id_newer(a, b) ? a : b ? b : ""; }
+
+int chat_read_upto(const char *channel_id, const char *message_id, char *out, size_t cap)
+{
+    pthread_mutex_lock(&lock);
+    cJSON *r = tree ? cJSON_GetObjectItem(cJSON_GetObjectItem(tree, "reads"), channel_id) : NULL;
+    const char *read = r ? str(r, "last_read") : NULL;
+    const int newer = !r || id_newer(message_id, read);
+    snprintf(out, cap, "%s", newer ? message_id : read);
+    const int unread = newer || json_int(r, "mentions", 0) > 0;
+    pthread_mutex_unlock(&lock);
+    return unread;
+}
+
 // "2026-11-06T18:14:03.123000+00:00" as seconds since the epoch; 0 when it is not one.
 static time_t iso_time(const char *s)
 {

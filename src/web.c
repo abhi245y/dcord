@@ -281,30 +281,35 @@ static http_response rest(const char *method, const char *path, const char *json
     return rest_as(&who, method, path, json);
 }
 
-static void reply_rest(int c, http_response res)
+// newest: the channel's newest message, or NULL when that was not the question.
+static void reply_page(int c, http_response res, const char *newest)
 {
     // Discord's reply goes in as JSON only when it is JSON: a proxy's HTML error page would
     // make the whole reply unreadable, and the app would lose the status with it.
     cJSON *parsed = res.body ? cJSON_Parse(res.body) : NULL;
     const char *body = parsed ? res.body : "null";
     cJSON_Delete(parsed);
-    size_t cap = strlen(body) + 48;
+    size_t cap = strlen(body) + 96;
     char *out = malloc(cap);
     if (out)
-        snprintf(out, cap, "{\"status\":%d,\"body\":%s}", res.status, body);
+        snprintf(out, cap, "{\"status\":%d,%s%.32s%s\"body\":%s}", res.status, newest ? "\"newest\":\"" : "",
+                 newest ? newest : "", newest ? "\"," : "", body);
     free(res.body);
     reply_json(c, out);
 }
 
+static void reply_rest(int c, http_response res) { reply_page(c, res, NULL); }
+
 static void api_messages(int c, const char *query)
 {
-    char channel[32], guild[32], before[32], path[128];
+    char channel[32], guild[32], before[32], newest[32], path[128];
     if (query_get(query, "channel", channel, sizeof channel) != 0 || !is_id(channel)) {
         reply(c, "400 Bad Request", "text/plain", "channel", 7);
         return;
     }
     if (query_get(query, "guild", guild, sizeof guild) == 0 && is_id(guild))
         gateway_subscribe(guild);
+    chat_last_id(channel, newest, sizeof newest);
     char ahead[4];
     if (query_get(query, "prefetch", ahead, sizeof ahead) != 0) // loaded ahead: nobody opened it
         overlay_note_channel(channel); // the in-game overlay's Chat tab follows the app
@@ -312,7 +317,7 @@ static void api_messages(int c, const char *query)
         snprintf(path, sizeof path, "/channels/%s/messages?limit=50&before=%s", channel, before);
     else
         snprintf(path, sizeof path, "/channels/%s/messages?limit=50", channel);
-    reply_rest(c, rest("GET", path, NULL));
+    reply_page(c, rest("GET", path, NULL), newest);
 }
 
 // %XX and + decoding for query values.
@@ -391,9 +396,14 @@ static void api_ack(int c, const char *body)
         reply(c, "400 Bad Request", "text/plain", "ack", 3);
         return;
     }
-    char path[96];
-    snprintf(path, sizeof path, "/channels/%s/messages/%s/ack", channel, message);
+    char upto[32], path[96];
+    const int unread = chat_read_upto(channel, message, upto, sizeof upto);
+    snprintf(path, sizeof path, "/channels/%s/messages/%s/ack", channel, upto);
     cJSON_Delete(in);
+    if (!unread) {
+        reply_rest(c, (http_response){.status = 204});
+        return;
+    }
     reply_rest(c, rest("POST", path, "{\"token\":null}"));
 }
 
@@ -1261,7 +1271,7 @@ static void api_menu_messages(int c, const char *query)
     const char *oldest = cJSON_GetStringValue(cJSON_GetObjectItem(m, "id")); // may be one that is not listed
     cJSON_AddStringToObject(o, "oldest", good && oldest ? oldest : "");
     const char *last = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(in, 0), "id"));
-    cJSON_AddStringToObject(o, "last", good && last ? last : ""); // read up to here
+    cJSON_AddStringToObject(o, "last", good ? chat_later_id(newest, last) : ""); // read up to here
     for (int i = 0; i < got; i++) { // the newest first: theirs are the pictures needed first
         if (!chat_msg_read(cJSON_GetArrayItem(in, i), msg))
             continue;

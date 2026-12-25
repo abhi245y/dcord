@@ -688,7 +688,7 @@
     c.tryRead = Infinity; // one at a time
     api("POST", "/api/ack", { channel: c.id, message: id }, function (http, d) {
       var ok = http === 200 && d && d.status >= 200 && d.status < 300;
-      if (ok) c.read = id;
+      if (ok || (d && d.status >= 400 && d.status < 500 && d.status !== 429)) c.read = id; // refused: not again
       c.tryRead = ok ? 0 : Date.now() + 10000;
     });
   }
