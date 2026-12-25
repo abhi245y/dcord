@@ -982,6 +982,18 @@ int main()
             client.snapshot_.history_start.insert("far");
             exchange(body(200, 50), 200, [&] { client.handle(load); });
             assert(client.snapshot_.messages.at("far")->size() == 51 && !client.snapshot_.history_start.count("far"));
+            // A direct chat opened just now: what arrives before its page is on it.
+            client.open_.channel_id = "dm";
+            poll(37, R"({"t":"MESSAGE_CREATE","id":"9002","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
+            load.channel_id = "dm";
+            exchange(R"({"status":200,"body":[{"id":"9001","channel_id":"dm","content":"x","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "9002");
+            client.open_ = {};
+            client.queue_.clear();
+            client.snapshot_.live.clear();
+            client.snapshot_.messages.clear();
+            client.snapshot_.history_start.clear();
             client.events_next_ = next;
         }
 

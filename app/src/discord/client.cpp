@@ -2508,8 +2508,8 @@ bool Client::poll_events()
         if (!loaded)
         {
             chat_dirty_ = true; // not open: its history loads when it is; refresh unread counts soon
-            if (guild_id.empty())
-                continue;
+            if (guild_id.empty() && channel != open_.channel_id)
+                continue; // the opened one's page may be on its way already: kept until it is here
         }
         std::vector<Message> &ms = loaded ? edit_messages(snapshot_, channel) : edit_list(snapshot_.live[guild_id]);
         if (type == "MESSAGE_CREATE")
