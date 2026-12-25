@@ -939,6 +939,27 @@ int main()
                 poll(33, R"({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":"here","attachments":[],"edited_timestamp":"2026-12-25T10:01:00Z"})");
                 assert(client.snapshot_.mentions.at(0).message.attachments.empty());
             }
+            // Discord's list leaves out what a mention answers: it is there from the message, and stays.
+            {
+                poll(33, R"({"t":"MESSAGE_CREATE","id":"9998","channel_id":"far","guild_id":"g8","content":"sure","author":{"id":"u2"},)"
+                         R"("referenced_message":{"id":"150","content":"coming?","author":{"id":"u3","username":"rin"}}})");
+                const auto listed = [&](const char *author) {
+                    exchange(R"({"body":[{"id":"9998","channel_id":"far","content":"sure","author":{"id":"u2"}}]})", 200,
+                             [&] { client.poll_mentions(); });
+                    assert(client.snapshot_.mentions.at(0).message.reply_author == author);
+                };
+                listed("rin");
+                assert(client.snapshot_.mentions.at(0).message.reply_text == "coming?");
+                client.snapshot_.live.erase("g8");
+                listed("rin");
+                // The chat's copy wins: what was answered may be gone by now.
+                const auto kept = client.snapshot_.messages;
+                discord::Message now;
+                now.id = "9998";
+                client.snapshot_.messages["far"] = std::make_shared<std::vector<discord::Message>>(1, now);
+                listed("");
+                client.snapshot_.messages = kept;
+            }
             // The channel's history loads for the first time: what came in meanwhile stays after it.
             client.snapshot_.mentions = {discord::Mention{"157", "far", "u2"}, discord::Mention{"1", "far", "u2"}};
             discord::Request load;

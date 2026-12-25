@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <utility>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -2643,13 +2644,35 @@ void Client::poll_mentions()
         last_mentions_ms_.compare_exchange_strong(asked, monotonic_ms() - 28000); // in 2 s, or at once if it was zeroed
         return;
     }
-    snapshot_.mentions.clear();
+    // Discord leaves out what a mention answers in this list: from the message itself where we have it
+    // (the chat's copy first, it is the newest), or as it was found before.
+    const std::vector<Mention> before = std::exchange(snapshot_.mentions, {});
+    const auto find_answer = [&](Message &m) {
+        const auto take = [&](const Message &x) {
+            if (x.id != m.id)
+                return false;
+            m.reply_author = x.reply_author;
+            m.reply_text = x.reply_text;
+            return true;
+        };
+        if (const auto it = snapshot_.messages.find(m.channel_id);
+            it != snapshot_.messages.end() && std::any_of(it->second->begin(), it->second->end(), take))
+            return;
+        for (const auto &[guild, list] : snapshot_.live)
+            if (std::any_of(list->begin(), list->end(), take))
+                return;
+        for (const Mention &x : before)
+            if (take(x.message))
+                return;
+    };
     for (const json &m : r["body"])
     {
         Mention mention;
         mention.message_id = text(m, "id");
         mention.channel_id = text(m, "channel_id");
         mention.message = message_from(m, snapshot_.me.id);
+        if (mention.message.reply_author.empty())
+            find_answer(mention.message);
         mention.time_ms = snowflake_ms(mention.message_id);
         if (m.contains("author") && m["author"].is_object())
         {
