@@ -978,6 +978,17 @@ int main()
             exchange(R"({"status":200,"body":[{"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200,
                      [&] { client.handle(load); });
             assert(client.snapshot_.messages.at("far")->size() == 2 && client.snapshot_.messages.at("far")->back().id == "pending-1");
+            // Two with the same text, and one of them on the page: the other one did not go out.
+            for (const char *id : {"pending-5", "pending-6"})
+            {
+                unsent.id = id;
+                discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            }
+            exchange(R"({"status":200,"body":[{"id":"161","channel_id":"far","content":"x","author":{"id":"u2"}},)"
+                     R"({"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200, [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 4 && client.snapshot_.messages.at("far")->back().id == "pending-6");
+            std::erase_if(discord::edit_messages(client.snapshot_, "far"),
+                          [](const discord::Message &m) { return m.id == "pending-6" || m.id == "161"; });
             // The same text again, refused: the first one on the page is not this one. Nor is one from long before.
             unsent.id = "pending-3";
             discord::edit_messages(client.snapshot_, "far").push_back(unsent);

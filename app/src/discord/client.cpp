@@ -2766,10 +2766,12 @@ void Client::handle(const Request &request)
                 // own sends still pending, stay after it.
                 // One of ours that is new on the page went out, and its echo was missed. A message
                 // that was here before is another one with the same text.
+                std::set<std::string> taken; // one message on the page stands for one of ours
                 const auto went_out = [&](const Message &m) {
                     return !m.content.empty() && std::any_of(page.begin(), page.end(), [&](const Message &p) {
                         return p.author_id == m.author_id && p.content == m.content && p.time_ms > m.time_ms - 60000 &&
-                               std::none_of(ms.begin(), ms.end(), [&](const Message &x) { return x.id == p.id; });
+                               std::none_of(ms.begin(), ms.end(), [&](const Message &x) { return x.id == p.id; }) &&
+                               taken.insert(p.id).second;
                     });
                 };
                 std::vector<Message> later;
