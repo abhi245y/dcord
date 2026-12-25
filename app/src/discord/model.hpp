@@ -625,6 +625,7 @@ struct Snapshot
     std::set<std::string> no_access; // channels Discord refused to read (403)
     std::set<std::string> load_failed; // history that did not load (network, core); retried on open
     std::set<std::string> history_start; // channels loaded back to their first message
+    std::map<std::string, unsigned> loads; // how often a channel's newest page came, or did not load
     std::map<std::string, std::string> dm_by_user; // one-to-one DM channel by the other person's id
     bool nitro = false;          // the account has Nitro: any server's emoji, animated too
     std::vector<StickerPack> sticker_packs; // Discord's own, once asked for

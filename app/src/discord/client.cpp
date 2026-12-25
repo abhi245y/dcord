@@ -2628,7 +2628,8 @@ void refresh_mentions(Snapshot &s)
 
 void Client::poll_mentions()
 {
-    last_mentions_ms_ = monotonic_ms(); // before the rest: missed events meanwhile ask again
+    std::int64_t asked = monotonic_ms();
+    last_mentions_ms_ = asked; // before the rest: missed events meanwhile ask again
     const unsigned changes = changes_;
     const Reply reply = http(port_, "GET", "/api/mentions");
     if (reply.status != 200)
@@ -2638,7 +2639,10 @@ void Client::poll_mentions()
         return;
     std::lock_guard<std::mutex> lock(mutex_);
     if (changes != changes_) // it may still list what was deleted or edited while it was on its way; the next one will not
+    {
+        last_mentions_ms_.compare_exchange_strong(asked, monotonic_ms() - 28000); // in 2 s, or at once if it was zeroed
         return;
+    }
     snapshot_.mentions.clear();
     for (const json &m : r["body"])
     {
@@ -2743,6 +2747,7 @@ void Client::handle(const Request &request)
         const bool older = !oldest.empty(); // nothing but unsent ones: the newest page
         if (older)
             path += "&before=" + oldest;
+        const unsigned changes = changes_;
         if (request.kind == Request::Kind::open_channel)
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -2756,6 +2761,8 @@ void Client::handle(const Request &request)
             hui::sys::log("[CLIENT] history for %s failed (%d/%d)", request.channel_id.c_str(), reply.status,
                           discord_status);
             std::lock_guard<std::mutex> lock(mutex_);
+            if (!older && (request.kind == Request::Kind::open_channel || request.channel_id == open_.channel_id))
+                ++snapshot_.loads[request.channel_id]; // not for one that opening it still follows
             if (discord_status == 403)
                 snapshot_.no_access.insert(request.channel_id);
             else if (request.kind == Request::Kind::open_channel ||
@@ -2777,6 +2784,13 @@ void Client::handle(const Request &request)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             snapshot_.load_failed.erase(request.channel_id);
+            if (!older)
+                ++snapshot_.loads[request.channel_id];
+            if (changes == changes_) // nothing was edited meanwhile: the page is as new as it gets, also for the mentions
+                for (Mention &mention : snapshot_.mentions)
+                    for (const Message &m : page)
+                        if (m.id == mention.message_id)
+                            mention.message = m;
             if (page.size() < 50) // Discord's page size: a short page reached the start
                 snapshot_.history_start.insert(request.channel_id);
             else if (!older)

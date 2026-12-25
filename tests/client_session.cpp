@@ -30,6 +30,7 @@ std::string fixture_core_key() { return fixture_key; }
 #undef core_key
 
 #include <cassert>
+#include <functional>
 #include <poll.h>
 #include <unistd.h>
 #include <thread>
@@ -86,7 +87,8 @@ int main()
     assert(getsockname(listener, reinterpret_cast<sockaddr *>(&address), &length) == 0);
     assert(listen(listener, 1) == 0);
     discord::Client client(ntohs(address.sin_port));
-    const auto serve_one = [&](const std::string &body, int status, std::string *seen_request = nullptr) {
+    const auto serve_one = [&](const std::string &body, int status, std::string *seen_request = nullptr,
+                               const std::function<void()> &meanwhile = {}) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         const auto wait_ready = [&](int fd, short events) {
             const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -126,6 +128,8 @@ int main()
         assert(request.find(key_header) < request.find("\r\n\r\n"));
         if (seen_request)
             *seen_request = request;
+        if (meanwhile) // the request is on its way: what happens until the answer
+            meanwhile();
         if (status == 0) // transport failure after receiving the request
         {
             close(peer);
@@ -517,6 +521,17 @@ int main()
         exchange("", 304, [&] { timed.poll_voice(); });
         exchange("", 304, [&] { timed.poll_mentions(); });
         assert(timed.last_chat_ms_ == 123456 && timed.last_voice_ms_ == 123456 && timed.last_mentions_ms_ == 123456);
+        // A list from before an edit is not taken, and asked for again in 2 s; at once if events were missed too.
+        const auto meanwhile = [&](const std::function<void()> &happens) {
+            std::thread server([&] { serve_one(R"({"body":[{"id":"1","channel_id":"c","content":"x"}]})", 200, nullptr, happens); });
+            timed.poll_mentions();
+            server.join();
+            assert(timed.snapshot_.mentions.empty());
+        };
+        meanwhile([&] { ++timed.changes_; });
+        assert(timed.last_mentions_ms_ == 123456 - 28000);
+        meanwhile([&] { ++timed.changes_, timed.last_mentions_ms_ = 0; });
+        assert(timed.last_mentions_ms_ == 0);
         discord::Request restart;
         restart.kind = discord::Request::Kind::qr_restart;
         std::string posted;
@@ -1029,7 +1044,19 @@ int main()
                           [](const discord::Message &m) { return m.id == "pending-3" || m.id == "pending-4"; });
             // Read up to its start, then opened again: only the newest page is there, with more above it.
             client.snapshot_.history_start.insert("far");
+            // A mention kept from before missed events gets its text from it, unless something was edited meanwhile.
+            client.snapshot_.mentions = {discord::Mention{"201", "far", "u2"}};
+            client.snapshot_.mentions[0].message.content = "old";
+            const unsigned loads = client.snapshot_.loads["far"];
+            {
+                std::thread server([&] { serve_one(body(200, 50), 200, nullptr, [&] { ++client.changes_; }); });
+                client.handle(load);
+                server.join();
+            }
+            assert(client.snapshot_.mentions[0].message.content == "old" && client.snapshot_.loads["far"] == loads + 1);
             exchange(body(200, 50), 200, [&] { client.handle(load); });
+            assert(client.snapshot_.mentions[0].message.content == "x" && client.snapshot_.loads["far"] == loads + 2);
+            client.snapshot_.mentions.clear();
             assert(client.snapshot_.messages.at("far")->size() == 51 && !client.snapshot_.history_start.count("far"));
             // A direct chat opened just now: what arrives before its page is on it.
             client.open_.channel_id = "dm";
@@ -1040,7 +1067,7 @@ int main()
             assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "9002");
             // Its reload after missed events fails: the chat says so instead of loading for ever.
             exchange(R"({"status":500,"body":null})", 200, [&] { client.handle(load); });
-            assert(client.snapshot_.load_failed.count("dm"));
+            assert(client.snapshot_.load_failed.count("dm") && client.snapshot_.loads["dm"] == 2); // nobody waits for it
             client.snapshot_.load_failed.clear();
             // Only an unsent one is left: the page above it is the newest page, and it stays below that.
             {
