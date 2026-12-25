@@ -11,6 +11,7 @@
 // own spring to keep its focused item in view, and sizes never shrink for a
 // busy account: overflow becomes counts and a peeking card.
 
+#include "discord/pictures.hpp"
 #include "screens/home.hpp"
 
 #include <algorithm>
@@ -415,15 +416,17 @@ void Home::draw_rooms(const discord::Snapshot &s, DrawList &list) const
                    T("Rooms with people in them show up here."));
         return;
     }
+    std::vector<discord::ArtIndex> shown; // more rooms than pictures: never two of the five in view
     for (int i = 0; i < static_cast<int>(s.live_rooms.size()); ++i)
     {
+        const discord::Room &room = s.live_rooms[static_cast<std::size_t>(i)];
+        shown.push_back(discord::next_picture(room.art, shown, 4));
         const Rect r = item_rect(s, kRooms, i);
         if (r.x > 1920.0f || r.x + r.w < 0.0f)
             continue;
-        const discord::Room &room = s.live_rooms[static_cast<std::size_t>(i)];
         const bool focused = zone_ == kRooms && index_[kRooms] == i;
         lift(list, r, kCardRadius);
-        scene(list, ink_, room.art, r, kCardRadius);
+        scene(list, ink_, shown.back(), r, kCardRadius);
         const bool group = room.guild_id.empty();
         const bool joined = group && s.voice.state == discord::VoiceState::connected && s.voice.channel_id == room.id;
         const std::string title = fit(ink_.fonts.semibold, group ? room.name : room.guild_name, 34.0f, r.w - 140.0f);

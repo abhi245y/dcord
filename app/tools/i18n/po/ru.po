@@ -119,6 +119,9 @@ msgstr "Изменить"
 msgid "All"
 msgstr "Все"
 
+msgid "All checks passed so far. Go Live is still untested."
+msgstr "Пока все проверки пройдены. Эфир ещё не проверен."
+
 msgid "All messages"
 msgstr "Все сообщения"
 
@@ -448,6 +451,9 @@ msgstr "Продолжить"
 
 msgid "Control Center menu"
 msgstr "Меню в центре управления"
+
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Меню в центре управления вернётся в течение минуты."
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Звук контроллера ещё освобождается. Начни прямой эфир ещё раз."
@@ -908,14 +914,8 @@ msgstr "Сколько удерживать кнопку оверлея до о�
 msgid "How loud other people sound in calls, on every output."
 msgstr "Насколько громко звучат другие в звонках на любом выходе."
 
-msgid "How loud others hear you. Join a call to see your level move as you speak."
-msgstr "Насколько громко тебя слышат другие. Зайди в звонок, чтобы видеть свой уровень, пока говоришь."
-
 msgid "How loud the others sound to you."
 msgstr "Насколько громко ты слышишь других."
-
-msgid "How loud you are in calls. Join one to see your level here."
-msgstr "Насколько громко тебя слышно в звонках. Зайди в звонок, чтобы увидеть уровень."
 
 msgid "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live."
 msgstr "Сколько данных расходует трансляция. Авто — около 9 Мбит/с с Nitro и 4 Мбит/с без него из-за ограничений Discord. Применится к следующему прямому эфиру."
@@ -1406,6 +1406,9 @@ msgstr "Оверлей не загружен. Загрузи его, чтобы 
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Оверлей не загружен. Загрузи его, чтобы микрофон консоли работал в играх."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Оверлей остановлен. «Перезагрузить оверлей» в настройках."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Питание > Перезагрузить PS5"
 
@@ -1558,6 +1561,9 @@ msgstr "Перезагрузить оверлей"
 
 msgid "Reload the home screen?"
 msgstr "Перезагрузить главный экран?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Главный экран перезагрузится через 5 секунд: новое меню."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Главный экран перезагрузится через 5 секунд, чтобы загрузить оверлей."
@@ -1756,6 +1762,9 @@ msgstr "Страница сервера"
 
 msgid "Servers"
 msgstr "Серверы"
+
+msgid "Set how loud others hear you in calls."
+msgstr "Настрой, насколько громко тебя слышат собеседники."
 
 msgid "Set the console's date and time."
 msgstr "Установи на консоли дату и время."
@@ -2425,6 +2434,9 @@ msgstr "Микрофон гарнитуры недоступен. Выбери �
 
 msgid "Your microphone and the call's sound."
 msgstr "Твой микрофон и звук звонка."
+
+msgid "Your microphone level appears below during a call."
+msgstr "Во время звонка ниже отображается уровень микрофона."
 
 msgid "Your sign-in is encrypted to this console, and nothing on your network can reach the app."
 msgstr "Твой вход зашифрован для этой консоли, и ничто в сети не может получить доступ к приложению."

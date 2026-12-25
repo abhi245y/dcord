@@ -197,6 +197,8 @@ static int run(){
                 (unsigned long long)s.pad_polls,s.chords,s.hook_removed,s.hook_installed);previous=int(s.state);}
             if(s.state==State::Passed&&s.hook_installed&&s.hook_removed==s.hook_installed)return 0;
             if(int(s.state)<0)return 1;}
+        // The worker went with it. Holding parent.lock any longer would refuse the next home screen's overlay.
+        if(kill(r.pid,0)&&errno==ESRCH){note("SERVICE ShellUI pid=%d ended",r.pid);return 0;}
         if(!stop_at&&(overlay_cancelled()||now-last_status>15000)){
             note(overlay_cancelled()?"SERVICE stop requested":"SERVICE worker stopped reporting");
             (void)write_file(parent_dir,"stop.bin",r.token);stop_at=now;}

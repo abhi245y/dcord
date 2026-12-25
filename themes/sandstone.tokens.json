@@ -1,7 +1,7 @@
 {
   "$description": "Chalky beige and straw, calm and dry.",
   "$extensions": {
-    "io.github.dcord": { "id": 12, "name": "Sandstone", "group": "Colour blends", "mode": "light", "art": ["strata", "contours"] }
+    "io.github.dcord": { "id": 12, "name": "Sandstone", "group": "Colour blends", "mode": "light" }
   },
   "page": {
     "$type": "gradient",

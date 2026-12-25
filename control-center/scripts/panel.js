@@ -350,6 +350,14 @@
       if (chat.newest !== null && version(d) !== chat.newest) chat.stale = true;
       if (chat.stale && Date.now() >= chat.next) loadChat();
     }
+    var whose = p.user === undefined ? null : p.user; // null: a core that does not say
+    if (whose !== prefsOf) { // the PS5 changed users: nothing half done goes to the next one
+      for (var wait in later) { clearTimeout(later[wait]); later[wait] = 0; }
+      state.prefs = {};
+      nav.pickerRun++; // an open list was theirs
+      closePicker();
+      prefsOf = whose;
+    }
     for (var id in p) if (!fresh("pref-" + id)) state.prefs["pref-" + id] = p[id];
     if (Array.isArray(d.settings)) {
       learned = true;
@@ -391,7 +399,7 @@
     return "";
   }
   // One GET at a time. An answer from before or during a change here is dropped, and asked again.
-  var asking = false, more = false, posting = 0, era = 0, picks = 0;
+  var asking = false, more = false, posting = 0, era = 0, picks = 0, prefsOf = null;
   function sync() {
     if (!ui.open || core.up === false) return; // nobody is looking, or nobody answers
     markRead();
@@ -752,6 +760,7 @@
   function pref(id) {
     var body = {};
     body[id.slice(5)] = state.prefs[id];
+    if (prefsOf !== null) body.user = prefsOf; // not for the next user when the PS5 changes them just now
     return body;
   }
 
@@ -856,7 +865,7 @@
         if (id.indexOf("room-") === 0) return pickRoom(id.slice(5));
         if (id.indexOf("server-") === 0) return openServer(id.slice(7));
         if (id.indexOf("guild-") === 0) { nav.guild = id.slice(6); return openList("channels"); }
-        if (id.indexOf("msg-") === 0) { nav.message = id.slice(4); return openView("message", "back"); }
+        if (id.indexOf("msg-") === 0) { nav.message = id.slice(4); nav.opened = null; return openView("message", "back"); }
         var item = LISTS[nav.view] && roomItems().filter(function (q) { return q.id === id; })[0];
         if (item && item.chat) return openChat(item.chat);
         if (item && item.friend) return openFriend(item.friend);
@@ -1514,6 +1523,10 @@
   // ponytail: one page of text; a message longer than that is cut off.
   function message() {
     var m = chat && chat.list.filter(function (q) { return q.id === nav.message; })[0];
+    if (m) nav.opened = m;
+    // The list lets go of it when much is new: gone only if the part we do hold should have it.
+    else if (chat && chat.more && older(nav.message, chat.oldest)) m = nav.opened;
+    else if (chat) nav.opened = null; // deleted: it stays so when the list moves on
     return [header(m ? m.name : tr("Message"), m ? T(clock(m.at), 23, { color: DIM }) : null, true, 0, undefined, m && avatar({ name: m.name, avatar: m.icon }, 52)),
       V({ paddingHorizontal: 37, paddingTop: 20 }, lines(m ? m.text : tr("This message was deleted."), 20, 23, W_CHAT - 74))];
   }

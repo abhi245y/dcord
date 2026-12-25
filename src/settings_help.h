@@ -23,7 +23,7 @@ static const struct SettingHelp kSettingHelp[] = {
 
     // Voice
     {"mic_gain", "Microphone volume",
-     "How loud others hear you. Join a call to see your level move as you speak."},
+     "Set how loud others hear you in calls."},
     {"mic_sensitivity", "Microphone sensitivity",
      "How easily Dcord decides you are speaking. Higher picks up quieter speech, and more "
      "background noise. Start in the middle; raise it if others miss your first words."},

@@ -1,7 +1,7 @@
 {
   "$description": "Indigo, violet, rose and amber after dark.",
   "$extensions": {
-    "io.github.dcord": { "id": 27, "name": "Miami City", "group": "Colour blends", "mode": "dark", "art": ["waves", "maze"] }
+    "io.github.dcord": { "id": 27, "name": "Miami City", "group": "Colour blends", "mode": "dark" }
   },
   "page": {
     "$type": "gradient",

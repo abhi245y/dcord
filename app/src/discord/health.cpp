@@ -115,6 +115,12 @@ bool warns(const Health &health)
                        [](const HealthCheck &c) { return c.status == HealthStatus::warn; });
 }
 
+bool untested(const Health &health)
+{
+    return std::any_of(health.checks.begin(), health.checks.end(),
+                       [](const HealthCheck &c) { return c.status == HealthStatus::info; });
+}
+
 bool checks_running(const Health &health)
 {
     return health.running || !health.valid ||

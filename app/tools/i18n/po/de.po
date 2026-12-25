@@ -119,6 +119,9 @@ msgstr "Anpassen"
 msgid "All"
 msgstr "Alle"
 
+msgid "All checks passed so far. Go Live is still untested."
+msgstr "Bisher alle Prüfungen bestanden. Live gehen wurde noch nicht getestet."
+
 msgid "All messages"
 msgstr "Alle Nachrichten"
 
@@ -448,6 +451,9 @@ msgstr "Weiter"
 
 msgid "Control Center menu"
 msgstr "Menü im Control Center"
+
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Menü im Control Center kommt zurück: in unter 1 Minute."
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "Der Controller-Ton wird noch freigegeben. Versuche Live gehen erneut."
@@ -908,14 +914,8 @@ msgstr "Wie lange du die Overlay-Taste halten musst, bis sich das Menü öffnet.
 msgid "How loud other people sound in calls, on every output."
 msgstr "Wie laut andere in Anrufen klingen, auf jedem Ausgabegerät."
 
-msgid "How loud others hear you. Join a call to see your level move as you speak."
-msgstr "Wie laut andere dich hören. Tritt einem Anruf bei, um beim Sprechen deinen Pegel zu sehen."
-
 msgid "How loud the others sound to you."
 msgstr "Wie laut die anderen für dich klingen."
-
-msgid "How loud you are in calls. Join one to see your level here."
-msgstr "Wie laut du in Anrufen bist. Tritt einem bei, um deinen Pegel hier zu sehen."
 
 msgid "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live."
 msgstr "Wie viele Daten dein Stream verbraucht. Wegen der Discord-Limits nutzt Auto etwa 9 Mbit/s mit Nitro, ohne 4 Mbit/s. Gilt ab dem nächsten Live gehen."
@@ -1406,6 +1406,9 @@ msgstr "Overlay nicht geladen. Lade es, um Anrufe im Spiel zu hören."
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Overlay nicht geladen. Lade es, um das Konsolenmikrofon im Spiel zu nutzen."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Overlay gestoppt. „Overlay neu laden“ in Einstellungen."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Ein/Aus > PS5 neu starten"
 
@@ -1558,6 +1561,9 @@ msgstr "Overlay neu laden"
 
 msgid "Reload the home screen?"
 msgstr "Startbildschirm neu laden?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "In 5 Sekunden lädt der Startbildschirm neu: Menü-Update."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Der Startbildschirm wird in 5 Sekunden neu geladen, um das Overlay zu laden."
@@ -1756,6 +1762,9 @@ msgstr "Serverseite"
 
 msgid "Servers"
 msgstr "Server"
+
+msgid "Set how loud others hear you in calls."
+msgstr "Stell ein, wie laut dich andere bei Anrufen hören."
 
 msgid "Set the console's date and time."
 msgstr "Stelle Datum und Uhrzeit der Konsole ein."
@@ -2425,6 +2434,9 @@ msgstr "Das Mikrofon deines Headsets ist nicht verfügbar. Wähle ein anderes Ei
 
 msgid "Your microphone and the call's sound."
 msgstr "Dein Mikrofon und der Ton des Anrufs."
+
+msgid "Your microphone level appears below during a call."
+msgstr "Dein Mikrofonpegel wird während eines Anrufs unten angezeigt."
 
 msgid "Your sign-in is encrypted to this console, and nothing on your network can reach the app."
 msgstr "Deine Anmeldung ist für diese Konsole verschlüsselt, und nichts in deinem Netzwerk kann die App erreichen."

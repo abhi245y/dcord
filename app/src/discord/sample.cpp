@@ -8,6 +8,8 @@
 #pragma clang diagnostic ignored "-Wmissing-field-initializers"
 
 #include "discord/sample.hpp"
+
+#include "discord/pictures.hpp"
 #include "discord/emoji.hpp"
 
 #include <algorithm>
@@ -249,6 +251,7 @@ Snapshot sample_snapshot()
             m.content = out;
         }
     }
+    share_pictures(s);
     return s;
 }
 

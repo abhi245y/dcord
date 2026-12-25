@@ -42,9 +42,25 @@ static int menu_gone(void) { return sleep_calls ? fake_gone : fake_ended; }
 static int menu_clear(void) { ++menu_clears; return 1; }
 static int fake_legacy;
 static int legacy_running(void) { return fake_legacy; }
+static int fake_loader;
+static int loader_running(void) { return fake_loader; }
 static int stop_calls;
 static void stop_service(void) { ++stop_calls; fake_running_value = 0; }
-static int prefs_get(const char *key) { (void)key; return 1; }
+static int overlay_pref = 1;
+static int prefs_get(const char *key) { return strcmp(key, "overlay") ? 1 : overlay_pref; }
+static char menu_build_path[160];
+static int note_unreadable;
+#define MENU_DIR "/nonexistent-menu-test"
+static int read_regular_file(const char *path, void *out, size_t cap, size_t *out_len, int exact_eof)
+{
+    (void)exact_eof;
+    assert(!strcmp(path, MENU_DIR "/build.bin"));
+    FILE *f = note_unreadable ? NULL : fopen(menu_build_path, "rb");
+    if (!f)
+        return 0;
+    *out_len = fread(out, 1, cap, f);
+    return fclose(f) == 0;
+}
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static int next_fd, paused, resume_first, stalled, create_fail, creates, fcntl_fail_cmd;
@@ -57,6 +73,8 @@ static char fake_assets_dir[128];
 static FILE *fake_fopen(const char *path, const char *mode)
 {
     const size_t prefix = strlen(APP_ASSETS);
+    if (!strcmp(path, MENU_DIR "/build.bin"))
+        return menu_build_path[0] ? fopen(menu_build_path, mode) : NULL;
     if (fake_assets_dir[0] && strncmp(path, APP_ASSETS, prefix) == 0 && path[prefix] == '/') {
         char mapped[256];
         if (snprintf(mapped, sizeof mapped, "%s%s", fake_assets_dir, path + prefix) >= (int)sizeof mapped)
@@ -157,6 +175,12 @@ static int fake_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(voi
     return 0;
 }
 static int fake_detach(pthread_t t) { (void)t; return 0; }
+static int fake_access(const char *path, int mode)
+{
+    assert(!strcmp(path, MENU_DIR "/build.bin"));
+    return access(menu_build_path, mode);
+}
+#define access fake_access
 #define fopen fake_fopen
 #define sleep fake_sleep
 #define usleep fake_usleep
@@ -405,6 +429,54 @@ int main(void)
     reload_job(NULL);
     assert(menu_clears == 2 && launch_reload_result() == 1);
     fake_ended = 0;
+    menu_sent_at = 0;
+
+    // The last overlay's loader is still there: asked again later, nothing is sent.
+    fake_loader = 1;
+    next_fd = 0;
+    assert(launch() == 0 && next_fd == 0);
+    fake_loader = 0;
+
+    // The overlay is off: only the menu's home screen is reloaded, no overlay is sent.
+    overlay_pref = 0;
+    assert(overlay_reload() == -1); // the overlay's own reload asks for it
+    fake_running_value = 0; fake_running_ready_after = 0; fake_running_calls = 0;
+    sleep_calls = 0;
+    reloading = 1;
+    next_fd = 0; lengths[0] = 0; lengths[1] = 0;
+    reload_job(NULL);
+    assert(next_fd == 1 && sleep_calls == 1 && !launch_state(&stamped) && stamped == 0);
+    assert(launch_reload_result() == -1);
+    overlay_pref = 1;
+
+    // Which menu was sent last is noted, and another one in the app is seen.
+    char menu_elf[200];
+    snprintf(menu_elf, sizeof menu_elf, "%s/dcord-control-center.elf", fake_assets_dir);
+    snprintf(menu_build_path, sizeof menu_build_path, "%s/build.bin", fake_assets_dir);
+    assert(menu_outdated() == -1); // the app's menu cannot be read yet: asked again
+    fs = fopen(menu_elf, "wb");
+    assert(fs && fwrite("MENU0001", 1, 8, fs) == 8 && fclose(fs) == 0);
+    assert(menu_outdated() == 1); // loaded by a version that noted nothing
+    next_fd = 0; lengths[0] = 0;
+    assert(menu_launch() == 1 && menu_outdated() == 0);
+    note_unreadable = 1; // for a moment: the note stays as it is
+    assert(menu_outdated() == -1);
+    note_unreadable = 0;
+    assert(menu_outdated() == 0);
+    uint64_t other = 1;
+    fs = fopen(menu_build_path, "wb");
+    assert(fs && fwrite(&other, sizeof other, 1, fs) == 1 && fclose(fs) == 0);
+    assert(menu_outdated() == 1);
+    assert(menu_outdated() == 1); // until it is sent
+    char kept[sizeof menu_build_path];
+    memcpy(kept, menu_build_path, sizeof kept);
+    snprintf(menu_build_path, sizeof menu_build_path, "%s/none/build.bin", fake_assets_dir);
+    assert(menu_outdated() == -1); // the note cannot be written: no reload at every start
+    memcpy(menu_build_path, kept, sizeof kept);
+    assets_ready = 0;
+    assert(menu_outdated() == -1);
+    assets_ready = 1;
+    remove(menu_elf); remove(menu_build_path);
     menu_sent_at = 0;
 
     // A fresh-looking current status must not confirm reload while legacy locks remain.
