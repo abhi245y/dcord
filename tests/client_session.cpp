@@ -555,8 +555,12 @@ int main()
     poll("ready", ",\"session\":1,\"console_user\":17,\"console_generation\":4");
     assert(client.snapshot_.console_user == 17 && client.snapshot_.console_generation == 4);
     client.snapshot_.me.id = "old-account";
+    discord::Request theirs;
+    theirs.kind = discord::Request::Kind::send;
+    client.queue_.push_back(theirs);
     exchange(R"({"me":{"id":"new-account"},"version":1})", 200,
              [&] { client.poll_chat(); });
+    assert(client.queue_.empty()); // written by the old account: it does not go out as the new one
     assert(client.snapshot_.console_user == 17 && client.snapshot_.console_generation == 4);
     poll("ready", ",\"session\":1,\"console_user\":4294967295,\"console_generation\":4294967296");
     assert(client.snapshot_.console_user == -1 && client.snapshot_.console_generation == 0);

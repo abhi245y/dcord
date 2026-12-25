@@ -1728,7 +1728,10 @@ void Client::run()
                     request = queue_.front();
                     queue_.pop_front();
                 }
+                const std::int64_t started = monotonic_ms();
                 handle(request);
+                if (monotonic_ms() - started > 1000) // another account may be signed in by now: ask first
+                    break;
             }
         });
         usleep(core_connection_.fast(steady_ms()) ? 50000 : 250000);
@@ -2113,6 +2116,7 @@ void Client::poll_chat()
             last_voice_ms_ = 0;
             open_ = Request{};
             ++account_;
+            std::erase_if(queue_, [](const Request &r) { return account_owned(r.kind); });
         }
         next = snapshot_;
         chat_version_ = clamp_num<long long>(num(tree, "version", -1.0), -1);
