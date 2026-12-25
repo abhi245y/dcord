@@ -1607,7 +1607,10 @@ int main(){
         on_pad(kCross,0,0,b); // picks USB Mic (4.4660.22136) -> starts audio_pick, sends usb_in_vid
         assert(audio_pick.active&&!std::strcmp(sent,"set usb_in_vid 4660"));
         // R9-17: device disappears from latest directional options -> pending pick cancelled, no further writes.
-        sent[0]=0;
+        // One waiting behind it goes with its own device, not later when a list has it again.
+        sent[0]=0;audio_next={true,1,{4,1739,5525,"DAC"}};
+        on_text("3|c|o|0||0|Call||720p|0.5.5.1.0.3.1.1.1.0.0.1.1|0~~||4660.0.4660.0;in:0:0.0.0~Automatic,4.4660.22136~USB Mic;out:0:0.0.0~Automatic",b);
+        assert(audio_pick.active&&!audio_next.active);
         on_text("3|c|o|0||0|Call||720p|0.5.5.1.0.3.1.1.1.0.0.1.1|0~~||4660.0.4660.0;in:0:0.0.0~Automatic;out:0:0.0.0~Automatic",b);
         assert(!audio_pick.active);
         on_tick(frame_now+40,b);assert(sent[0]==0);

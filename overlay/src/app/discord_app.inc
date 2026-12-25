@@ -2867,8 +2867,8 @@ void on_text(const char* line,Builder& b){
     if(st.state!='x')wear_theme(b,st.set[kTheme]); // the core's last line has no settings
     Pending& bt=pending[kSettingCount];
     if(bt.until){if(frame_now>=bt.until||(!same&&st.bt_on==(bt.value!=0)))bt.until=0;else st.bt_on=bt.value!=0;}
-    if(audio_pick.active&&(!st.audio_wire||!audio_option_present(audio_pick.direction,audio_pick.device)))
-        audio_pick.active=false;
+    AudioPick* const picks[]={&audio_pick,&audio_next};
+    for(AudioPick* p:picks)if(p->active&&(!st.audio_wire||!audio_option_present(p->direction,p->device)))p->active=false;
     if(expanded){
         const int s=setting_at(kTabs[tab],row);
         if(!can_open(s))expanded=false;
