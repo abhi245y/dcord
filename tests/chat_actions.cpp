@@ -203,6 +203,15 @@ int main()
         assert(chat.editing_id_ == "own" && chat.keys_.text().empty() && chat.draft_before_edit_ == "not for them");
         frame(hui::Direction::none, hui::Action::back, true);
         assert(chat.editing_id_.empty() && chat.keys_.text() == "not for them");
+
+        // The system keyboard goes on with the draft.
+        std::string given;
+        art.keyboard_open = [&](const std::string &, const std::string &text) { given = text; return true; };
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(given == "not for them" && chat.mode_ == screens::Chat::Mode::typing);
+        art.keyboard_open = nullptr;
+        chat.mode_ = screens::Chat::Mode::browse;
+        chat.keys_.clear();
     }
 
     // The ninth card is reachable. Cross during a Recent reorder still opens its chat.

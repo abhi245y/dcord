@@ -374,7 +374,9 @@ int main()
     InputTracker tracker;
     ps5::Ime ime;
     art.keyboard_close = [&] { return ime.close(); };
-    art.keyboard_open = [&](const std::string &title) { return pad.is_open() && ime.open(pad.user(), title, ""); };
+    art.keyboard_open = [&](const std::string &title, const std::string &text) {
+        return pad.is_open() && ime.open(pad.user(), title, text);
+    };
     art.keyboard_poll = [&](std::string &out) {
         switch (ime.poll())
         {

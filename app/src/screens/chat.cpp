@@ -329,7 +329,7 @@ bool Chat::start_typing(const discord::Snapshot &s, hui::ui::Feedback &feedback)
     for (const discord::Message &m : messages(s))
         if (!reply_to_.empty() && m.id == reply_to_)
             title = Tf("Replying to {0}", {author_name(s, m)});
-    if (ink_.art.keyboard_open && ink_.art.keyboard_open(title))
+    if (ink_.art.keyboard_open && ink_.art.keyboard_open(title, keys_.text()))
         mode_ = Mode::typing; // the system keyboard, where the console lets us have it
     else
     {
