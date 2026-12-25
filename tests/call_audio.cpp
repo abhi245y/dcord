@@ -118,8 +118,11 @@ int main()
                 requests.clear();
                 assert(press(action));
                 assert(requests.size() == 1 && requests[0].kind == discord::Request::Kind::voice_set);
-                assert(requests[0].mute == !(user_mute || system_mute));
+                assert(requests[0].mute == !(user_mute || system_mute) && requests[0].content == "mute");
             }
+            requests.clear();
+            assert(press(hui::Action::north) && requests.size() == 1);
+            assert(requests[0].content == "deaf" && requests[0].deaf);
         }
     }
     s.voice.muted = s.voice.system_mute = false;

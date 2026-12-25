@@ -86,7 +86,7 @@ struct ArtSet
     // with a title; poll() answers 0 while it is up (or none), 1 with the
     // typed text in out, 2 when it was cancelled.
     // ponytail: rides on ArtSet as the screens' one platform-services handle.
-    std::function<bool(const std::string &title)> keyboard_open;
+    std::function<bool(const std::string &title, const std::string &text)> keyboard_open;
     std::function<int(std::string &out)> keyboard_poll;
     // Abort and discard native input; true only after the dialog is terminated.
     std::function<bool()> keyboard_close;

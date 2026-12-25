@@ -142,6 +142,8 @@ static int ping_ms, secure;
 static char refused[160];
 static int64_t joined_ms, since_ms;
 static int op4_due;
+static int leaving;      // we left and did not join since: answers to older joins may still come
+static int server_first; // token and endpoint came before the room they are for was confirmed
 static char checked[IDS]; // the DM call voice_check_live_join just found going on
 static int join_only; // from voice_join_live until Discord confirms it: op4 must not start a call
 static char listed[32]; // the channel Discord last said we are in (our VOICE_STATE_UPDATE); "" none
@@ -216,6 +218,10 @@ static void stop_locked(void)
 {
     if (cur) {
         cur->stop = 1;
+        if (att_owner == cur) { // the microphone too, not only once the thread's network call returns
+            att_owner = NULL;
+            vau_detach();
+        }
         cur = NULL;
     }
 }
@@ -488,6 +494,7 @@ static void join(const char *guild_id, const char *channel_id, int only)
         if (strcmp(want_channel, channel_id) && ++call_serial == 0) ++call_serial;
         copy(want_channel, sizeof want_channel, channel_id);
         prev_gw_session[0] = 0;
+        leaving = server_first = 0;
         op4 = (voice_op4){.mute = mute, .deaf = deaf, .leave_first = !cur && listed[0]};
         copy(op4.guild, sizeof op4.guild, guild_id);
         copy(op4.channel, sizeof op4.channel, channel_id);
@@ -617,6 +624,8 @@ void voice_on_ready(cJSON *ready)
         copy(op4.guild, sizeof op4.guild, want_channel[0] ? want_guild : ghost ? ghost : "");
         copy(op4.channel, sizeof op4.channel, want_channel);
         op4_due = 1;
+    } else {
+        op4_due = 0; // a leave the old session could not send: here it could end a call on another device
     }
     if (want_channel[0]) {
         joined_ms = mono_ms();
@@ -653,6 +662,7 @@ void voice_leave_deferred(void)
     pthread_mutex_lock(&lock);
     stop_locked();
     queue_leave_locked();
+    leaving = 1;
     prev_gw_session[0] = 0;
     want_guild[0] = want_channel[0] = guild[0] = channel[0] = 0;
     session_id[0] = token[0] = endpoint[0] = 0;
@@ -771,6 +781,13 @@ int voice_take_request(voice_op4 *out)
     return due;
 }
 
+void voice_request_lost(void)
+{
+    pthread_mutex_lock(&lock);
+    op4_due = 1; // op4 still holds it, or what replaced it
+    pthread_mutex_unlock(&lock);
+}
+
 void voice_on_state(cJSON *d)
 {
     const char *uid = str(d, "user_id"), *cid = str(d, "channel_id");
@@ -786,10 +803,15 @@ void voice_on_state(cJSON *d)
     if (elsewhere)
         LOG("voice: this account joined voice on another device");
     copy(listed, sizeof listed, elsewhere ? NULL : cid);
-    if (!cid || elsewhere) { // we left (or were moved out by the server, or to another device)
+    if (cid && !elsewhere && leaving) {
+        // The answer to a join we have left again since: our leave is on its way.
+    } else if (!cid || elsewhere) { // we left (or were moved out by the server, or to another device)
         stop_locked();
         guild[0] = channel[0] = session_id[0] = token[0] = endpoint[0] = 0;
         if (state != V_JOINING && state != V_ERROR) { // a join we just sent stays pending
+            // A mute change still waiting would join the ended call again, and a leave would end the
+            // other device's call. After an older leave's answer our newer leave still has to go out.
+            if (elsewhere || op4.channel[0]) op4_due = 0;
             want_guild[0] = want_channel[0] = 0;
             set_state_locked(V_IDLE);
         }
@@ -797,8 +819,9 @@ void voice_on_state(cJSON *d)
         const char *gid = str(d, "guild_id");
         if (strcmp(channel, cid) != 0 || strcmp(session_id, sid ? sid : "") != 0) {
             stop_locked();
-            if (session_id[0]) // server details of the old call; on a first join Discord may
-                token[0] = endpoint[0] = 0; // send the server update first, and it is ours
+            if (session_id[0] && !server_first) // server details of the old call; Discord may send
+                token[0] = endpoint[0] = 0; // the new ones first, and then they are ours
+            server_first = 0;
             copy(session_id, sizeof session_id, sid);
             if (state != V_ERROR)
                 set_state_locked(V_JOINING);
@@ -833,6 +856,7 @@ void voice_on_server(cJSON *d)
         copy(bare, sizeof bare, strncmp(ep, "wss://", 6) == 0 ? ep + 6 : ep);
         if (!cur || strcmp(token, tok ? tok : "") != 0 || strcmp(endpoint, bare) != 0) { // a re-send changes nothing
             stop_locked();
+            server_first = state == V_JOINING && strcmp(channel, want_channel) != 0;
             copy(token, sizeof token, tok);
             copy(endpoint, sizeof endpoint, bare);
             maybe_start_locked();
@@ -1092,7 +1116,6 @@ static void users_remove(vthread *t, const char *id)
 // Opcode 1 (READY): pick the mode, open UDP, discover our address, then select it.
 static int on_ready(vthread *t, cJSON *d)
 {
-    t->ready = 1;
     t->ssrc = (uint32_t)num(d, "ssrc");
     int chosen = 0;
     cJSON *m;
@@ -1144,6 +1167,7 @@ static int on_session(vthread *t, cJSON *d)
     for (int i = 0; i < 32; i++)
         t->key[i] = (uint8_t)json_item_int(cJSON_GetArrayItem(k, i), 0);
     dave_start(t, (int)num(d, "dave_protocol_version"));
+    t->ready = 1; // not at READY: a resume brings neither the UDP socket nor the key
     attach_audio(t);
     LOG("voice: session up, DAVE version %d", t->dave_version);
     return send_key_package(t) == 0 ? 0 : -1; // Discord's clients send it at once, not only on op 24
@@ -1428,9 +1452,14 @@ static int run_session(vthread *t)
         return -1;
     t->hb_acked = 1;
     t->next_hb = 0;
+    const int64_t hello_by = mono_ms() + HELLO_TIMEOUT_MS;
     for (;;) {
         if (t->stop)
             return 0;
+        if (!t->next_hb && mono_ms() > hello_by) { // no heartbeat yet to notice a dead line
+            LOG("voice: the server said nothing, reconnecting");
+            return -1;
+        }
         if (recover_audio_keys(t) != 0)
             return -1;
         int speaking;

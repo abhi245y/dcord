@@ -727,20 +727,25 @@ class DiscordApp final : public app::Concept
         }
         else if (ring && ring->channel_id != dismissed_ring_)
         {
-            // An incoming call takes the input: Cross answers, Circle declines.
+            // An incoming call takes the input: Cross answers, Circle declines. A press in the frame it
+            // came over the Quit card was for that card.
+            const bool over_quit = quitting_;
+            quitting_ = false;
             if (cued_ring_ != ring->channel_id)
             {
                 cued_ring_ = ring->channel_id;
                 feedback.play(hui::audio::Cue::notify);
             }
-            if (input.is_pressed(Action::confirm))
+            if (over_quit)
+                ;
+            else if (input.is_pressed(Action::confirm))
             {
                 discord::Request r;
                 r.kind = discord::Request::Kind::voice_answer;
                 r.channel_id = ring->channel_id;
                 requests.push_back(r);
                 dismissed_ring_ = ring->channel_id;
-                await_voice(context_.snapshot, ring->channel_id);
+                await_voice(context_.snapshot, ring->channel_id, true); // like a live room: nothing to join once it ended
                 feedback.play(hui::audio::Cue::select);
             }
             else if (input.is_pressed(Action::back))

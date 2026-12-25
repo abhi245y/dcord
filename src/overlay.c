@@ -1823,6 +1823,17 @@ static void mention_change(const char *id, const char *text)
 // A message event from the gateway (gateway thread).
 static void on_message(const char *type, cJSON *d, int mention)
 {
+    if (strcmp(type, "READY") == 0) { // a new session: what was sent in between never comes, so load again
+        pthread_mutex_lock(&chat_mu);
+        chat_chan[0] = loaded_focus[0] = 0;
+        fetch_busy = 0;
+        fetch_seq++;
+        fetch_chan[0] = fetch_around[0] = 0;
+        fetch_nlive = 0;
+        fetch_changes_clear();
+        pthread_mutex_unlock(&chat_mu);
+        return;
+    }
     const char *chan = cJSON_GetStringValue(cJSON_GetObjectItem(d, "channel_id")),
                *id = cJSON_GetStringValue(cJSON_GetObjectItem(d, "id"));
     if (!chan || !id || strlen(id) >= sizeof(((overlay_msg *)0)->id))

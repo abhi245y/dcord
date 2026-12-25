@@ -102,10 +102,12 @@ static int created;
 // Each stream_start is a generation: a connection ending after Go Live was stopped and
 // started again (same key) must not take the new stream down with it.
 static unsigned gen;
+static unsigned running_gen; // the one the running connection serves
 static char guild[IDS], channel[IDS], self[IDS], session[64], key_[160];
 static char rtc_server[IDS], endpoint[256], token[256];
 static cJSON *gw_queue[4];
 static int gw_count;
+static unsigned taken_gen; // gen when the gateway thread took its op
 static conn *media; // the live connection, for the frame senders (mlock)
 static uint64_t media_id, next_media_id; // unique per published media connection (mlock)
 static uint8_t sps_pps[512];
@@ -259,10 +261,25 @@ cJSON *stream_take_gateway(void)
     cJSON *m = NULL;
     if (gw_count) {
         m = gw_queue[0];
+        taken_gen = gen;
         memmove(gw_queue, gw_queue + 1, (size_t)--gw_count * sizeof *gw_queue);
     }
     pthread_mutex_unlock(&lock);
     return m;
+}
+
+void stream_return_gateway(cJSON *op)
+{
+    pthread_mutex_lock(&lock);
+    // Stopped meanwhile, also if started again: only the end still counts. The old create's answer
+    // would pass for the new stream's, and the old end would then stop the new stream.
+    if (gw_count < 4 && op && ((want && taken_gen == gen) || num(op, "op") == 19)) {
+        memmove(gw_queue + 1, gw_queue, (size_t)gw_count++ * sizeof *gw_queue);
+        gw_queue[0] = op;
+        op = NULL;
+    }
+    pthread_mutex_unlock(&lock);
+    cJSON_Delete(op);
 }
 
 // ---- media: frames from the broadcast -------------------------------------------
@@ -1281,6 +1298,7 @@ static int serve(conn *c)
         return -1;
     c->hb_acked = 1;
     int64_t next_key = 0, next_log = mono_ms() + 5000, last_asked = 0;
+    const int64_t hello_by = mono_ms() + HELLO_TIMEOUT_MS;
     for (;;) {
         if (!still_wanted(c))
             return 0;
@@ -1289,6 +1307,8 @@ static int serve(conn *c)
             return -2;
         }
         int64_t now = mono_ms();
+        if (!c->next_hb && now > hello_by) // no heartbeat yet to notice a dead line
+            return -1;
         if (c->next_hb && now >= c->next_hb) {
             if (!c->hb_acked)
                 return -1;
@@ -1411,6 +1431,8 @@ static void *stream_main(void *arg)
     pthread_mutex_lock(&lock);
     const int current = c->gen == gen;
     if (current) {
+        if (!want && code != -2)
+            why = NULL; // stopped while connecting: nothing was lost
         if (want) { // ended by itself: take the stream down at Discord too
             cJSON *d = cJSON_CreateObject();
             cJSON_AddStringToObject(d, "stream_key", key_);
@@ -1461,9 +1483,10 @@ static void connect_locked(void)
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&attr, 512 * 1024);
     pthread_t th;
-    if (pthread_create(&th, &attr, stream_main, c) == 0)
+    if (pthread_create(&th, &attr, stream_main, c) == 0) {
         running = 1;
-    else
+        running_gen = gen;
+    } else
         free(c);
 }
 
@@ -1581,7 +1604,7 @@ void stream_on_dispatch(const char *type, cJSON *d)
         LOG("stream: Discord ended the stream (%s)", str(d, "reason") ? str(d, "reason") : "?");
         gw_cancel_unsent_start_locked();
         want = 0;
-        if (!running) { // no connection to end it: say so here, and stop the picture
+        if (!running || running_gen != gen) { // no connection to end it: say so here, and stop the picture
             set_state_locked("off", "");
             bc_stop();
         }

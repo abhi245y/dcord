@@ -851,7 +851,8 @@ Message message_from(const json &m, const std::string &me_id)
     Message out;
     out.id = text(m, "id");
     out.channel_id = text(m, "channel_id");
-    out.content = readable(text(m, "content"), m, &out.emojis);
+    out.raw = text(m, "content");
+    out.content = readable(out.raw, m, &out.emojis);
     out.time_ms = snowflake_ms(out.id);
     // Messages without text of their own: say what they are.
     const int type = clamp_num(num(m, "type", 0.0), 0);
@@ -1433,7 +1434,8 @@ void Client::submit(const Request &incoming)
         m.nonce = request.nonce;
         m.channel_id = request.channel_id;
         m.author_id = snapshot_.me.id;
-        m.content = readable(request.content, json::object(), &m.emojis); // drawn as the echo will be
+        m.raw = request.content;
+        m.content = readable(m.raw, json::object(), &m.emojis); // drawn as the echo will be
         if (!request.sticker_id.empty())
             m.stickers.push_back({request.sticker_id, request.sticker_name, request.sticker_format});
         m.time_ms = now_ms();
@@ -1727,7 +1729,10 @@ void Client::run()
                     request = queue_.front();
                     queue_.pop_front();
                 }
+                const std::int64_t started = monotonic_ms();
                 handle(request);
+                if (monotonic_ms() - started > 1000) // another account may be signed in by now: ask first
+                    break;
             }
         });
         usleep(core_connection_.fast(steady_ms()) ? 50000 : 250000);
@@ -2065,6 +2070,18 @@ void Client::show_language(int choice)
 void Client::poll_chat()
 {
     chat_dirty_ = false; // before asking: an event during the request asks again
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        bool expired = false;
+        for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
+            if (std::any_of(list->begin(), list->end(),
+                            [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
+                for (Message &m : edit_messages(snapshot_, channel))
+                    if (m.pending && now_ms() - m.time_ms > 60000)
+                        m.pending = false, m.failed = expired = true;
+        if (expired)
+            publish();
+    }
     const int language = hui::i18n::language();
     const long long held = language == chat_language_ ? chat_version_.load() : -1; // labels are translated as built
     const Reply reply = http(port_, "GET", held >= 0 ? "/api/chat?v=" + std::to_string(held) : "/api/chat", {},
@@ -2100,6 +2117,7 @@ void Client::poll_chat()
             last_voice_ms_ = 0;
             open_ = Request{};
             ++account_;
+            std::erase_if(queue_, [](const Request &r) { return account_owned(r.kind); });
         }
         next = snapshot_;
         chat_version_ = clamp_num<long long>(num(tree, "version", -1.0), -1);
@@ -2126,12 +2144,6 @@ void Client::poll_chat()
                     for (Message &m : edit_list(list))
                         if (m.notice != nullptr)
                             say_notice(m, m.notice, std::string(m.notice_with));
-    for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
-        if (std::any_of(list->begin(), list->end(),
-                        [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
-            for (Message &m : edit_messages(snapshot_, channel))
-                if (m.pending && now_ms() - m.time_ms > 60000)
-                    m.pending = false, m.failed = true;
     if (!prefetched_)
     {
         // Warm the conversations people open first, so they show at once.
@@ -2420,7 +2432,13 @@ bool Client::poll_events()
     {
         events_next_ = next;
         hui::sys::log("[CLIENT] events missed: reloading the chats");
-        snapshot_.messages.clear();
+        for (auto it = snapshot_.messages.begin(); it != snapshot_.messages.end();)
+        {
+            // Discord does not have our own unsent ones: they stay, to be seen and copied.
+            std::vector<Message> &list = edit_list(it->second);
+            std::erase_if(list, [](const Message &m) { return !m.pending && !m.failed; });
+            it = list.empty() ? snapshot_.messages.erase(it) : std::next(it);
+        }
         snapshot_.live.clear();
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
@@ -2501,8 +2519,8 @@ bool Client::poll_events()
         if (!loaded)
         {
             chat_dirty_ = true; // not open: its history loads when it is; refresh unread counts soon
-            if (guild_id.empty())
-                continue;
+            if (guild_id.empty() && channel != open_.channel_id)
+                continue; // the opened one's page may be on its way already: kept until it is here
         }
         std::vector<Message> &ms = loaded ? edit_messages(snapshot_, channel) : edit_list(snapshot_.live[guild_id]);
         if (type == "MESSAGE_CREATE")
@@ -2527,12 +2545,16 @@ bool Client::poll_events()
             for (Message &m : ms)
                 if (m.id == text(ev, "id"))
                 {
-                    if (ev.contains("content"))
+                    // Discord sends the same event for a link's preview: then the text may be missing (null
+                    // here), or empty as before. That is no edit, and what the message shows stays.
+                    if (ev.contains("content") && ev["content"].is_string() &&
+                        !(m.notice != nullptr && text(ev, "content").empty()))
                     {
                         m.emojis.clear();
-                        m.content = readable(text(ev, "content"), ev, &m.emojis);
+                        m.raw = text(ev, "content");
+                        m.content = readable(m.raw, ev, &m.emojis);
                         m.notice = nullptr;
-                        m.edited = true;
+                        m.edited |= !text(ev, "edited_timestamp").empty();
                     }
                     if (ev.contains("mentions") && ev["mentions"].is_array())
                         m.mentions_me = mentions_me(ev, m.author_id, snapshot_.me.id);
@@ -2684,19 +2706,27 @@ void Client::handle(const Request &request)
         std::string path = "/api/messages?channel=" + request.channel_id;
         if (!request.guild_id.empty())
             path += "&guild=" + request.guild_id;
+        if (request.kind == Request::Kind::prefetch)
+            path += "&prefetch=1";
         std::string oldest;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             const auto it = snapshot_.messages.find(request.channel_id);
-            if (request.kind == Request::Kind::load_older && it != snapshot_.messages.end() && !it->second->empty())
-                oldest = it->second->front().id;
+            if (request.kind == Request::Kind::load_older)
+            {
+                if (it == snapshot_.messages.end() || it->second->empty())
+                    return;
+                for (const Message &m : *it->second) // Discord does not know our unsent ones
+                    if (!m.pending && !m.failed)
+                    {
+                        oldest = m.id;
+                        break;
+                    }
+            }
         }
-        if (request.kind == Request::Kind::load_older)
-        {
-            if (oldest.empty())
-                return;
+        const bool older = !oldest.empty(); // nothing but unsent ones: the newest page
+        if (older)
             path += "&before=" + oldest;
-        }
         if (request.kind == Request::Kind::open_channel)
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -2712,7 +2742,8 @@ void Client::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_);
             if (discord_status == 403)
                 snapshot_.no_access.insert(request.channel_id);
-            else if (request.kind == Request::Kind::open_channel)
+            else if (request.kind == Request::Kind::open_channel ||
+                     (request.kind == Request::Kind::prefetch && request.channel_id == open_.channel_id)) // its reload
                 snapshot_.load_failed.insert(request.channel_id);
             publish();
             return;
@@ -2732,16 +2763,36 @@ void Client::handle(const Request &request)
             snapshot_.load_failed.erase(request.channel_id);
             if (page.size() < 50) // Discord's page size: a short page reached the start
                 snapshot_.history_start.insert(request.channel_id);
+            else if (!older)
+                snapshot_.history_start.erase(request.channel_id); // the newest page alone again
             std::vector<Message> &ms = edit_messages(snapshot_, request.channel_id);
-            if (request.kind == Request::Kind::load_older)
+            if (older)
                 ms.insert(ms.begin(), page.begin(), page.end());
             else
             {
                 // What arrived while the page was on its way (newer than its newest), and our
                 // own sends still pending, stay after it.
+                // One of ours that is new on the page went out, and its echo was missed. A message
+                // that was here before is another one with the same text.
+                std::set<std::string> taken; // one message on the page stands for one of ours
+                const auto same = [](const Message &a, const Message &b) {
+                    const auto words = [](const std::string &s) { // Discord drops the spaces around a text
+                        const std::size_t from = s.find_first_not_of(" \t\r\n");
+                        return from == std::string::npos ? "" : s.substr(from, s.find_last_not_of(" \t\r\n") - from + 1);
+                    };
+                    const auto sticker = [](const Message &m) { return m.stickers.empty() ? "" : m.stickers.front().id; };
+                    return words(a.raw) == words(b.raw) && sticker(a) == sticker(b);
+                };
+                const auto went_out = [&](const Message &m) {
+                    return std::any_of(page.begin(), page.end(), [&](const Message &p) {
+                        return p.author_id == m.author_id && same(p, m) && p.time_ms > m.time_ms - 60000 &&
+                               std::none_of(ms.begin(), ms.end(), [&](const Message &x) { return x.id == p.id; }) &&
+                               taken.insert(p.id).second;
+                    });
+                };
                 std::vector<Message> later;
                 for (const Message &m : ms)
-                    if (m.pending || newer_id(m.id, newest))
+                    if (m.pending || m.failed ? !went_out(m) : newer_id(m.id, newest))
                         later.push_back(m);
                 for (const Message &m : take_live(snapshot_, request.channel_id)) // the same, of a channel not loaded until now
                     if (newer_id(m.id, newest) &&
@@ -2878,7 +2929,8 @@ void Client::handle(const Request &request)
             break;
         case Request::Kind::voice_set:
             path = "/api/voice/set";
-            body = {{"mute", request.mute}, {"deaf", request.deaf}};
+            // Never the other one too: the screen may not show yet what was pressed just before.
+            body = request.content == "deaf" ? json{{"deaf", request.deaf}} : json{{"mute", request.mute}};
             break;
         case Request::Kind::voice_output:
             path = "/api/voice/output";
@@ -3041,7 +3093,8 @@ void Client::handle(const Request &request)
         const char *path = request.kind == Request::Kind::update_apply ? "/api/update/apply" : "/api/update/restore";
         const int status = http(port_, "POST", path).status;
         hui::sys::log("[CLIENT] %s answered %d", path, status);
-        quit_ = status == 200;
+        if (status == 200) // a second press is refused, and must not take the first one back
+            quit_ = true;
         break;
     }
     case Request::Kind::sign_out: {

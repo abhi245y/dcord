@@ -177,6 +177,15 @@ static void end_calls(void)
     (void)stream_wait_stopped(2000);
 }
 
+// What end_calls queued for the old account's gateway is gone with it; on the next
+// account's it would end that account's stream or call.
+static void forget_requests(void)
+{
+    stream_forget_gateway();
+    voice_op4 old;
+    voice_take_request(&old);
+}
+
 void core_end_calls(void)
 {
     end_calls();
@@ -549,11 +558,7 @@ int main(void)
             status_account_reset();
             status_state("starting");
             end_calls();
-            // What end_calls queued for the old account's gateway is gone with it; on the next
-            // account's it would end that account's stream or call.
-            stream_forget_gateway();
-            voice_op4 old;
-            voice_take_request(&old);
+            forget_requests();
             voice_account_reset();
             overlay_account_reset();
             status_state("starting");
@@ -575,6 +580,7 @@ int main(void)
             pause(); // keep the control API up so the app can show why and quit
         }
         LOG("token rejected, logging in again");
+        forget_requests();
         app_alert("Dcord", "Signed out. Open the app to sign in again.", NULL, 1);
         voice_account_reset();
         overlay_account_reset();

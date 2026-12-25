@@ -182,7 +182,9 @@ class GameAudio
             return -1;
         }
         Slot& s = m_slot[id];
-        if (m_state == State::Open)
+        // Open but silent so far is no source: the call's sound must not wait for it, nor the TV go mute.
+        const bool playing = m_state == State::Open && m_flowed;
+        if (playing)
         {
             s.active = Clock::now(); // there is game sound to play: the headset is playing it
         }
@@ -199,7 +201,7 @@ class GameAudio
         }
         if (s.queue.empty())
         {
-            return m_state == State::Open ? 0 : -1;
+            return playing ? 0 : -1;
         }
         Record& r = s.queue.front();
         const std::size_t have = r.data.size() - r.offset;                 // floats
@@ -226,7 +228,7 @@ class GameAudio
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         const bool valid = id >= 0 && id < kSlots && m_slot[id].used;
-        if (valid && m_state == State::Open) m_slot[id].active = Clock::now();
+        if (valid && m_state == State::Open && m_flowed) m_slot[id].active = Clock::now();
         if (discontinuity) *discontinuity = valid && m_slot[id].gap;
         return valid ? static_cast<unsigned>(m_slot[id].frames) : 0;
     }
