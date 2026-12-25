@@ -1923,6 +1923,22 @@ static void menu_api(const char *key)
     assert(chat_dm_friend("20", &friend) && !strcmp(friend.avatar, "b0b") && !chat_dm_friend("21", &friend));
     cJSON *ring = cJSON_Parse("{\"channel_id\":\"21\",\"message_id\":\"5\",\"ringing\":[]}");
     chat_dispatch("CALL_CREATE", ring);
+    // Answer joins a call that is on. Once the caller hung up it must not start one and ring them.
+    int voice_wanted(void); // the real one: web.c itself asks the stand-in above
+    for (int on = 0; on < 2; on++) {
+        int sv[2];
+        char response[512], answer[40];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        snprintf(answer, sizeof answer, "{\"channel\":\"%s\"}", on ? "21" : "20"); // 20: no call any more
+        api_voice_call(sv[0], answer, 1);
+        ssize_t got = read(sv[1], response, sizeof response - 1);
+        assert(got > 0);
+        response[got] = 0;
+        assert(strstr(response, on ? "202 Accepted" : "409 Conflict") && voice_wanted() == on);
+        close(sv[0]);
+        close(sv[1]);
+    }
+    voice_leave();
     o = menu_get(key, "?rooms=1", "X-Dcord-Menu: 1\r\n");
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(o, "icons"), "21")), "channel-icons/21_c4e4"));
     cJSON_Delete(o);

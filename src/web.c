@@ -638,8 +638,9 @@ const char *web_join_room(const char *guild, const char *channel, int wait)
     return active ? NULL : *guild ? "Room ended" : "The call has ended.";
 }
 
-// Chat sends {channel}. Live rooms sends {join_only: {channel}} and must never ring.
-static void api_voice_call(int c, const char *body)
+// Chat sends {channel}. Live rooms sends {join_only: {channel}} and must never ring. Neither must
+// an answer: the caller may have hung up before it got here.
+static void api_voice_call(int c, const char *body, int answer)
 {
     cJSON *in = cJSON_Parse(body ? body : "");
     cJSON *join_only = cJSON_GetObjectItem(in, "join_only");
@@ -648,6 +649,15 @@ static void api_voice_call(int c, const char *body)
         const char *why = web_join_room("", channel, 1);
         if (why) refuse(c, "409 Conflict", why);
         else reply_ok(c);
+    } else if (channel && answer) {
+        if (chat_call_active(channel)) {
+            stream_forget_error();
+            pthread_mutex_lock(&setup_lock);
+            voice_join_live(NULL, channel); // checked again just before it is sent
+            pthread_mutex_unlock(&setup_lock);
+            reply_ok(c);
+        } else
+            refuse(c, "409 Conflict", "The call has ended.");
     } else if (channel) {
         const int ring = !chat_call_active(channel);
         stream_forget_error();
@@ -1878,7 +1888,7 @@ static void handle(int c, int local)
         else if (strcmp(path, "/api/voice/join") == 0)
             api_voice_join(c, body);
         else if (strcmp(path, "/api/voice/call") == 0 || strcmp(path, "/api/voice/answer") == 0)
-            api_voice_call(c, body);
+            api_voice_call(c, body, strcmp(path, "/api/voice/answer") == 0);
         else if (strcmp(path, "/api/voice/decline") == 0)
             api_voice_decline(c, body);
         else if (strcmp(path, "/api/voice/leave") == 0)
