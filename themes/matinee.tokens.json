@@ -1,7 +1,7 @@
 {
   "$description": "Velvet seats, butter-coloured house lights.",
   "$extensions": {
-    "io.github.dcord": { "id": 32, "name": "Matinee", "group": "Dcord", "mode": "dark", "art": ["fans", "silk"] }
+    "io.github.dcord": { "id": 32, "name": "Matinee", "group": "Dcord", "mode": "dark" }
   },
   "page": {
     "$type": "gradient",

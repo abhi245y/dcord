@@ -12,6 +12,7 @@
 //     opens its actions, Triangle (or Cross on the composer) types, L3 adds
 //     emoji (or sends a sticker); what is written waits in the bar until R2 sends it.
 
+#include "discord/pictures.hpp"
 #include "screens/chat.hpp"
 
 #include "discord/emoji.hpp"
@@ -1282,7 +1283,7 @@ void Chat::draw_message(const discord::Snapshot &s, DrawList &list, const Row &r
             discord::User face;
             face.name = author_name(s, m);
             face.avatar_url = m.author_avatar_url;
-            face.art = static_cast<discord::ArtIndex>(std::hash<std::string>{}(m.author_id) % 12);
+            face.art = static_cast<discord::ArtIndex>(std::hash<std::string>{}(m.author_id) % discord::kAvatarArt);
             avatar(list, ink_, face, acx, y + 34.0f, 36.0f, false);
         }
         const std::string name = mine ? std::string(T("You")) : author_name(s, m);

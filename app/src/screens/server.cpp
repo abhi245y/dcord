@@ -8,6 +8,7 @@
 //     when its history is already loaded.
 // Up/Down pick the row, Left/Right walk it, Cross opens a channel.
 
+#include "discord/pictures.hpp"
 #include "screens/server.hpp"
 
 #include <algorithm>
@@ -186,7 +187,15 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
     // Banner.
     const Rect banner{kMargin, kBannerY, kRowWidth, kBannerH};
     lift(list, banner, kCardRadius);
-    scene(list, ink_, g->art, banner, kCardRadius, g->banner_url);
+    // The list shows a small copy; across the whole page the large one takes over once it is here.
+    std::string url = g->banner_url;
+    if (const auto size = url.rfind("size="); size != std::string::npos)
+    {
+        const std::string large = url.substr(0, size) + "size=2048";
+        if (ink_.art.remote && ink_.art.remote(large).texture)
+            url = large;
+    }
+    scene(list, ink_, g->art, banner, kCardRadius, url);
     list.gradient_rect({banner.x, banner.y + banner.h * 0.55f, banner.w, banner.h * 0.45f}, kCardRadius,
                        kImageDisc.with_alpha(0.0f), kImageDisc.with_alpha(0.45f));
 
@@ -196,8 +205,10 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
         empty_note(list, ink_, {kMargin, kRoomY, kRowWidth, kRoomH}, T("No voice rooms you can see"),
                    T("Rooms you can join show up here."));
     const std::vector<const discord::Room *> rs = rooms(*g);
+    std::vector<discord::ArtIndex> shown; // many rooms share pieces: never two of the five in view
     for (int i = 0; i < static_cast<int>(rs.size()); ++i)
     {
+        shown.push_back(discord::next_picture(rs[static_cast<std::size_t>(i)]->art, shown, 4, g->art));
         const Rect r = item_rect(kRooms, i);
         if (r.x > 1920.0f || r.x + r.w < 0.0f)
             continue;
@@ -207,7 +218,7 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
         if (empty)
             list.push_opacity(0.55f);
         lift(list, r, kCardRadius);
-        scene(list, ink_, room.art, r, kCardRadius);
+        scene(list, ink_, shown.back(), r, kCardRadius);
         const std::string name = fit(ink_.fonts.semibold, room.name, 32.0f, r.w - 130.0f);
         const std::string in = empty ? std::string(T("Empty")) : Tn("{0} in room", "{0} in room", room.member_count);
         text_veil(list, r, kCardRadius, 106.0f + std::max(ink_.fonts.semibold.measure(name, 32.0f),

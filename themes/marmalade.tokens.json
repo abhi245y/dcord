@@ -1,7 +1,7 @@
 {
   "$description": "Warm cream and peach, with a burnt orange bite.",
   "$extensions": {
-    "io.github.dcord": { "id": 6, "name": "Marmalade", "group": "Colour blends", "mode": "light", "art": ["petals", "fans"] }
+    "io.github.dcord": { "id": 6, "name": "Marmalade", "group": "Colour blends", "mode": "light" }
   },
   "page": {
     "$type": "gradient",

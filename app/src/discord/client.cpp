@@ -6,6 +6,7 @@
 #include "discord/login_error.hpp"
 #include "discord/emoji.hpp"
 #include "discord/stickers.hpp"
+#include "discord/pictures.hpp"
 #include "third_party/stb/stb_image.h"
 
 #include <arpa/inet.h>
@@ -49,8 +50,6 @@ namespace
 using json = nlohmann::json;
 
 constexpr std::int64_t kDiscordEpochMs = 1420070400000;
-constexpr int kAvatarArt = 12;
-constexpr int kSceneArt = 8;
 
 std::int64_t now_ms()
 {
@@ -80,15 +79,6 @@ std::int64_t snowflake_ms(const std::string &id)
 {
     const std::uint64_t v = snowflake(id);
     return v ? static_cast<std::int64_t>(v >> 22) + kDiscordEpochMs : 0;
-}
-
-// A stable placeholder scene per id.
-int art_for(const std::string &id, int count)
-{
-    std::uint32_t h = 2166136261u;
-    for (char c : id)
-        h = (h ^ static_cast<std::uint8_t>(c)) * 16777619u;
-    return static_cast<int>(h % static_cast<std::uint32_t>(count));
 }
 
 std::string text(const json &j, const char *key)
@@ -1058,7 +1048,6 @@ void apply_tree(Snapshot &s, const json &t)
                 guild.banner_url = "https://cdn.discordapp.com/banners/" + guild.id + "/" + banner + ".png?size=600";
             else if (const std::string splash = text(g, "splash"); !splash.empty())
                 guild.banner_url = "https://cdn.discordapp.com/splashes/" + guild.id + "/" + splash + ".png?size=640";
-            guild.art = art_for(guild.id, kSceneArt);
             guild.members = clamp_num(num(g, "member_count", 0.0), 0);
             if (g.contains("emojis") && g["emojis"].is_array())
                 for (const json &e : g["emojis"])
@@ -1144,7 +1133,6 @@ void apply_tree(Snapshot &s, const json &t)
                     room.name = text(r, "name");
                     room.guild_id = guild.id;
                     room.guild_name = guild.name;
-                    room.art = art_for(room.id, kSceneArt);
                     rooms[room.id] = {guild.id, guild.name, room.name};
                     const auto states = voice.find(room.id);
                     if (states != voice.end() && states->is_array() && !states->empty())
@@ -1295,7 +1283,6 @@ void apply_tree(Snapshot &s, const json &t)
             Room room;
             room.id = call.channel_id;
             room.name = group->title;
-            room.art = art_for(room.id, kSceneArt);
             if (const auto seats = s.seats.find(room.id); seats != s.seats.end())
                 for (const VoiceSeat &seat : seats->second)
                     room.member_ids.push_back(seat.user_id);
@@ -1306,6 +1293,7 @@ void apply_tree(Snapshot &s, const json &t)
         return call_in(s, a.id)->time_ms > call_in(s, b.id)->time_ms;
     });
     s.live_rooms.insert(s.live_rooms.begin(), groups.begin(), groups.end());
+    share_pictures(s);
     // The voice state itself comes from /api/voice (poll_voice); here only its names.
     resolve_voice(s);
 }

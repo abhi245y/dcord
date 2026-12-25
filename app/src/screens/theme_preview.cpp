@@ -23,7 +23,7 @@ struct ThemePreview::Stage
     hui::app::ArtSet art;
     Ink ink;
     discord::Snapshot sample = discord::sample_snapshot();
-    Home home{ink};
+    Home home{ink}, servers{ink};
     Server server{ink};
     Chat channel{ink}, dm{ink};
     VoiceRoom voice{ink};
@@ -37,6 +37,13 @@ struct ThemePreview::Stage
         sample.history_start = {"general", "dm-theo"}; // nothing older to load
         std::vector<discord::Request> dropped;
         home.enter();
+        servers.enter();
+        hui::InputFrame next; // R1 twice: Friends, then Servers
+        next.connected = true;
+        next.pressed = hui::action_bit(hui::Action::page_next);
+        hui::ui::Feedback silent;
+        for (int i = 0; i < 2; ++i)
+            servers.update(sample, next, 1.0f, silent);
         server.open("nightshift");
         channel.open(sample, "nightshift", "general", dropped);
         dm.open(sample, "", "dm-theo", dropped);
@@ -52,9 +59,10 @@ struct ThemePreview::Stage
         switch (page)
         {
         case 0: home.update(sample, idle, dt, silent); break;
-        case 1: server.update(sample, idle, dt, silent); break;
-        case 2: channel.update(sample, idle, dt, silent, dropped); break;
-        case 3: dm.update(sample, idle, dt, silent, dropped); break;
+        case 1: servers.update(sample, idle, dt, silent); break;
+        case 2: server.update(sample, idle, dt, silent); break;
+        case 3: channel.update(sample, idle, dt, silent, dropped); break;
+        case 4: dm.update(sample, idle, dt, silent, dropped); break;
         default: voice.update(sample, idle, dt, silent, dropped); break;
         }
     }
@@ -64,9 +72,10 @@ struct ThemePreview::Stage
         switch (page)
         {
         case 0: home.draw(sample, list); break;
-        case 1: server.draw(sample, list); break;
-        case 2: channel.draw(sample, list); break;
-        case 3: dm.draw(sample, list); break;
+        case 1: servers.draw(sample, list); break;
+        case 2: server.draw(sample, list); break;
+        case 3: channel.draw(sample, list); break;
+        case 4: dm.draw(sample, list); break;
         default: voice.draw(sample, list); break;
         }
     }
@@ -105,6 +114,7 @@ void ThemePreview::update(const std::optional<PreviewView> &view, float dt)
     // The stock pictures change with the theme.
     stage_->art.avatars = ink_.art.avatars;
     stage_->art.scenes = ink_.art.scenes;
+    stage_->art.canvas = ink_.art.canvas, stage_->art.canvas_small = ink_.art.canvas_small;
     stage_->art.emoji = ink_.art.emoji;
     stage_->art.emoji_w = ink_.art.emoji_w, stage_->art.emoji_h = ink_.art.emoji_h;
     for (int page = 0; page < kPages; ++page)

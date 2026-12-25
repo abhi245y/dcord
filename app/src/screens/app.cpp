@@ -173,7 +173,9 @@ constexpr app::TourStep kTour[] = {
     {0.6f, 0, Direction::none, "settings-appearance"},
     {0.4f, 0, Direction::right},
     {0.6f, 0, Direction::none, "settings-theme"},
-    {0.4f, 0, Direction::up}, // the preview: Server, then on to the channel
+    {0.4f, 0, Direction::up}, // the preview: Servers, one server, then on to the channel
+    {0.4f, 0, Direction::right},
+    {0.6f, 0, Direction::none, "settings-theme-servers"},
     {0.4f, 0, Direction::right},
     {0.6f, 0, Direction::none, "settings-theme-server"},
     {0.4f, 0, Direction::right},

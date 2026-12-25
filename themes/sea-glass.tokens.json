@@ -1,7 +1,7 @@
 {
   "$description": "Pale aqua washing into soft leaf green.",
   "$extensions": {
-    "io.github.dcord": { "id": 5, "name": "Sea Glass", "group": "Colour blends", "mode": "light", "art": ["glass", "waves"] }
+    "io.github.dcord": { "id": 5, "name": "Sea Glass", "group": "Colour blends", "mode": "light" }
   },
   "page": {
     "$type": "gradient",
