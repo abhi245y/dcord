@@ -187,6 +187,9 @@ int main()
         confirm();
         frame(hui::Direction::none, hui::Action::north, true);
         assert(chat.mode_ == screens::Chat::Mode::keys && chat.editing_id_ == "own" && chat.keys_.text() == own.raw);
+        chat.older_asked_for_ = "own";
+        chat.open(s, "", "dm2", requests);
+        assert(chat.editing_id_.empty() && chat.keys_.text().empty() && chat.older_asked_for_.empty());
     }
 
     // The ninth card is reachable. Cross during a Recent reorder still opens its chat.

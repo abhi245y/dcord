@@ -422,6 +422,12 @@ void Chat::open(const discord::Snapshot &s, const std::string &guild_id, const s
                 std::vector<discord::Request> &requests, const std::string &message_id)
 {
     start_id_ = message_id;
+    if (!editing_id_.empty()) // a banner opened it over an edit: that is given up, the draft comes back
+    {
+        editing_id_.clear();
+        keys_.set_text(draft_before_edit_);
+    }
+    older_asked_for_.clear(); // its newest page loads again, and the one above it may have to
     if (channel_id != channel_id_)
     {
         keys_.clear(); // a draft belongs to its channel
