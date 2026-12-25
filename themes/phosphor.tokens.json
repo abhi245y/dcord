@@ -1,7 +1,7 @@
 {
   "$description": "One green tube in a black room.",
   "$extensions": {
-    "io.github.dcord": { "id": 34, "name": "Phosphor", "group": "Dcord", "mode": "dark", "art": ["sprites", "maze"] }
+    "io.github.dcord": { "id": 34, "name": "Phosphor", "group": "Dcord", "mode": "dark" }
   },
   "role": {
     "$type": "color",

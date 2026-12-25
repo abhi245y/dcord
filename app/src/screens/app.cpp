@@ -173,7 +173,9 @@ constexpr app::TourStep kTour[] = {
     {0.6f, 0, Direction::none, "settings-appearance"},
     {0.4f, 0, Direction::right},
     {0.6f, 0, Direction::none, "settings-theme"},
-    {0.4f, 0, Direction::up}, // the preview: Server, then on to the channel
+    {0.4f, 0, Direction::up}, // the preview: Servers, one server, then on to the channel
+    {0.4f, 0, Direction::right},
+    {0.6f, 0, Direction::none, "settings-theme-servers"},
     {0.4f, 0, Direction::right},
     {0.6f, 0, Direction::none, "settings-theme-server"},
     {0.4f, 0, Direction::right},
@@ -1386,6 +1388,8 @@ class DiscordApp final : public app::Concept
         owned.account = context_.snapshot.account;
         if (owned.kind == discord::Request::Kind::welcome_seen) // for whoever saw it, also after a switch
             owned.user_id = std::to_string(context_.snapshot.welcome_user);
+        if (owned.kind == discord::Request::Kind::set_pref && context_.snapshot.prefs.user >= -1)
+            owned.user_id = std::to_string(context_.snapshot.prefs.user);
         context_.submit(owned);
     }
 
@@ -1477,7 +1481,11 @@ class DiscordApp final : public app::Concept
     void open_settings(app::Feedback &feedback)
     {
         settings_.open();
-        if (route_ != Route::settings && !(about_page_ && route_ == Route::home))
+        // A call opened from Settings leads back there: then Settings keeps its own way back, or Circle
+        // would go round between the two.
+        if (route_ == Route::voice && voice_from_ == Route::settings)
+            about_page_ = false;
+        else if (route_ != Route::settings && !(about_page_ && route_ == Route::home))
         {
             settings_from_ = route_;
             about_page_ = false; // ponytail: one way back is kept; the page under this screen then closes to Home
@@ -1491,9 +1499,13 @@ class DiscordApp final : public app::Concept
     {
         voice_.open(channel);
         if (route_ != Route::voice)
-            voice_from_ = manual_system_ && !version_check_ && route_ == Route::system_check ? Route::settings
-                          : version_check_                                                     ? Route::home
-                                                                                               : route_;
+        {
+            const Route from = manual_system_ && !version_check_ && route_ == Route::system_check ? Route::settings
+                               : version_check_                                                     ? Route::home
+                                                                                                    : route_;
+            if (from != Route::settings || settings_from_ != Route::voice) // Settings was opened from the call
+                voice_from_ = from;
+        }
         route_ = Route::voice;
         fade_.snap(0.0f);
     }

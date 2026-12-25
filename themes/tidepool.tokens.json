@@ -1,7 +1,7 @@
 {
   "$description": "Deep teal water with one coral branch in it.",
   "$extensions": {
-    "io.github.dcord": { "id": 37, "name": "Tidepool", "group": "Dcord", "mode": "dark", "art": ["ripples", "petals"] }
+    "io.github.dcord": { "id": 37, "name": "Tidepool", "group": "Dcord", "mode": "dark" }
   },
   "page": {
     "$type": "gradient",

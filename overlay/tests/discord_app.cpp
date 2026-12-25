@@ -440,7 +440,7 @@ int main(){
     sent[0]=0;on_pad(kTriangle,0,0,b);
     assert(settings_help&&!expanded&&!kb&&!w(set_focus)->visible&&!w(set_bg[0])->visible);
     assert(shows("Microphone volume")&&!w(hint_icon[2])->visible);
-    assert(!std::strncmp(w(combo_note[1])->text,"How loud others hear you.",25)); // src/settings_help.h, wrapped
+    assert(!std::strncmp(w(combo_note[1])->text,"Set how loud others hear",24)); // src/settings_help.h, wrapped
     const int oldrow=row;on_pad(kDown|kRight|kCross|kR1,0,0,b);
     assert(settings_help&&row==oldrow&&tab==0&&!sent[0]);
     on_pad(kCircle,0,0,b);assert(settings&&!settings_help&&w(set_focus)->visible);
@@ -2151,6 +2151,23 @@ int main(){
         assert(!std::strcmp(w(tile_icon[0])->path,"build/test-art/mic.png")||ends(w(tile_icon[0])->path,"mic_off.png")); // the same in every theme
         view(1,29,0);assert(!std::strcmp(w(row_bg[0])->path,"build/test-art/row.png"));
         {const auto& ink=w(timer)->ink;const auto dim=color_of(kDim);assert(ink.r==dim.r&&ink.g==dim.g&&ink.b==dim.b);} // and its text plain again
+        // The card's plate failed to load in the new theme: hidden, not the old theme's, and asked for again.
+        {
+            view(0,0,0);assert(w(card)->visible);
+            const char* slash=std::strrchr(w(card)->path,'/');assert(slash);
+            char plain[200],themed[200];
+            std::snprintf(plain,sizeof plain,"build/test-art/%s",slash+1);std::snprintf(themed,sizeof themed,"build/test-art/t29/%s",slash+1);
+            for(const char* name:{plain,themed}){FILE* f=std::fopen(name,"wb");assert(f);std::fputs("x",f);assert(std::fclose(f)==0);}
+            view(0,0,0);assert(w(card)->visible&&!std::strcmp(w(card)->path,plain));
+            image_fails=true;line(29,"o");image_fails=false;assert(theme==29&&!w(card)->visible);
+            // A setting changed and changed back meanwhile: the same line again does not confirm it.
+            pending[1]={st.set[1],frame_now+kPendingFrames};
+            line(29,"o");assert(w(card)->visible&&!std::strcmp(w(card)->path,themed));
+            frame_now+=2;pending[2]={st.set[2],frame_now-1};line(29,"o");assert(!pending[2].until&&pending[1].until); // nor when another one is given up on
+            pending[1].until=0;
+            line(0,"o");assert(theme==0);
+            for(const char* name:{plain,themed})assert(std::remove(name)==0);
+        }
         on_text("3|x|o|0||0||||||",b);assert(theme==0);
         view(1,0,29);on_text("3|x|o|0||0||||||",b);assert(theme==29); // no settings in the last line
         reset();used=0;assert(build(b));

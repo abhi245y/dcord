@@ -106,7 +106,7 @@ The languages other than Spanish, and the Spanish texts added since the first co
 
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
-| **Theme** | 38 themes | Dcord | Colours the app, in-game overlay and, while Dcord is in front, the controller light bar. **Appearance** opens a full page, with a live preview of five screens above the themes. Themes show when highlighted; <kbd>Cross</kbd> keeps, <kbd>Circle</kbd> goes back. Each has stock pictures for servers, voice rooms and people without one. Real Discord avatars, icons, banners and the live badge don't change. Saved per PS5 user; your Discord account and other devices aren't affected. |
+| **Theme** | 38 themes | Dcord | Colours the app, in-game overlay and, while Dcord is in front, the controller light bar. **Appearance** opens a full page, with a live preview of six screens above the themes. Themes show when highlighted; <kbd>Cross</kbd> keeps, <kbd>Circle</kbd> goes back. Each has its own painting (the standard theme has several); pieces stand in for servers, voice rooms and people without a picture. Real Discord avatars, icons, banners and the live badge don't change. Saved per PS5 user; your Discord account and other devices aren't affected. |
 
 See [what every theme looks like](../themes/index.md).
 
@@ -146,3 +146,9 @@ settings as in the app, so a change in one shows in the other. Status is availab
 the menu. It sets how others see you: Online, Idle, Do Not Disturb or Invisible. Your status
 applies to your entire Discord account on every device. The menu tells you if Dcord can't save
 your status. Learn more in [The Control Center menu](../guides/control-center.md).
+
+The Voice page also has "Chat audio to headphones", "Input" (the microphone the call uses) and
+"Output" (where you hear the call). The Input and Output lists show the devices that are connected,
+such as Automatic, TV / Controller, a connected Bluetooth headset and USB audio devices. If you pick
+a device and the menu has noticed that it is gone, the choice is not saved and the menu tells you
+so. TV / Controller and "Chat audio to headphones" need the overlay to be loaded.

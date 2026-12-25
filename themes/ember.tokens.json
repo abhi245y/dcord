@@ -1,7 +1,7 @@
 {
   "$description": "The default's coral, left glowing in a dark hearth.",
   "$extensions": {
-    "io.github.dcord": { "id": 28, "name": "Ember", "group": "Dcord", "mode": "dark", "art": ["flow", "facets"] }
+    "io.github.dcord": { "id": 28, "name": "Ember", "group": "Dcord", "mode": "dark" }
   },
   "page": {
     "$type": "gradient",

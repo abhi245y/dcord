@@ -3,6 +3,8 @@
 
 #include "screens/draw.hpp"
 
+#include "discord/pictures.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -33,6 +35,10 @@ const Color kArtFallback[] = {
     Color::rgb(0x23463a), Color::rgb(0x1f2f66), Color::rgb(0x4d2f7a), Color::rgb(0x7a3d6a),
     Color::rgb(0x5a4a2a), Color::rgb(0x2f5a73), Color::rgb(0x6a3a3a), Color::rgb(0x3a5a3a),
 };
+
+constexpr float kCanvasAspect = 3.0f;          // width by height of a theme's canvas
+// Laid over a piece behind a white initial. A pale piece only darkened is grey: a light theme takes its accent.
+Color face_tint() { return Color::rgb(active_theme->light ? active_theme->menu[0] : 0x808080u); }
 
 Color fallback(discord::ArtIndex art)
 {
@@ -101,7 +107,15 @@ void art_circle(DrawList &list, const Ink &ink, discord::ArtIndex art, const std
             list.image(tex, r, gfx::kFullUv, Color::rgb(0xffffff), radius);
             return;
         }
-    if (const std::uint32_t tex = texture(ink.art.avatars, art))
+    if (ink.art.canvas)
+    {
+        // A square from the middle of the piece, darker: a white initial goes on it.
+        const discord::Piece p = discord::piece_of(art);
+        const float w = p.h / kCanvasAspect;
+        list.image(radius < 45.0f ? ink.art.canvas_small : ink.art.canvas, r, {p.x + (p.w - w) * 0.5f, p.y, w, p.h},
+                   face_tint(), radius);
+    }
+    else if (const std::uint32_t tex = texture(ink.art.avatars, art))
         list.image(tex, r, gfx::kFullUv, Color::rgb(0xffffff), radius);
     else
         list.rounded_rect(r, radius, fallback(art));
@@ -181,22 +195,30 @@ void scene(DrawList &list, const Ink &ink, discord::ArtIndex art, const Rect &r,
     hui::app::ArtSet::Remote real;
     if (!url.empty() && ink.art.remote)
         real = ink.art.remote(url);
-    const std::uint32_t tex = real.texture ? real.texture : texture(ink.art.scenes, art);
+    const float aspect = r.w / r.h;
+    const bool canvas = !real.texture && ink.art.canvas;
+    const std::uint32_t tex = real.texture ? real.texture : canvas ? ink.art.canvas : texture(ink.art.scenes, art);
     if (tex)
     {
         // Crop the picture to the card's aspect, centred.
-        const float aspect = r.w / r.h;
-        const float kArtAspect = real.texture && real.h > 0 ? static_cast<float>(real.w) / real.h : 16.0f / 9.0f;
+        float art_aspect = real.texture && real.h > 0 ? static_cast<float>(real.w) / real.h : 16.0f / 9.0f;
         Rect uv = gfx::kFullUv;
-        if (aspect > kArtAspect)
+        if (canvas) // one piece of it; across a server's page two rows; for a whole screen all of it
         {
-            uv.h = kArtAspect / aspect;
-            uv.y = (1.0f - uv.h) * 0.5f;
+            const discord::Piece p = r.h > 700.0f ? discord::Piece{0.0f, 0.0f, 1.0f, 1.0f}
+                                     : aspect > 4.0f ? discord::band_of(art) : discord::piece_of(art);
+            uv = {p.x, p.y, p.w, p.h};
+            art_aspect = kCanvasAspect * p.w / p.h;
+        }
+        if (aspect > art_aspect)
+        {
+            const float h = uv.h * art_aspect / aspect;
+            uv.y += (uv.h - h) * 0.5f, uv.h = h;
         }
         else
         {
-            uv.w = aspect / kArtAspect;
-            uv.x = (1.0f - uv.w) * 0.5f;
+            const float w = uv.w * aspect / art_aspect;
+            uv.x += (uv.w - w) * 0.5f, uv.w = w;
         }
         list.image(tex, r, uv, Color::rgb(0xffffff), radius);
     }
@@ -208,8 +230,8 @@ void scene(DrawList &list, const Ink &ink, discord::ArtIndex art, const Rect &r,
 
 void text_veil(DrawList &list, const Rect &r, float radius, float text_end)
 {
-    // 0.55 where the text ends keeps the small line at 4.5:1 or more on the stock pictures of every theme.
-    const float end = 0.82f - 0.27f * r.w / std::max(text_end, 1.0f);
+    // 0.64 where the text ends keeps the small line at 4.5:1 on every theme's canvas: tools/canvases.py check.
+    const float end = 0.82f - 0.18f * r.w / std::max(text_end, 1.0f);
     list.gradient_rect_h(r, radius, kImageScrim.with_alpha(0.82f), kImageScrim.with_alpha(std::max(end, 0.0f)));
 }
 

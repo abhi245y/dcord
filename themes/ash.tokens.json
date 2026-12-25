@@ -1,7 +1,7 @@
 {
   "$description": "Soft mid-grey, gentler than full dark.",
   "$extensions": {
-    "io.github.dcord": { "id": 2, "name": "Ash", "group": "Solid", "mode": "dark", "art": ["halftone", "contours"] }
+    "io.github.dcord": { "id": 2, "name": "Ash", "group": "Solid", "mode": "dark" }
   },
   "role": {
     "$type": "color",

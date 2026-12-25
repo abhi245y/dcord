@@ -413,7 +413,9 @@ int main(void)
         pref_update updates[] = {{"call_volume", 9}, {"mic_gain", 3}};
         int logs_before = durability_logs;
         fail_dir_sync = 1;
-        assert(prefs_set_many(updates, sizeof updates / sizeof *updates) == 0);
+        assert(prefs_set_many(2, updates, sizeof updates / sizeof *updates) == -2);
+        assert(prefs_get("mic_gain") != 3 && fail_dir_sync); // another user's: nothing was written
+        assert(prefs_set_many(1, updates, sizeof updates / sizeof *updates) == 0);
         assert(!fail_dir_sync && durability_logs == logs_before + 1);
         assert(prefs_get("call_volume") == 9 && prefs_get("mic_gain") == 3);
         assert(prefs_set("headset_volume", 4) == 0);

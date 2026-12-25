@@ -85,7 +85,7 @@ def main(pages, overlay):
         grid(shots, 2, 800, 8).save(os.path.join(out, slug_of(t) + ".webp"), quality=80, method=6)
     for shot, name in THEME_PAGE:
         grid([os.path.join(pages, shot)], 1, 1600, 0).save(os.path.join(out, name), quality=82, method=6)
-    grid([os.path.join(pages, str(t["id"]), PAGES[0] + ".png") for t in everything], 6, 400, 6).save(
+    grid([os.path.join(pages, str(t["id"]), PAGES[1] + ".png") for t in everything], 6, 400, 6).save(
         os.path.join(out, "all.webp"), quality=80, method=6)
     write_page(everything)
 

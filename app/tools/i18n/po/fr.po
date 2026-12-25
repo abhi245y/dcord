@@ -119,6 +119,9 @@ msgstr "Ajuster"
 msgid "All"
 msgstr "Tout"
 
+msgid "All checks passed so far. Go Live is still untested."
+msgstr "Toutes les vérifications ont réussi jusqu'ici. Go Live reste à tester."
+
 msgid "All messages"
 msgstr "Tous les messages"
 
@@ -448,6 +451,9 @@ msgstr "Continuer"
 
 msgid "Control Center menu"
 msgstr "Menu du centre de contrôle"
+
+msgid "Control Center menu is coming back. Ready within a minute."
+msgstr "Le menu du centre de contrôle revient dans la minute."
 
 msgid "Controller audio is still releasing. Try Go Live again."
 msgstr "L'audio de la manette se libère encore. Réessaie Go Live."
@@ -908,14 +914,8 @@ msgstr "Durée de maintien de la touche de l'overlay avant l'ouverture du menu. 
 msgid "How loud other people sound in calls, on every output."
 msgstr "Volume des autres participants dans les appels, sur toutes les sorties."
 
-msgid "How loud others hear you. Join a call to see your level move as you speak."
-msgstr "Volume auquel les autres t'entendent. Rejoins un appel pour voir ton niveau bouger quand tu parles."
-
 msgid "How loud the others sound to you."
 msgstr "Volume auquel tu entends les autres."
-
-msgid "How loud you are in calls. Join one to see your level here."
-msgstr "Ton volume dans les appels. Rejoins-en un pour voir ton niveau ici."
 
 msgid "How much data your stream uses. Auto uses about 9 Mbit/s with Nitro, 4 Mbit/s without, due to Discord limits. Applies to your next Go Live."
 msgstr "Quantité de données utilisée par ton stream. Auto utilise environ 9 Mbit/s avec Nitro et 4 Mbit/s sans, selon les limites de Discord. S'applique au prochain Go Live."
@@ -1406,6 +1406,9 @@ msgstr "Overlay non chargé. Charge-le pour entendre les appels en jeu."
 msgid "Overlay not loaded. Load it to use the console mic in games."
 msgstr "Overlay non chargé. Charge-le pour utiliser le micro de la console en jeu."
 
+msgid "Overlay stopped. Press \"Reload overlay\" in Settings."
+msgstr "Overlay arrêté. « Recharger l'overlay » dans Paramètres."
+
 msgid "PS > Power > Restart PS5"
 msgstr "PS > Alimentation > Redémarrer la PS5"
 
@@ -1558,6 +1561,9 @@ msgstr "Recharger l'overlay"
 
 msgid "Reload the home screen?"
 msgstr "Recharger l'écran d'accueil ?"
+
+msgid "Reloading home screen in 5 seconds to update the menu."
+msgstr "Écran d'accueil rechargé dans 5 secondes : menu à jour."
 
 msgid "Reloading the home screen in 5 seconds to load the overlay."
 msgstr "Rechargement de l'écran d'accueil dans 5 secondes pour charger l'overlay."
@@ -1756,6 +1762,9 @@ msgstr "Page du serveur"
 
 msgid "Servers"
 msgstr "Serveurs"
+
+msgid "Set how loud others hear you in calls."
+msgstr "Règle le volume de ta voix pour les autres pendant les appels."
 
 msgid "Set the console's date and time."
 msgstr "Règle la date et l'heure de la console."
@@ -2387,6 +2396,9 @@ msgstr "Tu ne peux pas lire ce salon."
 msgid "You can't send messages in this channel."
 msgstr "Tu ne peux pas envoyer de messages dans ce salon."
 
+msgid "You hear friends in your controller headset, the game on TV. It needs Output: TV / Controller, the overlay and PS5 Output to Headphones: Chat Audio."
+msgstr "Tu entends tes amis dans le casque de la manette, le jeu sur la TV. Il faut Sortie sur TV / Manette, l'overlay et, sur PS5, la sortie casque sur Audio du chat."
+
 msgid "You'll need to sign in again next time."
 msgstr "Tu devras te reconnecter la prochaine fois."
 
@@ -2422,6 +2434,9 @@ msgstr "Le microphone de ton casque n'est pas disponible. Choisis une autre entr
 
 msgid "Your microphone and the call's sound."
 msgstr "Ton microphone et le son de l'appel."
+
+msgid "Your microphone level appears below during a call."
+msgstr "Le niveau de ton micro s'affiche ci-dessous pendant un appel."
 
 msgid "Your sign-in is encrypted to this console, and nothing on your network can reach the app."
 msgstr "Ta connexion est chiffrée pour cette console et rien sur ton réseau ne peut atteindre l'application."
@@ -2753,6 +2768,14 @@ msgstr "Statut"
 msgctxt "menu"
 msgid "Streaming"
 msgstr "En direct"
+
+msgctxt "menu"
+msgid "TV / Controller needs the overlay. Load it in the Dcord app first."
+msgstr "Pour TV / Manette, il te faut l'overlay. Charge-le dans l'appli Dcord."
+
+msgctxt "menu"
+msgid "That device is no longer connected."
+msgstr "Cet appareil n'est plus connecté."
 
 msgctxt "menu"
 msgid "The call ended."
