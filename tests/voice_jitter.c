@@ -163,6 +163,45 @@ static void overflow_with_empty(void)
     stop(f);
 }
 
+// Many late packets in a row do not throw away what still waits.
+static void late_ones_keep_the_queue(void)
+{
+    friend f = start();
+    for (int i = 0; i < 40; i++) {
+        put(f, 0, i);
+        get(f);
+    }
+    for (int i = 40; i < 43; i++)
+        put(f, 0, i);
+    const int waiting = f.j->waiting;
+    for (int i = 0; i < 12; i++)
+        put(f, 0, i);
+    assert(waiting >= 3 && f.j->waiting == waiting);
+    stop(f);
+}
+
+// Catching up on a stereo voice that speaks on the right side only: pieces get shorter, none goes whole.
+static void right_side_only(void)
+{
+    friend f = start();
+    OpusEncoder *e = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, NULL);
+    assert(e);
+    for (int p = 0; p < 20; p++) {
+        int16_t pcm[2 * FRAME] = {0};
+        uint8_t packet[1000];
+        for (int i = 0; i < FRAME; i++)
+            pcm[2 * i + 1] = (int16_t)(6000 * sin(2 * M_PI * 200 * (p * FRAME + i) / 48000));
+        const int n = opus_encode(e, pcm, FRAME, packet, sizeof packet);
+        assert(n > 3 && vau_jitter_put(f.j, (uint16_t)p, (uint32_t)p * FRAME, 0, packet, (size_t)n, &c));
+    }
+    opus_encoder_destroy(e);
+    for (int i = 0; i < 15; i++) {
+        const unsigned before = c.faster;
+        assert(get(f) && c.faster - before < FRAME);
+    }
+    stop(f);
+}
+
 // Empty numbers after the end of a talk are not lost when the next one starts.
 static void empty_after_the_end(void)
 {
@@ -440,6 +479,8 @@ int main(void)
     empty_numbers();
     every_second_empty();
     overflow_with_empty();
+    late_ones_keep_the_queue();
+    right_side_only();
     empty_after_the_end();
     swapped_start();
     too_late();

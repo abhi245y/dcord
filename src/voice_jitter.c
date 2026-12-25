@@ -75,7 +75,7 @@ int vau_jitter_put(vau_jitter *j, uint16_t seq, uint32_t ts, int silence, const 
         j->next_ts = ts;
         ahead = 0;
     }
-    if (j->started && ahead < 0 && ahead >= -JUMP && ++j->stale < 10) {
+    if (j->started && ahead < 0 && ahead >= -JUMP && (++j->stale < 10 || j->waiting)) {
         // Its place is over. If it was missing there, hold more from now on.
         if (ahead >= -32 && j->done >> (-ahead - 1) & 1) {
             c->twice++;
@@ -144,9 +144,9 @@ static int play_faster(int16_t *x, int n, double enough)
     if (n < MAX + BLEND)
         return n;
     double energy = 0;
-    for (int i = 0; i < n; i++)
-        energy += (double)x[2 * i] * x[2 * i];
-    if (energy < n * 60.0 * 60.0)
+    for (int i = 0; i < 2 * n; i++) // both sides: a friend's stereo may speak on one only
+        energy += (double)x[i] * x[i];
+    if (energy < 2 * n * 60.0 * 60.0)
         return 0;
     double here = 0, best = 0;
     int cut = MIN;
