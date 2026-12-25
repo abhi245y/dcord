@@ -123,5 +123,6 @@ rm "$out/update.txt.sig"
 (cd "$out" && sha256sum "$asset" update.txt update.sig > SHA256SUMS)
 
 echo "sign-release: $out ready. Publish with:"
-echo "  gh release create v$version --target <commit> --prerelease --title v$version --notes-file <notes> \\"
+case $version in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+echo "  gh release create v$version --target <commit> $kind --title v$version --notes-file <notes> \\"
 echo "    $out/$asset $out/update.txt $out/update.sig $out/SHA256SUMS"
