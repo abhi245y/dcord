@@ -142,7 +142,7 @@ static int ping_ms, secure;
 static char refused[160];
 static int64_t joined_ms, since_ms;
 static int op4_due;
-static int leaving;      // we left and Discord has not said so yet: older answers may still come
+static int leaving;      // we left and did not join since: answers to older joins may still come
 static int server_first; // token and endpoint came before the room they are for was confirmed
 static char checked[IDS]; // the DM call voice_check_live_join just found going on
 static int join_only; // from voice_join_live until Discord confirms it: op4 must not start a call
@@ -804,11 +804,12 @@ void voice_on_state(cJSON *d)
     if (cid && !elsewhere && leaving) {
         // The answer to a join we have left again since: our leave is on its way.
     } else if (!cid || elsewhere) { // we left (or were moved out by the server, or to another device)
-        leaving = 0;
         stop_locked();
         guild[0] = channel[0] = session_id[0] = token[0] = endpoint[0] = 0;
         if (state != V_JOINING && state != V_ERROR) { // a join we just sent stays pending
-            op4_due = 0; // a mute change still waiting would join the ended call again
+            // A mute change still waiting would join the ended call again, and a leave would end the
+            // other device's call. After an older leave's answer our newer leave still has to go out.
+            if (elsewhere || op4.channel[0]) op4_due = 0;
             want_guild[0] = want_channel[0] = 0;
             set_state_locked(V_IDLE);
         }

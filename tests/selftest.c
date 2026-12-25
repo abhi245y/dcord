@@ -847,6 +847,30 @@ static void test_voice_state(void)
     j = parse_free(voice_state_json());
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "connecting"));
     cJSON_Delete(j);
+    // Joined again while Discord still lists us: a leave goes out before the join. Left once more, that
+    // first leave's answer neither takes the new leave back nor lets the join's answer in.
+    for (int sent = 0; sent < 2; sent++) {
+        voice_leave();
+        voice_join(NULL, "72");
+        assert(voice_take_request(&op) && op.leave_first && !strcmp(op.channel, "72"));
+        voice_leave();
+        assert(!sent || (voice_take_request(&op) && !op.channel[0]));
+        voice_on_state(out);
+        assert(sent || (voice_take_request(&op) && !op.channel[0]));
+        voice_on_state(in);
+        voice_on_server(server);
+        assert(!voice_wanted());
+    }
+    voice_on_state(out);
+    // Joined on a phone before our leave went out: that leave must not end the phone's call.
+    voice_join(NULL, "72");
+    voice_take_request(&op);
+    voice_leave();
+    cJSON *phone = cJSON_Parse("{\"user_id\":\"1\",\"session_id\":\"phone\",\"channel_id\":\"72\"}");
+    voice_on_state(phone);
+    assert(!voice_take_request(&op) && !voice_wanted());
+    voice_on_state(out);
+    cJSON_Delete(phone);
     cJSON_Delete(in);
     cJSON_Delete(out);
     cJSON_Delete(server);
