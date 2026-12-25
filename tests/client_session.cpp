@@ -843,6 +843,59 @@ int main()
         assert(client.snapshot_.notices.size() == before_batch + 2);
         assert(client.snapshot_.notices.back().text == "notify-before-silent");
 
+        // A server's messages from channels that are not loaded are kept for its page, the newest 50:
+        // edited and deleted like the others, and still there after the tree is read again.
+        {
+            const auto poll = [&](int next, const std::string &events) {
+                exchange(R"({"next":)" + std::to_string(next) + R"(,"events":[)" + events + "]}", 200,
+                         [&] { assert(client.poll_events()); });
+            };
+            const auto say = [](int id, const char *type, const char *text) {
+                return std::string(R"({"t":")") + type + R"(","id":")" + std::to_string(id) +
+                       R"(","channel_id":"far","guild_id":"g7","content":")" + text +
+                       R"(","author":{"id":"u2","username":"Friend"}})";
+            };
+            std::string many;
+            for (int i = 100; i < 160; ++i)
+                many += (many.empty() ? "" : ",") + say(i, "MESSAGE_CREATE", "hello");
+            const long next = client.events_next_;
+            poll(30, many);
+            const auto live = [&]() -> const std::vector<discord::Message> & { return *client.snapshot_.live.at("g7"); };
+            assert(live().size() == discord::kLiveMessages && live().front().id == "110" && live().back().id == "159");
+            assert(!client.snapshot_.messages.count("far")); // its history still loads when it is opened
+            const auto held = client.snapshot_.live.at("g7"); // a snapshot handed out does not change
+            poll(31, say(159, "MESSAGE_UPDATE", "edited") + "," + say(158, "MESSAGE_DELETE", ""));
+            assert(live().size() == 49 && live().back().content == "edited" && held->back().content == "hello");
+            exchange(R"({"me":{"id":")" + client.snapshot_.me.id + R"("},"version":1})", 200, [&] { client.poll_chat(); });
+            assert(live().size() == 49);
+            poll(32, R"({"t":"MESSAGE_CREATE","id":"9","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
+            assert(client.snapshot_.live.size() == 1); // a direct message is not a server's
+            // The channel's history loads for the first time: what came in meanwhile stays after it.
+            client.snapshot_.mentions = {discord::Mention{"157", "far", "u2"}, discord::Mention{"1", "far", "u2"}};
+            discord::Request load;
+            load.kind = discord::Request::Kind::prefetch;
+            load.channel_id = "far";
+            exchange(R"({"status":200,"body":[{"id":"155","channel_id":"far","content":"newest of the page","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            {
+                std::string ids;
+                for (const discord::Message &m : *client.snapshot_.messages.at("far"))
+                    ids += m.id + " ";
+                assert(ids == "155 156 157 159 ");
+            }
+            poll(33, say(157, "MESSAGE_DELETE", "")); // also as a mention
+            assert(client.snapshot_.mentions.size() == 1 && client.snapshot_.mentions[0].message_id == "1");
+            // Loaded again, it does not come back from what was kept before the first load.
+            assert(client.snapshot_.live.at("g7")->empty());
+            exchange(R"({"status":200,"body":[{"id":"156","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 2 && client.snapshot_.messages.at("far")->back().id == "159");
+            client.snapshot_.mentions.clear();
+            exchange(R"({"next":34,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
+            assert(client.snapshot_.live.empty()); // events were missed
+            client.events_next_ = next;
+        }
+
         // Buffered empty reply spans suspension; next poll's backlog stays quiet.
         static int clock_calls = 0;
         clock_calls = 0;

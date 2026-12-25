@@ -419,8 +419,9 @@ bool Chat::reset_account()
 }
 
 void Chat::open(const discord::Snapshot &s, const std::string &guild_id, const std::string &channel_id,
-                std::vector<discord::Request> &requests)
+                std::vector<discord::Request> &requests, const std::string &message_id)
 {
+    start_id_ = message_id;
     if (channel_id != channel_id_)
     {
         keys_.clear(); // a draft belongs to its channel
@@ -597,9 +598,32 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         follow_list(s, dt);
     const std::vector<discord::Message> &ms = messages(s);
     const int count = static_cast<int>(ms.size());
+    const auto at = [&](int i) { return ms[static_cast<std::size_t>(i)].id; };
+    if (!start_id_.empty() && count > 0)
+    {
+        int found = -1;
+        for (int i = 0; i < count; ++i)
+            if (at(i) == start_id_)
+                found = i;
+        start_id_.clear();
+        if (found >= 0 && (found + 1 < count || !can_send(s))) // the newest is in view above the message bar
+        {
+            focus_ = focus_at_ = found;
+            focus_id_ = at(found);
+            // Straight to it. Rows far above the view have a rough height: again until none is on the way.
+            for (int i = 0; i < count; ++i)
+            {
+                const float before = scroll_.value;
+                const auto [lo, hi] = focus_range(layout(s)[static_cast<std::size_t>(found)]);
+                scroll_.snap(std::max(0.0f, std::clamp(before, lo, hi)));
+                if (scroll_.value == before)
+                    break;
+            }
+        }
+        return true; // this frame's buttons were for what was there before
+    }
     // The list changed under the focus (an older page above, a message deleted elsewhere):
     // keep it on the same message, found by id. Moved since last frame: that is the user's.
-    const auto at = [&](int i) { return ms[static_cast<std::size_t>(i)].id; };
     if (focus_ >= 0 && focus_ == focus_at_ && !focus_id_.empty() && (focus_ >= count || at(focus_) != focus_id_))
     {
         int found = -1;

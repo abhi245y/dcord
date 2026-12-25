@@ -182,7 +182,7 @@ EmojiPicker::EmojiPicker(const Ink &ink) : ink_(ink) {}
 
 Chat::Chat(const Ink &ink) : ink_(ink), keys_(ink), picker_(ink) {}
 bool Chat::reset_account() { return true; }
-void Chat::open(const discord::Snapshot &, const std::string &g, const std::string &c, std::vector<discord::Request> &)
+void Chat::open(const discord::Snapshot &, const std::string &g, const std::string &c, std::vector<discord::Request> &, const std::string &)
 {
     guild_id_ = g;
     channel_id_ = c;

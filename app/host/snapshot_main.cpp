@@ -520,6 +520,28 @@ int main(int argc, char **argv)
         step(hui::Direction::none, hui::action_bit(hui::Action::confirm));
         render("00-server-quiet");
         snapshot = ready;
+        // The latest messages: some channels only have what came in meanwhile, one names us.
+        for (int i = 0; i < 6; ++i)
+        {
+            discord::Message m = snapshot.messages["general"]->at(static_cast<std::size_t>(i));
+            m.id = "live" + std::to_string(i);
+            m.channel_id = i % 2 ? "clips" : "builds";
+            m.time_ms = snapshot.now_ms - (6 - i) * 40000;
+            discord::edit_list(snapshot.live["nightshift"]).push_back(m);
+        }
+        settle();
+        render("00-server-below");
+        step(hui::Direction::down);
+        step(hui::Direction::down);
+        settle();
+        render("00-server-live");
+        for (int i = 0; i < 9; ++i)
+            step(hui::Direction::down);
+        settle();
+        render("00-server-live-older");
+        for (int i = 0; i < 12; ++i)
+            step(hui::Direction::up);
+        snapshot = ready;
         snapshot.voice.room_name = "Friday Night Raid Planning and Leftovers";
         snapshot.guilds[0].name = "The Friday Night Raid Planning and Leftovers Society";
         snapshot.seats["lounge"].clear();

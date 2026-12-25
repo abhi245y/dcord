@@ -1004,6 +1004,9 @@ msgstr "Крупный"
 msgid "Later"
 msgstr "Позже"
 
+msgid "Latest messages"
+msgstr "Последние сообщения"
+
 msgid "Leave"
 msgstr "Выйти"
 

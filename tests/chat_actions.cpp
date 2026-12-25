@@ -4,7 +4,10 @@
 #ifndef _GLIBCXX_ASSERTIONS
 #define _GLIBCXX_ASSERTIONS 1
 #endif
+#include <sstream>
+#define private public // where a message is drawn
 #include "../app/src/screens/chat.cpp"
+#undef private
 #include "screens/home.hpp"
 #include "screens/voice.hpp"
 #include <cassert>
@@ -116,6 +119,59 @@ int main()
     requests.clear();
     confirm();
     assert(reacts().empty());
+
+    // Opened at a message: the focus goes there once the history is here, and a chat opened
+    // without one starts at the message bar again.
+    m.reactions = {{kThumbs, "", 1, true}};
+    {
+        auto three = std::make_shared<std::vector<discord::Message>>(3, m);
+        for (int i = 0; i < 3; ++i)
+            (*three)[static_cast<std::size_t>(i)].id = "x" + std::to_string(i);
+        const auto react = [&](bool up) {
+            if (up)
+                move(hui::Direction::up);
+            confirm();
+            for (int i = 0; i < 3; ++i)
+                move(hui::Direction::down);
+            requests.clear();
+            confirm();
+            const std::vector<discord::Request> r = reacts();
+            assert(r.size() == 1);
+            return r[0].message_id;
+        };
+        chat.open(s, "", "dm2", requests, "x1");
+        idle(); // still loading
+        s.messages["dm2"] = three;
+        confirm(); // in the very frame it arrives: nobody has seen it, so no menu opens
+        assert(react(false) == "x1");
+        chat.open(s, "", "dm2", requests);
+        idle();
+        assert(react(true) == "x2");
+        // Tall messages on the way: the one it opens at is in view from the first frame on.
+        auto tall = std::make_shared<std::vector<discord::Message>>(45, m);
+        for (int i = 0; i < 45; ++i)
+        {
+            (*tall)[static_cast<std::size_t>(i)].id = "t" + std::to_string(i);
+            (*tall)[static_cast<std::size_t>(i)].attachments.resize(4);
+        }
+        s.messages["dm3"] = tall;
+        chat.open(s, "", "dm3", requests, "t12");
+        for (int i = 0; i < 3; ++i)
+        {
+            confirm();
+            const auto [lo, hi] = chat.focus_range(chat.layout(s)[static_cast<std::size_t>(chat.focus_)]);
+            assert(chat.focus_ == 12 && chat.scroll_.value >= lo - 0.5f && chat.scroll_.value <= hi + 0.5f);
+            chat.mode_ = screens::Chat::Mode::browse;
+        }
+        // The newest, as the history arrives: the button was not for it.
+        requests.clear();
+        chat.open(s, "", "dm2", requests, "x2");
+        confirm();
+        assert(chat.mode_ == screens::Chat::Mode::browse);
+        chat.open(s, "", "dm2", requests, "long gone");
+        idle();
+        assert(react(true) == "x2");
+    }
 
     // The ninth card is reachable. Cross during a Recent reorder still opens its chat.
     screens::Home home(ink);

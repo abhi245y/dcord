@@ -2088,20 +2088,23 @@ void Client::poll_chat()
         chat_language_ = language;
     }
     apply_tree(next, tree);
-    refresh_mentions(next);
     std::lock_guard<std::mutex> lock(mutex_);
     // What the events thread changed meanwhile is newer than the copy: carry it over.
     next.messages = std::move(snapshot_.messages);
+    next.live = std::move(snapshot_.live);
+    next.mentions = std::move(snapshot_.mentions);
+    refresh_mentions(next);
     next.notices = std::move(snapshot_.notices);
     next.history_start = std::move(snapshot_.history_start);
     next.load_failed = std::move(snapshot_.load_failed);
     replace_snapshot(std::move(next));
     if (relabel) // "left the group.", "[Embed]"... in the chats already loaded
-        for (auto &[channel, list] : snapshot_.messages)
-            if (std::any_of(list->begin(), list->end(), [](const Message &m) { return m.notice != nullptr; }))
-                for (Message &m : edit_messages(snapshot_, channel))
-                    if (m.notice != nullptr)
-                        say_notice(m, m.notice, std::string(m.notice_with));
+        for (auto *lists : {&snapshot_.messages, &snapshot_.live})
+            for (auto &[key, list] : *lists)
+                if (std::any_of(list->begin(), list->end(), [](const Message &m) { return m.notice != nullptr; }))
+                    for (Message &m : edit_list(list))
+                        if (m.notice != nullptr)
+                            say_notice(m, m.notice, std::string(m.notice_with));
     for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
         if (std::any_of(list->begin(), list->end(),
                         [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
@@ -2396,6 +2399,7 @@ bool Client::poll_events()
         events_next_ = next;
         hui::sys::log("[CLIENT] events missed: reloading the chats");
         snapshot_.messages.clear();
+        snapshot_.live.clear();
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
         last_chat_ms_ = 0;
@@ -2427,6 +2431,10 @@ bool Client::poll_events()
             chat_dirty_ = true;
             continue;
         }
+        deletes_ += type == "MESSAGE_DELETE";
+        if (type == "MESSAGE_DELETE" &&
+            std::erase_if(snapshot_.mentions, [&](const Mention &m) { return m.message_id == text(ev, "id"); }) > 0)
+            refresh_mentions(snapshot_);
         if (type == "MESSAGE_CREATE")
         {
             // The core says what a message is worth (Discord's mutes and levels, then the
@@ -2466,12 +2474,15 @@ bool Client::poll_events()
                     snapshot_.notices.erase(snapshot_.notices.begin());
             }
         }
-        if (snapshot_.messages.find(channel) == snapshot_.messages.end())
+        const bool loaded = snapshot_.messages.count(channel) > 0;
+        const std::string guild_id = text(ev, "guild_id");
+        if (!loaded)
         {
             chat_dirty_ = true; // not open: its history loads when it is; refresh unread counts soon
-            continue;
+            if (guild_id.empty())
+                continue;
         }
-        std::vector<Message> &ms = edit_messages(snapshot_, channel);
+        std::vector<Message> &ms = loaded ? edit_messages(snapshot_, channel) : edit_list(snapshot_.live[guild_id]);
         if (type == "MESSAGE_CREATE")
         {
             Message m = message_from(ev, snapshot_.me.id);
@@ -2486,6 +2497,8 @@ bool Client::poll_events()
                 *pending = m;
             else if (std::none_of(ms.begin(), ms.end(), [&](const Message &x) { return x.id == m.id; }))
                 ms.push_back(m);
+            if (!loaded && ms.size() > kLiveMessages)
+                ms.erase(ms.begin());
         }
         else if (type == "MESSAGE_UPDATE")
         {
@@ -2550,6 +2563,7 @@ void refresh_mentions(Snapshot &s)
 
 void Client::poll_mentions()
 {
+    const unsigned deletes = deletes_;
     const Reply reply = http(port_, "GET", "/api/mentions");
     last_mentions_ms_ = monotonic_ms();
     if (reply.status != 200)
@@ -2558,6 +2572,8 @@ void Client::poll_mentions()
     if (r.is_discarded() || !r.contains("body") || !r["body"].is_array())
         return;
     std::lock_guard<std::mutex> lock(mutex_);
+    if (deletes != deletes_) // it may still list what was deleted while it was on its way; the next one will not
+        return;
     snapshot_.mentions.clear();
     for (const json &m : r["body"])
     {
@@ -2700,6 +2716,17 @@ void Client::handle(const Request &request)
                 for (const Message &m : ms)
                     if (m.pending || newer_id(m.id, newest))
                         later.push_back(m);
+                for (auto &[guild, list] : snapshot_.live) // the same, moved here from a channel not loaded until now
+                {
+                    const auto ours = [&](const Message &m) { return m.channel_id == request.channel_id; };
+                    if (std::none_of(list->begin(), list->end(), ours))
+                        continue;
+                    for (const Message &m : *list)
+                        if (ours(m) && newer_id(m.id, newest) &&
+                            std::none_of(later.begin(), later.end(), [&](const Message &x) { return x.id == m.id; }))
+                            later.push_back(m);
+                    std::erase_if(edit_list(list), ours);
+                }
                 ms = std::move(page);
                 ms.insert(ms.end(), later.begin(), later.end());
             }
