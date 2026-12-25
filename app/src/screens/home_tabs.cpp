@@ -409,12 +409,12 @@ void Home::draw_reading(const discord::Snapshot &s, DrawList &list, const discor
         ms = news->second.get();
     std::vector<const discord::Message *> before, after; // nearest first
     bool found = false;
-    const discord::Message *m = &mention.message;
+    const discord::Message *m = &mention.message; // not the history's: that may be from before an edit
     for (std::size_t i = 0; ms && i < ms->size(); ++i)
     {
         const discord::Message &x = (*ms)[i];
         if (x.id == mention.message_id)
-            found = true, m = &x; // edits and all
+            found = true;
         else if (x.channel_id != mention.channel_id || x.pending || x.failed)
             continue;
         else if (found)

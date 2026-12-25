@@ -278,7 +278,7 @@ int main()
             int same = 0, clip = 0;
             const auto v = p.server.view(p.s);
             for (const auto &line : v.live)
-                assert(line.message->id != "n3" || line.mention), // still drawn as a mention
+                assert(line.message->id != "n3" || (line.mention && line.message == &p.s.mentions.back().message)), // as a mention, edits and all
                 same += line.message->id == "n3", clip += line.message->id == "m2" && line.channel->id == "clips";
             assert(same == 1 && clip == 1 && v.live.size() == all);
             p.s.mentions.pop_back();

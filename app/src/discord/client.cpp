@@ -846,6 +846,47 @@ std::vector<Message> take_live(Snapshot &s, const std::string &channel_id)
     return out;
 }
 
+std::vector<Attachment> attachments_from(const json &m)
+{
+    std::vector<Attachment> out;
+    if (m.contains("attachments") && m["attachments"].is_array())
+        for (const json &a : m["attachments"])
+        {
+            Attachment att;
+            att.name = text(a, "filename");
+            att.url = text(a, "proxy_url");
+            if (att.url.empty())
+                att.url = text(a, "url");
+            att.image = text(a, "content_type").rfind("image/", 0) == 0;
+            if (att.image)
+            {
+                // A small preview from the media proxy, and a screen-sized copy at the
+                // picture's own aspect (at most 1760x860) for the full-screen view. The proxy
+                // answers in WebP unless told otherwise, which stb_image cannot read: a PNG
+                // preview (sharp text in screenshots), a JPEG full-size copy (a tenth the bytes).
+                const std::string join = (att.url.find('?') == std::string::npos ? "?" : "&") + std::string("format=");
+                const double w = num(a, "width", 0.0), h = num(a, "height", 0.0);
+                if (std::isfinite(w) && std::isfinite(h) && w > 0 && h > 0)
+                {
+                    const double scale = std::min({1.0, 1760.0 / w, 860.0 / h});
+                    att.full_url = att.url + join + "jpeg&width=" + std::to_string(clamp_num(w * scale, 0)) +
+                                   "&height=" + std::to_string(clamp_num(h * scale, 0));
+                }
+                else
+                    att.full_url = att.url + join + "jpeg&width=1760";
+                att.url += join + "png&width=440&height=248";
+            }
+            const double size = num(a, "size", 0.0);
+            char sz[32];
+            std::snprintf(sz, sizeof sz, size >= 1048576 ? "%.1f MB" : "%.0f KB",
+                          size >= 1048576 ? size / 1048576 : size / 1024);
+            att.size_text = sz;
+            att.art = art_for(att.name, kSceneArt);
+            out.push_back(att);
+        }
+    return out;
+}
+
 Message message_from(const json &m, const std::string &me_id)
 {
     Message out;
@@ -907,41 +948,7 @@ Message message_from(const json &m, const std::string &me_id)
         if (r.contains("author") && r["author"].is_object())
             out.reply_author = user_from(r["author"]).name;
     }
-    if (m.contains("attachments") && m["attachments"].is_array())
-        for (const json &a : m["attachments"])
-        {
-            Attachment att;
-            att.name = text(a, "filename");
-            att.url = text(a, "proxy_url");
-            if (att.url.empty())
-                att.url = text(a, "url");
-            att.image = text(a, "content_type").rfind("image/", 0) == 0;
-            if (att.image)
-            {
-                // A small preview from the media proxy, and a screen-sized copy at the
-                // picture's own aspect (at most 1760x860) for the full-screen view. The proxy
-                // answers in WebP unless told otherwise, which stb_image cannot read: a PNG
-                // preview (sharp text in screenshots), a JPEG full-size copy (a tenth the bytes).
-                const std::string join = (att.url.find('?') == std::string::npos ? "?" : "&") + std::string("format=");
-                const double w = num(a, "width", 0.0), h = num(a, "height", 0.0);
-                if (std::isfinite(w) && std::isfinite(h) && w > 0 && h > 0)
-                {
-                    const double scale = std::min({1.0, 1760.0 / w, 860.0 / h});
-                    att.full_url = att.url + join + "jpeg&width=" + std::to_string(clamp_num(w * scale, 0)) +
-                                   "&height=" + std::to_string(clamp_num(h * scale, 0));
-                }
-                else
-                    att.full_url = att.url + join + "jpeg&width=1760";
-                att.url += join + "png&width=440&height=248";
-            }
-            const double size = num(a, "size", 0.0);
-            char sz[32];
-            std::snprintf(sz, sizeof sz, size >= 1048576 ? "%.1f MB" : "%.0f KB",
-                          size >= 1048576 ? size / 1048576 : size / 1024);
-            att.size_text = sz;
-            att.art = art_for(att.name, kSceneArt);
-            out.attachments.push_back(att);
-        }
+    out.attachments = attachments_from(m);
     if (m.contains("reactions") && m["reactions"].is_array())
         for (const json &r : m["reactions"])
         {
@@ -2410,6 +2417,8 @@ static void edit_message(Message &m, const json &ev, const std::string &me_id)
         m.notice = nullptr;
         m.edited |= !text(ev, "edited_timestamp").empty();
     }
+    if (ev.contains("attachments") && ev["attachments"].is_array())
+        m.attachments = attachments_from(ev);
     if (ev.contains("mentions") && ev["mentions"].is_array())
         m.mentions_me = mentions_me(ev, m.author_id, me_id);
 }
@@ -2458,7 +2467,7 @@ bool Client::poll_events()
         snapshot_.live.clear();
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
-        last_chat_ms_ = 0;
+        last_chat_ms_ = last_mentions_ms_ = 0;
         if (!open_.channel_id.empty())
         {
             Request reload = open_; // no read receipt: the chat may no longer be on screen
@@ -2487,17 +2496,14 @@ bool Client::poll_events()
             chat_dirty_ = true;
             continue;
         }
-        changes_ += type == "MESSAGE_DELETE";
+        changes_ += type == "MESSAGE_DELETE" || (type == "MESSAGE_UPDATE" && !text(ev, "edited_timestamp").empty());
         if (type == "MESSAGE_DELETE" &&
             std::erase_if(snapshot_.mentions, [&](const Mention &m) { return m.message_id == text(ev, "id"); }) > 0)
             refresh_mentions(snapshot_);
         if (type == "MESSAGE_UPDATE")
             for (Mention &m : snapshot_.mentions)
                 if (m.message_id == text(ev, "id"))
-                {
-                    ++changes_;
                     edit_message(m.message, ev, snapshot_.me.id);
-                }
         if (type == "MESSAGE_CREATE")
         {
             // The core says what a message is worth (Discord's mutes and levels, then the

@@ -141,6 +141,9 @@ int main()
         };
         chat.open(s, "", "dm2", requests, "x1");
         idle(); // still loading
+        s.messages["dm2"] = std::make_shared<std::vector<discord::Message>>(1, m); // only one of ours, not sent
+        discord::edit_messages(s, "dm2")[0].failed = true;
+        idle();
         s.messages["dm2"] = three;
         confirm(); // in the very frame it arrives: nobody has seen it, so no menu opens
         assert(react(false) == "x1");

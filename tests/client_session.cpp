@@ -917,7 +917,12 @@ int main()
                 poll(33, R"({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":null,"edited_timestamp":null})");
                 const discord::Mention &now = client.snapshot_.mentions.at(0);
                 assert(now.message.content == "here" && now.message.edited && now.message.attachments.size() == 1);
-                assert(client.changes_ != before); // a list asked for before the edit is not taken
+                assert(client.changes_ == before + 1); // a list asked for before the edit is not taken
+                // Nor is one that may be the first to have the edited message. Its picture is taken out as well.
+                poll(33, R"({"t":"MESSAGE_UPDATE","id":"9999","channel_id":"far","guild_id":"g7","content":"x","edited_timestamp":"2026-12-25T10:00:00Z"})");
+                assert(client.changes_ == before + 2);
+                poll(33, R"({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":"here","attachments":[],"edited_timestamp":"2026-12-25T10:01:00Z"})");
+                assert(client.snapshot_.mentions.at(0).message.attachments.empty());
             }
             // The channel's history loads for the first time: what came in meanwhile stays after it.
             client.snapshot_.mentions = {discord::Mention{"157", "far", "u2"}, discord::Mention{"1", "far", "u2"}};
@@ -984,7 +989,9 @@ int main()
             unsent.id = "pending-1";
             unsent.failed = true;
             discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            client.last_mentions_ms_ = 789;
             exchange(R"({"next":37,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
+            assert(client.last_mentions_ms_ == 0); // edits of those may be among them
             assert(client.snapshot_.live.empty());
             assert(client.snapshot_.messages.size() == 1 && client.snapshot_.messages.at("far")->size() == 1 &&
                    client.snapshot_.messages.at("far")->front().id == "pending-1");

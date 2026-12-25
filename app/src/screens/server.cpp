@@ -126,6 +126,16 @@ Server::View Server::view(const discord::Snapshot &s) const
             v.with = &room, v.people = std::move(people);
     }
 
+    for (const discord::Mention &m : s.mentions)
+    {
+        const auto c = std::find_if(g.channels.begin(), g.channels.end(), [&](const auto &x) { return x.id == m.channel_id; });
+        if (c == g.channels.end())
+            continue;
+        if (m.unread && ++v.pins && (!v.pin.message || m.time_ms > v.pin.message->time_ms))
+            v.pin = {&m.message, &*c, true};
+        if (c->kind != discord::ChannelKind::voice)
+            v.live.push_back({&m.message, &*c, true});
+    }
     // The latest messages: loaded channels from their history, the others from what came in meanwhile.
     for (const discord::Channel *c : v.channels)
         if (const auto it = s.messages.find(c->id); it != s.messages.end() && it->second)
@@ -140,26 +150,13 @@ Server::View Server::view(const discord::Snapshot &s) const
             if (const auto c = std::find_if(v.channels.begin(), v.channels.end(), [&](auto *x) { return x->id == m.channel_id; });
                 c != v.channels.end() && !s.messages.count(m.channel_id))
                 v.live.push_back({&m, *c, m.mentions_me});
-    for (const discord::Mention &m : s.mentions)
-    {
-        const auto c = std::find_if(g.channels.begin(), g.channels.end(), [&](const auto &x) { return x.id == m.channel_id; });
-        if (c == g.channels.end())
-            continue;
-        if (m.unread && ++v.pins && (!v.pin.message || m.time_ms > v.pin.message->time_ms))
-            v.pin = {&m.message, &*c, true};
-        if (c->kind != discord::ChannelKind::voice)
-            v.live.push_back({&m.message, &*c, true});
-    }
     std::stable_sort(v.live.begin(), v.live.end(), [](const Line &a, const Line &b) {
         const discord::Message &x = *a.message, &y = *b.message;
         return x.time_ms != y.time_ms ? x.time_ms > y.time_ms : x.id > y.id;
     });
-    // A mention that is also among the messages: that one is newer, and came first. It stays a
-    // mention: the message itself only knows those by name, not of a role or everyone.
+    // A mention that is also among the messages: the mention's own copy came first and stays. The
+    // history's may be from before an edit, and only knows mentions by name, not of a role or everyone.
     const auto same = [](const Line &a, const Line &b) { return a.message->id == b.message->id; };
-    for (std::size_t i = 1; i < v.live.size(); ++i)
-        if (same(v.live[i], v.live[i - 1]))
-            v.live[i - 1].mention |= v.live[i].mention;
     v.live.erase(std::unique(v.live.begin(), v.live.end(), same), v.live.end());
     if (v.pin.message) // not twice
         std::erase_if(v.live, [&](const Line &line) { return same(line, v.pin); });
@@ -628,11 +625,15 @@ void Server::draw(const discord::Snapshot &s, DrawList &list) const
                  r.y + 44.0f, 27.0f, c.has_unread || c.mentioned ? kText : kDim);
         // The last line when its history is loaded, else what the channel is for.
         std::string line = c.topic.empty() ? c.category : c.topic;
-        if (const auto it = s.messages.find(c.id); it != s.messages.end() && it->second && !it->second->empty())
+        if (const auto it = s.messages.find(c.id); it != s.messages.end() && it->second)
         {
-            const discord::Message &m = it->second->back();
-            const discord::User *u = discord::find_user(s, m.author_id);
-            line = (u ? u->name : m.author_name) + ": " + message_line(m);
+            const std::vector<discord::Message> &ms = *it->second;
+            const auto m = std::find_if(ms.rbegin(), ms.rend(), [](const auto &x) { return !x.pending && !x.failed; });
+            if (m != ms.rend())
+            {
+                const discord::User *u = discord::find_user(s, m->author_id);
+                line = (u ? u->name : m->author_name) + ": " + message_line(*m);
+            }
         }
         for (char &ch : line)
             if (ch == '\n')

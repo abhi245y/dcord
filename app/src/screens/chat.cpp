@@ -605,7 +605,8 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
     const std::vector<discord::Message> &ms = messages(s);
     const int count = static_cast<int>(ms.size());
     const auto at = [&](int i) { return ms[static_cast<std::size_t>(i)].id; };
-    if (!start_id_.empty() && count > 0)
+    // Our own unsent ones may be here before the history is.
+    if (!start_id_.empty() && std::any_of(ms.begin(), ms.end(), [](const auto &m) { return !m.pending && !m.failed; }))
     {
         int found = -1;
         for (int i = 0; i < count; ++i)
@@ -710,6 +711,7 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         if (focus_ >= 0)
             for (const discord::Attachment &a : ms[static_cast<std::size_t>(focus_)].attachments)
                 n += a.image ? 1 : 0;
+        image_at_ = std::clamp(image_at_, 0, std::max(0, n - 1)); // some of them may be gone
         if (n == 0 || input.is_pressed(Action::back) || input.is_pressed(Action::confirm))
         {
             mode_ = Mode::browse;
