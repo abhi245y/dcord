@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "app/concept.hpp"
@@ -212,6 +213,9 @@ constexpr app::TourStep kTour[] = {
     {0.9f, 0, Direction::none, "voice-server"},
     {0.4f, 0, Direction::up},
     {0.6f, 0, Direction::none, "voice-server-room"},
+    {0.4f, 0, Direction::up}, // the cards on its banner
+    {0.6f, 0, Direction::none, "voice-server-now"},
+    {0.4f, 0, Direction::down},
     {0.4f, action_bit(Action::confirm)},
     {0.9f, 0, Direction::none, "voice-room"},
     {0.4f, 0, Direction::right},
@@ -398,6 +402,8 @@ class DiscordApp final : public app::Concept
 
     void update_screen(hui::InputFrame &input, float dt, app::Feedback &feedback)
     {
+        if (route_ != Route::server)
+            server_.away();
         time_ += dt;
         if (account_ != context_.snapshot.account)
         {
@@ -874,7 +880,7 @@ class DiscordApp final : public app::Concept
             }
             else if (const std::optional<std::string> channel = server_.take_open())
             {
-                chat_.open(context_.snapshot, server_.guild(), *channel, requests);
+                chat_.open(context_.snapshot, server_.guild(), *channel, requests, server_.message());
                 route_ = Route::chat;
                 from_server_ = true;
                 fade_.snap(0.0f);

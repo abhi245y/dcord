@@ -826,6 +826,26 @@ static void say_notice(Message &m, const char *text, const std::string &with = {
     m.notice_with = with;
 }
 
+bool mentions_me(const json &m, const std::string &author_id, const std::string &me_id)
+{
+    return author_id != me_id && m.contains("mentions") && m["mentions"].is_array() &&
+           std::any_of(m["mentions"].begin(), m["mentions"].end(), [&](const json &u) { return text(u, "id") == me_id; });
+}
+
+// What came in for a channel while it was not loaded, taken out of the servers' lists.
+std::vector<Message> take_live(Snapshot &s, const std::string &channel_id)
+{
+    std::vector<Message> out;
+    const auto ours = [&](const Message &m) { return m.channel_id == channel_id; };
+    for (auto &[guild, list] : s.live)
+        if (std::any_of(list->begin(), list->end(), ours))
+        {
+            std::copy_if(list->begin(), list->end(), std::back_inserter(out), ours);
+            std::erase_if(edit_list(list), ours);
+        }
+    return out;
+}
+
 Message message_from(const json &m, const std::string &me_id)
 {
     Message out;
@@ -878,9 +898,7 @@ Message message_from(const json &m, const std::string &me_id)
         out.author_avatar_url = author.avatar_url;
     }
     out.edited = m.contains("edited_timestamp") && m["edited_timestamp"].is_string();
-    if (m.contains("mentions") && m["mentions"].is_array())
-        for (const json &u : m["mentions"])
-            out.mentions_me |= text(u, "id") == me_id && out.author_id != me_id;
+    out.mentions_me = mentions_me(m, out.author_id, me_id);
     if (m.contains("referenced_message") && m["referenced_message"].is_object())
     {
         const json &r = m["referenced_message"];
@@ -1420,7 +1438,10 @@ void Client::submit(const Request &incoming)
             m.stickers.push_back({request.sticker_id, request.sticker_name, request.sticker_format});
         m.time_ms = now_ms();
         m.pending = true;
+        const bool first = snapshot_.messages.count(request.channel_id) == 0;
         std::vector<Message> &ms = edit_messages(snapshot_, request.channel_id);
+        if (first) // its news go into this list from now on: those from before belong there too
+            ms = take_live(snapshot_, request.channel_id);
         for (const Message &original : ms)
             if (!request.reply_to.empty() && original.id == request.reply_to)
             {
@@ -2088,20 +2109,23 @@ void Client::poll_chat()
         chat_language_ = language;
     }
     apply_tree(next, tree);
-    refresh_mentions(next);
     std::lock_guard<std::mutex> lock(mutex_);
     // What the events thread changed meanwhile is newer than the copy: carry it over.
     next.messages = std::move(snapshot_.messages);
+    next.live = std::move(snapshot_.live);
+    next.mentions = std::move(snapshot_.mentions);
+    refresh_mentions(next);
     next.notices = std::move(snapshot_.notices);
     next.history_start = std::move(snapshot_.history_start);
     next.load_failed = std::move(snapshot_.load_failed);
     replace_snapshot(std::move(next));
     if (relabel) // "left the group.", "[Embed]"... in the chats already loaded
-        for (auto &[channel, list] : snapshot_.messages)
-            if (std::any_of(list->begin(), list->end(), [](const Message &m) { return m.notice != nullptr; }))
-                for (Message &m : edit_messages(snapshot_, channel))
-                    if (m.notice != nullptr)
-                        say_notice(m, m.notice, std::string(m.notice_with));
+        for (auto *lists : {&snapshot_.messages, &snapshot_.live})
+            for (auto &[key, list] : *lists)
+                if (std::any_of(list->begin(), list->end(), [](const Message &m) { return m.notice != nullptr; }))
+                    for (Message &m : edit_list(list))
+                        if (m.notice != nullptr)
+                            say_notice(m, m.notice, std::string(m.notice_with));
     for (auto &[channel, list] : snapshot_.messages) // sends that never heard back
         if (std::any_of(list->begin(), list->end(),
                         [](const Message &m) { return m.pending && now_ms() - m.time_ms > 60000; }))
@@ -2397,6 +2421,7 @@ bool Client::poll_events()
         events_next_ = next;
         hui::sys::log("[CLIENT] events missed: reloading the chats");
         snapshot_.messages.clear();
+        snapshot_.live.clear();
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
         last_chat_ms_ = 0;
@@ -2428,6 +2453,10 @@ bool Client::poll_events()
             chat_dirty_ = true;
             continue;
         }
+        deletes_ += type == "MESSAGE_DELETE";
+        if (type == "MESSAGE_DELETE" &&
+            std::erase_if(snapshot_.mentions, [&](const Mention &m) { return m.message_id == text(ev, "id"); }) > 0)
+            refresh_mentions(snapshot_);
         if (type == "MESSAGE_CREATE")
         {
             // The core says what a message is worth (Discord's mutes and levels, then the
@@ -2467,12 +2496,15 @@ bool Client::poll_events()
                     snapshot_.notices.erase(snapshot_.notices.begin());
             }
         }
-        if (snapshot_.messages.find(channel) == snapshot_.messages.end())
+        const bool loaded = snapshot_.messages.count(channel) > 0;
+        const std::string guild_id = text(ev, "guild_id");
+        if (!loaded)
         {
             chat_dirty_ = true; // not open: its history loads when it is; refresh unread counts soon
-            continue;
+            if (guild_id.empty())
+                continue;
         }
-        std::vector<Message> &ms = edit_messages(snapshot_, channel);
+        std::vector<Message> &ms = loaded ? edit_messages(snapshot_, channel) : edit_list(snapshot_.live[guild_id]);
         if (type == "MESSAGE_CREATE")
         {
             Message m = message_from(ev, snapshot_.me.id);
@@ -2487,16 +2519,23 @@ bool Client::poll_events()
                 *pending = m;
             else if (std::none_of(ms.begin(), ms.end(), [&](const Message &x) { return x.id == m.id; }))
                 ms.push_back(m);
+            if (!loaded && ms.size() > kLiveMessages)
+                ms.erase(ms.begin());
         }
         else if (type == "MESSAGE_UPDATE")
         {
             for (Message &m : ms)
-                if (m.id == text(ev, "id") && ev.contains("content"))
+                if (m.id == text(ev, "id"))
                 {
-                    m.emojis.clear();
-                    m.content = readable(text(ev, "content"), ev, &m.emojis);
-                    m.notice = nullptr;
-                    m.edited = true;
+                    if (ev.contains("content"))
+                    {
+                        m.emojis.clear();
+                        m.content = readable(text(ev, "content"), ev, &m.emojis);
+                        m.notice = nullptr;
+                        m.edited = true;
+                    }
+                    if (ev.contains("mentions") && ev["mentions"].is_array())
+                        m.mentions_me = mentions_me(ev, m.author_id, snapshot_.me.id);
                 }
         }
         else if (type == "MESSAGE_DELETE")
@@ -2551,6 +2590,7 @@ void refresh_mentions(Snapshot &s)
 
 void Client::poll_mentions()
 {
+    const unsigned deletes = deletes_;
     const Reply reply = http(port_, "GET", "/api/mentions");
     last_mentions_ms_ = monotonic_ms();
     if (reply.status != 200)
@@ -2559,6 +2599,8 @@ void Client::poll_mentions()
     if (r.is_discarded() || !r.contains("body") || !r["body"].is_array())
         return;
     std::lock_guard<std::mutex> lock(mutex_);
+    if (deletes != deletes_) // it may still list what was deleted while it was on its way; the next one will not
+        return;
     snapshot_.mentions.clear();
     for (const json &m : r["body"])
     {
@@ -2700,6 +2742,10 @@ void Client::handle(const Request &request)
                 std::vector<Message> later;
                 for (const Message &m : ms)
                     if (m.pending || newer_id(m.id, newest))
+                        later.push_back(m);
+                for (const Message &m : take_live(snapshot_, request.channel_id)) // the same, of a channel not loaded until now
+                    if (newer_id(m.id, newest) &&
+                        std::none_of(later.begin(), later.end(), [&](const Message &x) { return x.id == m.id; }))
                         later.push_back(m);
                 ms = std::move(page);
                 ms.insert(ms.end(), later.begin(), later.end());

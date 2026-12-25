@@ -499,6 +499,60 @@ int main(int argc, char **argv)
         settle();
         render("00-home-tight-call");
         snapshot = ready;
+        // A server's page with nothing new, then with one card and as much text as there can be.
+        snapshot.voice = {};
+        snapshot.mentions.clear();
+        snapshot.seats.clear();
+        discord::Guild &server = snapshot.guilds[0];
+        server.unread = 0;
+        server.rooms = {server.rooms[2]};
+        while (server.channels.size() < 12)
+            server.channels.push_back(server.channels[server.channels.size() % 5]);
+        for (std::size_t i = 0; i < server.channels.size(); ++i)
+        {
+            discord::Channel &c = server.channels[i];
+            c.id += std::to_string(i);
+            c.unread = 0;
+            c.mentioned = c.has_unread = false;
+        }
+        for (int i = 0; i < 2; ++i)
+            step(hui::Direction::none, hui::action_bit(hui::Action::page_next));
+        step(hui::Direction::none, hui::action_bit(hui::Action::confirm));
+        render("00-server-quiet");
+        snapshot = ready;
+        // The latest messages: some channels only have what came in meanwhile, one names us.
+        for (int i = 0; i < 6; ++i)
+        {
+            discord::Message m = snapshot.messages["general"]->at(static_cast<std::size_t>(i));
+            m.id = "live" + std::to_string(i);
+            m.channel_id = i % 2 ? "clips" : "builds";
+            m.time_ms = snapshot.now_ms - (6 - i) * 40000;
+            discord::edit_list(snapshot.live["nightshift"]).push_back(m);
+        }
+        settle();
+        render("00-server-below");
+        step(hui::Direction::down);
+        step(hui::Direction::down);
+        settle();
+        render("00-server-live");
+        for (int i = 0; i < 9; ++i)
+            step(hui::Direction::down);
+        settle();
+        render("00-server-live-older");
+        for (int i = 0; i < 12; ++i)
+            step(hui::Direction::up);
+        snapshot = ready;
+        snapshot.voice.room_name = "Friday Night Raid Planning and Leftovers";
+        snapshot.guilds[0].name = "The Friday Night Raid Planning and Leftovers Society";
+        snapshot.seats["lounge"].clear();
+        snapshot.mentions[0].content = "are you in for the raid tonight? We still need two people for the second group, and "
+                                       "somebody has to bring the party code because the old one ran out yesterday evening";
+        settle();
+        render("00-server-tight");
+        step(hui::Direction::none, hui::action_bit(hui::Action::back));
+        for (int i = 0; i < 2; ++i)
+            step(hui::Direction::none, hui::action_bit(hui::Action::page_prev));
+        snapshot = ready;
 
         step(hui::Direction::none, hui::action_bit(hui::Action::menu));
         for (int i = 0; i < 3; ++i) step(hui::Direction::down); // Go Live

@@ -582,6 +582,8 @@ enum class AudioOutputStartup : std::uint8_t
     failed,
 };
 
+inline constexpr std::size_t kLiveMessages = 50; // a server's, in Snapshot::live and on its page
+
 struct Snapshot
 {
     unsigned account = 0; // client generation, changes whenever account data is reset
@@ -616,6 +618,9 @@ struct Snapshot
     // Loaded history by channel id, oldest first (DM channels included). Shared,
     // copy on write: handing the UI a snapshot copies pointers, not every message.
     std::map<std::string, std::shared_ptr<std::vector<Message>>> messages;
+    // The newest messages (kLiveMessages) of each server from channels not in messages, by server id,
+    // oldest first: only what came in while the app ran. Shared like messages.
+    std::map<std::string, std::shared_ptr<std::vector<Message>>> live;
     std::set<std::string> no_access; // channels Discord refused to read (403)
     std::set<std::string> load_failed; // history that did not load (network, core); retried on open
     std::set<std::string> history_start; // channels loaded back to their first message
@@ -682,12 +687,15 @@ inline const Call *call_in(const Snapshot &s, const std::string &channel)
 }
 
 const User *find_user(const Snapshot &snapshot, const std::string &id);
-// A channel's loaded history to change: a fresh copy, so snapshots already handed out stay as they were.
-inline std::vector<Message> &edit_messages(Snapshot &s, const std::string &channel_id)
+// A list to change (Snapshot::messages, Snapshot::live): a fresh copy, so snapshots already handed out stay as they were.
+inline std::vector<Message> &edit_list(std::shared_ptr<std::vector<Message>> &slot)
 {
-    std::shared_ptr<std::vector<Message>> &slot = s.messages[channel_id];
     slot = slot ? std::make_shared<std::vector<Message>>(*slot) : std::make_shared<std::vector<Message>>();
     return *slot;
+}
+inline std::vector<Message> &edit_messages(Snapshot &s, const std::string &channel_id) // a channel's loaded history
+{
+    return edit_list(s.messages[channel_id]);
 }
 const Guild *find_guild(const Snapshot &snapshot, const std::string &id);
 // The DM call that rings us (we are in the ring's list), or nullptr.

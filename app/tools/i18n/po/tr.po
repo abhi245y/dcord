@@ -1004,6 +1004,9 @@ msgstr "Büyük"
 msgid "Later"
 msgstr "Sonra"
 
+msgid "Latest messages"
+msgstr "Son mesajlar"
+
 msgid "Leave"
 msgstr "Ayrıl"
 

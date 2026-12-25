@@ -1004,6 +1004,9 @@ msgstr "Grande"
 msgid "Later"
 msgstr "Más tarde"
 
+msgid "Latest messages"
+msgstr "Últimos mensajes"
+
 msgid "Leave"
 msgstr "Salir"
 

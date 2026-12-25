@@ -90,6 +90,8 @@ Snapshot sample_snapshot()
         person("nova", "Nova", 10, Presence::online, "", "Raid Night"),
         person("zed", "Zed", 11, Presence::online),
     };
+    for (User &u : s.friends) // the others are only met on servers
+        u.is_friend = u.id == "mira" || u.id == "theo" || u.id == "kenji" || u.id == "jo" || u.id == "rin" || u.id == "zed";
     s.friends_online = 48;
     s.dm_by_user["theo"] = "dm-theo";
 
@@ -124,6 +126,7 @@ Snapshot sample_snapshot()
     s.voice.mic_level = 0.55f;
     s.seats["raid"] = {{"me"}, {"mira"}, {"theo"}, {"kenji", true, false}, {"ana"}, {"jo", false, true},
                        {"sam"}, {"lily"}, {"rin"}, {"alex"}, {"nova"}, {"zed"}};
+    s.seats["lounge"] = {{"rin"}, {"zed"}, {"alex"}};
     for (VoiceSeat &seat : s.seats["raid"])
         seat.speaking = s.voice.speaking.count(seat.user_id) > 0;
     for (User &u : s.friends)
@@ -162,7 +165,12 @@ Snapshot sample_snapshot()
         {"clips", "clips", ChannelKind::text, "Post your best moments", 12, false},
         {"builds", "builds", ChannelKind::text, "Share your setups", 0, false},
     };
-    night.rooms = {raid, Room{"lounge", "nightshift", "Night Shift", "Lounge", 4, {"theo", "kenji", "sam"}, 3},
+    for (std::size_t i = 0; i < night.channels.size(); ++i)
+    {
+        constexpr std::int64_t kAgo[] = {2880, 20, 4, 120, 4320}; // minutes since the newest message
+        night.channels[i].last_ms = kNow - kAgo[i] * kMinute;
+    }
+    night.rooms = {raid, Room{"lounge", "nightshift", "Night Shift", "Lounge", 4, {"rin", "zed", "alex"}, 3},
                    Room{"afk", "nightshift", "Night Shift", "AFK", 5, {}, 0}};
     s.guilds = {night,
                 guild("speedrun", "Speedrun Lab", 1, 31, 204, 7),

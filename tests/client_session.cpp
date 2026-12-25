@@ -843,6 +843,83 @@ int main()
         assert(client.snapshot_.notices.size() == before_batch + 2);
         assert(client.snapshot_.notices.back().text == "notify-before-silent");
 
+        // A server's messages from channels that are not loaded are kept for its page, the newest 50:
+        // edited and deleted like the others, and still there after the tree is read again.
+        {
+            const auto poll = [&](int next, const std::string &events) {
+                exchange(R"({"next":)" + std::to_string(next) + R"(,"events":[)" + events + "]}", 200,
+                         [&] { assert(client.poll_events()); });
+            };
+            const auto say = [](int id, const char *type, const char *text) {
+                return std::string(R"({"t":")") + type + R"(","id":")" + std::to_string(id) +
+                       R"(","channel_id":"far","guild_id":"g7","content":")" + text +
+                       R"(","author":{"id":"u2","username":"Friend"}})";
+            };
+            std::string many;
+            for (int i = 100; i < 160; ++i)
+                many += (many.empty() ? "" : ",") + say(i, "MESSAGE_CREATE", "hello");
+            const long next = client.events_next_;
+            poll(30, many);
+            const auto live = [&]() -> const std::vector<discord::Message> & { return *client.snapshot_.live.at("g7"); };
+            assert(live().size() == discord::kLiveMessages && live().front().id == "110" && live().back().id == "159");
+            assert(!client.snapshot_.messages.count("far")); // its history still loads when it is opened
+            const auto held = client.snapshot_.live.at("g7"); // a snapshot handed out does not change
+            poll(31, say(159, "MESSAGE_UPDATE", "edited") + "," + say(158, "MESSAGE_DELETE", ""));
+            assert(live().size() == 49 && live().back().content == "edited" && held->back().content == "hello");
+            exchange(R"({"me":{"id":")" + client.snapshot_.me.id + R"("},"version":1})", 200, [&] { client.poll_chat(); });
+            assert(live().size() == 49);
+            poll(32, R"({"t":"MESSAGE_CREATE","id":"9","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
+            assert(client.snapshot_.live.size() == 1); // a direct message is not a server's
+            // The channel's history loads for the first time: what came in meanwhile stays after it.
+            client.snapshot_.mentions = {discord::Mention{"157", "far", "u2"}, discord::Mention{"1", "far", "u2"}};
+            discord::Request load;
+            load.kind = discord::Request::Kind::prefetch;
+            load.channel_id = "far";
+            exchange(R"({"status":200,"body":[{"id":"155","channel_id":"far","content":"newest of the page","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            {
+                std::string ids;
+                for (const discord::Message &m : *client.snapshot_.messages.at("far"))
+                    ids += m.id + " ";
+                assert(ids == "155 156 157 159 ");
+            }
+            poll(33, say(157, "MESSAGE_DELETE", "")); // also as a mention
+            assert(client.snapshot_.mentions.size() == 1 && client.snapshot_.mentions[0].message_id == "1");
+            // Loaded again, it does not come back from what was kept before the first load.
+            assert(client.snapshot_.live.at("g7")->empty());
+            exchange(R"({"status":200,"body":[{"id":"156","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 2 && client.snapshot_.messages.at("far")->back().id == "159");
+            client.snapshot_.mentions.clear();
+            // An edit can add a mention of us, and take it away; without the list it says nothing about it.
+            const auto edit = [&](const std::string &mentions) {
+                poll(34, R"({"t":"MESSAGE_UPDATE","id":"159","channel_id":"far","guild_id":"g7")" + mentions + "}");
+                return client.snapshot_.messages.at("far")->back().mentions_me;
+            };
+            assert(edit(R"(,"mentions":[{"id":")" + client.snapshot_.me.id + R"("}])") && edit("") && edit(R"(,"content":"x")") &&
+                   !edit(R"(,"mentions":[])"));
+            assert(client.snapshot_.messages.at("far")->back().content == "x");
+            // Sent into a channel whose history did not load: what came in before is in the same list, and is deleted there.
+            const auto near = [](const char *type) {
+                return std::string(R"({"t":")") + type + R"(","id":"170","channel_id":"near","guild_id":"g7","content":"a","author":{"id":"u2"}})";
+            };
+            poll(35, near("MESSAGE_CREATE"));
+            const auto queued = client.queue_.size();
+            discord::Request send;
+            send.kind = discord::Request::Kind::send;
+            send.account = client.account_;
+            send.channel_id = "near";
+            send.content = "b";
+            client.submit(send);
+            client.queue_.resize(queued);
+            assert(client.snapshot_.messages.at("near")->size() == 2 && client.snapshot_.live.at("g7")->empty());
+            poll(36, near("MESSAGE_DELETE"));
+            assert(client.snapshot_.messages.at("near")->size() == 1 && client.snapshot_.messages.at("near")->front().pending);
+            exchange(R"({"next":37,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
+            assert(client.snapshot_.live.empty()); // events were missed
+            client.events_next_ = next;
+        }
+
         // Buffered empty reply spans suspension; next poll's backlog stays quiet.
         static int clock_calls = 0;
         clock_calls = 0;
