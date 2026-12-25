@@ -79,6 +79,7 @@ the Spanish translation and for building the way texts are looked up (#108).
   friends' apps can repair losses.
 - Fixed a false "This message was deleted." notice when many new messages arrived while a
   message was open in the Control Center menu.
+- Fixed a chat's server jumping to the end of the server list when you opened the chat.
 - Fixed a loop between calls and Settings when pressing Circle.
 - Prevented settings changed in the app or Control Center menu during a PS5 user switch from
   being saved for the next user.

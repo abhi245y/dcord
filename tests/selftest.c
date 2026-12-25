@@ -277,6 +277,14 @@ static void test_chat(void)
     t = chat_tree_json();
     assert(strstr(t, "\"name\":\"New\"") && strstr(t, "lobby")); // a server created live shows up
     free(t);
+    cJSON *last = cJSON_Parse("{\"id\":\"45\",\"name\":\"Last\"}");
+    chat_dispatch("GUILD_CREATE", last);
+    chat_dispatch("GUILD_CREATE", g); // Discord sends a server again: it keeps its place
+    t = chat_tree_json();
+    assert(strstr(t, "\"name\":\"New\"") && strstr(t, "\"name\":\"Last\"") > strstr(t, "\"name\":\"New\""));
+    free(t);
+    chat_dispatch("GUILD_DELETE", last);
+    cJSON_Delete(last);
     cJSON *ch = cJSON_Parse("{\"id\":\"42\",\"guild_id\":\"40\",\"name\":\"fresh\",\"type\":0}");
     chat_dispatch("CHANNEL_CREATE", ch);
     t = chat_tree_json();
