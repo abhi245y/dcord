@@ -1569,6 +1569,26 @@ int main(){
             on_pad(kDown|kCross,0,0,b);assert(row==(from+1)%rows_in(kTabs[tab])&&!expanded&&!sent[0]);
         }
     }
+    // An output picked while a USB microphone is still being saved follows it; a new account drops both.
+    {
+        const char* const line="3|c|o|0||0|Call||720p|0.5.5.1.0.3.1.1.1.0.0.1.1|0~~||%s;in:0:0.0.0~Automatic,4.4660.22136~USB Mic;out:0:0.0.0~Automatic,1.0.0~TV / Controller";
+        char text[400];
+        reset();used=0;assert(build(b));
+        std::snprintf(text,sizeof text,line,"0.0.0.0");on_text(text,b);
+        on_gesture(oui::Gesture::Chord,b);on_pad(kOptionsButton,0,0,b);
+        row=4;on_pad(kCross,0,0,b);on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);
+        assert(!std::strcmp(sent,"set usb_in_vid 4660"));
+        row=5;on_pad(kCross,0,0,b);on_pad(kDown,0,0,b);on_pad(kCross,0,0,b);
+        assert(!std::strcmp(sent,"set usb_in_vid 4660")&&audio_pick.active&&!audio_pick.direction&&audio_next.active);
+        st.audio_vid[0]=4660;on_tick(30,b);assert(!std::strcmp(sent,"set usb_in_pid 22136"));
+        st.audio_pid[0]=22136;on_tick(60,b);assert(!std::strcmp(sent,"set microphone 4"));
+        on_tick(61,b);assert(!std::strcmp(sent,"set microphone 4")); // the core has to read it first
+        on_tick(90,b);assert(!std::strcmp(sent,"set speaker 1")&&!audio_pick.active&&!audio_next.active);
+        st.audio_vid[0]=st.audio_pid[0]=0;
+        row=4;on_pad(kCross,0,0,b);option=1;on_pad(kCross,0,0,b);assert(audio_pick.active);
+        on_chat("H\t-\t\t\t\t\t0\t\nA\t1\n",b);assert(audio_pick.active);
+        on_chat("H\t-\t\t\t\t\t0\t\nA\t2\n",b);assert(!audio_pick.active);
+    }
     // R9-17 & R9-31: pending USB pick cancels when device disappears, and retries final route on send failure.
     {
         reset();used=0;assert(build(b));
