@@ -2701,6 +2701,8 @@ void Client::handle(const Request &request)
         std::string path = "/api/messages?channel=" + request.channel_id;
         if (!request.guild_id.empty())
             path += "&guild=" + request.guild_id;
+        if (request.kind == Request::Kind::prefetch)
+            path += "&prefetch=1";
         std::string oldest;
         {
             std::lock_guard<std::mutex> lock(mutex_);

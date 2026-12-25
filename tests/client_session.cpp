@@ -902,8 +902,16 @@ int main()
             discord::Request load;
             load.kind = discord::Request::Kind::prefetch;
             load.channel_id = "far";
-            exchange(R"({"status":200,"body":[{"id":"155","channel_id":"far","content":"newest of the page","author":{"id":"u2"}}]})", 200,
-                     [&] { client.handle(load); });
+            {
+                std::string asked;
+                std::thread server([&] {
+                    serve_one(R"({"status":200,"body":[{"id":"155","channel_id":"far","content":"newest of the page","author":{"id":"u2"}}]})",
+                              200, &asked);
+                });
+                client.handle(load);
+                server.join();
+                assert(asked.find("&prefetch=1") != std::string::npos); // the core's overlay does not follow it
+            }
             {
                 std::string ids;
                 for (const discord::Message &m : *client.snapshot_.messages.at("far"))
