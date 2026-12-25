@@ -1690,6 +1690,19 @@ int main(void)
             assert(calls[INITIALIZE] == 1 && calls[TERMINATE] == (unsigned)(scenario != INIT_FAIL));
         }
         cases++;
+        if (i < 2) { // a busy resource says nothing about H.265, so the core must not turn it off
+            reset_fake(); profile.h265 = 1;
+            run_helper(&profile, &s, &rc, 1, 1);
+            assert(rc == 1 && !calls[OPEN_VIDEO] && !strcmp(s.error, "The encoder resource was not granted."));
+            // Nor when the session before a display change had opened one.
+            reset_fake(); net_fd = -1; net_dead = stop_requested = quit = 0;
+            layout_attempts = 1;
+            const struct recovery_window none = {0};
+            capture_session(&profile, &none, 0);
+            assert(!calls[OPEN_VIDEO] && !strcmp(segment.why, "The encoder resource was not granted."));
+            profile.h265 = 0;
+            cases++;
+        }
     }
     // 4.03 layout: 0x230 OpenVideo record, 0x218 output mode, 0x58 ReadVideo descriptor.
     {

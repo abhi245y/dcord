@@ -475,18 +475,27 @@ static int send_pending(gateway *g)
     if (voice_take_request(&v)) {
         if (v.leave_first) { // otherwise a join of the channel Discord has us in brings no reply
             voice_op4 leave = {.mute = v.mute, .deaf = v.deaf, .system_mute = v.system_mute};
-            if (send_voice_state(g, &leave) != 0)
+            if (send_voice_state(g, &leave) != 0) {
+                voice_request_lost();
                 return -1;
+            }
         }
-        if (send_voice_state(g, &v) != 0)
+        if (send_voice_state(g, &v) != 0) {
+            voice_request_lost(); // a resumed session never hears of it otherwise
             return -1;
+        }
     }
     if (send_game(g) != 0)
         return -1;
     cJSON *op;
-    while ((op = stream_take_gateway()))
-        if (send_json(g, op) != 0) // Go Live ops 18, 22, 19
+    while ((op = stream_take_gateway())) {
+        cJSON *kept = cJSON_Duplicate(op, 1);
+        if (send_json(g, op) != 0) { // Go Live ops 18, 22, 19
+            stream_return_gateway(kept);
             return -1;
+        }
+        cJSON_Delete(kept);
+    }
     char guild[32];
     pthread_mutex_lock(&pending_lock);
     snprintf(guild, sizeof guild, "%s", pending_subscribe);

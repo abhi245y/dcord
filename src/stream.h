@@ -14,6 +14,7 @@ int stream_wait_stopped(int timeout_ms); // wait up to timeout_ms for active str
 int stream_golive(int on, const char **why);
 // Gateway thread: the next op (18 create, 22 paused, 19 delete) to send, or NULL. Caller frees.
 cJSON *stream_take_gateway(void);
+void stream_return_gateway(cJSON *op); // the one just taken did not get out: first again. Takes op
 int stream_gateway_pending(void); // ops queued for the gateway thread
 void stream_forget_gateway(void);  // another account next: the last one's ops must not go out on it
 // Gateway dispatch: STREAM_CREATE, STREAM_SERVER_UPDATE, STREAM_UPDATE, STREAM_DELETE.

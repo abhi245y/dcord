@@ -751,6 +751,20 @@ static void test_voice_state(void)
     voice_on_ready(ready); // in voice on another device: no leave
     cJSON_Delete(ready);
     assert(voice_take_request(&op) == 0);
+    // Nor is a leave sent that the line dropped, unless our own last session is still listed in a call.
+    const char *later[] = {
+        "{\"session_id\":\"B2\",\"guilds\":[{\"id\":\"9\",\"voice_states\":[{\"user_id\":\"1\",\"session_id\":\"X\",\"channel_id\":\"56\"}]}]}",
+        "{\"session_id\":\"B3\",\"guilds\":[],\"calls\":[{\"voice_states\":[{\"user_id\":\"1\",\"session_id\":\"B2\"}]}]}",
+        "{\"session_id\":\"B\",\"guilds\":[{\"id\":\"9\",\"voice_states\":[{\"user_id\":\"1\",\"session_id\":\"B3\"}]}]}"};
+    for (int own = 0; own < 3; own++) {
+        voice_leave();
+        assert(voice_take_request(&op) && !op.channel[0]);
+        voice_request_lost();
+        ready = cJSON_Parse(later[own]);
+        voice_on_ready(ready);
+        cJSON_Delete(ready);
+        assert(voice_take_request(&op) == (own > 0) && !op.channel[0] && !strcmp(op.guild, own == 2 ? "9" : ""));
+    }
     ready = cJSON_Parse("{\"session_id\":\"C\",\"guilds\":[{\"id\":\"9\",\"voice_states\":"
                         "[{\"user_id\":\"1\",\"session_id\":\"B\",\"channel_id\":\"56\"}]}]}");
     voice_on_ready(ready); // our previous run's ghost: leave it
@@ -813,6 +827,66 @@ static void test_voice_state(void)
     voice_check_live_join(no_call);
     assert(voice_take_request(&op) && !strcmp(op.channel, "70"));
     cJSON_Delete(in);
+    cJSON_Delete(server);
+
+    // A switch whose server details come before the room is confirmed: they are used, not dropped.
+    voice_join(NULL, "72");
+    voice_take_request(&op);
+    server = cJSON_Parse("{\"channel_id\":\"72\",\"token\":\"u\",\"endpoint\":\"127.0.0.1:9\"}");
+    voice_on_server(server);
+    in = cJSON_Parse("{\"user_id\":\"1\",\"session_id\":\"D\",\"channel_id\":\"72\"}");
+    voice_on_state(in);
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "connecting"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "channel")), "72"));
+    cJSON_Delete(j);
+    // Discord ends the call while a mute change waits to be sent: it must not join again.
+    assert(voice_set_flags(0, -1) == 0 && voice_request_pending());
+    cJSON *out = cJSON_Parse("{\"user_id\":\"1\",\"channel_id\":null}");
+    voice_on_state(out);
+    assert(!voice_wanted() && !voice_take_request(&op));
+    // Left before Discord answered the join: the late answer does not bring the call back.
+    voice_join(NULL, "72");
+    voice_take_request(&op);
+    voice_leave();
+    assert(voice_take_request(&op) && !op.channel[0]);
+    voice_on_state(in);
+    voice_on_server(server);
+    assert(!voice_wanted());
+    voice_on_state(out);
+    voice_join(NULL, "72"); // and the next join works as ever
+    voice_take_request(&op);
+    voice_on_state(in);
+    voice_on_server(server);
+    j = parse_free(voice_state_json());
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(j, "state")), "connecting"));
+    cJSON_Delete(j);
+    // Joined again while Discord still lists us: a leave goes out before the join. Left once more, that
+    // first leave's answer neither takes the new leave back nor lets the join's answer in.
+    for (int sent = 0; sent < 2; sent++) {
+        voice_leave();
+        voice_join(NULL, "72");
+        assert(voice_take_request(&op) && op.leave_first && !strcmp(op.channel, "72"));
+        voice_leave();
+        assert(!sent || (voice_take_request(&op) && !op.channel[0]));
+        voice_on_state(out);
+        assert(sent || (voice_take_request(&op) && !op.channel[0]));
+        voice_on_state(in);
+        voice_on_server(server);
+        assert(!voice_wanted());
+    }
+    voice_on_state(out);
+    // Joined on a phone before our leave went out: that leave must not end the phone's call.
+    voice_join(NULL, "72");
+    voice_take_request(&op);
+    voice_leave();
+    cJSON *phone = cJSON_Parse("{\"user_id\":\"1\",\"session_id\":\"phone\",\"channel_id\":\"72\"}");
+    voice_on_state(phone);
+    assert(!voice_take_request(&op) && !voice_wanted());
+    voice_on_state(out);
+    cJSON_Delete(phone);
+    cJSON_Delete(in);
+    cJSON_Delete(out);
     cJSON_Delete(server);
     voice_leave();
     assert(voice_wait_stopped(10000) == 0);
