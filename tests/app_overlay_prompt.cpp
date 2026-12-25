@@ -1642,6 +1642,16 @@ int main()
             submitted.clear();
         };
 
+        // Not for a moment before the card that waits for the app's settings to be saved.
+        fresh("news", true);
+        snapshot.reinstall_needed = snapshot.prefs.has_app_settings = true;
+        settings.stored = settings.reduced_motion = true;
+        auto waits = make_app();
+        waits->update(hui::InputFrame{}, 0.016f, feedback);
+        waits->update(hui::InputFrame{}, 0.016f, feedback);
+        assert(!front(*waits, "System check") && g_confirm_titles.empty());
+        settings = {}, context.settings_changed = false;
+
         // A new install, all the way.
         fresh("new", true);
         snapshot.prefs.overlay_menu = false;

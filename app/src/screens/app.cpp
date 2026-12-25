@@ -642,7 +642,7 @@ class DiscordApp final : public app::Concept
         // Home is in front and nothing waits for an answer: the time for this version's system
         // check, then for the pages of a new install or an update.
         if (snapshot.connection == discord::Connection::ready && snapshot.prefs_loaded && route_ == Route::home && !ring &&
-            joining_.empty() && !leaving_ && !quitting_ && !overlay_prompt_)
+            joining_.empty() && !leaving_ && !quitting_ && !overlay_prompt_ && !snapshot.reinstall_needed)
         {
             if (check_due)
             {
