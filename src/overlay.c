@@ -2410,6 +2410,11 @@ typedef struct {
     uint64_t reload_toggle_gen; // non-zero while a toggle-on-after-stop 5 s reload is armed
     int launched;
     int auto_reloaded;
+    int gone; // the home screen process whose end was seen
+    int seen; // it ran, whoever loaded it (a core before this one)
+    uint64_t settle_until; // a home screen that started by itself takes nothing before
+    uint64_t loaded_at;
+    int quick_ends; // home screens in a row that ended soon after the overlay was loaded
 } overlay_lifecycle;
 
 typedef struct {
@@ -2420,7 +2425,15 @@ typedef struct {
     int (*running)(void);
     int (*outdated)(void);
     void (*notify)(const char *title, const char *body);
+    int (*gone)(void); // the process of the last load when that has ended, else 0
+    int (*menu_did)(uint64_t since); // the menu was sent after that and has not stayed: the end is its doing
+    uint64_t (*clock)(void);
 } overlay_lifecycle_ops;
+#define OVERLAY_QUICK_MS 60000
+#define OVERLAY_MAX_ENDS 2
+
+// The system UI has started, and nexHEN is done with it.
+#define SHELLUI_SETTLE_MS 15000
 
 static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t gen,
                                    int on, int autoload, int up, int reload_busy,
@@ -2428,11 +2441,13 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
 {
     if (reload_busy) {
         lc->stopped_gen = 0;
-        lc->reload_at = 0;
+        lc->reload_at = lc->loaded_at = 0;
+        lc->quick_ends = 0; // asked for: a new try
     }
     const int result = !reload_busy && ops->reload_result ? ops->reload_result() : 0;
     if (result > 0) {
         lc->launched = 1;
+        lc->loaded_at = now;
         lc->reload_toggle_gen = 0;
     } else if (result < 0) {
         lc->launched = lc->auto_reloaded = 0;
@@ -2450,7 +2465,8 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
         lc->reload_at = 0;
     }
     if (!on) {
-        lc->launch_retry_at = 0;
+        lc->launch_retry_at = lc->loaded_at = 0;
+        lc->quick_ends = 0; // turning it on again is a new try
         if (lc->reload_at) {
             lc->reload_at = 0;
             if (lc->reload_toggle_gen) {
@@ -2458,6 +2474,34 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
                 lc->reload_toggle_gen = 0;
                 lc->launched = 0;
             }
+        }
+    }
+    if (up || reload_busy)
+        lc->seen = up && !reload_busy;
+    // Its last beat counts for some seconds more: too long for a reload that is due and for the count.
+    const int look = !up || lc->reload_at || (lc->loaded_at && now - lc->loaded_at < OVERLAY_QUICK_MS);
+    const int gone = look && !reload_busy && ops->gone ? ops->gone() : 0;
+    if (gone && gone != lc->gone) {
+        // The home screen started again without us: a new one takes the overlay as it is, no reload.
+        lc->gone = gone;
+        lc->stopped_gen = 0;
+        if (lc->loaded_at && now - lc->loaded_at >= OVERLAY_QUICK_MS)
+            lc->quick_ends = 0;
+        else if (lc->loaded_at && (!ops->menu_did || !ops->menu_did(lc->loaded_at)))
+            lc->quick_ends++;
+        lc->loaded_at = 0;
+        if (lc->launched || lc->seen || lc->reload_at) {
+            if (lc->quick_ends < OVERLAY_MAX_ENDS)
+                LOG("overlay: the home screen restarted, loading the overlay again");
+            else {
+                LOG("overlay: the home screen ended soon after loading it, twice: not loading it again");
+                if (ops->notify)
+                    ops->notify("Dcord", "Overlay stopped. Press \"Reload overlay\" in Settings.");
+            }
+            lc->launched = lc->seen = 0;
+            lc->reload_at = lc->reload_toggle_gen = 0; // done by that restart
+            lc->auto_reloaded = 1;
+            lc->settle_until = now + SHELLUI_SETTLE_MS;
         }
     }
     lc->off_since = on ? 0 : lc->off_since ? lc->off_since : now; // switched off for a second, not a reload's blip
@@ -2474,16 +2518,16 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
         LOG("overlay: stopped earlier in this session, reloading the home screen in 5 s");
         if (ops->notify)
             ops->notify("Dcord", "Reloading the home screen in 5 seconds to load the overlay.");
-    } else if (on && !reload_busy && !lc->launched && !lc->reload_at && lc->stopped_gen != gen &&
-               lc->down_since && now >= lc->launch_retry_at && now - lc->down_since > 3000) {
+    } else if (on && !reload_busy && !lc->launched && lc->quick_ends < OVERLAY_MAX_ENDS && !lc->reload_at && lc->stopped_gen != gen &&
+               lc->down_since && now >= lc->launch_retry_at && now >= lc->settle_until && now - lc->down_since > 3000) {
         if (ops->launch()) // one already running (a core before this one loaded it) is used as it is
-            lc->launched = 1;
+            lc->launched = 1, lc->loaded_at = ops->clock ? ops->clock() : now; // sending it can take seconds
         else
             lc->launch_retry_at = now + 10000;
     } else if (!on && lc->off_since && now - lc->off_since > 1000 && up && !reload_busy) {
         ops->stop_service(); // switched off in Settings
         lc->launched = 0;
-        lc->stopped_gen = gen;
+        lc->stopped_gen = ops->gone && ops->gone() ? 0 : gen; // only its last beat still counts: nothing to reload
     } else if (on && lc->launched && !lc->auto_reloaded && !reload_busy && !lc->reload_at && autoload &&
                now >= lc->launch_retry_at && now - lc->started < 60000 && lc->down_since && now - lc->down_since > 10000) {
         // Load at start: only while this core starts (it outlives the app), and only after the
@@ -2520,12 +2564,15 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
 // whenever it is not there (the PS5 or the home screen started again) it is loaded once more.
 // Its loader counts every load it begins and only a menu that stayed clears the count, so a menu
 // that takes the console down with it is not loaded a third time.
-#define MENU_SETTLE_MS 15000 // the system UI has started, and nexHEN is done with it
 #define MENU_PROVEN_MS 30000
 #define MENU_MAX_TRIES 2
+#define MENU_NOTICE_MS 10000 // the new home screen is up after about 7 s and can show a notice
 typedef struct {
-    uint64_t down_since, up_since, next;
+    uint64_t down_since, up_since, next, reload_at;
     int tries, proven, silent;
+    int reloads; // begun because of an older menu
+    int checked; // whether the menu in the home screen is this app's
+    uint64_t lost_at; // it was loaded and went: say that it comes back
     int gone; // the home screen process whose end was seen
 } menu_lifecycle;
 
@@ -2536,6 +2583,9 @@ typedef struct {
     int (*installed)(void); // the menu itself runs, not only its worker
     int (*gone)(void); // the process of the last load when that has ended, else 0
     void (*give_up)(void);
+    int (*outdated)(void); // the loaded menu is from another build; -1: not known yet
+    int (*reload)(void); // the home screen; 0: under way
+    void (*notify)(const char *title, const char *body);
 } menu_lifecycle_ops;
 
 static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up, int wait, const menu_lifecycle_ops *ops)
@@ -2550,6 +2600,7 @@ static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up,
         m->down_since = 0;
         if (!m->up_since) {
             m->up_since = now;
+            m->lost_at = 0;
             LOG("menu: loaded");
         }
         if (!m->proven && now - m->up_since >= MENU_PROVEN_MS) {
@@ -2564,12 +2615,38 @@ static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up,
         }
         if (now - m->up_since >= 600000)
             m->tries = 0;
+        // An update came: the home screen still runs the old menu. Reload it once, with notice. An
+        // old overlay goes first (wait) and takes the menu along.
+        const int old = m->checked || wait ? -1 : ops->outdated();
+        if (old >= 0)
+            m->checked = 1;
+        if (old > 0) {
+            m->reload_at = now + 5000;
+            LOG("menu: an older build is running, reloading the home screen in 5 s");
+            ops->notify("Dcord", "Reloading home screen in 5 seconds to update the menu.");
+        }
+        if (m->reload_at && now >= m->reload_at && !wait) {
+            const int begun = ops->reload() == 0;
+            m->reload_at = begun ? 0 : now + 10000;
+            // It can still fail (wait lasts until its end): an old menu that is there after it gets one more.
+            if (begun && ++m->reloads < 2)
+                m->checked = 0;
+        }
         return;
     }
-    if (m->up_since)
+    if (m->up_since) {
         LOG("menu: gone after %llu s, the home screen restarted", (unsigned long long)(now - m->up_since) / 1000);
+        m->lost_at = now;
+    }
     m->up_since = 0;
     m->proven = m->silent = 0;
+    // Said before the wait for the overlay: until the menu is back nothing else shows that it comes.
+    // Not when only its lock could not be read, and not while its loads are at their limit: a reload
+    // that was asked for lifts that.
+    if (m->lost_at && now - m->lost_at >= MENU_NOTICE_MS && ops->gone() && ops->unproven() < MENU_MAX_TRIES) {
+        ops->notify("Dcord", "Control Center menu is coming back. Ready within a minute.");
+        m->lost_at = 0;
+    }
     if (wait) {
         m->down_since = 0;
         return;
@@ -2577,12 +2654,12 @@ static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up,
     const int gone = ops->gone();
     if (gone && gone != m->gone) { // a new home screen: the waits were for the one before
         m->gone = gone;
-        m->next = m->down_since = 0;
+        m->next = m->down_since = m->reload_at = 0;
         m->tries = 0;
     }
     if (!m->down_since)
         m->down_since = now;
-    if (now - m->down_since < MENU_SETTLE_MS || now < m->next)
+    if (now - m->down_since < SHELLUI_SETTLE_MS || now < m->next)
         return;
     const int unproven = ops->unproven();
     if (unproven >= MENU_MAX_TRIES) {
@@ -2591,6 +2668,8 @@ static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up,
     }
     // Longer and longer: the loader refuses a home screen that already had one.
     const int sent = ops->launch();
+    if (sent)
+        m->checked = 1; // it is this app's, noted or not
     LOG("menu: %s (try %d, %d not proven)", sent ? "loader sent" : "loader not sent, again in 10 s", m->tries + 1, unproven);
     m->next = now + (sent ? 60000ULL << (m->tries < 5 ? m->tries++ : 5) : 10000);
 }
@@ -2837,7 +2916,11 @@ static int legacy_running(void)
     return legacy_running_at("/data/discord-overlay-poc/parent.lock",
                              "/data/discord-overlay-poc/worker.lock");
 }
-
+// The loader of the last overlay is still there: it would refuse the next one, and nobody would know.
+static int loader_running(void)
+{
+    return legacy_running_at(OVERLAY_DIR "/parent.lock", OVERLAY_DIR "/parent.lock");
+}
 static int running(void)
 {
     return running_at(OVERLAY_DIR "/status.bin", mono_ms());
@@ -3016,9 +3099,26 @@ static int menu_gone(void)
         return 0;
     return kill(a.pid, 0) != 0 && errno == ESRCH ? a.pid : 0;
 }
+// overlay/src/core/protocol.hpp's Attempt.
+static int overlay_gone(void)
+{
+    struct { uint64_t signature, epoch, token; int32_t pid; uint32_t reserved; } a;
+    size_t got = 0;
+    if (!read_regular_file(OVERLAY_DIR "/attempt.bin", &a, sizeof a, &got, 0) || got != sizeof a || a.signature != OVERLAY_MAGIC || a.pid <= 0)
+        return 0;
+    return kill(a.pid, 0) != 0 && errno == ESRCH ? a.pid : 0;
+}
 static int menu_clear(void) { return unlink(MENU_DIR "/loads.bin") == 0 || errno == ENOENT; }
 
 #include "overlay_launch.inc"
+
+static int menu_did(uint64_t since)
+{
+    pthread_mutex_lock(&launch_mu);
+    const int sent = menu_sent_at > since;
+    pthread_mutex_unlock(&launch_mu);
+    return sent && menu_unproven();
+}
 
 // The running overlay is from another build than the app's (an update came): its build id
 // (request.bin, after the signature) against assets/dcord-overlay.build (the overlay Makefile's).
@@ -3051,6 +3151,11 @@ static void menu_give_up(void)
                       "The Control Center menu failed to load twice, so Dcord turned it off. You can turn it on in Dcord's "
                       "Settings, under Overlay.", NULL);
 }
+static void feed_notify(const char *title, const char *body)
+{
+    notify_system(title, body, NULL);
+}
+
 static void menu_tick(const overlay_lifecycle *lc)
 {
     static uint64_t next;
@@ -3074,11 +3179,10 @@ static void menu_tick(const overlay_lifecycle *lc)
     // The overlay goes first: it may reload the home screen at its start or for an update.
     int wait = launch_state(NULL) || lc->reload_at;
     if (!wait && prefs_get("overlay") == 1)
-        wait = running() ? !lc->auto_reloaded && now - lc->started < 60000 && outdated() : now - lc->started < 60000;
-    static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_installed, menu_gone, menu_give_up};
-    // ponytail: a menu from before an app update stays until the home screen restarts. One that does
-    // not send "me" with /api/menu/text gets no text pictures until then; no release had such a menu.
-    // Reload it here once a released menu can't take a newer core's answers.
+        wait = running() ? overlay_gone() || (!lc->auto_reloaded && now - lc->started < 60000 && outdated())
+                         : now - lc->started < 60000 || (lc->quick_ends < OVERLAY_MAX_ENDS && lc->settle_until && now < lc->settle_until + 30000);
+    static const menu_lifecycle_ops ops = {menu_launch, menu_unproven, menu_clear, menu_installed, menu_gone, menu_give_up,
+                                           menu_outdated, home_reload, feed_notify};
     menu_lifecycle_step(&m, now, on, menu_running(), wait, &ops);
 }
 
@@ -3093,11 +3197,6 @@ const char *overlay_state(void)
     if (legacy)
         return "outdated";
     return up ? (outdated() ? "outdated" : "running") : "stopped";
-}
-
-static void feed_notify(const char *title, const char *body)
-{
-    notify_system(title, body, NULL);
 }
 
 static void *feed(void *arg)
@@ -3125,6 +3224,9 @@ static void *feed(void *arg)
         .running = running,
         .outdated = outdated,
         .notify = feed_notify,
+        .gone = overlay_gone,
+        .menu_did = menu_did,
+        .clock = mono_ms,
     };
     mkdir(OVERLAY_DIR, 0755);
     mkdir(OVERLAY_DIR "/av", 0755);

@@ -109,7 +109,7 @@ static int launch_upload(void)
 static int launch(void)
 {
     pthread_mutex_lock(&launch_mu);
-    if (reloading || launching || legacy_running()) {
+    if (reloading || launching || legacy_running() || loader_running()) {
         pthread_mutex_unlock(&launch_mu);
         return 0;
     }
@@ -126,6 +126,58 @@ static int launch(void)
 // reloads: both go into the same process.
 #define MENU_LOADING_MS 20000 // its loader is done by then
 static uint64_t menu_sent_at; // launch_mu
+#define MENU_BUILD MENU_DIR "/build.bin" // which menu was sent last: a hash of its loader
+
+static uint64_t menu_build(void)
+{
+    static uint64_t build; // the app's files only change with the core
+    if (build)
+        return build;
+    FILE *f = fopen(app_asset("dcord-control-center.elf"), "rb");
+    if (!f)
+        return 0;
+    uint64_t h = 14695981039346656037ull;
+    unsigned char part[4096];
+    size_t n, total = 0;
+    while ((n = fread(part, 1, sizeof part, f)) > 0) {
+        total += n;
+        for (size_t i = 0; i < n; i++)
+            h = (h ^ part[i]) * 1099511628211ull;
+    }
+    const int ok = !ferror(f) && total;
+    fclose(f);
+    return ok ? build = h : 0;
+}
+static int menu_note(uint64_t build)
+{
+    FILE *f = fopen(MENU_BUILD, "wb");
+    const int ok = f && fwrite(&build, sizeof build, 1, f) == 1;
+    if ((f && fclose(f)) || !ok) {
+        static int said; // asked again every 2 s
+        if (!said)
+            LOG("menu: could not note its build");
+        said = 1;
+        return 0;
+    }
+    return 1;
+}
+static int menu_outdated(void)
+{
+    if (!launch_assets_ready())
+        return -1;
+    const uint64_t bundled = menu_build();
+    uint64_t sent = 0;
+    size_t got = 0;
+    if (!bundled)
+        return -1;
+    const int read = read_regular_file(MENU_BUILD, &sent, sizeof sent, &got, 0);
+    if (read && got == sizeof sent && sent == bundled)
+        return 0;
+    if (!read && access(MENU_BUILD, F_OK) == 0)
+        return -1; // there, but not readable now
+    // Without a note that can be written and read every start of the core would reload the home screen.
+    return menu_note(0) && read_regular_file(MENU_BUILD, &sent, sizeof sent, &got, 0) && got == sizeof sent && !sent ? 1 : -1;
+}
 static int menu_launch(void)
 {
     if (!launch_assets_ready()) return 0;
@@ -137,6 +189,8 @@ static int menu_launch(void)
     launching = 1;
     pthread_mutex_unlock(&launch_mu);
     const int ok = send_elf(app_asset("dcord-control-center.elf"));
+    if (ok)
+        (void)menu_note(menu_build());
     pthread_mutex_lock(&launch_mu);
     if (ok) menu_sent_at = mono_ms();
     launching = 0;
@@ -170,6 +224,15 @@ static void *reload_thread(void *arg)
     const int gone = menu_gone();
     if (menu && gone && gone != ended)
         (void)menu_clear();
+    if (prefs_get("overlay") != 1) { // only the menu wanted this reload, or the overlay was turned off meanwhile
+        LOG("overlay: home screen reloaded, the overlay is off");
+        pthread_mutex_lock(&launch_mu);
+        launched_at = 0;
+        reload_result = -1; // the overlay is not loaded
+        reloading = 0;
+        pthread_mutex_unlock(&launch_mu);
+        return NULL;
+    }
     if (!launch_upload()) {
         LOG("overlay: reload failed, service payload not uploaded");
         pthread_mutex_lock(&launch_mu);
@@ -195,10 +258,11 @@ static void *reload_thread(void *arg)
     return NULL;
 }
 
-int overlay_reload(void)
+// The home screen, with whatever of ours is in it.
+static int home_reload(void)
 {
     pthread_mutex_lock(&launch_mu);
-    if (reloading || launching || prefs_get("overlay") != 1) {
+    if (reloading || launching) {
         pthread_mutex_unlock(&launch_mu);
         return -1;
     }
@@ -217,3 +281,4 @@ int overlay_reload(void)
     return 0;
 }
 
+int overlay_reload(void) { return prefs_get("overlay") == 1 ? home_reload() : -1; }
