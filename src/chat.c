@@ -976,12 +976,18 @@ void chat_dispatch(const char *type, cJSON *d)
     }
     int changed = 1; // the tree changed (tree_version): not for typing, edits, reactions and the rest
     int mention = 0; // a new message that counts as a mention (see message_created)
+    int new_session = 0;
     pthread_mutex_lock(&lock);
     if ((strcmp(type, "MESSAGE_UPDATE") == 0 || strncmp(type, "MESSAGE_DELETE", 14) == 0) && str(d, "channel_id") &&
         strcmp(str(d, "channel_id"), edits_chan) == 0)
         edits++;
     if (strcmp(type, "READY") == 0)
     {
+        if (tree) { // a new session, not a resume: what was sent in between never comes
+            event_floor = ++next_event;
+            pthread_cond_broadcast(&event_ready);
+            new_session = 1;
+        }
         cJSON_Delete(tree);
         tree = NULL;
         load_ready(d);
@@ -1077,6 +1083,8 @@ void chat_dispatch(const char *type, cJSON *d)
     if (msg_sink && strncmp(type, "MESSAGE_", 8) == 0 &&
         (strcmp(type + 8, "CREATE") == 0 || strcmp(type + 8, "UPDATE") == 0 || strcmp(type + 8, "DELETE") == 0))
         msg_sink(type, d, mention);
+    if (msg_sink && new_session)
+        msg_sink("READY", d, 0);
 }
 
 char chat_own_status(void)

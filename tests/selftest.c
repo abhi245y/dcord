@@ -866,7 +866,15 @@ static void test_calls(void)
     c = cJSON_Parse("{\"user\":{\"id\":\"1\"},\"calls\":[{\"channel_id\":\"21\",\"message_id\":\"78\",\"ringing\":[],"
                     "\"voice_states\":[{\"user_id\":\"2\",\"channel_id\":\"21\"}]},{\"channel_id\":\"22\",\"ringing\":[\"3\"]}]}");
     chat_set_alert(unexpected_alert);
+    cJSON *seen = parse_free(chat_events_json(0, 0));
+    const long next = (long)cJSON_GetNumberValue(cJSON_GetObjectItem(seen, "next"));
+    cJSON_Delete(seen);
     chat_dispatch("READY", c);
+    // A new session in place of the old one: what was sent in between never comes, so the app
+    // must load its chats again.
+    seen = parse_free(chat_events_json(next, 0));
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(seen, "gap")));
+    cJSON_Delete(seen);
     chat_set_alert(NULL);
     cJSON_Delete(c);
     assert(chat_call_active("21") && chat_call_active("22"));
@@ -2252,6 +2260,10 @@ static void test_overlay_sink(void)
            !strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(second, "channel_id")), "11"));
     cJSON_Delete(j);
     free(e);
+    j = cJSON_Parse("{\"session_id\":\"again\",\"user\":{\"id\":\"1\"},\"guilds\":[],\"private_channels\":[]}");
+    chat_dispatch("READY", j); // a new session: the overlay's chat has a gap too
+    cJSON_Delete(j);
+    assert(sink_calls == 5 && !strcmp(sink_type, "READY"));
     chat_set_message_sink(NULL);
 }
 
