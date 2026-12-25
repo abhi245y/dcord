@@ -712,8 +712,9 @@ int overlay_mention_add(overlay_chat *c, const overlay_mention *m)
             c->nmen--;
             break;
         }
-    int pos = 0;
-    while (pos < c->nmen && c->men[pos].at >= m->at)
+    int pos = 0; // the newest first, by id within one second: the unseen ones are the first ones
+    while (pos < c->nmen && (c->men[pos].at > m->at ||
+                             (c->men[pos].at == m->at && strtoull(c->men[pos].id, NULL, 10) > strtoull(m->id, NULL, 10))))
         pos++;
     if (pos >= OVERLAY_MENTIONS)
         return 0; // older than the ten kept

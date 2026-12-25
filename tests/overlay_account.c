@@ -698,6 +698,18 @@ int main(void)
     on_message("MESSAGE_DELETE", live, 0);
     cJSON_Delete(live);
     assert(chat_state.nmen == 1 && chat_state.unseen == 1 && strcmp(chat_state.men[0].id, "19"));
+    // Seen, then a newer one within the same second: the newer one is the unseen one, also once the seen one goes.
+    const overlay_chat before = chat_state;
+    chat_state.unseen = 0;
+    live = cJSON_Parse("{\"id\":\"19\",\"channel_id\":\"640\",\"content\":\"ping\"}");
+    on_message("MESSAGE_CREATE", live, 1);
+    cJSON_Delete(live);
+    assert(chat_state.nmen == 2 && chat_state.unseen == 1 && !strcmp(chat_state.men[0].id, "19"));
+    live = cJSON_Parse("{\"id\":\"12\",\"channel_id\":\"600\"}");
+    on_message("MESSAGE_DELETE", live, 0);
+    cJSON_Delete(live);
+    assert(chat_state.nmen == 1 && chat_state.unseen == 1);
+    chat_state = before;
     // The only unseen one goes: the older ones have been seen, so no badge.
     snprintf(chat_state.men[1].id, sizeof chat_state.men[1].id, "10");
     chat_state.nmen = 2;
