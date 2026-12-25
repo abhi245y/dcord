@@ -84,9 +84,9 @@ float fit_size(const hui::ui::FontRef &font, const std::string &text, float size
 // "In voice", the activity, "Away", "Do not disturb" or "Online".
 std::string status_line(const discord::User &user);
 
-// A row heading at the left margin: "Friends online · 48"; count_hot paints the count in the accent.
+// A row heading at x: "Friends online · 48"; count_hot paints the count in the accent.
 void row_label(DrawList &list, const Ink &ink, float baseline, const std::string &text, const std::string &count,
-               bool count_hot = false);
+               bool count_hot = false, float x = style::kMargin);
 
 // Our own mic as a bar: the level of the last grain (square root, so quiet speech shows).
 // Empty while muted.
@@ -133,6 +133,14 @@ void emoji_picture(DrawList &list, const Ink &ink, const std::string &text, cons
 float draw_marked(DrawList &list, const Ink &ink, const hui::ui::FontRef &font, const std::string &line, float x,
                   float baseline, float size, Color color, const std::vector<discord::Emoji> &emojis,
                   std::size_t &next);
+
+// Who wrote a message, for their face and name: as we know them, else as the message carried it.
+discord::User face_of(const discord::Snapshot &s, const discord::Message &m);
+// A message in one line; attachments and stickers by name. With emojis they are marks in it, listed there.
+std::string message_line(const discord::Message &m, std::vector<discord::Emoji> *emojis = nullptr);
+// Wrapped text with its emoji, at most max_lines (then an ellipsis). Returns the baseline after the last line.
+float marked_paragraph(DrawList &list, const Ink &ink, const std::string &text, const std::vector<discord::Emoji> &emojis,
+                       float x, float baseline, float size, float width, float line_h, Color color, int max_lines);
 
 // A sticker in r, playing when it is animated; its name on a quiet card while it loads
 // (or where it cannot be shown).

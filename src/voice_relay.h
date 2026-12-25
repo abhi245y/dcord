@@ -34,7 +34,7 @@ static inline int voice_relay_feed(voice_relay_parser *p, const uint8_t *bytes, 
         size_t take = target - p->used;
         if (take > n) take = n;
         if (p->used < 4) memcpy(p->header + p->used, bytes, take);
-        else memcpy(p->payload + p->used - 4, bytes, take);
+        else memcpy(p->payload + (p->used - 4), bytes, take);
         p->used += (unsigned)take; bytes += take; n -= take;
         if (p->used == 4) {
             p->length = p->header[2] | (unsigned)p->header[3] << 8;

@@ -531,26 +531,54 @@ int main(int argc, char **argv)
         }
         settle();
         render("00-server-below");
-        step(hui::Direction::down);
-        step(hui::Direction::down);
-        settle();
+        step(hui::Direction::right);
+        step(hui::Direction::right);
         render("00-server-live");
         for (int i = 0; i < 9; ++i)
             step(hui::Direction::down);
-        settle();
         render("00-server-live-older");
-        for (int i = 0; i < 12; ++i)
-            step(hui::Direction::up);
+        step(hui::Direction::left);
+        snapshot.live.clear();
+        snapshot.messages.clear();
+        snapshot.mentions.clear();
+        settle();
+        render("00-server-empty");
         snapshot = ready;
         snapshot.voice.room_name = "Friday Night Raid Planning and Leftovers";
         snapshot.guilds[0].name = "The Friday Night Raid Planning and Leftovers Society";
-        snapshot.seats["lounge"].clear();
-        snapshot.mentions[0].content = "are you in for the raid tonight? We still need two people for the second group, and "
-                                       "somebody has to bring the party code because the old one ran out yesterday evening";
+        snapshot.voice.muted = true;
+        snapshot.mentions[0].message.content =
+            "are you in for the raid tonight? We still need two people for the second group, and "
+            "somebody has to bring the party code because the old one ran out yesterday evening";
         settle();
         render("00-server-tight");
+        // Back to its first room and channel: the page remembers them, and the tour starts there.
+        for (const hui::Direction d : {hui::Direction::up, hui::Direction::left, hui::Direction::left, hui::Direction::down, hui::Direction::left})
+            step(d);
         step(hui::Direction::none, hui::action_bit(hui::Action::back));
-        for (int i = 0; i < 2; ++i)
+        // The mentions: one in a chat that is loaded, one with a picture, one with too much text, none.
+        snapshot = ready;
+        discord::Mention &known = snapshot.mentions[2];
+        known.message_id = known.message.id = "n1";
+        step(hui::Direction::none, hui::action_bit(hui::Action::page_next));
+        step(hui::Direction::down);
+        render("00-mentions-picture");
+        step(hui::Direction::down);
+        render("00-mentions-around");
+        known.message_id = known.message.id = "long";
+        for (int i = 0; i < 12; ++i)
+            known.message.content += " We still need two people for the second group, and somebody has to bring the party code.";
+        known.message.reply_text = known.message.content;
+        snapshot.guilds[0].name = "The Friday Night Raid Planning and Leftovers Society";
+        for (discord::Channel &c : snapshot.guilds[0].channels)
+            if (c.id == known.channel_id)
+                c.name = "raid-planning-and-everything-else";
+        settle();
+        render("00-mentions-tight");
+        snapshot.mentions.clear();
+        settle();
+        render("00-mentions-empty");
+        for (int i = 0; i < 3; ++i)
             step(hui::Direction::none, hui::action_bit(hui::Action::page_prev));
         snapshot = ready;
 

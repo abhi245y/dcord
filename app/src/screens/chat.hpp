@@ -129,6 +129,7 @@ class Chat
     std::string focus_id_;        // the focused message last frame, and its index: a changed list
     int focus_at_ = -1;           // keeps the focus on it
     std::string start_id_;        // the message to focus once the history is here
+    unsigned start_loads_ = 0;    // the channel's loads when it was opened
     std::string editing_id_;      // the own message the keyboard is rewriting
     std::string draft_before_edit_;
     bool delete_armed_ = false;   // Delete pressed once: the next press deletes

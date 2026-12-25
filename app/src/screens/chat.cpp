@@ -445,6 +445,8 @@ bool Chat::reset_account()
 void Chat::open(const discord::Snapshot &s, const std::string &guild_id, const std::string &channel_id,
                 std::vector<discord::Request> &requests, const std::string &message_id)
 {
+    const auto loads = s.loads.find(channel_id);
+    start_loads_ = loads == s.loads.end() ? 0 : loads->second;
     start_id_ = message_id;
     if (!editing_id_.empty()) // a banner opened it over an edit: that is given up, the draft comes back
     {
@@ -473,7 +475,6 @@ void Chat::open(const discord::Snapshot &s, const std::string &guild_id, const s
     r.guild_id = guild_id;
     r.channel_id = channel_id;
     requests.push_back(r);
-    (void)s;
 }
 
 float Chat::row_height(const discord::Snapshot &s, int index, bool grouped) const
@@ -629,22 +630,32 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
     const std::vector<discord::Message> &ms = messages(s);
     const int count = static_cast<int>(ms.size());
     const auto at = [&](int i) { return ms[static_cast<std::size_t>(i)].id; };
-    if (!start_id_.empty() && count > 0)
+    // Opened at a message: at once when it is among the newest 50, which stay. Else its newest page
+    // decides, which replaces the rest: until then there may be old messages, or only some new ones.
+    if ((focus_ >= 0 && (can_send(s) || focus_ + 1 < count)) || mode_ != Mode::browse)
+        start_id_.clear(); // busy with something else by now; the newest has the focus by itself where nothing can be sent
+    const auto loads = s.loads.find(channel_id_);
+    const bool loaded = loads != s.loads.end() && loads->second != start_loads_;
+    int start = -1;
+    for (int i = count - 1, sent = 0; i >= 0 && start < 0 && !start_id_.empty() && (loaded || sent < 50); --i)
     {
-        int found = -1;
-        for (int i = 0; i < count; ++i)
-            if (at(i) == start_id_)
-                found = i;
+        const discord::Message &m = ms[static_cast<std::size_t>(i)];
+        sent += !m.pending && !m.failed;
+        if (m.id == start_id_)
+            start = i;
+    }
+    if (!start_id_.empty() && (start >= 0 || loaded))
+    {
         start_id_.clear();
-        if (found >= 0 && (found + 1 < count || !can_send(s))) // the newest is in view above the message bar
+        if (start >= 0 && (start + 1 < count || !can_send(s))) // the newest is in view above the message bar
         {
-            focus_ = focus_at_ = found;
-            focus_id_ = at(found);
+            focus_ = focus_at_ = start;
+            focus_id_ = at(start);
             // Straight to it. Rows far above the view have a rough height: again until none is on the way.
             for (int i = 0; i < count; ++i)
             {
                 const float before = scroll_.value;
-                const auto [lo, hi] = focus_range(layout(s)[static_cast<std::size_t>(found)]);
+                const auto [lo, hi] = focus_range(layout(s)[static_cast<std::size_t>(start)]);
                 scroll_.snap(std::max(0.0f, std::clamp(before, lo, hi)));
                 if (scroll_.value == before)
                     break;
@@ -734,6 +745,7 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         if (focus_ >= 0)
             for (const discord::Attachment &a : ms[static_cast<std::size_t>(focus_)].attachments)
                 n += a.image ? 1 : 0;
+        image_at_ = std::clamp(image_at_, 0, std::max(0, n - 1)); // some of them may be gone
         if (n == 0 || input.is_pressed(Action::back) || input.is_pressed(Action::confirm))
         {
             mode_ = Mode::browse;

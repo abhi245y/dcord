@@ -22,12 +22,17 @@ All notable changes to this project are documented here. The format follows
   The theme also colours the buttons, switches, sliders and names in chat in Dcord's Control
   Center menu, which keeps the PS5's own dark background; the default theme, Dcord, keeps the
   menu's usual blue.
-- **Server page**: the banner now shows the server's icon, name and member count, with up to two
-  cards: friends in a voice room (with Join) and your latest unread mention. With neither, it is
-  about half as high. Text channels get up to two rows, or three on a quiet server. A new
-  "Latest messages" list below the text channels shows up to 50 of the server's messages that Dcord
-  already has, newest first, and Cross on a message opens its channel at that message. Server pictures
-  on Home show the faces of people in the busiest voice room.
+- **Server page**: the low banner shows the server's icon, name and member count, and a card of
+  friends in a voice room with Join. Voice rooms are in one row on the left that scrolls sideways,
+  and the text channels are below that row in two columns. A column on the right is always
+  visible, with the newest unread mention on top, a small pile when there are more, and below it
+  up to 50 of the server's messages that Dcord already has, newest first. Cross on a message or
+  the mention opens its channel at that message. Server pictures on Home show the faces of people
+  in the busiest voice room.
+- **Mentions**: the Mentions tab on Home now has the list on the left and the selected mention on
+  the right, as much of it as fits, with its picture, the message it answers, and the messages
+  around it when that chat is already loaded. Unread ones are coloured. Cross opens the chat at
+  that message.
 - **Languages**: Dcord's menus, in-game overlay and Control Center menu can now be shown in
   English, Spanish, French, German, Italian, Brazilian Portuguese, Polish, Russian and Turkish.
   It follows the PS5's language by default, or uses English if that language is not one of
