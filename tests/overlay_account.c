@@ -307,7 +307,9 @@ static void lc_reset_fakes(int up)
     lc_up_state = up;
     lc_outdated_state = lc_reload_return = lc_reload_outcome = 0;
 }
-static int lc_fake_launch(void) { lc_launch_calls++; return 1; }
+static uint64_t lc_clock, lc_launch_ms;
+static uint64_t lc_fake_clock(void) { return lc_clock; }
+static int lc_fake_launch(void) { lc_launch_calls++; lc_clock += lc_launch_ms; return 1; }
 static void lc_fake_stop(void) { lc_stop_calls++; }
 static int lc_fake_reload(void) { lc_reload_calls++; return lc_reload_return; }
 static int lc_fake_reload_result(void)
@@ -450,9 +452,26 @@ static void menu_updates_itself(void)
     menu_lifecycle_step(&m, 19000, 1, 0, 1, &mn_ops);
     assert(mn_loading_notes == 3);
     mn_ended = 0;
-    // Turned off while its reload was due: none.
+    // The reload began but failed, and the old menu is still there: one more, with its notice, then none.
     m = (menu_lifecycle){0};
     mn_old = 1;
+    mn_reloads = mn_update_notes = 0;
+    menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
+    menu_lifecycle_step(&m, 7000, 1, 1, 0, &mn_ops);
+    assert(mn_reloads == 1 && mn_update_notes == 1);
+    menu_lifecycle_step(&m, 9000, 1, 1, 1, &mn_ops); // under way
+    menu_lifecycle_step(&m, 17000, 1, 1, 1, &mn_ops);
+    assert(mn_reloads == 1 && mn_update_notes == 1);
+    menu_lifecycle_step(&m, 19000, 1, 1, 0, &mn_ops);
+    assert(mn_reloads == 1 && mn_update_notes == 2);
+    menu_lifecycle_step(&m, 23000, 1, 1, 0, &mn_ops);
+    assert(mn_reloads == 1);
+    for (uint64_t t = 25000; t < 200000; t += 2000)
+        menu_lifecycle_step(&m, t, 1, 1, 0, &mn_ops);
+    assert(mn_reloads == 2 && mn_update_notes == 2);
+    mn_reloads = 2;
+    // Turned off while its reload was due: none.
+    m = (menu_lifecycle){0};
     mn_count = 0;
     menu_lifecycle_step(&m, 1000, 1, 1, 0, &mn_ops);
     menu_lifecycle_step(&m, 3000, 0, 1, 0, &mn_ops);
@@ -1321,6 +1340,20 @@ int main(void)
         lc_gone_state = 84;
         overlay_lifecycle_step(&lc, t + 58000, gen, 1, 1, 1, 0, &lc_ops);
         assert(lc.quick_ends == 2 && lc_give_ups == 2);
+        // Sending it took 5 s, and the end came 57 s after that: quick too.
+        lc = (overlay_lifecycle){.started = 1000, .quick_ends = 1, .down_since = t - 10000};
+        lc_reset_fakes(0);
+        lc_gone_state = 0;
+        overlay_lifecycle_ops slow = lc_ops;
+        slow.clock = lc_fake_clock;
+        lc_clock = t;
+        lc_launch_ms = 5000;
+        overlay_lifecycle_step(&lc, t, gen, 1, 1, 0, 0, &slow);
+        lc_launch_ms = 0;
+        assert(lc_launch_calls == 1);
+        lc_gone_state = 86;
+        overlay_lifecycle_step(&lc, t + 62000, gen, 1, 1, 0, 0, &slow);
+        assert(lc.quick_ends == 2 && lc_give_ups == 3);
         lc_give_ups = 1;
         // Switched off while only that last beat still counts, and on again: loaded, without a reload.
         lc = (overlay_lifecycle){.started = 1000, .launched = 1};

@@ -2427,6 +2427,7 @@ typedef struct {
     void (*notify)(const char *title, const char *body);
     int (*gone)(void); // the process of the last load when that has ended, else 0
     int (*menu_did)(uint64_t since); // the menu was sent after that and has not stayed: the end is its doing
+    uint64_t (*clock)(void);
 } overlay_lifecycle_ops;
 #define OVERLAY_QUICK_MS 60000
 #define OVERLAY_MAX_ENDS 2
@@ -2520,7 +2521,7 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
     } else if (on && !reload_busy && !lc->launched && lc->quick_ends < OVERLAY_MAX_ENDS && !lc->reload_at && lc->stopped_gen != gen &&
                lc->down_since && now >= lc->launch_retry_at && now >= lc->settle_until && now - lc->down_since > 3000) {
         if (ops->launch()) // one already running (a core before this one loaded it) is used as it is
-            lc->launched = 1, lc->loaded_at = now;
+            lc->launched = 1, lc->loaded_at = ops->clock ? ops->clock() : now; // sending it can take seconds
         else
             lc->launch_retry_at = now + 10000;
     } else if (!on && lc->off_since && now - lc->off_since > 1000 && up && !reload_busy) {
@@ -2569,6 +2570,7 @@ static void overlay_lifecycle_step(overlay_lifecycle *lc, uint64_t now, uint64_t
 typedef struct {
     uint64_t down_since, up_since, next, reload_at;
     int tries, proven, silent;
+    int reloads; // begun because of an older menu
     int checked; // whether the menu in the home screen is this app's
     uint64_t lost_at; // it was loaded and went: say that it comes back
     int gone; // the home screen process whose end was seen
@@ -2623,8 +2625,13 @@ static void menu_lifecycle_step(menu_lifecycle *m, uint64_t now, int on, int up,
             LOG("menu: an older build is running, reloading the home screen in 5 s");
             ops->notify("Dcord", "Reloading home screen in 5 seconds to update the menu.");
         }
-        if (m->reload_at && now >= m->reload_at && !wait)
-            m->reload_at = ops->reload() == 0 ? 0 : now + 10000;
+        if (m->reload_at && now >= m->reload_at && !wait) {
+            const int begun = ops->reload() == 0;
+            m->reload_at = begun ? 0 : now + 10000;
+            // It can still fail (wait lasts until its end): an old menu that is there after it gets one more.
+            if (begun && ++m->reloads < 2)
+                m->checked = 0;
+        }
         return;
     }
     if (m->up_since) {
@@ -3219,6 +3226,7 @@ static void *feed(void *arg)
         .notify = feed_notify,
         .gone = overlay_gone,
         .menu_did = menu_did,
+        .clock = mono_ms,
     };
     mkdir(OVERLAY_DIR, 0755);
     mkdir(OVERLAY_DIR "/av", 0755);
