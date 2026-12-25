@@ -2711,15 +2711,21 @@ void Client::handle(const Request &request)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             const auto it = snapshot_.messages.find(request.channel_id);
-            if (request.kind == Request::Kind::load_older && it != snapshot_.messages.end() && !it->second->empty())
-                oldest = it->second->front().id;
+            if (request.kind == Request::Kind::load_older)
+            {
+                if (it == snapshot_.messages.end() || it->second->empty())
+                    return;
+                for (const Message &m : *it->second) // Discord does not know our unsent ones
+                    if (!m.pending && !m.failed)
+                    {
+                        oldest = m.id;
+                        break;
+                    }
+            }
         }
-        if (request.kind == Request::Kind::load_older)
-        {
-            if (oldest.empty())
-                return;
+        const bool older = !oldest.empty(); // nothing but unsent ones: the newest page
+        if (older)
             path += "&before=" + oldest;
-        }
         if (request.kind == Request::Kind::open_channel)
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -2756,10 +2762,10 @@ void Client::handle(const Request &request)
             snapshot_.load_failed.erase(request.channel_id);
             if (page.size() < 50) // Discord's page size: a short page reached the start
                 snapshot_.history_start.insert(request.channel_id);
-            else if (request.kind != Request::Kind::load_older)
+            else if (!older)
                 snapshot_.history_start.erase(request.channel_id); // the newest page alone again
             std::vector<Message> &ms = edit_messages(snapshot_, request.channel_id);
-            if (request.kind == Request::Kind::load_older)
+            if (older)
                 ms.insert(ms.begin(), page.begin(), page.end());
             else
             {

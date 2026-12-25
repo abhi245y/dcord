@@ -1016,6 +1016,30 @@ int main()
             exchange(R"({"status":500,"body":null})", 200, [&] { client.handle(load); });
             assert(client.snapshot_.load_failed.count("dm"));
             client.snapshot_.load_failed.clear();
+            // Only an unsent one is left: the page above it is the newest page, and it stays below that.
+            {
+                std::vector<discord::Message> &dm = discord::edit_messages(client.snapshot_, "dm");
+                dm.assign(1, unsent);
+                dm.front().id = "pending-7";
+                dm.front().failed = true;
+                discord::Request above = load;
+                above.kind = discord::Request::Kind::load_older;
+                std::string asked;
+                std::thread server([&] {
+                    serve_one(R"({"status":200,"body":[{"id":"9003","channel_id":"dm","content":"x","author":{"id":"u3"}}]})", 200, &asked);
+                });
+                client.handle(above);
+                server.join();
+                assert(asked.find("before=") == std::string::npos);
+                assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "pending-7");
+                // The unsent one on top of a message Discord knows: that one is asked above.
+                discord::Message known = client.snapshot_.messages.at("dm")->front();
+                discord::edit_messages(client.snapshot_, "dm") = {unsent, known};
+                std::thread again([&] { serve_one(R"({"status":200,"body":[]})", 200, &asked); });
+                client.handle(above);
+                again.join();
+                assert(asked.find("&before=9003") != std::string::npos);
+            }
             // A message nobody answered for is "not sent" after a minute, also when nothing else changed.
             discord::Message waiting;
             waiting.id = "pending-2";
