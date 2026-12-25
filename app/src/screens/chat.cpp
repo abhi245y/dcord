@@ -14,6 +14,7 @@
 
 #include "discord/pictures.hpp"
 #include "screens/chat.hpp"
+#include "screens/app_settings.hpp"
 
 #include "discord/emoji.hpp"
 
@@ -56,7 +57,8 @@ float kTextSize = 27.0f;
 float kLineH = 37.0f;
 float kNameLine = 36.0f;
 float kReplyLine = 30.0f;
-int g_text_level = 1;
+int g_text_level = kTextLevelDefault;
+bool g_text_stored = false;
 constexpr const char *kTextSizePath = "/download0/hui/text_size";
 const char *const kTextLevelNames[] = {TN("Small"), TN("Medium"), TN("Large")};
 
@@ -273,13 +275,35 @@ std::vector<float> list_tops(const std::vector<const discord::Channel *> &all)
 
 } // namespace
 
+int Chat::text_level()
+{
+    return g_text_level;
+}
+
+bool Chat::text_level_stored()
+{
+    return g_text_stored;
+}
+
+void Chat::set_text_level(int level)
+{
+    if (level == g_text_level)
+        return;
+    apply_text_level(level);
+    hui::save::write_atomic(kTextSizePath, std::to_string(g_text_level));
+    g_text_stored = true;
+}
+
 Chat::Chat(const Ink &ink) : ink_(ink), keys_(ink), picker_(ink)
 {
     // Once: the size is every chat's, and the theme preview makes more of them later.
     static bool read = false;
     std::string saved;
     if (!std::exchange(read, true) && hui::save::read_file(kTextSizePath, &saved, 8))
+    {
         apply_text_level(std::atoi(saved.c_str()));
+        g_text_stored = true;
+    }
 }
 
 const std::vector<discord::Message> &Chat::messages(const discord::Snapshot &s) const
@@ -1075,8 +1099,7 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
     }
     if (input.is_pressed(Action::r3))
     {
-        apply_text_level((g_text_level + 1) % 3);
-        hui::save::write_atomic(kTextSizePath, std::to_string(g_text_level));
+        set_text_level((g_text_level + 1) % kTextLevels);
         size_note_ = 1.6f;
         feedback.play(hui::audio::Cue::toggle);
         return true;

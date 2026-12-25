@@ -183,6 +183,11 @@ EmojiPicker::EmojiPicker(const Ink &ink) : ink_(ink) {}
 
 Chat::Chat(const Ink &ink) : ink_(ink), keys_(ink), picker_(ink) {}
 bool Chat::reset_account() { return true; }
+static int g_text_level = kTextLevelDefault;
+static bool g_text_stored = false;
+int Chat::text_level() { return g_text_level; }
+bool Chat::text_level_stored() { return g_text_stored; }
+void Chat::set_text_level(int level) { g_text_level = level; }
 void Chat::open(const discord::Snapshot &, const std::string &g, const std::string &c, std::vector<discord::Request> &, const std::string &)
 {
     guild_id_ = g;
@@ -1339,7 +1344,12 @@ int main()
         back.pressed = hui::action_bit(hui::Action::back);
         menu.pressed = hui::action_bit(hui::Action::menu);
         if (path == 0)
-            snapshot.reinstall_needed = true;
+        {
+            snapshot.reinstall_needed = snapshot.prefs_loaded = true;
+            app->update(confirm, 0.016f, feedback); // meant for the page before
+            assert(submitted.empty());
+            app->update(hui::InputFrame{}, 1.0f, feedback);
+        }
         else if (path == 1)
             app->update(back, 0.016f, feedback);
         else
@@ -1369,7 +1379,117 @@ int main()
             g_settings_request = discord::Request::Kind::quit;
         app->update(confirm, 0.016f, feedback);
         assert(g_toast_pushes == 1);
-        snapshot.reinstall_needed = false;
+        snapshot.reinstall_needed = snapshot.prefs_loaded = false;
+    }
+
+    // The app's own settings go with the PS5's icon: the core has them on disk before the card asks
+    // to delete it, and gives them back only to an app without a file of its own.
+    {
+        using screens::pack_app_settings;
+        const discord::Snapshot before = snapshot;
+        const auto step = [&](auto &app, float dt = 0.016f) {
+            submitted.clear();
+            app->update(hui::InputFrame{}, dt, feedback);
+            std::erase_if(submitted, [](const auto &r) { return r.content != "app_settings"; });
+            draw_app(*app);
+        };
+        const auto card = [] {
+            return std::count(g_confirm_titles.begin(), g_confirm_titles.end(), "One more step to finish the update") == 1;
+        };
+        settings = {}, settings.stored = true, settings.reduced_motion = true, settings.ui_volume = 3;
+        snapshot.prefs_loaded = true, snapshot.prefs.has_app_settings = true, snapshot.prefs.app_settings = 0;
+        snapshot.prefs.user = 7;
+        snapshot.reinstall_needed = true;
+        auto app = make_app();
+        step(app);
+        const int mine = pack_app_settings(settings, 1);
+        assert(mine == 10308101 && submitted.size() == 1 && submitted[0].value == mine && submitted[0].user_id == "7");
+        assert(!card());
+        step(app);
+        assert(submitted.empty() && !card()); // sent, not known to be saved
+        step(app, 2.1f);
+        assert(submitted.size() == 1 && !card()); // the core could not save it: again
+        step(app, 7.0f);
+        assert(!card());
+        step(app, 1.0f);
+        assert(card()); // it never can: the card comes all the same
+        // The same without any settings from the core.
+        snapshot.prefs_loaded = false;
+        app = make_app();
+        step(app, 9.9f);
+        assert(!card() && submitted.empty());
+        step(app, 0.2f);
+        assert(card());
+        snapshot.prefs_loaded = true;
+        app = make_app();
+        step(app);
+        assert(submitted.size() == 1 && !card());
+        snapshot.prefs.app_settings = mine;
+        step(app);
+        assert(submitted.empty() && card());
+        // Changed and changed back before the core reported the change: it may still save that one.
+        settings.ui_volume = 4;
+        step(app, 2.1f);
+        assert(submitted.size() == 1 && !card());
+        settings.ui_volume = 3;
+        step(app);
+        assert(submitted.empty() && !card());
+        step(app, 2.1f);
+        assert(submitted.size() == 1 && submitted[0].value == mine);
+        step(app);
+        assert(submitted.empty() && card());
+        // The app's file wins over another number, for whoever is in front.
+        snapshot.reinstall_needed = false, snapshot.prefs.user = 8, snapshot.prefs.app_settings = 11010002;
+        step(app, 2.1f);
+        assert(settings.ui_volume == 3 && submitted.size() == 1 && submitted[0].value == mine && submitted[0].user_id == "8");
+        // The icon was deleted: a user without a number gets the defaults and sends nothing; the next
+        // one's number is taken once and saved in the app's file.
+        settings = {}, snapshot.prefs.app_settings = 0, context.settings_changed = false;
+        app = make_app();
+        step(app, 2.1f);
+        assert(submitted.empty() && !context.settings_changed && settings.ui_volume == 7);
+        snapshot.prefs.user = 7, snapshot.prefs.app_settings = mine + 8; // text size 9: no such size
+        step(app);
+        assert(settings.ui_volume == 3 && settings.sfx_volume == 8 && settings.reduced_motion && !settings.swap_confirm);
+        assert(context.settings_changed);
+        // A slider moved on a new install: the core's answer to its first step does not bring that back.
+        settings = {}, snapshot.prefs.app_settings = 0;
+        app = make_app();
+        settings.ui_volume = 6;
+        step(app);
+        assert(submitted.size() == 1);
+        snapshot.prefs.app_settings = submitted[0].value;
+        for (int volume : {5, 7})
+        {
+            settings.ui_volume = volume; // not in the app's file yet
+            step(app);
+            assert(settings.ui_volume == volume);
+        }
+        // The text size has a file of its own: that one stays.
+        settings = {}, screens::g_text_level = 2, screens::g_text_stored = true, snapshot.prefs.app_settings = mine - 1; // size 0
+        app = make_app();
+        step(app);
+        assert(settings.ui_volume == 3 && screens::g_text_level == 2 && submitted.size() == 1 && submitted[0].value == mine + 1);
+        screens::g_text_level = screens::kTextLevelDefault, screens::g_text_stored = false;
+        context.settings_changed = false;
+        // A damaged number: each field out of its range keeps the default.
+        hui::Settings s;
+        int level = 1;
+        screens::unpack_app_settings(19999999, &s, &level);
+        assert(pack_app_settings(s, level) == pack_app_settings({}, 1));
+        screens::unpack_app_settings(5, &s, &level);
+        screens::unpack_app_settings(-1, &s, &level);
+        assert(pack_app_settings(s, level) == pack_app_settings({}, 1));
+        screens::unpack_app_settings(19904012, &s, &level); // only the first is out of range
+        assert(s.ui_volume == 7 && s.sfx_volume == 4 && !s.reduced_motion && s.swap_confirm && level == 2);
+        // An older core knows no such setting: nothing sent, the card as before.
+        settings = {}, settings.stored = true, settings.swap_confirm = false, settings.reduced_motion = true;
+        snapshot.prefs.has_app_settings = false, snapshot.reinstall_needed = true;
+        app = make_app();
+        step(app);
+        assert(submitted.empty() && card());
+        settings = {}, context.settings_changed = false;
+        snapshot = before;
     }
 
     // R10-12: Update card must stay hidden while overlay prompt owns input; input and drawing agree.

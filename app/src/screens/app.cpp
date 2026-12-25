@@ -14,6 +14,7 @@
 #include "app/concept.hpp"
 #include "discord/audio_health.hpp"
 #include "discord/golive_health.hpp"
+#include "screens/app_settings.hpp"
 #include "screens/draw.hpp"
 #include "screens/chat.hpp"
 #include "screens/home.hpp"
@@ -35,6 +36,7 @@ namespace screens
 
 namespace
 {
+constexpr float kCardWaitSeconds = 10.0f; // for the app's settings to be with the core
 constexpr const char *kReinstallTitle = TN("One more step to finish the update");
 constexpr const char *kReinstallBody =
     TN("The app's name has changed. To fully migrate everything, the PS5 needs to add the app again:\n"
@@ -384,6 +386,46 @@ class DiscordApp final : public app::Concept
         toasts_.style.theme = style::widget_theme();
     }
 
+    // Whether the core has the app's own settings on disk: the PS5 wipes the app's storage with its
+    // icon. The app's file always wins; only without one the number of the user in front is taken.
+    bool keep_app_settings(float dt)
+    {
+        const discord::Snapshot &s = context_.snapshot;
+        if (!s.prefs_loaded)
+            return false;
+        if (!s.prefs.has_app_settings)
+            return true;
+        hui::Settings &own = context_.settings;
+        const int kept = s.prefs.app_settings, fresh = pack_app_settings({}, kTextLevelDefault);
+        // Not once something was changed here: the number may be an earlier step of the same slider.
+        if (!own.stored && !taken_ && kept && pack_app_settings(own, kTextLevelDefault) == fresh)
+        {
+            taken_ = true;
+            int level = Chat::text_level();
+            unpack_app_settings(kept, &own, &level);
+            if (!Chat::text_level_stored()) // it has a file of its own
+                Chat::set_text_level(level);
+            context_.settings_changed = true; // applied and written to the app's file
+        }
+        const int mine = pack_app_settings(own, Chat::text_level());
+        if (sent_ == kept)
+            sent_ = 0;
+        if (!sent_ && (mine == kept || (!kept && mine == fresh)))
+            return true;
+        keep_wait_ -= dt;
+        if (keep_wait_ <= 0.0f)
+        {
+            keep_wait_ = 2.0f; // a slider in motion, or a core that could not save: again then
+            discord::Request request;
+            request.kind = discord::Request::Kind::set_pref;
+            request.content = "app_settings";
+            request.value = sent_ = mine;
+            taken_ = true;
+            submit(request);
+        }
+        return false;
+    }
+
     // A page that has just appeared ignores confirm for a moment: the press may have been meant for
     // the PS5's icon or the page before.
     void hold_confirm(hui::InputFrame &input)
@@ -405,6 +447,9 @@ class DiscordApp final : public app::Concept
         if (route_ != Route::server)
             server_.away();
         time_ += dt;
+        // No settings yet, or none that can be saved: the card comes all the same, or the update stays half done.
+        card_wait_ = context_.snapshot.reinstall_needed ? card_wait_ + dt : 0.0f;
+        app_settings_kept_ = keep_app_settings(dt) || card_wait_ >= kCardWaitSeconds;
         if (account_ != context_.snapshot.account)
         {
             banners_.clear(); // the previous account's banners must not stay up while the keyboard closes
@@ -572,7 +617,11 @@ class DiscordApp final : public app::Concept
         }
         // Registration repair takes precedence over Home, login, calls and other dialogs.
         // No Back dismissal; reuse the normal core-then-app quit request exactly once.
-        if (context_.snapshot.reinstall_needed)
+        const bool card = context_.snapshot.reinstall_needed && app_settings_kept_; // it asks to delete the icon
+        if (card && !card_up_)
+            hold_confirm(input);
+        card_up_ = card;
+        if (card)
         {
             if (input.is_pressed(Action::confirm) && !reinstall_quitting_)
             {
@@ -994,7 +1043,7 @@ class DiscordApp final : public app::Concept
         frame.backdrop.mode = hui::gfx::BackdropMode::none;
         // A short fade in on every screen change.
         style::paint_page(frame.scene);
-        if (context_.snapshot.reinstall_needed)
+        if (context_.snapshot.reinstall_needed && app_settings_kept_)
         {
             confirm_card(frame.scene, ink_, T(kReinstallTitle), T(kReinstallBody), T("OK"), nullptr);
             draw_toasts(frame);
@@ -1143,6 +1192,9 @@ class DiscordApp final : public app::Concept
     bool ignored_ = false; // the confirm held now was ignored
     bool quitting_ = false;    // the Quit question is up (Circle on Home)
     bool reinstall_quitting_ = false;
+    bool card_up_ = false, app_settings_kept_ = false, taken_ = false; // keep_app_settings
+    int sent_ = 0; // a number the core has not reported yet, 0 none
+    float keep_wait_ = 0.0f, card_wait_ = 0.0f;
     bool overlay_prompt_ = false; // "Load the in-game overlay?" is up
     bool overlay_asked_ = false;  // asked once per app run
     float browser_cooldown_ = 0.0f;

@@ -41,6 +41,8 @@ Settings Shell::load_settings(const std::string &data_root)
         const save::Decoded decoded = save::decode(save::Kind::settings, data);
         if (!decoded.ok || !decode_settings(decoded.payload, &settings))
             sys::log("[HUI] settings unreadable (%s), using defaults", decoded.error.c_str());
+        else
+            settings.stored = true;
     }
     return settings;
 }
@@ -86,6 +88,8 @@ void Shell::save_settings()
                            save::encode(save::Kind::settings, 1, encode_settings(settings_)));
     if (!error.empty())
         sys::log("[HUI] settings save failed: %s", error.c_str());
+    else
+        settings_.stored = true;
 }
 
 void Shell::show(std::size_t index, bool animate)
