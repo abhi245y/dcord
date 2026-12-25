@@ -751,6 +751,20 @@ static void test_voice_state(void)
     voice_on_ready(ready); // in voice on another device: no leave
     cJSON_Delete(ready);
     assert(voice_take_request(&op) == 0);
+    // Nor is a leave sent that the line dropped, unless our own last session is still listed in a call.
+    const char *later[] = {
+        "{\"session_id\":\"B2\",\"guilds\":[{\"id\":\"9\",\"voice_states\":[{\"user_id\":\"1\",\"session_id\":\"X\",\"channel_id\":\"56\"}]}]}",
+        "{\"session_id\":\"B3\",\"guilds\":[],\"calls\":[{\"voice_states\":[{\"user_id\":\"1\",\"session_id\":\"B2\"}]}]}",
+        "{\"session_id\":\"B\",\"guilds\":[{\"id\":\"9\",\"voice_states\":[{\"user_id\":\"1\",\"session_id\":\"B3\"}]}]}"};
+    for (int own = 0; own < 3; own++) {
+        voice_leave();
+        assert(voice_take_request(&op) && !op.channel[0]);
+        voice_request_lost();
+        ready = cJSON_Parse(later[own]);
+        voice_on_ready(ready);
+        cJSON_Delete(ready);
+        assert(voice_take_request(&op) == (own > 0) && !op.channel[0] && !strcmp(op.guild, own == 2 ? "9" : ""));
+    }
     ready = cJSON_Parse("{\"session_id\":\"C\",\"guilds\":[{\"id\":\"9\",\"voice_states\":"
                         "[{\"user_id\":\"1\",\"session_id\":\"B\",\"channel_id\":\"56\"}]}]}");
     voice_on_ready(ready); // our previous run's ghost: leave it

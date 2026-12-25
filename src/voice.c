@@ -624,6 +624,8 @@ void voice_on_ready(cJSON *ready)
         copy(op4.guild, sizeof op4.guild, want_channel[0] ? want_guild : ghost ? ghost : "");
         copy(op4.channel, sizeof op4.channel, want_channel);
         op4_due = 1;
+    } else {
+        op4_due = 0; // a leave the old session could not send: here it could end a call on another device
     }
     if (want_channel[0]) {
         joined_ms = mono_ms();
