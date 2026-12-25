@@ -210,7 +210,6 @@ struct Mention
     std::string channel_id;
     std::string author_id;
     std::string context; // "@you in #game-night · Night Shift"
-    std::string content;
     std::int64_t time_ms = 0;
     bool unread = true;
     User author; // as the message carried it, for authors outside the friends list

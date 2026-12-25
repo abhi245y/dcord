@@ -2398,6 +2398,22 @@ void Client::run_events()
     }
 }
 
+// A MESSAGE_UPDATE of m. Discord sends the same event for a link's preview: then the text may be
+// missing (null here), or empty as before. That is no edit, and what the message shows stays.
+static void edit_message(Message &m, const json &ev, const std::string &me_id)
+{
+    if (ev.contains("content") && ev["content"].is_string() && !(m.notice != nullptr && text(ev, "content").empty()))
+    {
+        m.emojis.clear();
+        m.raw = text(ev, "content");
+        m.content = readable(m.raw, ev, &m.emojis);
+        m.notice = nullptr;
+        m.edited |= !text(ev, "edited_timestamp").empty();
+    }
+    if (ev.contains("mentions") && ev["mentions"].is_array())
+        m.mentions_me = mentions_me(ev, m.author_id, me_id);
+}
+
 // One long poll: the core answers when an event lands, or after a few seconds.
 bool Client::poll_events()
 {
@@ -2471,10 +2487,17 @@ bool Client::poll_events()
             chat_dirty_ = true;
             continue;
         }
-        deletes_ += type == "MESSAGE_DELETE";
+        changes_ += type == "MESSAGE_DELETE";
         if (type == "MESSAGE_DELETE" &&
             std::erase_if(snapshot_.mentions, [&](const Mention &m) { return m.message_id == text(ev, "id"); }) > 0)
             refresh_mentions(snapshot_);
+        if (type == "MESSAGE_UPDATE")
+            for (Mention &m : snapshot_.mentions)
+                if (m.message_id == text(ev, "id"))
+                {
+                    ++changes_;
+                    edit_message(m.message, ev, snapshot_.me.id);
+                }
         if (type == "MESSAGE_CREATE")
         {
             // The core says what a message is worth (Discord's mutes and levels, then the
@@ -2544,21 +2567,7 @@ bool Client::poll_events()
         {
             for (Message &m : ms)
                 if (m.id == text(ev, "id"))
-                {
-                    // Discord sends the same event for a link's preview: then the text may be missing (null
-                    // here), or empty as before. That is no edit, and what the message shows stays.
-                    if (ev.contains("content") && ev["content"].is_string() &&
-                        !(m.notice != nullptr && text(ev, "content").empty()))
-                    {
-                        m.emojis.clear();
-                        m.raw = text(ev, "content");
-                        m.content = readable(m.raw, ev, &m.emojis);
-                        m.notice = nullptr;
-                        m.edited |= !text(ev, "edited_timestamp").empty();
-                    }
-                    if (ev.contains("mentions") && ev["mentions"].is_array())
-                        m.mentions_me = mentions_me(ev, m.author_id, snapshot_.me.id);
-                }
+                    edit_message(m, ev, snapshot_.me.id);
         }
         else if (type == "MESSAGE_DELETE")
         {
@@ -2612,7 +2621,7 @@ void refresh_mentions(Snapshot &s)
 
 void Client::poll_mentions()
 {
-    const unsigned deletes = deletes_;
+    const unsigned changes = changes_;
     const Reply reply = http(port_, "GET", "/api/mentions");
     last_mentions_ms_ = monotonic_ms();
     if (reply.status != 200)
@@ -2621,7 +2630,7 @@ void Client::poll_mentions()
     if (r.is_discarded() || !r.contains("body") || !r["body"].is_array())
         return;
     std::lock_guard<std::mutex> lock(mutex_);
-    if (deletes != deletes_) // it may still list what was deleted while it was on its way; the next one will not
+    if (changes != changes_) // it may still list what was deleted or edited while it was on its way; the next one will not
         return;
     snapshot_.mentions.clear();
     for (const json &m : r["body"])
@@ -2629,7 +2638,6 @@ void Client::poll_mentions()
         Mention mention;
         mention.message_id = text(m, "id");
         mention.channel_id = text(m, "channel_id");
-        mention.content = readable(text(m, "content"), m);
         mention.message = message_from(m, snapshot_.me.id);
         mention.time_ms = snowflake_ms(mention.message_id);
         if (m.contains("author") && m["author"].is_object())

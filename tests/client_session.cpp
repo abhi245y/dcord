@@ -911,6 +911,13 @@ int main()
                 assert(m.message_id == "157" && m.message.id == "157" && m.message.channel_id == "far" && m.message.content == "look");
                 assert(m.message.attachments.size() == 1 && m.message.attachments[0].image);
                 assert(m.message.reply_author == "rin" && m.message.reply_text == "show me");
+                // Edited: its row says so at once, also when the channel is not open. A link's preview changes nothing.
+                const unsigned before = client.changes_;
+                poll(33, R"j({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":"[here](https://x.y)","edited_timestamp":"2026-12-25T10:00:00Z"})j");
+                poll(33, R"({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":null,"edited_timestamp":null})");
+                const discord::Mention &now = client.snapshot_.mentions.at(0);
+                assert(now.message.content == "here" && now.message.edited && now.message.attachments.size() == 1);
+                assert(client.changes_ != before); // a list asked for before the edit is not taken
             }
             // The channel's history loads for the first time: what came in meanwhile stays after it.
             client.snapshot_.mentions = {discord::Mention{"157", "far", "u2"}, discord::Mention{"1", "far", "u2"}};
