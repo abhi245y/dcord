@@ -31,6 +31,7 @@ struct HomeOpen
     std::string channel_id; // empty: the server's page, or the DM with user_id once it exists
     std::string user_id;
     bool join = false; // a live room: join its voice (channel_id, guild_id)
+    std::string message_id = {}; // the message to start at; empty: the newest
 };
 
 class Home
@@ -98,6 +99,8 @@ class Home
     void update_tab(const discord::Snapshot &snapshot, const hui::InputFrame &input, float dt,
                     hui::ui::Feedback &feedback);
     void draw_tab(const discord::Snapshot &snapshot, DrawList &list) const;
+    void draw_mentions(const discord::Snapshot &snapshot, DrawList &list, const std::vector<TabItem> &items) const;
+    void draw_reading(const discord::Snapshot &snapshot, DrawList &list, const discord::Mention &mention) const;
     Rect tab_focus_rect(const discord::Snapshot &snapshot) const;
 
     const Ink &ink_;
@@ -107,6 +110,7 @@ class Home
     std::string room_id_;
     std::string recent_id_; // follow the focused card across call and message updates
     std::array<hui::tween::Spring, kZones> scroll_{}; // horizontal offset per row
+    std::string mention_id_; // likewise: the list is made anew while it is read
     Glide focus_;
     bool placed_ = false;
     std::array<int, static_cast<int>(HomeTab::count)> tab_focus_{};

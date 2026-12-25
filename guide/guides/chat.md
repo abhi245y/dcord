@@ -13,7 +13,7 @@ Home has four tabs; switch them with <kbd>L1</kbd> / <kbd>R1</kbd>.
 | **All** | **Friends online**, **Live rooms** (voice rooms with people in them) and **Recent conversations**. |
 | **Friends** | Your friends, grouped In voice, Online, Away and Offline. <kbd>Cross</kbd> opens a DM. |
 | **Servers** | Your servers. <kbd>Cross</kbd> opens one, with its **Voice rooms** and **Text channels**. |
-| **Mentions** | Messages that mention you. **Jump** opens the channel. |
+| **Mentions** | A list of your mentions on the left, with unread ones coloured, and the selected one on the right, as much as fits, with its picture, the message it answers and, if that chat is loaded, the messages around it. <kbd>Cross</kbd> opens the chat at that message. |
 
 ![Servers](../screenshots/04-servers.jpg)
 

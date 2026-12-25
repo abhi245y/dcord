@@ -187,6 +187,18 @@ Snapshot sample_snapshot()
         {"m5", "general", "jo", "@you in #general · Night Shift", "I'll be on in 10", kNow - 120 * kMinute, false},
     };
     s.mention_count = 3; // unread mentions, as the Mentions chip counts them
+    for (Mention &m : s.mentions)
+    {
+        m.message.id = m.message_id;
+        m.message.channel_id = m.channel_id;
+        m.message.author_id = m.author_id;
+        m.message.content = m.content;
+        m.message.time_ms = m.time_ms;
+        m.message.mentions_me = true;
+    }
+    s.mentions[1].message.attachments = {{"clip.png", "", "", "2.4 MB", true, 8}};
+    s.mentions[2].message.reply_author = "Starcraft";
+    s.mentions[2].message.reply_text = "I'll be on around nine, save me a spot";
 
     auto msg = [](const char *id, const char *channel, const char *author, const char *content, std::int64_t time,
                   bool mentions_me = false) {

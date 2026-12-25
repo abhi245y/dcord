@@ -870,6 +870,17 @@ int main()
             assert(live().size() == 49);
             poll(32, R"({"t":"MESSAGE_CREATE","id":"9","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
             assert(client.snapshot_.live.size() == 1); // a direct message is not a server's
+            // A mention comes with all of its message: what it answers and its pictures.
+            exchange(R"({"body":[{"id":"157","channel_id":"far","content":"look","author":{"id":"u2","username":"zed"},)"
+                     R"("attachments":[{"id":"1","filename":"clip.png","content_type":"image/png","url":"https://cdn.discordapp.com/clip.png","size":9,"width":8,"height":4}],)"
+                     R"("referenced_message":{"id":"150","content":"show me","author":{"id":"u3","username":"rin"}}}]})", 200,
+                     [&] { client.poll_mentions(); });
+            {
+                const discord::Mention &m = client.snapshot_.mentions.at(0);
+                assert(m.message_id == "157" && m.message.id == "157" && m.message.channel_id == "far" && m.message.content == "look");
+                assert(m.message.attachments.size() == 1 && m.message.attachments[0].image);
+                assert(m.message.reply_author == "rin" && m.message.reply_text == "show me");
+            }
             // The channel's history loads for the first time: what came in meanwhile stays after it.
             client.snapshot_.mentions = {discord::Mention{"157", "far", "u2"}, discord::Mention{"1", "far", "u2"}};
             discord::Request load;

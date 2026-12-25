@@ -367,9 +367,8 @@ std::string fit(const hui::ui::FontRef &font, const std::string &text, float siz
 }
 
 void row_label(DrawList &list, const Ink &ink, float baseline, const std::string &text, const std::string &count,
-           bool count_hot)
+           bool count_hot, float x)
 {
-    float x = style::kMargin;
     x += ui::text(list, ink.fonts.semibold, text, x, baseline, kLabelSize, kDim);
     if (count.empty())
         return;
@@ -703,6 +702,51 @@ float draw_marked(DrawList &list, const Ink &ink, const hui::ui::FontRef &font, 
         ++next;
     }
     return width;
+}
+
+discord::User face_of(const discord::Snapshot &s, const discord::Message &m)
+{
+    discord::User face;
+    if (const discord::User *known = discord::find_user(s, m.author_id))
+        face = *known;
+    else
+    {
+        face.name = m.author_name.empty() ? T("Unknown") : m.author_name;
+        face.art = static_cast<discord::ArtIndex>(std::hash<std::string>{}(m.author_id) % discord::kAvatarArt);
+    }
+    if (face.avatar_url.empty())
+        face.avatar_url = m.author_avatar_url;
+    face.voice_room.clear();
+    return face;
+}
+
+std::string message_line(const discord::Message &m, std::vector<discord::Emoji> *emojis)
+{
+    std::string line = !m.content.empty()       ? (emojis ? m.content : discord::plain_text(m))
+                       : !m.stickers.empty()    ? Tf("sent a sticker: {0}", {m.stickers.front().name})
+                       : !m.attachments.empty() ? std::string(T("sent an attachment"))
+                                                : std::string();
+    if (emojis)
+        *emojis = m.emojis;
+    std::replace(line.begin(), line.end(), '\n', ' ');
+    return line;
+}
+
+float marked_paragraph(DrawList &list, const Ink &ink, const std::string &text, const std::vector<discord::Emoji> &emojis,
+                       float x, float baseline, float size, float width, float line_h, Color color, int max_lines)
+{
+    const hui::ui::FontRef &font = ink.fonts.regular;
+    const std::vector<std::string> lines = font.font->wrap(text, size, width);
+    std::size_t next = 0;
+    for (int i = 0; i < std::min(max_lines, static_cast<int>(lines.size())); ++i, baseline += line_h)
+    {
+        const std::string &line = lines[static_cast<std::size_t>(i)];
+        const bool cut = i + 1 == max_lines && static_cast<int>(lines.size()) > max_lines;
+        // One cluster can be wider than the line, and wrap does not cut inside it.
+        draw_marked(list, ink, font, fit(font, cut ? line + " \xE2\x80\xA6" : line, size, width), x, baseline, size, color,
+                    emojis, next);
+    }
+    return baseline;
 }
 
 void sticker_picture(DrawList &list, const Ink &ink, const discord::Sticker &sticker, const Rect &r)

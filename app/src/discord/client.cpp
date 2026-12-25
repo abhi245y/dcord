@@ -2608,6 +2608,7 @@ void Client::poll_mentions()
         mention.message_id = text(m, "id");
         mention.channel_id = text(m, "channel_id");
         mention.content = readable(text(m, "content"), m);
+        mention.message = message_from(m, snapshot_.me.id);
         mention.time_ms = snowflake_ms(mention.message_id);
         if (m.contains("author") && m["author"].is_object())
         {

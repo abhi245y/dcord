@@ -149,18 +149,6 @@ struct Conversation // a row in Recent conversations
     std::vector<std::string> recipient_ids = {}; // other people, in stable avatar order
 };
 
-struct Mention
-{
-    std::string message_id;
-    std::string channel_id;
-    std::string author_id;
-    std::string context; // "@you in #game-night · Night Shift"
-    std::string content;
-    std::int64_t time_ms = 0;
-    bool unread = true;
-    User author; // as the message carried it, for authors outside the friends list
-};
-
 struct Attachment
 {
     std::string name; // "screenshot.png"
@@ -213,6 +201,19 @@ struct Message
     std::vector<Reaction> reactions;
     std::vector<Emoji> emojis; // server emoji in content, in order
     std::vector<Sticker> stickers;
+};
+
+struct Mention
+{
+    std::string message_id;
+    std::string channel_id;
+    std::string author_id;
+    std::string context; // "@you in #game-night · Night Shift"
+    std::string content;
+    std::int64_t time_ms = 0;
+    bool unread = true;
+    User author; // as the message carried it, for authors outside the friends list
+    Message message = {}; // all of it: pictures, emoji, what it answers
 };
 
 // The text with each server emoji as :name: (previews, toasts), or as Discord's
