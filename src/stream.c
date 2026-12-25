@@ -1281,6 +1281,7 @@ static int serve(conn *c)
         return -1;
     c->hb_acked = 1;
     int64_t next_key = 0, next_log = mono_ms() + 5000, last_asked = 0;
+    const int64_t hello_by = mono_ms() + HELLO_TIMEOUT_MS;
     for (;;) {
         if (!still_wanted(c))
             return 0;
@@ -1289,6 +1290,8 @@ static int serve(conn *c)
             return -2;
         }
         int64_t now = mono_ms();
+        if (!c->next_hb && now > hello_by) // no heartbeat yet to notice a dead line
+            return -1;
         if (c->next_hb && now >= c->next_hb) {
             if (!c->hb_acked)
                 return -1;

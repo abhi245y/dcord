@@ -1428,9 +1428,14 @@ static int run_session(vthread *t)
         return -1;
     t->hb_acked = 1;
     t->next_hb = 0;
+    const int64_t hello_by = mono_ms() + HELLO_TIMEOUT_MS;
     for (;;) {
         if (t->stop)
             return 0;
+        if (!t->next_hb && mono_ms() > hello_by) { // no heartbeat yet to notice a dead line
+            LOG("voice: the server said nothing, reconnecting");
+            return -1;
+        }
         if (recover_audio_keys(t) != 0)
             return -1;
         int speaking;

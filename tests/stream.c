@@ -45,6 +45,7 @@ static int test_mutex_unlock(pthread_mutex_t *mu);
 #define pthread_mutex_unlock test_mutex_unlock
 #define clock_gettime test_clock_gettime
 #define usleep test_usleep
+#define HELLO_TIMEOUT_MS 200
 #include "../src/stream.c"
 #undef usleep
 #undef clock_gettime
@@ -227,11 +228,14 @@ int ws_send(ws_conn *ws, int opcode, const void *data, size_t len)
     return 0;
 }
 
+static _Atomic int fake_ws_silent; // connected, and nothing ever comes
 int ws_recv(ws_conn *ws, int timeout_ms)
 {
     (void)ws;
-    (void)timeout_ms;
-    return -1;
+    if (!fake_ws_silent)
+        return -1;
+    usleep((useconds_t)timeout_ms * 100);
+    return 0;
 }
 
 void ws_close(ws_conn *ws, uint16_t code)
@@ -655,6 +659,26 @@ static void test_r7_7_generation_teardown(void)
     assert(fake_bc_starts == 2 && fake_bc_stops == 1);
     assert(!strcmp(stream_state(), "starting"));
     assert(stream_golive(0, NULL) == 0);
+    stream_forget_gateway();
+}
+
+// A stream server that takes the connection and then says nothing ends Go Live, and an op the
+// gateway could not send is the first one again.
+static void test_silent_server_and_unsent_op(void)
+{
+    fake_voice_in_call = fake_voice_wanted = 1;
+    fake_ws_open_rc = 0;
+    fake_ws_silent = 1;
+    assert(stream_start() == 0);
+    dispatch_json("STREAM_CREATE", "{\"stream_key\":\"guild:100:200:42\",\"rtc_server_id\":\"1000\"}");
+    dispatch_json("STREAM_SERVER_UPDATE",
+                  "{\"stream_key\":\"guild:100:200:42\",\"endpoint\":\"example.invalid\",\"token\":\"tok\"}");
+    wait_not_running();
+    assert(!strcmp(stream_state(), "error") && !strcmp(stream_error(), "Lost Discord's stream server."));
+    fake_ws_silent = 0;
+    fake_ws_open_rc = -1;
+    stream_forget_gateway();
+    stream_stop();
     stream_forget_gateway();
 }
 
@@ -1326,6 +1350,7 @@ int main(void)
     test_r1_4_golive_and_getters();
     test_failed_starts_without_gateway_drain();
     test_r7_7_generation_teardown();
+    test_silent_server_and_unsent_op();
     test_r1_17_pacing_generation();
     test_remote_video_queue();
     test_r14_12_stream_cancel_and_wait();
