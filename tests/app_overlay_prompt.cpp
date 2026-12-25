@@ -1838,6 +1838,20 @@ int main()
         app->update(confirm, 0.016f, feedback);
         assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::quit);
 
+        // A call that rings over the question closes it: the press meant for Quit does not answer.
+        submitted.clear();
+        app->update(back, 0.016f, feedback);
+        assert(question(*app));
+        snapshot.calls = {ring};
+        app->update(confirm, 0.016f, feedback);
+        assert(submitted.empty() && !question(*app));
+        app->update({}, 1.0f, feedback);
+        app->update(confirm, 0.016f, feedback);
+        assert(submitted.size() == 1 && submitted[0].kind == discord::Request::Kind::voice_answer);
+        snapshot.calls.clear();
+        app = make_app();
+        app->update({}, 1.0f, feedback);
+
         // Leaving for the PS5 home screen closes the question; confirm works again shortly after the return.
         submitted.clear();
         app->update(back, 0.016f, feedback);
