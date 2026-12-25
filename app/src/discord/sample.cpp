@@ -180,13 +180,27 @@ Snapshot sample_snapshot()
                 guild("lofi", "Lo-fi Room", 5, 40, 530, 9)};
 
     s.mentions = {
-        {"m1", "gamenight", "mira", "@you in #game-night · Night Shift", "are you in for the raid?", kNow - 4 * kMinute, true},
-        {"m2", "clips", "theo", "@you in #clips · Night Shift", "check the clip I posted", kNow - 12 * kMinute, true},
-        {"m3", "gamenight", "kenji", "@you in #game-night · Night Shift", "can you bring the party code?", kNow - 35 * kMinute, true},
-        {"m4", "general", "ana", "@you in #general · Night Shift", "nice play earlier!", kNow - 60 * kMinute, false},
-        {"m5", "general", "jo", "@you in #general · Night Shift", "I'll be on in 10", kNow - 120 * kMinute, false},
+        {"m1", "gamenight", "mira", "@you in #game-night · Night Shift", kNow - 4 * kMinute, true},
+        {"m2", "clips", "theo", "@you in #clips · Night Shift", kNow - 12 * kMinute, true},
+        {"m3", "gamenight", "kenji", "@you in #game-night · Night Shift", kNow - 35 * kMinute, true},
+        {"m4", "general", "ana", "@you in #general · Night Shift", kNow - 60 * kMinute, false},
+        {"m5", "general", "jo", "@you in #general · Night Shift", kNow - 120 * kMinute, false},
     };
     s.mention_count = 3; // unread mentions, as the Mentions chip counts them
+    const char *said[] = {"are you in for the raid?", "check the clip I posted", "can you bring the party code?", "nice play earlier!",
+                          "I'll be on in 10"};
+    for (Mention &m : s.mentions)
+    {
+        m.message.id = m.message_id;
+        m.message.channel_id = m.channel_id;
+        m.message.author_id = m.author_id;
+        m.message.content = said[&m - s.mentions.data()];
+        m.message.time_ms = m.time_ms;
+        m.message.mentions_me = true;
+    }
+    s.mentions[1].message.attachments = {{"clip.png", "", "", "2.4 MB", true, 8}};
+    s.mentions[2].message.reply_author = "Starcraft";
+    s.mentions[2].message.reply_text = "I'll be on around nine, save me a spot";
 
     auto msg = [](const char *id, const char *channel, const char *author, const char *content, std::int64_t time,
                   bool mentions_me = false) {

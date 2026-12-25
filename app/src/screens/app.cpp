@@ -215,7 +215,7 @@ constexpr app::TourStep kTour[] = {
     {0.6f, 0, Direction::none, "voice-server-room"},
     {0.4f, 0, Direction::up}, // the cards on its banner
     {0.6f, 0, Direction::none, "voice-server-now"},
-    {0.4f, 0, Direction::down},
+    {0.4f, 0, Direction::left},
     {0.4f, action_bit(Action::confirm)},
     {0.9f, 0, Direction::none, "voice-room"},
     {0.4f, 0, Direction::right},
@@ -404,6 +404,8 @@ class DiscordApp final : public app::Concept
     {
         if (route_ != Route::server)
             server_.away();
+        if (route_ != Route::home)
+            home_.enter();
         time_ += dt;
         if (account_ != context_.snapshot.account)
         {
@@ -870,7 +872,7 @@ class DiscordApp final : public app::Concept
             }
             else if (open)
             {
-                chat_.open(context_.snapshot, open->guild_id, open->channel_id, requests);
+                chat_.open(context_.snapshot, open->guild_id, open->channel_id, requests, open->message_id);
                 route_ = Route::chat;
                 from_server_ = false;
                 fade_.snap(0.0f);

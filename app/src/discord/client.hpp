@@ -168,8 +168,8 @@ class Client
     // whenever the snapshot's account part was dropped, so the next poll gets it whole.
     std::atomic<long long> chat_version_{-1};
     std::atomic<int> chat_language_{0}; // the language the held tree's labels are in
-    std::int64_t last_mentions_ms_ = 0;
-    std::atomic<unsigned> deletes_{0}; // messages deleted so far
+    std::atomic<std::int64_t> last_mentions_ms_{0}; // zeroed for a refresh now
+    std::atomic<unsigned> changes_{0}; // messages deleted and edited, and events missed, so far
     std::int64_t last_voice_ms_ = 0; // a voice command zeroes it: the state comes back at once
     std::uint64_t notice_seq_ = 0; // Notice::seq, under mutex_
     std::uint64_t voice_seq_ = 0;  // Snapshot::voice_seq, under mutex_

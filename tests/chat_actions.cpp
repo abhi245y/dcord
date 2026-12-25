@@ -141,6 +141,9 @@ int main()
         };
         chat.open(s, "", "dm2", requests, "x1");
         idle(); // still loading
+        s.messages["dm2"] = std::make_shared<std::vector<discord::Message>>(1, m); // only one of ours, not sent
+        discord::edit_messages(s, "dm2")[0].failed = true;
+        idle();
         s.messages["dm2"] = three;
         confirm(); // in the very frame it arrives: nobody has seen it, so no menu opens
         assert(react(false) == "x1");
@@ -171,6 +174,54 @@ int main()
         chat.open(s, "", "dm2", requests, "long gone");
         idle();
         assert(react(true) == "x2");
+        // Read far back before: only the newest 50 stay once it is loaded, and an older one opens at the newest.
+        auto many = std::make_shared<std::vector<discord::Message>>(100, m);
+        for (int i = 0; i < 100; ++i)
+            (*many)[static_cast<std::size_t>(i)].id = "o" + std::to_string(i);
+        s.messages["dm4"] = many;
+        chat.open(s, "", "dm4", requests, "o10");
+        idle();
+        assert(chat.focus_ == -1 && chat.start_id_ == "o10");
+        s.messages["dm4"] = std::make_shared<std::vector<discord::Message>>(many->begin() + 50, many->end());
+        ++s.loads["dm4"];
+        idle();
+        idle();
+        assert(chat.focus_ == -1 && chat.start_id_.empty());
+        // After missed events, only what came in since is there: that is not the history yet.
+        s.messages["dm4"] = std::make_shared<std::vector<discord::Message>>(1, m);
+        chat.open(s, "", "dm4", requests, "o60");
+        idle();
+        s.messages["dm4"] = many;
+        ++s.loads["dm4"];
+        idle();
+        assert(chat.focus_id_ == "o60");
+        // The oldest of the newest 50, with one of ours below that was not sent.
+        auto full = std::make_shared<std::vector<discord::Message>>(many->begin() + 50, many->end());
+        full->push_back(m);
+        full->back().id = "mine";
+        full->back().failed = true;
+        s.messages["dm4"] = full;
+        chat.open(s, "", "dm4", requests, "o50");
+        idle();
+        assert(chat.focus_id_ == "o50");
+        // On another message by the time it is loaded: that one keeps the focus.
+        s.messages["dm4"] = std::make_shared<std::vector<discord::Message>>(1, m);
+        chat.open(s, "", "dm4", requests, "o60");
+        idle();
+        move(hui::Direction::up);
+        idle();
+        s.messages["dm4"] = many;
+        discord::edit_messages(s, "dm4").push_back(m);
+        ++s.loads["dm4"];
+        idle();
+        assert(chat.focus_id_ == m.id);
+        // It does not load: nothing is waited for.
+        s.messages.erase("dm4");
+        chat.open(s, "", "dm4", requests, "o60");
+        idle();
+        ++s.loads["dm4"];
+        idle();
+        assert(chat.start_id_.empty());
     }
 
     // Editing starts from what Discord has. A banner's chat opened over it gives the edit up: the

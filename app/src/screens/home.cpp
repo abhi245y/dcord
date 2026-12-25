@@ -314,6 +314,11 @@ void Home::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
     else
         recent_id_.clear();
 
+    const int mention = tab_focus_[static_cast<std::size_t>(HomeTab::mentions)];
+    mention_id_ = tab_ == HomeTab::mentions && mention < static_cast<int>(s.mentions.size())
+                      ? s.mentions[static_cast<std::size_t>(mention)].message_id
+                      : std::string();
+
     // Scroll each row so its focused item is fully on screen, with a peek of the next.
     for (int z = kFriends; z < kZones; ++z)
     {
@@ -568,7 +573,7 @@ void Home::draw(const discord::Snapshot &s, DrawList &list) const
     focus_outline(list, f, radius, 1.0f);
 
     ui::Hint hints[5] = {
-        {ui::Button::cross, T("Select")},
+        {ui::Button::cross, tab_ == HomeTab::mentions && zone_ != kChips && !s.mentions.empty() ? T("Jump") : T("Select")},
         {ui::Button::circle, T("Quit")},
         {ui::Button::l1, T("Tabs"), ui::Button::r1},
         {ui::Button::options, T("Settings")},

@@ -149,18 +149,6 @@ struct Conversation // a row in Recent conversations
     std::vector<std::string> recipient_ids = {}; // other people, in stable avatar order
 };
 
-struct Mention
-{
-    std::string message_id;
-    std::string channel_id;
-    std::string author_id;
-    std::string context; // "@you in #game-night · Night Shift"
-    std::string content;
-    std::int64_t time_ms = 0;
-    bool unread = true;
-    User author; // as the message carried it, for authors outside the friends list
-};
-
 struct Attachment
 {
     std::string name; // "screenshot.png"
@@ -214,6 +202,18 @@ struct Message
     std::vector<Reaction> reactions;
     std::vector<Emoji> emojis; // server emoji in content, in order
     std::vector<Sticker> stickers;
+};
+
+struct Mention
+{
+    std::string message_id;
+    std::string channel_id;
+    std::string author_id;
+    std::string context; // "@you in #game-night · Night Shift"
+    std::int64_t time_ms = 0;
+    bool unread = true;
+    User author; // as the message carried it, for authors outside the friends list
+    Message message = {}; // all of it: pictures, emoji, what it answers
 };
 
 // The text with each server emoji as :name: (previews, toasts), or as Discord's
@@ -625,6 +625,7 @@ struct Snapshot
     std::set<std::string> no_access; // channels Discord refused to read (403)
     std::set<std::string> load_failed; // history that did not load (network, core); retried on open
     std::set<std::string> history_start; // channels loaded back to their first message
+    std::map<std::string, unsigned> loads; // how often a channel's newest page came, or did not load
     std::map<std::string, std::string> dm_by_user; // one-to-one DM channel by the other person's id
     bool nitro = false;          // the account has Nitro: any server's emoji, animated too
     std::vector<StickerPack> sticker_packs; // Discord's own, once asked for

@@ -1187,6 +1187,9 @@ msgstr "Nowy QR"
 msgid "New messages"
 msgstr "Nowe wiadomości"
 
+msgid "New messages from this server show up here."
+msgstr "Nowe wiadomości z tego serwera pojawią się tutaj."
+
 msgid "Next"
 msgstr "Dalej"
 

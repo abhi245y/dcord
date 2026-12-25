@@ -30,6 +30,7 @@ std::string fixture_core_key() { return fixture_key; }
 #undef core_key
 
 #include <cassert>
+#include <functional>
 #include <poll.h>
 #include <unistd.h>
 #include <thread>
@@ -86,7 +87,8 @@ int main()
     assert(getsockname(listener, reinterpret_cast<sockaddr *>(&address), &length) == 0);
     assert(listen(listener, 1) == 0);
     discord::Client client(ntohs(address.sin_port));
-    const auto serve_one = [&](const std::string &body, int status, std::string *seen_request = nullptr) {
+    const auto serve_one = [&](const std::string &body, int status, std::string *seen_request = nullptr,
+                               const std::function<void()> &meanwhile = {}) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         const auto wait_ready = [&](int fd, short events) {
             const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -126,6 +128,8 @@ int main()
         assert(request.find(key_header) < request.find("\r\n\r\n"));
         if (seen_request)
             *seen_request = request;
+        if (meanwhile) // the request is on its way: what happens until the answer
+            meanwhile();
         if (status == 0) // transport failure after receiving the request
         {
             close(peer);
@@ -517,6 +521,17 @@ int main()
         exchange("", 304, [&] { timed.poll_voice(); });
         exchange("", 304, [&] { timed.poll_mentions(); });
         assert(timed.last_chat_ms_ == 123456 && timed.last_voice_ms_ == 123456 && timed.last_mentions_ms_ == 123456);
+        // A list from before an edit is not taken, and asked for again in 2 s; at once if events were missed too.
+        const auto meanwhile = [&](const std::function<void()> &happens) {
+            std::thread server([&] { serve_one(R"({"body":[{"id":"1","channel_id":"c","content":"x"}]})", 200, nullptr, happens); });
+            timed.poll_mentions();
+            server.join();
+            assert(timed.snapshot_.mentions.empty());
+        };
+        meanwhile([&] { ++timed.changes_; });
+        assert(timed.last_mentions_ms_ == 123456 - 28000);
+        meanwhile([&] { ++timed.changes_, timed.last_mentions_ms_ = 0; });
+        assert(timed.last_mentions_ms_ == 0);
         discord::Request restart;
         restart.kind = discord::Request::Kind::qr_restart;
         std::string posted;
@@ -901,6 +916,50 @@ int main()
             assert(live().size() == 49);
             poll(32, R"({"t":"MESSAGE_CREATE","id":"9","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
             assert(client.snapshot_.live.size() == 1); // a direct message is not a server's
+            // A mention comes with all of its message: what it answers and its pictures.
+            exchange(R"({"body":[{"id":"157","channel_id":"far","content":"look","author":{"id":"u2","username":"zed"},)"
+                     R"("attachments":[{"id":"1","filename":"clip.png","content_type":"image/png","url":"https://cdn.discordapp.com/clip.png","size":9,"width":8,"height":4}],)"
+                     R"("referenced_message":{"id":"150","content":"show me","author":{"id":"u3","username":"rin"}}}]})", 200,
+                     [&] { client.poll_mentions(); });
+            {
+                const discord::Mention &m = client.snapshot_.mentions.at(0);
+                assert(m.message_id == "157" && m.message.id == "157" && m.message.channel_id == "far" && m.message.content == "look");
+                assert(m.message.attachments.size() == 1 && m.message.attachments[0].image);
+                assert(m.message.reply_author == "rin" && m.message.reply_text == "show me");
+                // Edited: its row says so at once, also when the channel is not open. A link's preview changes nothing.
+                const unsigned before = client.changes_;
+                poll(33, R"j({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":"[here](https://x.y)","edited_timestamp":"2026-12-25T10:00:00Z"})j");
+                poll(33, R"({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":null,"edited_timestamp":null})");
+                const discord::Mention &now = client.snapshot_.mentions.at(0);
+                assert(now.message.content == "here" && now.message.edited && now.message.attachments.size() == 1);
+                assert(client.changes_ == before + 1); // a list asked for before the edit is not taken
+                // Nor is one that may be the first to have the edited message. Its picture is taken out as well.
+                poll(33, R"({"t":"MESSAGE_UPDATE","id":"9999","channel_id":"far","guild_id":"g7","content":"x","edited_timestamp":"2026-12-25T10:00:00Z"})");
+                assert(client.changes_ == before + 2);
+                poll(33, R"({"t":"MESSAGE_UPDATE","id":"157","channel_id":"far","guild_id":"g7","content":"here","attachments":[],"edited_timestamp":"2026-12-25T10:01:00Z"})");
+                assert(client.snapshot_.mentions.at(0).message.attachments.empty());
+            }
+            // Discord's list leaves out what a mention answers: it is there from the message, and stays.
+            {
+                poll(33, R"({"t":"MESSAGE_CREATE","id":"9998","channel_id":"far","guild_id":"g8","content":"sure","author":{"id":"u2"},)"
+                         R"("referenced_message":{"id":"150","content":"coming?","author":{"id":"u3","username":"rin"}}})");
+                const auto listed = [&](const char *author) {
+                    exchange(R"({"body":[{"id":"9998","channel_id":"far","content":"sure","author":{"id":"u2"}}]})", 200,
+                             [&] { client.poll_mentions(); });
+                    assert(client.snapshot_.mentions.at(0).message.reply_author == author);
+                };
+                listed("rin");
+                assert(client.snapshot_.mentions.at(0).message.reply_text == "coming?");
+                client.snapshot_.live.erase("g8");
+                listed("rin");
+                // The chat's copy wins: what was answered may be gone by now.
+                const auto kept = client.snapshot_.messages;
+                discord::Message now;
+                now.id = "9998";
+                client.snapshot_.messages["far"] = std::make_shared<std::vector<discord::Message>>(1, now);
+                listed("");
+                client.snapshot_.messages = kept;
+            }
             // The channel's history loads for the first time: what came in meanwhile stays after it.
             client.snapshot_.mentions = {discord::Mention{"157", "far", "u2"}, discord::Mention{"1", "far", "u2"}};
             discord::Request load;
@@ -966,7 +1025,10 @@ int main()
             unsent.id = "pending-1";
             unsent.failed = true;
             discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            client.last_mentions_ms_ = 789;
+            const unsigned asked_at = client.changes_;
             exchange(R"({"next":37,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
+            assert(client.last_mentions_ms_ == 0 && client.changes_ != asked_at); // edits of those may be among them
             assert(client.snapshot_.live.empty());
             assert(client.snapshot_.messages.size() == 1 && client.snapshot_.messages.at("far")->size() == 1 &&
                    client.snapshot_.messages.at("far")->front().id == "pending-1");
@@ -1003,7 +1065,19 @@ int main()
                           [](const discord::Message &m) { return m.id == "pending-3" || m.id == "pending-4"; });
             // Read up to its start, then opened again: only the newest page is there, with more above it.
             client.snapshot_.history_start.insert("far");
+            // A mention kept from before missed events gets its text from it, unless something was edited meanwhile.
+            client.snapshot_.mentions = {discord::Mention{"201", "far", "u2"}};
+            client.snapshot_.mentions[0].message.content = "old";
+            const unsigned loads = client.snapshot_.loads["far"];
+            {
+                std::thread server([&] { serve_one(body(200, 50), 200, nullptr, [&] { ++client.changes_; }); });
+                client.handle(load);
+                server.join();
+            }
+            assert(client.snapshot_.mentions[0].message.content == "old" && client.snapshot_.loads["far"] == loads + 1);
             exchange(body(200, 50), 200, [&] { client.handle(load); });
+            assert(client.snapshot_.mentions[0].message.content == "x" && client.snapshot_.loads["far"] == loads + 2);
+            client.snapshot_.mentions.clear();
             assert(client.snapshot_.messages.at("far")->size() == 51 && !client.snapshot_.history_start.count("far"));
             // A direct chat opened just now: what arrives before its page is on it.
             client.open_.channel_id = "dm";
@@ -1014,7 +1088,7 @@ int main()
             assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "9002");
             // Its reload after missed events fails: the chat says so instead of loading for ever.
             exchange(R"({"status":500,"body":null})", 200, [&] { client.handle(load); });
-            assert(client.snapshot_.load_failed.count("dm"));
+            assert(client.snapshot_.load_failed.count("dm") && client.snapshot_.loads["dm"] == 2); // nobody waits for it
             client.snapshot_.load_failed.clear();
             // Only an unsent one is left: the page above it is the newest page, and it stays below that.
             {

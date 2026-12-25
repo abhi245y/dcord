@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <utility>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -846,6 +847,47 @@ std::vector<Message> take_live(Snapshot &s, const std::string &channel_id)
     return out;
 }
 
+std::vector<Attachment> attachments_from(const json &m)
+{
+    std::vector<Attachment> out;
+    if (m.contains("attachments") && m["attachments"].is_array())
+        for (const json &a : m["attachments"])
+        {
+            Attachment att;
+            att.name = text(a, "filename");
+            att.url = text(a, "proxy_url");
+            if (att.url.empty())
+                att.url = text(a, "url");
+            att.image = text(a, "content_type").rfind("image/", 0) == 0;
+            if (att.image)
+            {
+                // A small preview from the media proxy, and a screen-sized copy at the
+                // picture's own aspect (at most 1760x860) for the full-screen view. The proxy
+                // answers in WebP unless told otherwise, which stb_image cannot read: a PNG
+                // preview (sharp text in screenshots), a JPEG full-size copy (a tenth the bytes).
+                const std::string join = (att.url.find('?') == std::string::npos ? "?" : "&") + std::string("format=");
+                const double w = num(a, "width", 0.0), h = num(a, "height", 0.0);
+                if (std::isfinite(w) && std::isfinite(h) && w > 0 && h > 0)
+                {
+                    const double scale = std::min({1.0, 1760.0 / w, 860.0 / h});
+                    att.full_url = att.url + join + "jpeg&width=" + std::to_string(clamp_num(w * scale, 0)) +
+                                   "&height=" + std::to_string(clamp_num(h * scale, 0));
+                }
+                else
+                    att.full_url = att.url + join + "jpeg&width=1760";
+                att.url += join + "png&width=440&height=248";
+            }
+            const double size = num(a, "size", 0.0);
+            char sz[32];
+            std::snprintf(sz, sizeof sz, size >= 1048576 ? "%.1f MB" : "%.0f KB",
+                          size >= 1048576 ? size / 1048576 : size / 1024);
+            att.size_text = sz;
+            att.art = art_for(att.name, kSceneArt);
+            out.push_back(att);
+        }
+    return out;
+}
+
 Message message_from(const json &m, const std::string &me_id)
 {
     Message out;
@@ -907,41 +949,7 @@ Message message_from(const json &m, const std::string &me_id)
         if (r.contains("author") && r["author"].is_object())
             out.reply_author = user_from(r["author"]).name;
     }
-    if (m.contains("attachments") && m["attachments"].is_array())
-        for (const json &a : m["attachments"])
-        {
-            Attachment att;
-            att.name = text(a, "filename");
-            att.url = text(a, "proxy_url");
-            if (att.url.empty())
-                att.url = text(a, "url");
-            att.image = text(a, "content_type").rfind("image/", 0) == 0;
-            if (att.image)
-            {
-                // A small preview from the media proxy, and a screen-sized copy at the
-                // picture's own aspect (at most 1760x860) for the full-screen view. The proxy
-                // answers in WebP unless told otherwise, which stb_image cannot read: a PNG
-                // preview (sharp text in screenshots), a JPEG full-size copy (a tenth the bytes).
-                const std::string join = (att.url.find('?') == std::string::npos ? "?" : "&") + std::string("format=");
-                const double w = num(a, "width", 0.0), h = num(a, "height", 0.0);
-                if (std::isfinite(w) && std::isfinite(h) && w > 0 && h > 0)
-                {
-                    const double scale = std::min({1.0, 1760.0 / w, 860.0 / h});
-                    att.full_url = att.url + join + "jpeg&width=" + std::to_string(clamp_num(w * scale, 0)) +
-                                   "&height=" + std::to_string(clamp_num(h * scale, 0));
-                }
-                else
-                    att.full_url = att.url + join + "jpeg&width=1760";
-                att.url += join + "png&width=440&height=248";
-            }
-            const double size = num(a, "size", 0.0);
-            char sz[32];
-            std::snprintf(sz, sizeof sz, size >= 1048576 ? "%.1f MB" : "%.0f KB",
-                          size >= 1048576 ? size / 1048576 : size / 1024);
-            att.size_text = sz;
-            att.art = art_for(att.name, kSceneArt);
-            out.attachments.push_back(att);
-        }
+    out.attachments = attachments_from(m);
     if (m.contains("reactions") && m["reactions"].is_array())
         for (const json &r : m["reactions"])
         {
@@ -2398,6 +2406,24 @@ void Client::run_events()
     }
 }
 
+// A MESSAGE_UPDATE of m. Discord sends the same event for a link's preview: then the text may be
+// missing (null here), or empty as before. That is no edit, and what the message shows stays.
+static void edit_message(Message &m, const json &ev, const std::string &me_id)
+{
+    if (ev.contains("content") && ev["content"].is_string() && !(m.notice != nullptr && text(ev, "content").empty()))
+    {
+        m.emojis.clear();
+        m.raw = text(ev, "content");
+        m.content = readable(m.raw, ev, &m.emojis);
+        m.notice = nullptr;
+        m.edited |= !text(ev, "edited_timestamp").empty();
+    }
+    if (ev.contains("attachments") && ev["attachments"].is_array())
+        m.attachments = attachments_from(ev);
+    if (ev.contains("mentions") && ev["mentions"].is_array())
+        m.mentions_me = mentions_me(ev, m.author_id, me_id);
+}
+
 // One long poll: the core answers when an event lands, or after a few seconds.
 bool Client::poll_events()
 {
@@ -2442,7 +2468,8 @@ bool Client::poll_events()
         snapshot_.live.clear();
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
-        last_chat_ms_ = 0;
+        last_chat_ms_ = last_mentions_ms_ = 0;
+        ++changes_;
         if (!open_.channel_id.empty())
         {
             Request reload = open_; // no read receipt: the chat may no longer be on screen
@@ -2471,10 +2498,14 @@ bool Client::poll_events()
             chat_dirty_ = true;
             continue;
         }
-        deletes_ += type == "MESSAGE_DELETE";
+        changes_ += type == "MESSAGE_DELETE" || (type == "MESSAGE_UPDATE" && !text(ev, "edited_timestamp").empty());
         if (type == "MESSAGE_DELETE" &&
             std::erase_if(snapshot_.mentions, [&](const Mention &m) { return m.message_id == text(ev, "id"); }) > 0)
             refresh_mentions(snapshot_);
+        if (type == "MESSAGE_UPDATE")
+            for (Mention &m : snapshot_.mentions)
+                if (m.message_id == text(ev, "id"))
+                    edit_message(m.message, ev, snapshot_.me.id);
         if (type == "MESSAGE_CREATE")
         {
             // The core says what a message is worth (Discord's mutes and levels, then the
@@ -2544,21 +2575,7 @@ bool Client::poll_events()
         {
             for (Message &m : ms)
                 if (m.id == text(ev, "id"))
-                {
-                    // Discord sends the same event for a link's preview: then the text may be missing (null
-                    // here), or empty as before. That is no edit, and what the message shows stays.
-                    if (ev.contains("content") && ev["content"].is_string() &&
-                        !(m.notice != nullptr && text(ev, "content").empty()))
-                    {
-                        m.emojis.clear();
-                        m.raw = text(ev, "content");
-                        m.content = readable(m.raw, ev, &m.emojis);
-                        m.notice = nullptr;
-                        m.edited |= !text(ev, "edited_timestamp").empty();
-                    }
-                    if (ev.contains("mentions") && ev["mentions"].is_array())
-                        m.mentions_me = mentions_me(ev, m.author_id, snapshot_.me.id);
-                }
+                    edit_message(m, ev, snapshot_.me.id);
         }
         else if (type == "MESSAGE_DELETE")
         {
@@ -2612,24 +2629,50 @@ void refresh_mentions(Snapshot &s)
 
 void Client::poll_mentions()
 {
-    const unsigned deletes = deletes_;
+    std::int64_t asked = monotonic_ms();
+    last_mentions_ms_ = asked; // before the rest: missed events meanwhile ask again
+    const unsigned changes = changes_;
     const Reply reply = http(port_, "GET", "/api/mentions");
-    last_mentions_ms_ = monotonic_ms();
     if (reply.status != 200)
         return;
     const json r = json::parse(reply.body, nullptr, false);
     if (r.is_discarded() || !r.contains("body") || !r["body"].is_array())
         return;
     std::lock_guard<std::mutex> lock(mutex_);
-    if (deletes != deletes_) // it may still list what was deleted while it was on its way; the next one will not
+    if (changes != changes_) // it may still list what was deleted or edited while it was on its way; the next one will not
+    {
+        last_mentions_ms_.compare_exchange_strong(asked, monotonic_ms() - 28000); // in 2 s, or at once if it was zeroed
         return;
-    snapshot_.mentions.clear();
+    }
+    // Discord leaves out what a mention answers in this list: from the message itself where we have it
+    // (the chat's copy first, it is the newest), or as it was found before.
+    const std::vector<Mention> before = std::exchange(snapshot_.mentions, {});
+    const auto find_answer = [&](Message &m) {
+        const auto take = [&](const Message &x) {
+            if (x.id != m.id)
+                return false;
+            m.reply_author = x.reply_author;
+            m.reply_text = x.reply_text;
+            return true;
+        };
+        if (const auto it = snapshot_.messages.find(m.channel_id);
+            it != snapshot_.messages.end() && std::any_of(it->second->begin(), it->second->end(), take))
+            return;
+        for (const auto &[guild, list] : snapshot_.live)
+            if (std::any_of(list->begin(), list->end(), take))
+                return;
+        for (const Mention &x : before)
+            if (take(x.message))
+                return;
+    };
     for (const json &m : r["body"])
     {
         Mention mention;
         mention.message_id = text(m, "id");
         mention.channel_id = text(m, "channel_id");
-        mention.content = readable(text(m, "content"), m);
+        mention.message = message_from(m, snapshot_.me.id);
+        if (mention.message.reply_author.empty())
+            find_answer(mention.message);
         mention.time_ms = snowflake_ms(mention.message_id);
         if (m.contains("author") && m["author"].is_object())
         {
@@ -2727,6 +2770,7 @@ void Client::handle(const Request &request)
         const bool older = !oldest.empty(); // nothing but unsent ones: the newest page
         if (older)
             path += "&before=" + oldest;
+        const unsigned changes = changes_;
         if (request.kind == Request::Kind::open_channel)
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -2740,6 +2784,8 @@ void Client::handle(const Request &request)
             hui::sys::log("[CLIENT] history for %s failed (%d/%d)", request.channel_id.c_str(), reply.status,
                           discord_status);
             std::lock_guard<std::mutex> lock(mutex_);
+            if (!older && (request.kind == Request::Kind::open_channel || request.channel_id == open_.channel_id))
+                ++snapshot_.loads[request.channel_id]; // not for one that opening it still follows
             if (discord_status == 403)
                 snapshot_.no_access.insert(request.channel_id);
             else if (request.kind == Request::Kind::open_channel ||
@@ -2761,6 +2807,13 @@ void Client::handle(const Request &request)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             snapshot_.load_failed.erase(request.channel_id);
+            if (!older)
+                ++snapshot_.loads[request.channel_id];
+            if (changes == changes_) // nothing was edited meanwhile: the page is as new as it gets, also for the mentions
+                for (Mention &mention : snapshot_.mentions)
+                    for (const Message &m : page)
+                        if (m.id == mention.message_id)
+                            mention.message = m;
             if (page.size() < 50) // Discord's page size: a short page reached the start
                 snapshot_.history_start.insert(request.channel_id);
             else if (!older)
