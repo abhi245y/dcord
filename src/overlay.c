@@ -1801,6 +1801,25 @@ static void to_mention(const chat_msg *m, overlay_mention *out)
         snprintf(out->place, sizeof out->place, "%s \xc2\xb7 %s%s%s", p.server, p.voice ? "" : "#", p.name, p.voice ? " (voice)" : "");
 }
 
+// The mention with this id got a new text, or was deleted (NULL). chat_mu held.
+static void mention_change(const char *id, const char *text)
+{
+    for (int i = 0; i < chat_state.nmen; i++) {
+        overlay_mention *m = chat_state.men + i;
+        if (strcmp(m->id, id) != 0)
+            continue;
+        if (text) {
+            snprintf(m->text, sizeof m->text, "%.*s", (int)sizeof m->text - 1, text);
+            return;
+        }
+        memmove(m, m + 1, (size_t)(chat_state.nmen - i - 1) * sizeof *m);
+        chat_state.nmen--;
+        if (i < chat_state.unseen) // the newest are the unseen ones
+            chat_state.unseen--;
+        return;
+    }
+}
+
 // A message event from the gateway (gateway thread).
 static void on_message(const char *type, cJSON *d, int mention)
 {
@@ -1811,6 +1830,7 @@ static void on_message(const char *type, cJSON *d, int mention)
     pthread_mutex_lock(&chat_mu);
     const uint64_t gen = account_gen;
     if (strcmp(type, "MESSAGE_DELETE") == 0) {
+        mention_change(id, NULL);
         if (strcmp(chan, chat_chan) == 0)
             overlay_msg_remove(&chat_state, id);
         if (fetch_busy && strcmp(chan, fetch_chan) == 0) {
@@ -1837,6 +1857,8 @@ static void on_message(const char *type, cJSON *d, int mention)
         to_mention(&m, &men);
     pthread_mutex_lock(&chat_mu);
     if (account_gen == gen) {
+        if (edit)
+            mention_change(m.id, m.text);
         if (strcmp(m.channel, chat_chan) == 0) {
             if (edit)
                 overlay_msg_edit(&chat_state, om.id, om.text);
