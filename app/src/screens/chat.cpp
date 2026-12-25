@@ -638,8 +638,8 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
                 found = i;
         if (found >= 0)
             focus_ = found;
-        else if (mode_ == Mode::actions) // its message is gone: so is its menu
-            mode_ = Mode::browse;
+        else if (mode_ == Mode::actions || (mode_ == Mode::emoji && pick_for_ == PickFor::react))
+            mode_ = Mode::browse; // its message is gone: so is its menu
     }
     focus_ = std::min(focus_, count - 1);
     focus_at_ = focus_;

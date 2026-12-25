@@ -212,6 +212,20 @@ int main()
         art.keyboard_open = nullptr;
         chat.mode_ = screens::Chat::Mode::browse;
         chat.keys_.clear();
+
+        // The message goes while its reaction is being picked: the pick is not for its neighbour.
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(2, own);
+        (*s.messages["dm1"])[0].id = "other";
+        chat.open(s, "", "dm1", requests);
+        move(hui::Direction::up);
+        confirm();
+        assert(chat.focus_id_ == "own");
+        chat.picker_.open(s, "", "React", false, false);
+        chat.pick_for_ = screens::Chat::PickFor::react;
+        chat.mode_ = screens::Chat::Mode::emoji;
+        s.messages["dm1"] = std::make_shared<std::vector<discord::Message>>(1, s.messages["dm1"]->front());
+        idle();
+        assert(chat.mode_ == screens::Chat::Mode::browse);
     }
 
     // The ninth card is reachable. Cross during a Recent reorder still opens its chat.
