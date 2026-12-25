@@ -847,6 +847,8 @@ int main()
         GameAudio g(lib, [] { return true; }, o);
         const int id = g.acquire();
         assert(until([&] { return GameAudioTest::coherentRecovery(g, lib); }, 10000));
+        float none[16];
+        assert(g.read(id, none, sizeof none) == -1); // as if closed: a call goes on without the game
         lib.mode = 0; // and when sound comes it stays
         assert(until([&] { return g.live() && lib.opens >= 3; }));
         const int opens = lib.opens;
