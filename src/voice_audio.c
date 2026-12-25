@@ -1515,7 +1515,7 @@ static void stats(int64_t now)
     unsigned refused = 0;
     for (int i = 0; i < VAU_REFUSALS; i++)
         refused += st_net.refused[i];
-    if (st_at && (st_net.voices.queue_max || st_net.mic_cut || st_net.send_full || refused ||
+    if (st_at && (st_net.voices.queue_max || st_net.voices.lost || st_net.voices.late || st_net.voices.twice || st_net.voices.concealed || st_net.mic_cut || st_net.send_full || refused ||
                   st_net.ours.reports || st_net.reports_bad || st_net.tick_late >= TICK_MS))
         LOG("voice net: 5 s lost %u (late %u) twice %u, repair copies %u repaired %u, concealed %u holes %u cut %u empty %u, "
             "queue %u target %u faster %u ms, "

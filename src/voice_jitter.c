@@ -17,13 +17,39 @@ static int holds(const vau_jitter *j, uint16_t seq)
 {
     return j->slot[slot_of(seq)].used && j->slot[slot_of(seq)].seq == seq;
 }
+// Of the numbers from next up to a packet with this time: how many had sound. A browser numbers
+// its empty packets too, but they take no time.
+static int sounds(const vau_jitter *j, int numbers, uint32_t ts, int span)
+{
+    const int32_t time = (int32_t)(ts - j->next_ts);
+    const int most = time <= 0 ? 0 : (time - 1) / span + 1;
+    return numbers < most ? numbers : most;
+}
 // Packets from the next one to the newest, missing ones included.
-static int depth(const vau_jitter *j) { return j->waiting ? (int16_t)(j->newest - j->next) + 1 : 0; }
+static int depth(const vau_jitter *j)
+{
+    const int s = slot_of(j->newest);
+    return j->waiting ? sounds(j, (int16_t)(j->newest - j->next), j->slot[s].ts, j->slot[s].span) + 1 : 0;
+}
 
 static void advance(vau_jitter *j, int played)
 {
     j->next++;
     j->done = j->done << 1 | (uint32_t)played;
+}
+
+// Goes past the empty numbers before the next packet we have. Returns how many with sound are
+// missing there. Only while something waits.
+static int pass_empty(vau_jitter *j, vau_jitter_counts *c)
+{
+    int numbers = 0;
+    while (!holds(j, (uint16_t)(j->next + numbers)))
+        numbers++;
+    const int s = slot_of((uint16_t)(j->next + numbers));
+    const int missing = sounds(j, numbers, j->slot[s].ts, j->slot[s].span);
+    for (; numbers > missing; numbers--, c->empty++)
+        advance(j, 0);
+    return missing;
 }
 
 static void need(vau_jitter *j, int packets)
@@ -44,6 +70,11 @@ int vau_jitter_put(vau_jitter *j, uint16_t seq, uint32_t ts, int silence, const 
     if (j->target < TARGET_MIN)
         j->target = TARGET_MIN;
     int ahead = (int16_t)(seq - j->next);
+    if (j->started && j->restart && ahead < 0 && (int16_t)(j->newest - seq) < VAU_JITTER_SLOTS && ahead > -VAU_JITTER_SLOTS) {
+        j->next = seq; // nothing was played yet: the talk starts with this one
+        j->next_ts = ts;
+        ahead = 0;
+    }
     if (j->started && ahead < 0 && ahead >= -JUMP && ++j->stale < 10) {
         // Its place is over. If it was missing there, hold more from now on.
         if (ahead >= -32 && j->done >> (-ahead - 1) & 1) {
@@ -70,14 +101,16 @@ int vau_jitter_put(vau_jitter *j, uint16_t seq, uint32_t ts, int silence, const 
         return 0;
     }
     c->copies += opus_packet_has_lbrr(opus, (opus_int32)n) > 0;
-    if (j->dry && !j->ended && ts - j->next_ts == (uint32_t)(ahead * span)) { // the word went on
+    if (j->dry && !j->ended && ts - j->next_ts <= (uint32_t)(ahead * span)) { // the word went on
         c->holes += !j->playing;
-        if (!ahead) // and nothing was lost: this one was late
+        if (ts == j->next_ts) // and nothing was lost: this one was late
             need(j, j->target + j->dry);
     }
     for (; ahead >= VAU_JITTER_SLOTS; ahead--) { // full: the oldest goes
+        const int s = slot_of(j->next);
         if (holds(j, j->next)) {
-            j->slot[slot_of(j->next)].used = 0;
+            j->next_ts = j->slot[s].ts + (uint32_t)j->slot[s].span;
+            j->slot[s].used = 0;
             j->waiting--;
             c->cut++;
         } else {
@@ -144,17 +177,8 @@ static int play_faster(int16_t *x, int n, double enough)
 static int decode_next(vau_jitter *j, OpusDecoder *dec, vau_jitter_counts *c)
 {
     int16_t *out = j->pcm + 2 * j->have;
-    if (j->waiting && !holds(j, j->next)) { // lost: later ones are here
-        int missing = 1;
-        while (!holds(j, (uint16_t)(j->next + missing)))
-            missing++;
-        // A browser numbers its empty packets too. They carry no time, so none is missing: go straight on.
-        if (j->slot[slot_of((uint16_t)(j->next + missing))].ts == j->next_ts) {
-            c->empty += (unsigned)missing;
-            while (missing--)
-                advance(j, 0);
-            return 1;
-        }
+    int missing = j->waiting ? pass_empty(j, c) : 0;
+    if (missing) { // lost: later ones are here
         // Sound invented while we waited already stood in for some; a long loss is not filled whole.
         const int span = j->slot[slot_of((uint16_t)(j->next + missing))].span;
         const int most = j->invented < CONCEAL_MAX ? (CONCEAL_MAX - j->invented) / span : 0;
@@ -163,8 +187,10 @@ static int decode_next(vau_jitter *j, OpusDecoder *dec, vau_jitter_counts *c)
         if (missing - skip > most)
             skip = missing - most;
         j->invented = 0;
-        for (; skip; skip--, missing--, c->lost++)
+        for (; skip; skip--, missing--, c->lost++) {
             advance(j, 0);
+            j->next_ts += (uint32_t)span;
+        }
         if (missing) {
             const int s = slot_of((uint16_t)(j->next + 1)), copy = missing == 1 &&
                 opus_packet_has_lbrr(j->slot[s].opus, j->slot[s].len) > 0;
@@ -233,7 +259,7 @@ int vau_jitter_get(vau_jitter *j, OpusDecoder *dec, int16_t *stereo, vau_jitter_
     if (!j->playing && !j->have) {
         if (!j->waiting || (j->waiting < j->target && ++j->held < j->target))
             return 0;
-        for (; !holds(j, j->next); c->lost++) // a new word: nothing to conceal before it
+        for (int missing = pass_empty(j, c); missing; missing--, c->lost++) // a new word: nothing to conceal before it
             advance(j, 0);
         j->invented = 0;
         j->playing = 1;

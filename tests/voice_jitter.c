@@ -124,6 +124,78 @@ static void empty_numbers(void)
     stop(f);
 }
 
+// Tone i with any number: the time stamp follows the tone, not the number.
+static void put_as(friend f, int number, int i)
+{
+    vau_jitter_put(f.j, (uint16_t)number, 5000u + (uint32_t)i * FRAME, 0, tone[i % TONES], (size_t)tone_len[i % TONES], &c);
+}
+
+// Every second number is empty: the buffer does not look fuller than it is, a lost packet beside
+// an empty one still comes back from its copy, and a stop of the line still makes it longer.
+static void every_second_empty(void)
+{
+    friend f = start();
+    int sounds = 0;
+    for (int i = 0; i < 300; i++) {
+        if (i != 150)
+            put_as(f, 2 * i, i);
+        sounds += get(f);
+    }
+    assert(sounds >= 298 && c.lost == 1 && c.repaired == 1 && !c.concealed && !c.faster && c.queue_max <= 3);
+    const int target = f.j->target;
+    for (int i = 0; i < 4; i++) // the line stops
+        get(f);
+    put_as(f, 600, 300);
+    assert(f.j->target > target && c.lost == 1);
+    stop(f);
+}
+
+// The buffer runs over while every second number is empty: what is left plays without invented sound.
+static void overflow_with_empty(void)
+{
+    friend f = start();
+    for (int i = 0; i < 40; i++)
+        put_as(f, 2 * i, i);
+    assert(c.cut > 0);
+    for (int i = 0; i < 5; i++)
+        assert(get(f));
+    assert(!c.repaired && !c.concealed);
+    stop(f);
+}
+
+// Empty numbers after the end of a talk are not lost when the next one starts.
+static void empty_after_the_end(void)
+{
+    friend f = start();
+    for (int i = 0; i < 10; i++) {
+        put_as(f, i, i);
+        get(f);
+    }
+    vau_jitter_put(f.j, 10, 5000u + 10 * FRAME, 1, silence, sizeof silence, &c);
+    for (int i = 0; i < 20; i++)
+        get(f);
+    for (int i = 11; i < 20; i++) { // numbers 11 to 15 were empty
+        put_as(f, i + 5, i);
+        get(f);
+    }
+    assert(!c.lost && c.empty == 5);
+    stop(f);
+}
+
+// The first two packets swap places: both are heard.
+static void swapped_start(void)
+{
+    friend f = start();
+    put(f, 0, 1);
+    put(f, 0, 0);
+    put(f, 0, 2);
+    int sounds = 0;
+    for (int i = 0; i < 3; i++)
+        sounds += get(f);
+    assert(sounds == 3 && !c.late && !c.lost && !c.concealed && !f.j->waiting);
+    stop(f);
+}
+
 // A packet that comes after its place was filled is not played again, but makes the buffer longer.
 static void too_late(void)
 {
@@ -366,6 +438,10 @@ int main(void)
     order();
     loss();
     empty_numbers();
+    every_second_empty();
+    overflow_with_empty();
+    empty_after_the_end();
+    swapped_start();
     too_late();
     bunches();
     pauses();
