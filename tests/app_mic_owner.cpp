@@ -107,6 +107,27 @@ void sleep_us(std::uint32_t)
     if (!opens || (read_fails && closes >= 3) || active->mic_closed_.load() == (std::uint64_t{3} << 32)) active->stop_.store(true);
 }
 }
+// The biggest frame, in pieces of every size: all of it arrives, and no address is past the buffer on the way.
+static void biggest_frame()
+{
+    static std::uint8_t wire[4 + VOICE_RELAY_MAX];
+    voice_relay_header(wire, 'P', 1, VOICE_RELAY_MAX);
+    for (std::size_t i = 4; i < sizeof wire; ++i)
+        wire[i] = static_cast<std::uint8_t>(i * 7 + i / 256);
+    const auto frame = +[](void *count, std::uint8_t type, std::uint8_t flags, const std::uint8_t *data, unsigned n) -> int {
+        assert(type == 'P' && flags == 1 && n == VOICE_RELAY_MAX && !std::memcmp(data, wire + 4, n));
+        ++*static_cast<int *>(count);
+        return 1;
+    };
+    for (std::size_t piece = 1; piece <= sizeof wire; ++piece)
+    {
+        voice_relay_parser parser{};
+        int frames = 0;
+        for (std::size_t at = 0; at < sizeof wire; at += piece)
+            assert(voice_relay_feed(&parser, wire + at, std::min(piece, sizeof wire - at), frame, &frames));
+        assert(frames == 1);
+    }
+}
 // Feed the real framed callback in fragments, with no AudioIn grant.
 static void selected_input_meter()
 {
@@ -231,6 +252,7 @@ int main()
 {
     bounded_core_link();
     selected_input_meter();
+    biggest_frame();
     // Failed opens and reads form one streak; reopening cannot clear it.
     {
         hui::ps5::VoiceAudio audio;
