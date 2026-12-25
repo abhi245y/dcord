@@ -1558,7 +1558,8 @@ static peer *identify(uint32_t ssrc, const uint8_t *pkt, size_t n, uint8_t *opus
             continue;
         if (!p->keyed)
             peer_key(p);
-        if (p->keyed && (*len = vau_open_packet(p->dave, key, pkt, n, opus, cap, rtp, NULL)) > 0) {
+        // Silence is sent without DAVE: it opens for anyone, so it says nothing about the sender.
+        if (p->keyed && (*len = vau_open_packet(p->dave, key, pkt, n, opus, cap, rtp, NULL)) > 0 && !rtp->silence) {
             p->ssrc = ssrc;
             LOG("voice audio: matched an unannounced sender by their DAVE key");
             return p;
@@ -2138,6 +2139,9 @@ void vau_map_ssrc(uint32_t ssrc, const char *user_id)
         if (p) {
             if (p->ssrc != ssrc)
                 peer_restart(p);
+            for (int i = 0; i < MAX_PEERS; i++)
+                if (peers[i].ssrc == ssrc)
+                    peers[i].ssrc = 0; // Discord says whose it is
             p->used = 1;
             p->ssrc = ssrc;
             snprintf(p->user, sizeof p->user, "%s", user_id);

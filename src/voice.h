@@ -46,6 +46,7 @@ int voice_set_flags(int mute, int deaf);
 void voice_set_system_mute(int muted);
 // Gateway thread, between reads: 1 with *out when op 4 must be sent now.
 int voice_take_request(voice_op4 *out);
+void voice_request_lost(void);   // the one just taken did not get out: due again, unless a newer one is
 int voice_request_pending(void); // an op 4 waits for the gateway thread
 // Gateway dispatch: VOICE_STATE_UPDATE and VOICE_SERVER_UPDATE. Other users are ignored.
 void voice_on_state(cJSON *d);

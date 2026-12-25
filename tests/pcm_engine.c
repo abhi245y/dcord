@@ -3380,6 +3380,36 @@ static void missing_key_recovery(void)
     close(fds[0]);close(fds[1]);
 }
 
+// Silence opens with anyone's key: it must not tie a stranger's sound to the first person listed.
+static void silence_names_nobody(void)
+{
+    int fds[2];
+    assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) == 0);
+    const uint8_t transport_key[32] = {0}, silence[3] = {0xf8, 0xff, 0xfe};
+    uint8_t packet[VAU_MAX_PKT];
+    fake_level_clock = key_test = key_available = 1;
+    fake_level_ms = 10000;
+    vau_attach(fds[0], transport_key, 42, "self", 1);
+    vau_set_flags(1, 0);
+    vau_dave_state((DAVESessionHandle)&session_token, 1, 1, 1);
+    vau_expect_user("123");
+    vau_expect_user("456");
+    size_t size = vau_build_packet(NULL, transport_key, 99, 1, VAU_FRAME, 1, silence, 3, packet, sizeof packet);
+    assert(size && send(fds[1], packet, size, 0) == (ssize_t)size);
+    pthread_mutex_lock(&mu);
+    rx();
+    assert(peers[0].used && peers[1].used && !peers[0].ssrc && !peers[1].ssrc);
+    pthread_mutex_unlock(&mu);
+    // Discord's own word about an ssrc replaces an earlier match.
+    vau_map_ssrc(99, "123");
+    vau_map_ssrc(99, "456");
+    assert(!peers[0].ssrc && peers[1].ssrc == 99);
+    vau_detach();
+    key_test = key_available = fake_level_clock = 0;
+    close(fds[0]);
+    close(fds[1]);
+}
+
 int main(void)
 {
     // Host capture/mute tests start with a known real console owner.
@@ -3393,6 +3423,7 @@ int main(void)
     prefs_load(directory, 0); // the settings of the user on screen
     person_playback();
     missing_key_recovery();
+    silence_names_nobody();
     network_counters();
     no_copy_across_calls();
     wave3_audio_lifetime();
