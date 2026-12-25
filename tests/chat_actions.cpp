@@ -209,8 +209,36 @@ int main()
         art.keyboard_open = [&](const std::string &, const std::string &text) { given = text; return true; };
         frame(hui::Direction::none, hui::Action::north, true);
         assert(given == "not for them" && chat.mode_ == screens::Chat::Mode::typing);
+        // Cancelled it keeps the draft, accepted it is the draft: with its last space, or empty.
+        int state = 2;
+        std::string text = "dropped";
+        art.keyboard_poll = [&](std::string &out) { out = text; return state; };
+        idle();
+        assert(chat.mode_ == screens::Chat::Mode::browse && chat.keys_.text() == "not for them");
+        state = 1;
+        for (const char *accepted : {"hello ", " ", ""})
+        {
+            frame(hui::Direction::none, hui::Action::north, true);
+            assert(chat.mode_ == screens::Chat::Mode::typing);
+            chat.reply_to_ = "own";
+            text = accepted;
+            idle();
+            assert(chat.mode_ == screens::Chat::Mode::browse && chat.keys_.text() == accepted);
+            assert(chat.reply_to_.empty() == text.empty()); // nothing written: no reply either
+            requests.clear();
+            frame(hui::Direction::none, hui::Action::jump_next, true);
+            assert(requests.size() == (text == "hello " ? 1u : 0u)); // spaces alone are not sent
+            assert(requests.empty() || requests[0].content == "hello");
+        }
+        // A draft it cannot take whole: the app's own keyboard goes on with all of it.
+        chat.keys_.set_text("too long");
+        art.keyboard_open = [](const std::string &, const std::string &) { return false; };
+        frame(hui::Direction::none, hui::Action::north, true);
+        assert(chat.mode_ == screens::Chat::Mode::keys && chat.keys_.text() == "too long");
         art.keyboard_open = nullptr;
+        art.keyboard_poll = nullptr;
         chat.mode_ = screens::Chat::Mode::browse;
+        chat.reply_to_.clear();
         chat.keys_.clear();
 
         // The message goes while its reaction is being picked: the pick is not for its neighbour.

@@ -992,15 +992,13 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         // The system keyboard is up; the app waits for what was typed.
         std::string typed;
         const int state = ink_.art.keyboard_poll ? ink_.art.keyboard_poll(typed) : 2;
-        while (!typed.empty() && (typed.back() == ' ' || typed.back() == '\n'))
-            typed.pop_back();
-        if (state == 1 && !typed.empty())
+        if (state == 1)
         {
-            keys_.set_text(typed); // waits in the message bar, as the app keyboard's does
-            mode_ = Mode::browse;
-            focus_ = -1;
+            keys_.set_text(typed); // as it is, or empty: waits in the message bar, as the app keyboard's does
+            if (!typed.empty())
+                focus_ = -1;
         }
-        else if (state != 0) // cancelled or empty
+        if (state != 0) // accepted or cancelled
         {
             if (keys_.text().empty())
                 reply_to_.clear();
