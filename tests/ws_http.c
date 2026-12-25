@@ -33,7 +33,8 @@ static int64_t fake_clock_ms;
 static const char *fake_reply;
 static size_t fake_reply_len, fake_reply_pos;
 static int64_t fake_step_ms;
-static int fake_tls_reads;
+static int fake_tls_reads, fake_connects;
+static const char *fake_next; // the reply of the second connection and later ones, or NULL
 
 static int64_t http_test_now_ms(void)
 {
@@ -47,6 +48,11 @@ static int http_test_connect_deadline(tls_conn *c, const char *host, const char 
     memset(c, 0, sizeof *c);
     c->wake_fd = -1;
     c->deadline_ms = deadline_ms;
+    if (fake_connects++ && fake_next) {
+        fake_reply = fake_next;
+        fake_reply_len = strlen(fake_reply);
+        fake_reply_pos = 0;
+    }
     return 0;
 }
 
@@ -190,6 +196,82 @@ static void test_r1_10_ws_partial_frame_wake(void)
     close(wake[1]);
 }
 
+static void fake_serve(const char *first, const char *next)
+{
+    fake_reply = first, fake_next = next;
+    fake_reply_len = strlen(first);
+    fake_reply_pos = 0;
+    fake_connects = 0;
+}
+
+// A connection that ends before all of Content-Length came is no whole reply. A GET is asked
+// once more; a POST never is (the message may be out), and keeps its status.
+static void test_cut_reply(void)
+{
+    fake_tls_active = 1;
+    fake_clock_ms = 1000, fake_step_ms = 1;
+    const char *cut = "HTTP/1.1 200 OK\r\ncontent-length: 10\r\nX: y\r\n\r\n01234";
+    const char *whole = "HTTP/1.1 200 OK\r\nX: y\r\nContent-Length: 10\r\n\r\n0123456789";
+    size_t n = 0;
+
+    fake_serve(cut, whole);
+    http_response r = http_get("example.com", "/");
+    assert(fake_connects == 2 && r.status == 200 && r.body_len == 10 && strcmp(r.body, "0123456789") == 0);
+    free(r.body);
+    fake_serve(cut, cut);
+    r = http_request("GET", "/channels/1/messages", NULL, NULL);
+    assert(fake_connects == 2 && r.status == -1 && !r.body);
+    const char *writes[] = {"POST", "PATCH", "PUT", "DELETE"};
+    for (int i = 0; i < 4; i++) {
+        fake_serve(cut, whole);
+        r = http_request(writes[i], "/channels/1/messages", i < 2 ? "{}" : NULL, NULL);
+        assert(fake_connects == 1 && r.status == 200 && r.body_len == 5);
+        free(r.body);
+    }
+    // No body by definition; none promised; more than promised.
+    fake_serve("HTTP/1.1 304 Not Modified\r\nContent-Length: 10\r\n\r\n", whole);
+    r = http_get("example.com", "/");
+    assert(fake_connects == 1 && r.status == 304 && r.body_len == 0);
+    free(r.body);
+    fake_serve("HTTP/1.1 204 No Content\r\n\r\n", whole);
+    r = http_request("PUT", "/x", NULL, NULL);
+    assert(fake_connects == 1 && r.status == 204 && r.body_len == 0);
+    free(r.body);
+    fake_serve("HTTP/1.0 200 OK\r\n\r\nContent-Length: 99\r\n", whole); // in the body, not the head
+    r = http_get("example.com", "/");
+    assert(fake_connects == 1 && r.status == 200 && r.body_len == 20);
+    free(r.body);
+    const char *more = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n0123456789";
+    fake_serve(more, NULL);
+    r = http_get("example.com", "/");
+    assert(r.status == 200 && r.body_len == 4 && strcmp(r.body, "0123") == 0);
+    free(r.body);
+
+    // Chunks are not read, whatever else the head says.
+    const char *chunked[] = {"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n",
+                             "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n"};
+    for (int i = 0; i < 2; i++) {
+        fake_serve(chunked[i], chunked[i]);
+        r = http_get("example.com", "/");
+        assert(fake_connects == 2 && r.status == -1 && !r.body);
+        fake_serve(chunked[i], NULL);
+        assert(http_get_url("https://example.com/f", allow_all, 1024, sink_count, &n) == HTTP_CUT);
+    }
+    n = 0;
+
+    // The downloads: the sink has a part already, so the caller asks again.
+    fake_serve(cut, whole);
+    assert(http_get_url("https://example.com/f", allow_all, 1024, sink_count, &n) == HTTP_CUT && n == 5 && fake_connects == 1);
+    n = 0, fake_serve(whole, NULL);
+    assert(http_get_url("https://example.com/f", allow_all, 1024, sink_count, &n) == 200 && n == 10);
+    n = 0, fake_serve(more, NULL);
+    assert(http_get_url("https://example.com/f", allow_all, 1024, sink_count, &n) == 200 && n == 4);
+    n = 0, fake_serve("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", NULL);
+    assert(http_get_url("https://example.com/f", allow_all, 1024, sink_count, &n) == 200 && n == 0);
+    fake_next = NULL;
+    fake_tls_active = 0;
+}
+
 // R12-7: slow trickling HTTP replies must abort when the overall transaction deadline passes
 // rather than returning a truncated 200 OK or running indefinitely.
 static void test_r12_7_http_overall_deadline(void)
@@ -302,6 +384,7 @@ int main(void)
 {
     test_r1_10_ws_partial_frame_wake();
     test_r12_7_http_overall_deadline();
+    test_cut_reply();
     test_r14_12_ws_open_cancel();
     puts("ws/http: partial-frame wake, overall TLS/HTTP deadlines, and ws_open_cancel passed");
     return 0;

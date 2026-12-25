@@ -936,6 +936,7 @@ static struct {
     char *body;
     size_t len;
 } served[4]; // changed only while the thread waits: update_check's lock orders it
+static _Atomic int cuts, asked; // the next so many replies are cut off; how often the list was asked for
 
 int fake_get_url(const char *url, int (*allowed)(const char *), unsigned long long limit, http_sink sink, void *user)
 {
@@ -944,6 +945,12 @@ int fake_get_url(const char *url, int (*allowed)(const char *), unsigned long lo
     for (int i = 0; i < 4 && served[i].url; i++) {
         if (strcmp(served[i].url, url) != 0)
             continue;
+        asked += i == 0;
+        if (cuts > 0 && served[i].status == 200) { // a part of it, then the end
+            cuts--;
+            sink(user, served[i].body, served[i].len / 2);
+            return HTTP_CUT;
+        }
         if (served[i].status != 200 || served[i].len > limit)
             return served[i].status != 200 ? served[i].status : -1;
         for (size_t at = 0; at < served[i].len; at += 4096)
@@ -1106,10 +1113,54 @@ static void flow(void)
     assert(rmdir(mount) == 0 && rmdir(title) == 0);
     wait_for("none", -1); // No signal or restart: idle worker must retry itself.
     assert(!exists(work) && app_has("eboot.bin", "old boot") && app_has("version.txt", "0.4.0"));
+    assert(retry_after[0] == 15 && retry_after[1] == 60 && retry_after[2] == 300 && RETRIES == 3);
+    retry_after[0] = retry_after[1] = retry_after[2] = 0;
+    pthread_mutex_lock(&lock);
+    snprintf(u.error, sizeof u.error, "Download failed");
+    pthread_mutex_unlock(&lock);
     update_check(1);
     wait_for("none", 1);
-    assert(strcmp(u.check_error, "Could not reach GitHub") == 0);
+    assert(strcmp(u.check_error, "Could not reach GitHub") == 0 && !u.error[0]);
+    // The check at the app's start: a reply cut off once is asked for again at once; when GitHub
+    // stays away it is tried again by itself while the app is open, then no more.
+    asked = 0;
+    update_check(0);
+    sleep(6);
+    assert(asked == 1 && strcmp(u.check_error, "Could not reach GitHub") == 0); // the app is closed
+    assert(mkdir(title, 0777) == 0 && mkdir(mount, 0777) == 0);
+    sleep(22);
+    assert(asked == 4); // three more, and that was it
     serve(0, RELEASES, 200, list, strlen(list));
+    retry_after[0] = retry_after[1] = 60; // the asking again at once is what brings it
+    asked = 0;
+    cuts = 1;
+    update_check(0);
+    wait_for("available", 0);
+    assert(asked == 2 && cuts == 0 && strcmp(u.version, "0.5.0") == 0);
+    // Cut off twice: tried again later, and the offer comes without anybody asking.
+    retry_after[0] = 0;
+    pthread_mutex_lock(&lock);
+    u.state = "none", u.checked = 0;
+    pthread_mutex_unlock(&lock);
+    asked = 0;
+    cuts = 2;
+    update_check(0);
+    wait_for("available", 0);
+    assert(asked == 3 && cuts == 0);
+    // The same for Check in Settings soon after a check that worked.
+    pthread_mutex_lock(&lock);
+    u.state = "none";
+    assert(time(NULL) - u.checked < 3600);
+    pthread_mutex_unlock(&lock);
+    asked = 0;
+    cuts = 2;
+    update_check(1);
+    wait_for("available", 0);
+    assert(asked == 3 && cuts == 0);
+    assert(rmdir(mount) == 0 && rmdir(title) == 0);
+    pthread_mutex_lock(&lock);
+    u.state = "none";
+    pthread_mutex_unlock(&lock);
     update_check(1);
     wait_for("available", 0);
     assert(strcmp(u.version, "0.5.0") == 0 && strcmp(u.notes, "What changed") == 0);

@@ -28,6 +28,7 @@
 #include "http.h"
 #include "log.h"
 #include "notify.h"
+#include "tls.h"
 #include "update_keys.h"
 #include "voice.h"
 #include "web.h"
@@ -550,6 +551,11 @@ static int fetch(const char *url, unsigned long long limit, buffer *b)
 {
     memset(b, 0, sizeof *b);
     int status = http_get_url(url, github_host, limit, to_buffer, b);
+    if (status == HTTP_CUT) { // the connection ended early: once more, at once
+        free(b->data);
+        memset(b, 0, sizeof *b);
+        status = http_get_url(url, github_host, limit, to_buffer, b);
+    }
     if (status != 200 || !b->data) {
         free(b->data);
         b->data = NULL;
@@ -650,8 +656,8 @@ static int try_release(cJSON *rel, const char *installed, int force, char *why, 
 }
 
 // A check never takes away what is there: an offer or a staged update stays when GitHub
-// cannot be reached, and why goes to check_error.
-static void check(int force)
+// cannot be reached, and why goes to check_error. 1 when GitHub gave no answer to use.
+static int check(int force)
 {
     char installed[64], why[96] = "", staged[64] = "";
     installed_version(installed, sizeof installed);
@@ -659,8 +665,10 @@ static void check(int force)
     const char *keep = strcmp(u.state, "available") == 0 || strcmp(u.state, "ready") == 0 ? u.state : "none";
     if (strcmp(keep, "ready") == 0)
         snprintf(staged, sizeof staged, "%s", u.version);
-    if (strcmp(keep, "none") == 0)
+    if (strcmp(keep, "none") == 0) {
         u.state = "checking";
+        u.error[0] = 0; // of an earlier download: it would hide what this check finds
+    }
     pthread_mutex_unlock(&lock);
     cJSON *rels = NULL, *pick = NULL;
     if (!update_version_ok(installed)) {
@@ -708,6 +716,7 @@ static void check(int force)
     pthread_mutex_unlock(&lock);
     if (why[0])
         LOG("update: check: %s", why);
+    return strcmp(why, "Could not reach GitHub") == 0 || strcmp(why, "GitHub is busy; try later") == 0;
 }
 
 // ---- Download and stage ----
@@ -1071,9 +1080,17 @@ static int recover_restore(void)
     return 0;
 }
 
+// Seconds until the next try after a check that did not reach GitHub, then no more: the
+// check at the app's start is how people hear of an update.
+static int retry_after[] = {15, 60, 300};
+#define RETRIES (sizeof retry_after / sizeof *retry_after)
+
 static void *run(void *unused)
 {
     (void)unused;
+    size_t tries = 0;
+    int asked = 0; // the force of the check that is tried again
+    int64_t retry_at = 0;
     // A stack of its own for the crash handler, so an overflow here is logged (main.c on_crash).
     stack_t alt = {.ss_sp = malloc(SIGSTKSZ * 4), .ss_size = SIGSTKSZ * 4};
     if (alt.ss_sp)
@@ -1096,6 +1113,12 @@ static void *run(void *unused)
         int force = u.force;
         u.want_check = u.want_start = u.want_apply = u.want_restore = u.force = 0;
         time_t since = time(NULL) - u.checked;
+        int again = 0;
+        if (do_check && (force || since >= 3600)) // asked for: the tries begin again
+            tries = 0, asked = force;
+        else if (retry_at && tls_now_ms() >= retry_at && !do_start && !do_apply && !do_restore &&
+                 app_running()) // nobody would see it otherwise, and the next start asks itself
+            do_check = again = 1, force = asked;
         pthread_mutex_unlock(&lock);
         // The asked-for work first: a check then sees what it left.
         if (do_start)
@@ -1104,8 +1127,8 @@ static void *run(void *unused)
             apply();
         if (do_restore)
             go_back();
-        if (do_check && (force || since >= 3600))
-            check(force);
+        if (do_check && (force || again || since >= 3600))
+            retry_at = check(force) && tries < RETRIES ? tls_now_ms() + retry_after[tries++] * 1000 : 0;
     }
     return NULL;
 }
