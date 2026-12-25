@@ -15,6 +15,7 @@
 typedef struct {
     unsigned lost;      // packets that were not there when their place came
     unsigned late;      // those of them that came afterwards
+    unsigned empty;     // numbers without any sound, no loss
     unsigned twice;     // packets sent twice
     unsigned copies;    // packets that carry a copy of the one before
     unsigned cut;       // packets dropped because the buffer was full

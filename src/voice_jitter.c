@@ -148,6 +148,13 @@ static int decode_next(vau_jitter *j, OpusDecoder *dec, vau_jitter_counts *c)
         int missing = 1;
         while (!holds(j, (uint16_t)(j->next + missing)))
             missing++;
+        // A browser numbers its empty packets too. They carry no time, so none is missing: go straight on.
+        if (j->slot[slot_of((uint16_t)(j->next + missing))].ts == j->next_ts) {
+            c->empty += (unsigned)missing;
+            while (missing--)
+                advance(j, 0);
+            return 1;
+        }
         // Sound invented while we waited already stood in for some; a long loss is not filled whole.
         const int span = j->slot[slot_of((uint16_t)(j->next + missing))].span;
         const int most = j->invented < CONCEAL_MAX ? (CONCEAL_MAX - j->invented) / span : 0;

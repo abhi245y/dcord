@@ -101,6 +101,29 @@ static void loss(void)
     stop(f);
 }
 
+// Discord in a browser gives numbers to packets without sound, with the time of the one before.
+// Nothing is invented for them, and the talk keeps its length.
+static void empty_numbers(void)
+{
+    friend f = start();
+    int number = 0, sounds = 0;
+    for (int i = 0; i < 200; i++, number++) {
+        vau_jitter_put(f.j, (uint16_t)(65400 + number), 0xffffe000u + (uint32_t)i * FRAME, 0, tone[i % TONES],
+                       (size_t)tone_len[i % TONES], &c);
+        if (i % 40 == 20)
+            number++;
+        if (i == 100)
+            number += 2;
+        sounds += get(f);
+        assert(i < 5 || loudness() > 2500);
+    }
+    while (f.j->waiting) // what is still held
+        sounds += get(f);
+    assert(c.empty == 7 && !c.lost && !c.repaired && !c.concealed && !c.holes && !c.faster);
+    assert(sounds == 200);
+    stop(f);
+}
+
 // A packet that comes after its place was filled is not played again, but makes the buffer longer.
 static void too_late(void)
 {
@@ -342,6 +365,7 @@ int main(void)
     make_tone();
     order();
     loss();
+    empty_numbers();
     too_late();
     bunches();
     pauses();

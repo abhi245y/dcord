@@ -1517,14 +1517,14 @@ static void stats(int64_t now)
         refused += st_net.refused[i];
     if (st_at && (st_net.voices.queue_max || st_net.mic_cut || st_net.send_full || refused ||
                   st_net.ours.reports || st_net.reports_bad || st_net.tick_late >= TICK_MS))
-        LOG("voice net: 5 s lost %u (late %u) twice %u, repair copies %u repaired %u, concealed %u holes %u cut %u, "
+        LOG("voice net: 5 s lost %u (late %u) twice %u, repair copies %u repaired %u, concealed %u holes %u cut %u empty %u, "
             "queue %u target %u faster %u ms, "
             "refused not voice %u key %u rtp %u dave %u unencrypted %u, "
             "our voice %u reports (%u unreadable) lost %u%% jitter %u ms, "
             "tick late %d ms skipped %u, mic cut %u ms, send full %u",
             st_net.voices.lost, st_net.voices.late, st_net.voices.twice, st_net.voices.copies,
             st_net.voices.repaired, st_net.voices.concealed, st_net.voices.holes, st_net.voices.cut,
-            st_net.voices.queue_max, st_net.voices.target_max, st_net.voices.faster / (VAU_RATE / 1000),
+            st_net.voices.empty, st_net.voices.queue_max, st_net.voices.target_max, st_net.voices.faster / (VAU_RATE / 1000),
             st_net.refused[VAU_NOT_VOICE], st_net.refused[VAU_BAD_KEY], st_net.refused[VAU_BAD_RTP],
             st_net.refused[VAU_BAD_DAVE], st_net.refused[VAU_BAD_DAVE_PLAIN], st_net.ours.reports,
             st_net.reports_bad, st_net.ours.max_fraction * 100 / 256, st_net.ours.max_jitter / (VAU_RATE / 1000),
