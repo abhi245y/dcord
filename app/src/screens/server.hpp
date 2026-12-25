@@ -20,9 +20,9 @@ class Server
     explicit Server(const Ink &ink) : ink_(ink) {}
 
     void open(const std::string &guild_id);
-    // On screen again after a chat. Messages came in meanwhile: the next update brings what has
-    // the focus into view at once, and Cross waits for that.
-    void back()
+    // Another screen is up. The rows change meanwhile: the next update brings what has the focus
+    // into view at once, and Cross waits for that.
+    void away()
     {
         fresh_ = true;
     }
@@ -72,7 +72,7 @@ class Server
     };
     struct Line // of the latest messages
     {
-        const discord::Message *message = nullptr; // one of these two
+        const discord::Message *message = nullptr; // one of these two, or both
         const discord::Mention *mention = nullptr;
         const discord::Channel *channel = nullptr; // Cross opens it at the message
 
@@ -112,6 +112,7 @@ class Server
     std::array<hui::tween::Spring, kZones> scroll_{};
     hui::tween::Spring quiet_; // 0 a full banner, 1 the low one
     hui::tween::Spring page_;  // how far the page is moved up, for the latest messages
+    float rows_ = 0.0f;        // how much of the latest messages it makes room for
     int lines_ = 0;            // of the channels, last frame
     float hold_ = 0.0f;        // seconds Cross waits: a message just took the focus by itself
     bool fresh_ = true;        // just opened, or back: nothing glides yet

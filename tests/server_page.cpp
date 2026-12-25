@@ -207,6 +207,7 @@ int main()
             p.s.mentions.back().message_id = "n3"; // also among the messages
             p.s.mentions.back().time_ms = p.s.messages["gamenight"]->back().time_ms;
             for (const auto &line : p.server.view(p.s).live)
+                assert(line.id() != "n3" || (line.message && line.mention)), // still drawn as a mention
                 same += line.id() == "n3", clip += line.id() == "m2" && line.channel->id == "clips";
             assert(same == 1 && clip == 1 && p.server.view(p.s).live.size() == v.live.size());
             p.s.mentions.pop_back();
@@ -302,7 +303,7 @@ int main()
         for (discord::Channel &c : p.guild().channels)
             if (c.id == far)
                 c.last_ms = p.s.now_ms + 1;
-        p.server.back();
+        p.server.away();
         assert(p.cross().empty() && p.focused() == far && p.in_view());
         assert(p.cross() == "#" + far);
         // Its channel goes with the banner's cards, and they come back at once: a line more, a line less.
@@ -360,6 +361,66 @@ int main()
         p.s.seats.clear();
         p.s.mentions.clear();
         assert(p.cross().empty() && p.server.zone_ == screens::Server::kChannels && p.in_view());
+    }
+    {
+        Page p; // the focused channel becomes the newest, from far to the right: in view at once
+        p.fill(40);
+        for (int i = 0; i < 12; ++i)
+            p.press(Direction::right);
+        p.rest();
+        const std::string far = p.focused();
+        for (discord::Channel &c : p.guild().channels)
+            if (c.id == far)
+                c.last_ms = p.s.now_ms + 1;
+        p.press();
+        assert(p.focused() == far && p.in_view() && p.cross() == "#" + far);
+    }
+    {
+        Page p; // two messages, the older one is being read: news move nothing, also while they fill the page
+        const auto mentions = p.s.mentions;
+        const discord::Channel general = *std::find_if(p.guild().channels.begin(), p.guild().channels.end(), [](auto &c) { return c.id == "general"; });
+        p.guild().channels[0] = general;
+        p.fill(6);
+        p.s.seats.clear();
+        p.s.messages.erase("gamenight");
+        p.s.messages.erase("clips");
+        p.s.mentions.clear();
+        p.s.messages["general"] = std::make_shared<std::vector<discord::Message>>(1, p.s.messages["general"]->front());
+        p.say("general", "s0");
+        p.rest();
+        for (int i = 0; i < 6 && p.server.zone_ != screens::Server::kLive; ++i)
+            p.press(Direction::down);
+        p.press(Direction::down);
+        p.rest();
+        const std::string old = p.focused();
+        assert(p.server.zone_ == screens::Server::kLive && p.server.index_[screens::Server::kLive] == 1);
+        const float y = p.live_y(old);
+        const auto still = [&] {
+            for (int i = 0; i < 60; ++i)
+            {
+                p.press();
+                assert(p.focused() == old && std::abs(p.live_y(old) - y) < 0.5f);
+            }
+        };
+        for (int i = 1; i < 4; ++i)
+            p.say("general", "s" + std::to_string(i)), still();
+        // A mention comes: its card takes a line of the channels.
+        assert(p.server.lines_ == 3 && p.server.view(p.s).now.empty());
+        p.s.mentions = mentions;
+        p.s.mentions.resize(1);
+        p.s.mentions[0].channel_id = "general";
+        p.s.mentions[0].message_id = "s9";
+        p.s.mentions[0].time_ms = ++p.last;
+        p.s.mentions[0].unread = true;
+        still();
+        assert(p.server.lines_ == 2);
+        p.press(Direction::up); // the page makes room for them, down to the newest
+        p.rest();
+        assert(p.in_view() && p.server.scroll_[screens::Server::kLive].value < 0.5f);
+        for (int i = 0; i < 4; ++i)
+            p.press(Direction::up);
+        p.rest();
+        assert(p.focused() == "s9" && p.in_view());
     }
     std::puts("server page: ok");
 }

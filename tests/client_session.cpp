@@ -891,7 +891,31 @@ int main()
                      [&] { client.handle(load); });
             assert(client.snapshot_.messages.at("far")->size() == 2 && client.snapshot_.messages.at("far")->back().id == "159");
             client.snapshot_.mentions.clear();
-            exchange(R"({"next":34,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
+            // An edit can add a mention of us, and take it away; without the list it says nothing about it.
+            const auto edit = [&](const std::string &mentions) {
+                poll(34, R"({"t":"MESSAGE_UPDATE","id":"159","channel_id":"far","guild_id":"g7")" + mentions + "}");
+                return client.snapshot_.messages.at("far")->back().mentions_me;
+            };
+            assert(edit(R"(,"mentions":[{"id":")" + client.snapshot_.me.id + R"("}])") && edit("") && edit(R"(,"content":"x")") &&
+                   !edit(R"(,"mentions":[])"));
+            assert(client.snapshot_.messages.at("far")->back().content == "x");
+            // Sent into a channel whose history did not load: what came in before is in the same list, and is deleted there.
+            const auto near = [](const char *type) {
+                return std::string(R"({"t":")") + type + R"(","id":"170","channel_id":"near","guild_id":"g7","content":"a","author":{"id":"u2"}})";
+            };
+            poll(35, near("MESSAGE_CREATE"));
+            const auto queued = client.queue_.size();
+            discord::Request send;
+            send.kind = discord::Request::Kind::send;
+            send.account = client.account_;
+            send.channel_id = "near";
+            send.content = "b";
+            client.submit(send);
+            client.queue_.resize(queued);
+            assert(client.snapshot_.messages.at("near")->size() == 2 && client.snapshot_.live.at("g7")->empty());
+            poll(36, near("MESSAGE_DELETE"));
+            assert(client.snapshot_.messages.at("near")->size() == 1 && client.snapshot_.messages.at("near")->front().pending);
+            exchange(R"({"next":37,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
             assert(client.snapshot_.live.empty()); // events were missed
             client.events_next_ = next;
         }

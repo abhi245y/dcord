@@ -402,7 +402,8 @@ class DiscordApp final : public app::Concept
 
     void update_screen(hui::InputFrame &input, float dt, app::Feedback &feedback)
     {
-        const Route was = std::exchange(last_route_, route_);
+        if (route_ != Route::server)
+            server_.away();
         time_ += dt;
         if (account_ != context_.snapshot.account)
         {
@@ -872,8 +873,6 @@ class DiscordApp final : public app::Concept
         }
         else if (route_ == Route::server)
         {
-            if (was != Route::server)
-                server_.back();
             if (!server_.update(context_.snapshot, input, dt, feedback))
             {
                 route_ = Route::home;
@@ -1124,7 +1123,6 @@ class DiscordApp final : public app::Concept
     bool save_warning_shown_ = false;
     unsigned account_ = 0;
     Route route_ = Route::home;
-    Route last_route_ = Route::home; // at the start of the last frame
     Route settings_from_ = Route::home; // the screen Circle returns to from settings
     bool about_page_ = false; // the open welcome page came from Settings and leads back; settings_from_ stays as it was
     Route voice_from_ = Route::home; // the screen Circle returns to from the voice room

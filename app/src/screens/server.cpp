@@ -164,7 +164,11 @@ Server::View Server::view(const discord::Snapshot &s) const
     std::stable_sort(v.live.begin(), v.live.end(), [](const Line &a, const Line &b) {
         return a.time() != b.time() ? a.time() > b.time() : a.id() > b.id();
     });
-    // A mention that is also among the messages: the message says more, and came first.
+    // A mention that is also among the messages: the message says more, and came first. It stays a
+    // mention: the message itself only knows those by name, not of a role or everyone.
+    for (std::size_t i = 1; i < v.live.size(); ++i)
+        if (v.live[i].id() == v.live[i - 1].id() && !v.live[i - 1].mention)
+            v.live[i - 1].mention = v.live[i].mention;
     v.live.erase(std::unique(v.live.begin(), v.live.end(), [](const Line &a, const Line &b) { return a.id() == b.id(); }),
                  v.live.end());
     if (v.live.size() > discord::kLiveMessages)
@@ -230,7 +234,7 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
     // gone, or moves in this very frame, Cross does nothing: nobody has seen the new one focused.
     hold_ = std::max(0.0f, hold_ - dt);
     bool lost = false; // what had the focus is gone
-    std::array<bool, kZones> gone{};
+    std::array<bool, kZones> gone{}, moved{};
     for (int z = 0; z < kZones; ++z)
     {
         const std::size_t at = static_cast<std::size_t>(z);
@@ -239,6 +243,7 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
             if (v.id(z, i) == focus_[at])
                 found = i;
         gone[at] = found < 0;
+        moved[at] = z != kLive && found >= 0 && found != index_[at];
         lost = lost || (z == zone_ && found < 0);
         if (z == kLive && found < 0) // deleted, or so many new ones that it fell off the list
             hold_ = kHold;
@@ -316,6 +321,7 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
     // gliding, the focus could be out of view while Cross already works.
     const int lines_before = std::exchange(lines_, v.lines(kChannels));
     const bool jump = fresh_ || lost || lines_ != lines_before;
+    const bool reset = fresh_ || lost || input.nav != Direction::none; // of what holds the message being read in its place
     // Each row scrolls to keep its focused card on screen, and back when it got shorter.
     for (int z = 0; z < kZones; ++z)
     {
@@ -333,9 +339,10 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
         const float all = static_cast<float>((v.count(z) + lines - 1) / lines) * step - gap;
         scroll.target = std::clamp(scroll.target, std::max(0.0f, x + step - gap - window), x);
         const float end = std::max(0.0f, all - window);
-        if (!live || jump) // old messages leave at the end: what is being read stays where it is
+        // Old messages leave at the end: what is being read stays where it is, until the next press.
+        if (!live || reset)
             scroll.target = std::min(scroll.target, end);
-        if (jump || gone[at] || (!live && scroll.value > end))
+        if (jump || gone[at] || moved[at] || (!live && scroll.value > end))
             scroll.snap(scroll.target);
         scroll.update(dt, 16.0f);
     }
@@ -347,8 +354,11 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
     quiet_.update(dt, 16.0f);
     // The page moves up for the latest messages, as far as there are messages to show.
     const float top = v.live_top() - kQuiet * quiet;
+    // More of them while an older one is being read: not before the next press, or it would move.
     const float rows = std::min(static_cast<float>(v.count(kLive)) * kLiveStep, kLiveView);
-    page_.target = zone_ == kLive ? std::max(0.0f, top + rows - kLiveEnd) : 0.0f;
+    if (zone_ != kLive || index_[kLive] == 0 || reset || rows < rows_)
+        rows_ = rows;
+    page_.target = zone_ == kLive ? std::max(0.0f, top + rows_ - kLiveEnd) : 0.0f;
     if (jump || cards)
         page_.snap(page_.target);
     page_.update(dt, 16.0f);
@@ -422,7 +432,7 @@ void Server::draw_live(const discord::Snapshot &s, DrawList &list, const View &v
             continue;
         const Line &at = v.live[static_cast<std::size_t>(i)];
         const discord::Message *m = at.message;
-        card(list, r, 16.0f, !m || m->mentions_me ? kMentionTint : kRaised);
+        card(list, r, 16.0f, at.mention || m->mentions_me ? kMentionTint : kRaised);
         discord::User face;
         if (const discord::User *known = discord::find_user(s, m ? m->author_id : at.mention->author_id))
             face = *known;
