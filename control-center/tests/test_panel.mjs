@@ -540,6 +540,11 @@ fake.menu.prefs.user = 7; sync(); press("pref-mic"); assert.deepEqual(lastPost()
   back({}); press("set-Go Live"); press("pref-golive_quality"); const list = screen().picker, open = fake.posts.length; assert.ok(list);
   fake.menu.prefs.user = 9; sync(); assert.equal(screen().picker, null); list.onItemSelect({ nativeEvent: { position: 2 } }); runTimers(250); assert.equal(fake.posts.length, open);
   back({}); press("set-Voice"); fake.menu.prefs.user = -1; sync(); screen().tap["pref-mic_gain"].onLeftKeyDown({}); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 8, user: -1 }]);
+  // The same for a device, and the devices shown for the last user are not shown to the next one.
+  fake.menu.prefs.user = 7; sync(); press("pref-output"); choose(1); assert.deepEqual(lastPost(), ["/api/prefs", { speaker: 1, user: 7 }]);
+  press("pref-output"); const theirs = screen().picker, held = fake.posts.length; assert.ok(theirs); fake.menu.prefs.user = 8; fake.menu.prefs.speaker = 0; sync();
+  assert.equal(screen().picker, null); assert.equal(state.audio.output.at, 0); theirs.onItemSelect({ nativeEvent: { position: 1 } }); assert.equal(fake.posts.length, held);
+  back({}); press("set-Alerts"); assert.ok(state.audio.output); fake.menu.prefs.user = 9; sync(); assert.equal(state.audio.output, undefined); back({}); press("set-Voice"); assert.ok(state.audio.output);
   delete fake.menu.prefs.user; sync(); screen().tap["pref-mic_gain"].onRightKeyDown({}); runTimers(250); assert.deepEqual(lastPost(), ["/api/prefs", { mic_gain: 9 }], "a core that does not say");
   fake.menu.prefs.mic_gain = before; back({}); press("set-Alerts"); }
 // A restarted core without the open page: back home, not a broken menu.

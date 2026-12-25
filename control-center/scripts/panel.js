@@ -354,6 +354,7 @@
     if (whose !== prefsOf) { // the PS5 changed users: nothing half done goes to the next one
       for (var wait in later) { clearTimeout(later[wait]); later[wait] = 0; }
       state.prefs = {};
+      if (!d.audio) state.audio = {}; // one that came along is the new user's
       nav.pickerRun++; // an open list was theirs
       closePicker();
       prefsOf = whose;
@@ -760,6 +761,9 @@
   function pref(id) {
     var body = {};
     body[id.slice(5)] = state.prefs[id];
+    return forUser(body);
+  }
+  function forUser(body) {
     if (prefsOf !== null) body.user = prefsOf; // not for the next user when the PS5 changes them just now
     return body;
   }
@@ -772,7 +776,7 @@
     now.at = i;
     if (d.choice === 4) { body[usb + "vid"] = d.vid; body[usb + "pid"] = d.pid; }
     body[id === "pref-input" ? "microphone" : "speaker"] = d.choice;
-    act("/api/prefs", body);
+    act("/api/prefs", forUser(body));
   }
   // list: the devices the choice was made from.
   function choose(id, at, list) {
