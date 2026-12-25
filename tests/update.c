@@ -1164,12 +1164,36 @@ static void flow(void)
     update_check(1);
     wait_for("available", 0);
     assert(strcmp(u.version, "0.5.0") == 0 && strcmp(u.notes, "What changed") == 0);
+    // A rollback that never finished blocks every download: no offer hides its error.
+    assert(mkdir(work, 0777) == 0 && journal_write("swapping", "0.5.0", "0.4.0") == 0);
+    pthread_mutex_lock(&lock);
+    u.state = "failed";
+    snprintf(u.error, sizeof u.error, "Rollback failed");
+    pthread_mutex_unlock(&lock);
+    asked = 0;
+    update_check(1);
+    for (int i = 0; i < 300 && !asked; i++) usleep(50000);
+    wait_for("none", 0);
+    assert(asked == 1 && strcmp(u.error, "Rollback failed") == 0);
+    remove_tree(work);
+    update_check(1);
+    wait_for("available", 0);
     // A check that fails later keeps the offer.
     serve(0, RELEASES, -1, "", 0);
     update_check(1);
     wait_for("available", 1);
     serve(0, RELEASES, 200, list, strlen(list));
     char why[96];
+    // Its next try does not wipe the error of a download started meanwhile.
+    served[3].status = 500;
+    assert(update_start(why, sizeof why) == 0);
+    wait_for("failed", -1);
+    assert(mkdir(title, 0777) == 0 && mkdir(mount, 0777) == 0);
+    asked = 0;
+    sleep(7);
+    assert(asked == 0 && strcmp(u.state, "failed") == 0 && u.error[0]);
+    assert(rmdir(mount) == 0 && rmdir(title) == 0);
+    served[3].status = 200;
     assert(update_start(why, sizeof why) == 0);
     wait_for("ready", -1);
     char state[16], version[64], from[64];

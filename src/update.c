@@ -655,19 +655,33 @@ static int try_release(cJSON *rel, const char *installed, int force, char *why, 
     return 0;
 }
 
+static int recovery_pending(void)
+{
+    char state[16], version[64], from[64];
+    if (journal_read(state, version, from) == 0)
+        return !strcmp(state, "swapping") || !strcmp(state, "restoring");
+    char path[300];
+    struct stat st;
+    snprintf(path, sizeof path, "%s/journal", work);
+    errno = 0;
+    return lstat(path, &st) == 0 || (errno != ENOENT && errno != EPERM);
+}
+
 // A check never takes away what is there: an offer or a staged update stays when GitHub
 // cannot be reached, and why goes to check_error. 1 when GitHub gave no answer to use.
 static int check(int force)
 {
     char installed[64], why[96] = "", staged[64] = "";
     installed_version(installed, sizeof installed);
+    const int recovery = recovery_pending(); // that failure stays until the backup is dealt with
     pthread_mutex_lock(&lock);
     const char *keep = strcmp(u.state, "available") == 0 || strcmp(u.state, "ready") == 0 ? u.state : "none";
     if (strcmp(keep, "ready") == 0)
         snprintf(staged, sizeof staged, "%s", u.version);
     if (strcmp(keep, "none") == 0) {
         u.state = "checking";
-        u.error[0] = 0; // of an earlier download: it would hide what this check finds
+        if (!recovery)
+            u.error[0] = 0; // of an earlier download: it would hide what this check finds
     }
     pthread_mutex_unlock(&lock);
     cJSON *rels = NULL, *pick = NULL;
@@ -694,7 +708,7 @@ static int check(int force)
             best = tag + 1, pick = r;
     }
     int found = -1;
-    if (pick && !(staged[0] && update_version_cmp(best, staged) <= 0))
+    if (pick && !recovery && !(staged[0] && update_version_cmp(best, staged) <= 0))
         found = try_release(pick, installed, force, why, sizeof why);
     if (found == 0 && staged[0]) { // a newer one than the staged update: that goes
         LOG("update: %s replaces the staged %s", best, staged);
@@ -741,18 +755,6 @@ static void unpacked(uint64_t done, uint64_t total)
     pthread_mutex_lock(&lock);
     u.done = done, u.total = total;
     pthread_mutex_unlock(&lock);
-}
-
-static int recovery_pending(void)
-{
-    char state[16], version[64], from[64];
-    if (journal_read(state, version, from) == 0)
-        return !strcmp(state, "swapping") || !strcmp(state, "restoring");
-    char path[300];
-    struct stat st;
-    snprintf(path, sizeof path, "%s/journal", work);
-    errno = 0;
-    return lstat(path, &st) == 0 || (errno != ENOENT && errno != EPERM);
 }
 
 static int stage(void)
@@ -1114,9 +1116,12 @@ static void *run(void *unused)
         u.want_check = u.want_start = u.want_apply = u.want_restore = u.force = 0;
         time_t since = time(NULL) - u.checked;
         int again = 0;
+        if (do_start || do_apply || do_restore)
+            retry_at = 0; // a check that nobody asked for would wipe what comes of it
         if (do_check && (force || since >= 3600)) // asked for: the tries begin again
             tries = 0, asked = force;
-        else if (retry_at && tls_now_ms() >= retry_at && !do_start && !do_apply && !do_restore &&
+        else if (retry_at && tls_now_ms() >= retry_at &&
+                 strcmp(u.state, "ready") != 0 && // a staged update may be restarted into at any moment
                  app_running()) // nobody would see it otherwise, and the next start asks itself
             do_check = again = 1, force = asked;
         pthread_mutex_unlock(&lock);
