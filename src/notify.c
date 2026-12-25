@@ -186,7 +186,11 @@ static _Atomic int32_t owner = -1;
 
 void notify_set_owner(int32_t user)
 {
+    pthread_mutex_lock(&lock);
+    if (user != owner)
+        waiting = 0; // a message held back for the last account is not the next one's to see
     owner = user;
+    pthread_mutex_unlock(&lock);
 }
 
 static void load_notification(void)

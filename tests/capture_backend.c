@@ -1876,6 +1876,18 @@ int main(void)
     WAIT(!strcmp(bc_state(), "off"), 6000);
     assert(hs.stops == 1 && !bc_error()[0] && alerts == 0);
     check_stopped_clean();
+    WAIT(stops_of_stream == 1, 1000); // also a stream Discord never answered for
+    cases++;
+
+    // The next call is joined before the old one's Go Live is cleared away: it does not take it over.
+    reset(H_NORMAL);
+    assert(bc_start() == 0);
+    WAIT(!strcmp(bc_state(), "live"), 5000);
+    call_on = 0;
+    WAIT(hs.stops == 1, 6000);
+    call_on = 1;
+    check_stopped_clean();
+    WAIT(stops_of_stream == 1, 1000);
     cases++;
 
     // The profile the encoder reports is the one bc_profile gives while live.

@@ -341,8 +341,10 @@ void apply_voice(Snapshot &s, const Request &r)
         s.voice = Voice{};
         break;
     case Request::Kind::voice_set:
-        s.voice.muted = r.mute;
-        s.voice.deafened = r.deaf;
+        if (r.content == "mute")
+            s.voice.muted = r.mute;
+        if (r.content == "deaf")
+            s.voice.deafened = r.deaf;
         break;
     case Request::Kind::voice_broadcast:
         s.voice.broadcast = r.on ? "live" : "off";

@@ -557,6 +557,8 @@ std::string compact(int n)
     return out;
 }
 
+bool swapped_hints = false;
+
 hui::ui::GlyphStyle hint_glyphs(bool on_dark)
 {
     hui::ui::GlyphStyle g = hui::ui::GlyphStyle::dark();
@@ -564,6 +566,7 @@ hui::ui::GlyphStyle hint_glyphs(bool on_dark)
     if (active_theme->light && !on_dark)
         g.label = kText.with_alpha(0.86f);
     g.tinted_rims = true;
+    g.swap_confirm = swapped_hints;
     return g;
 }
 

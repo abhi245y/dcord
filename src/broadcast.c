@@ -1140,6 +1140,7 @@ static void *worker(void *arg)
 {
     (void)arg;
     const char *why;
+    int ended = 0;
     for (;;) {
         pthread_mutex_lock(&run_lock);
         const unsigned seen = starts;
@@ -1184,6 +1185,7 @@ static void *worker(void *arg)
         // Stopped, then started again while run() was handing everything back: it saw the
         // stop, so it runs once more for the start (which was told yes).
         const int again = !why && want && starts != seen && voice_wanted();
+        ended = want; // nobody stopped it: the call is over, even if the next one is on already
         if (!again)
             exiting = 1;
         pthread_mutex_unlock(&run_lock);
@@ -1196,6 +1198,7 @@ static void *worker(void *arg)
         pthread_mutex_lock(&run_lock);
         if (!want || user_changed || !voice_wanted()) {
             why = user_changed ? "The console user changed." : NULL;
+            ended = want;
             exiting = 1;
             pthread_mutex_unlock(&run_lock);
             break;
@@ -1211,8 +1214,9 @@ static void *worker(void *arg)
     }
     LOG("broadcast: off%s%s", why ? ": " : "", why ? why : "");
     set_state(why ? "error" : "off", why ? why : "");
+    if (why || ended || !voice_wanted())
+        stream_stop(); // the picture is gone: no frozen stream left in the call, nor one still asked for in an ended call
     if (why) {
-        stream_stop(); // the picture is gone: no frozen stream left in the call
         app_alert("Go Live stopped", why, NULL, 1); // the game is in front: say so there
     }
     pthread_mutex_lock(&run_lock);

@@ -329,7 +329,7 @@ bool Chat::start_typing(const discord::Snapshot &s, hui::ui::Feedback &feedback)
     for (const discord::Message &m : messages(s))
         if (!reply_to_.empty() && m.id == reply_to_)
             title = Tf("Replying to {0}", {author_name(s, m)});
-    if (ink_.art.keyboard_open && ink_.art.keyboard_open(title))
+    if (ink_.art.keyboard_open && ink_.art.keyboard_open(title, keys_.text()))
         mode_ = Mode::typing; // the system keyboard, where the console lets us have it
     else
     {
@@ -422,6 +422,12 @@ void Chat::open(const discord::Snapshot &s, const std::string &guild_id, const s
                 std::vector<discord::Request> &requests, const std::string &message_id)
 {
     start_id_ = message_id;
+    if (!editing_id_.empty()) // a banner opened it over an edit: that is given up, the draft comes back
+    {
+        editing_id_.clear();
+        keys_.set_text(draft_before_edit_);
+    }
+    older_asked_for_.clear(); // its newest page loads again, and the one above it may have to
     if (channel_id != channel_id_)
     {
         keys_.clear(); // a draft belongs to its channel
@@ -632,8 +638,8 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
                 found = i;
         if (found >= 0)
             focus_ = found;
-        else if (mode_ == Mode::actions) // its message is gone: so is its menu
-            mode_ = Mode::browse;
+        else if (mode_ == Mode::actions || (mode_ == Mode::emoji && pick_for_ == PickFor::react))
+            mode_ = Mode::browse; // its message is gone: so is its menu
     }
     focus_ = std::min(focus_, count - 1);
     focus_at_ = focus_;
@@ -805,7 +811,8 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
             // Edit: the keyboard opens on the message's text; the draft waits.
             editing_id_ = fm.id;
             draft_before_edit_ = keys_.text();
-            keys_.open(T("Editing your message"), discord::plain_text(fm, true));
+            keys_.set_text(""); // open() keeps what is there when the message has no words
+            keys_.open(T("Editing your message"), fm.raw.empty() ? discord::plain_text(fm, true) : fm.raw);
             mode_ = Mode::keys;
             feedback.play(hui::audio::Cue::open);
         }
@@ -908,8 +915,9 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         {
             discord::Request r;
             r.kind = list_index_ - n == 2 ? discord::Request::Kind::voice_leave : discord::Request::Kind::voice_set;
-            r.mute = list_index_ - n == 0 ? !(v.muted || v.system_mute) : (v.muted || v.system_mute);
-            r.deaf = list_index_ - n == 1 ? !v.deafened : v.deafened;
+            r.content = list_index_ - n == 0 ? "mute" : "deaf";
+            r.mute = !(v.muted || v.system_mute);
+            r.deaf = !v.deafened;
             requests.push_back(r);
             if (r.kind == discord::Request::Kind::voice_leave)
                 list_index_ = std::max(0, n - 1);
@@ -984,15 +992,13 @@ bool Chat::update(const discord::Snapshot &s, const hui::InputFrame &input, floa
         // The system keyboard is up; the app waits for what was typed.
         std::string typed;
         const int state = ink_.art.keyboard_poll ? ink_.art.keyboard_poll(typed) : 2;
-        while (!typed.empty() && (typed.back() == ' ' || typed.back() == '\n'))
-            typed.pop_back();
-        if (state == 1 && !typed.empty())
+        if (state == 1)
         {
-            keys_.set_text(typed); // waits in the message bar, as the app keyboard's does
-            mode_ = Mode::browse;
-            focus_ = -1;
+            keys_.set_text(typed); // as it is, or empty: waits in the message bar, as the app keyboard's does
+            if (!typed.empty())
+                focus_ = -1;
         }
-        else if (state != 0) // cancelled or empty
+        if (state != 0) // accepted or cancelled
         {
             if (keys_.text().empty())
                 reply_to_.clear();
@@ -1674,7 +1680,10 @@ void Chat::draw(const discord::Snapshot &s, DrawList &list) const
                 if (c->id == channel_id_)
                     name = "#" + c->name;
             const bool start = s.history_start.count(channel_id_) > 0;
-            ui::text(list, ink_.fonts.regular, start ? Tf("This is the start of {0}.", {name}) : T("Loading older messages…"),
+            ui::text(list, ink_.fonts.regular,
+                     start                              ? Tf("This is the start of {0}.", {name})
+                     : s.load_failed.count(channel_id_) ? T("Couldn't load messages. Switch channels to try again.")
+                                                        : T("Loading older messages…"),
                      left() + kAvatarCol, first.y - 22.0f, 22.0f, kFaint);
         }
     }

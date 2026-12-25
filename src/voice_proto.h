@@ -6,6 +6,9 @@
 #include <stdint.h>
 
 #define VOICE_MODE_GCM "aead_aes256_gcm_rtpsize"
+#ifndef HELLO_TIMEOUT_MS // a test takes less
+#define HELLO_TIMEOUT_MS 15000 // a voice or stream server that connects and then says nothing
+#endif
 
 // Clear RTP header length for rtpsize: 12 + CSRCs (+ the 4-byte extension preamble, whose
 // words are encrypted with the payload). 0 if malformed. Used as the GCM additional data.

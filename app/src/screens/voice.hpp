@@ -19,7 +19,7 @@ struct AudioDeviceChoice;
 namespace screens
 {
 
-// A Live rooms join whose call ended before the core took it up. One under way settles by itself.
+// A Live rooms join, or an answer, whose call ended before the core took it up. One under way settles by itself.
 inline bool live_join_ended(const discord::Snapshot &s, const std::string &channel)
 {
     const bool taken = s.voice.active() && s.voice.state != discord::VoiceState::error && s.voice.channel_id == channel;

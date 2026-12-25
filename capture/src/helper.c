@@ -1229,6 +1229,7 @@ static enum session_end capture_session(const struct start_req *req,
 {
     memset(&segment, 0, sizeof segment);
     struct capture c = {.startup_deadline = now_ms() + START_WAIT_MS};
+    const unsigned opened_before = layout_attempts;
     uint8_t *frame = NULL;
     int first_idr = 0, may_recover = 0, resource_lost = 0;
     int64_t window_gap = 0, last_read_us = 0;
@@ -1241,7 +1242,8 @@ static enum session_end capture_session(const struct start_req *req,
     uint32_t mode = 0;
     if (resolve_api()) { why(req->h265 ? CAP_HEVC_ERROR : "Capture could not start."); goto done; }
     if (open_layout(&c, req, paused, annexb, &annexb_len, &mode)) {
-        if (req->h265 && !cancelled() && !(segment.error_flags & CAP_STUCK) &&
+        // Without one OpenVideo in this session the reason stands: a busy resource or a changing display is not H.265's fault.
+        if (req->h265 && (layout_attempts != opened_before || !segment.why[0]) && !cancelled() && !(segment.error_flags & CAP_STUCK) &&
             strcmp(segment.why, "The console's encoder is busy. Try again."))
             snprintf(segment.why, sizeof segment.why, "%s", CAP_HEVC_ERROR);
         goto done;

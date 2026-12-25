@@ -187,6 +187,7 @@ struct Message
     std::string author_name; // as sent, for authors not in the friends list
     std::string author_avatar_url; // likewise: their picture, or Discord's default
     std::string content;
+    std::string raw; // as Discord has it, with links, mentions and formatting: what an edit starts from
     const char *notice = nullptr; // content is this text of ours, translated, with
     std::string notice_with;      // this in it
     std::int64_t time_ms = 0;

@@ -216,6 +216,27 @@ int main()
         no_connection();
     }
     {
+        discord::Client call(ntohs(address.sin_port));
+        // Mute, then undeafen before the screen shows it: neither says anything about the other.
+        for (const char *which : {"mute", "deaf"}) {
+            discord::Request r;
+            r.kind = discord::Request::Kind::voice_set;
+            r.content = which;
+            std::string request;
+            std::thread server([&] { serve_one("{}", 200, &request); });
+            call.handle(r);
+            server.join();
+            const auto posted = nlohmann::json::parse(request.substr(request.find("\r\n\r\n") + 4));
+            assert(posted.size() == 1 && posted[which] == false);
+        }
+        // Restart pressed twice: the refused second one does not keep the app open.
+        discord::Request r;
+        r.kind = discord::Request::Kind::update_apply;
+        exchange("{}", 200, [&] { call.handle(r); });
+        exchange("{}", 409, [&] { call.handle(r); });
+        assert(call.quit_);
+    }
+    {
         discord::Client setup(ntohs(address.sin_port));
         discord::Request r;
         r.kind = discord::Request::Kind::remoteplay_activate;
@@ -534,8 +555,12 @@ int main()
     poll("ready", ",\"session\":1,\"console_user\":17,\"console_generation\":4");
     assert(client.snapshot_.console_user == 17 && client.snapshot_.console_generation == 4);
     client.snapshot_.me.id = "old-account";
+    discord::Request theirs;
+    theirs.kind = discord::Request::Kind::send;
+    client.queue_.push_back(theirs);
     exchange(R"({"me":{"id":"new-account"},"version":1})", 200,
              [&] { client.poll_chat(); });
+    assert(client.queue_.empty()); // written by the old account: it does not go out as the new one
     assert(client.snapshot_.console_user == 17 && client.snapshot_.console_generation == 4);
     poll("ready", ",\"session\":1,\"console_user\":4294967295,\"console_generation\":4294967296");
     assert(client.snapshot_.console_user == -1 && client.snapshot_.console_generation == 0);
@@ -866,6 +891,12 @@ int main()
             const auto held = client.snapshot_.live.at("g7"); // a snapshot handed out does not change
             poll(31, say(159, "MESSAGE_UPDATE", "edited") + "," + say(158, "MESSAGE_DELETE", ""));
             assert(live().size() == 49 && live().back().content == "edited" && held->back().content == "hello");
+            // A link's preview arrives as an update without text or edit time: nothing was edited.
+            assert(!live().back().edited);
+            poll(31, R"({"t":"MESSAGE_UPDATE","id":"159","channel_id":"far","guild_id":"g7","content":null,"edited_timestamp":null})");
+            assert(live().back().content == "edited" && !live().back().edited);
+            poll(31, R"j({"t":"MESSAGE_UPDATE","id":"159","channel_id":"far","guild_id":"g7","content":"[plan](https://x.y)","edited_timestamp":"2026-12-25T10:00:00Z"})j");
+            assert(live().back().content == "plan" && live().back().edited && live().back().raw == "[plan](https://x.y)");
             exchange(R"({"me":{"id":")" + client.snapshot_.me.id + R"("},"version":1})", 200, [&] { client.poll_chat(); });
             assert(live().size() == 49);
             poll(32, R"({"t":"MESSAGE_CREATE","id":"9","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
@@ -886,8 +917,16 @@ int main()
             discord::Request load;
             load.kind = discord::Request::Kind::prefetch;
             load.channel_id = "far";
-            exchange(R"({"status":200,"body":[{"id":"155","channel_id":"far","content":"newest of the page","author":{"id":"u2"}}]})", 200,
-                     [&] { client.handle(load); });
+            {
+                std::string asked;
+                std::thread server([&] {
+                    serve_one(R"({"status":200,"body":[{"id":"155","channel_id":"far","content":"newest of the page","author":{"id":"u2"}}]})",
+                              200, &asked);
+                });
+                client.handle(load);
+                server.join();
+                assert(asked.find("&prefetch=1") != std::string::npos); // the core's overlay does not follow it
+            }
             {
                 std::string ids;
                 for (const discord::Message &m : *client.snapshot_.messages.at("far"))
@@ -926,8 +965,132 @@ int main()
             assert(client.snapshot_.messages.at("near")->size() == 2 && client.snapshot_.live.at("g7")->empty());
             poll(36, near("MESSAGE_DELETE"));
             assert(client.snapshot_.messages.at("near")->size() == 1 && client.snapshot_.messages.at("near")->front().pending);
+            client.snapshot_.messages.erase("near");
+            // Events were missed: everything loads again, but what never went out is kept.
+            const auto body = [](int from, int count) {
+                std::string list;
+                for (int i = from + count - 1; i >= from; --i)
+                    list += (list.empty() ? "" : ",") + (R"({"id":")" + std::to_string(i) + R"(","channel_id":"far","content":"x","author":{"id":"u2"}})");
+                return R"({"status":200,"body":[)" + list + "]}";
+            };
+            discord::Message unsent;
+            unsent.id = "pending-1";
+            unsent.failed = true;
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
             exchange(R"({"next":37,"gap":true,"events":[]})", 200, [&] { assert(client.poll_events()); });
-            assert(client.snapshot_.live.empty()); // events were missed
+            assert(client.snapshot_.live.empty());
+            assert(client.snapshot_.messages.size() == 1 && client.snapshot_.messages.at("far")->size() == 1 &&
+                   client.snapshot_.messages.at("far")->front().id == "pending-1");
+            // One that did go out, only its echo was missed: it is on the page, and there once.
+            unsent.id = "pending-0";
+            unsent.author_id = "u2";
+            unsent.raw = unsent.content = "x";
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            exchange(R"({"status":200,"body":[{"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 2 && client.snapshot_.messages.at("far")->back().id == "pending-1");
+            // Two with the same text, and one of them on the page: the other one did not go out.
+            for (const char *id : {"pending-5", "pending-6"})
+            {
+                unsent.id = id;
+                discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            }
+            exchange(R"({"status":200,"body":[{"id":"161","channel_id":"far","content":"x","author":{"id":"u2"}},)"
+                     R"({"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}}]})", 200, [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 4 && client.snapshot_.messages.at("far")->back().id == "pending-6");
+            std::erase_if(discord::edit_messages(client.snapshot_, "far"),
+                          [](const discord::Message &m) { return m.id == "pending-6" || m.id == "161"; });
+            // The same text again, refused: the first one on the page is not this one. Nor is one from long before.
+            unsent.id = "pending-3";
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            unsent.id = "pending-4";
+            unsent.raw = unsent.content = "y";
+            unsent.time_ms = 9000000000000;
+            discord::edit_messages(client.snapshot_, "far").push_back(unsent);
+            exchange(R"({"status":200,"body":[{"id":"160","channel_id":"far","content":"x","author":{"id":"u2"}},)"
+                     R"({"id":"150","channel_id":"far","content":"y","author":{"id":"u2"}}]})", 200, [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 5 && client.snapshot_.messages.at("far")->back().id == "pending-4");
+            std::erase_if(discord::edit_messages(client.snapshot_, "far"),
+                          [](const discord::Message &m) { return m.id == "pending-3" || m.id == "pending-4"; });
+            // Read up to its start, then opened again: only the newest page is there, with more above it.
+            client.snapshot_.history_start.insert("far");
+            exchange(body(200, 50), 200, [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("far")->size() == 51 && !client.snapshot_.history_start.count("far"));
+            // A direct chat opened just now: what arrives before its page is on it.
+            client.open_.channel_id = "dm";
+            poll(37, R"({"t":"MESSAGE_CREATE","id":"9002","channel_id":"dm","content":"hi","author":{"id":"u2"}})");
+            load.channel_id = "dm";
+            exchange(R"({"status":200,"body":[{"id":"9001","channel_id":"dm","content":"x","author":{"id":"u2"}}]})", 200,
+                     [&] { client.handle(load); });
+            assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "9002");
+            // Its reload after missed events fails: the chat says so instead of loading for ever.
+            exchange(R"({"status":500,"body":null})", 200, [&] { client.handle(load); });
+            assert(client.snapshot_.load_failed.count("dm"));
+            client.snapshot_.load_failed.clear();
+            // Only an unsent one is left: the page above it is the newest page, and it stays below that.
+            {
+                std::vector<discord::Message> &dm = discord::edit_messages(client.snapshot_, "dm");
+                dm.assign(1, unsent);
+                dm.front().id = "pending-7";
+                dm.front().failed = true;
+                discord::Request above = load;
+                above.kind = discord::Request::Kind::load_older;
+                std::string asked;
+                std::thread server([&] {
+                    serve_one(R"({"status":200,"body":[{"id":"9003","channel_id":"dm","content":"x","author":{"id":"u3"}}]})", 200, &asked);
+                });
+                client.handle(above);
+                server.join();
+                assert(asked.find("before=") == std::string::npos);
+                assert(client.snapshot_.messages.at("dm")->size() == 2 && client.snapshot_.messages.at("dm")->back().id == "pending-7");
+                // The unsent one on top of a message Discord knows: that one is asked above.
+                discord::Message known = client.snapshot_.messages.at("dm")->front();
+                discord::edit_messages(client.snapshot_, "dm") = {unsent, known};
+                std::thread again([&] { serve_one(R"({"status":200,"body":[]})", 200, &asked); });
+                client.handle(above);
+                again.join();
+                assert(asked.find("&before=9003") != std::string::npos);
+            }
+            // Which of ours went out is told by what Discord has, not by what is drawn: a link's address
+            // and a sticker count, the spaces around a text do not.
+            {
+                discord::Request ours;
+                ours.kind = discord::Request::Kind::send;
+                ours.account = client.account_;
+                ours.channel_id = load.channel_id = "mine";
+                for (const char *words : {"[plan](https://c.d)", " [plan](https://a.b) ", ""})
+                {
+                    ours.content = words;
+                    ours.sticker_id = *words ? "" : "77";
+                    client.submit(ours);
+                }
+                ours.sticker_id = "78";
+                client.submit(ours);
+                std::vector<discord::Message> &mine = discord::edit_messages(client.snapshot_, "mine");
+                assert(mine.size() == 4);
+                for (discord::Message &m : mine)
+                    m.time_ms = 0; // the page's small ids are from long ago
+                const std::string by_me = R"(,"channel_id":"mine","author":{"id":")" + client.snapshot_.me.id + R"("}})";
+                exchange(R"({"status":200,"body":[{"id":"9102","content":"","sticker_items":[{"id":"78","name":"s","format_type":1}])" + by_me +
+                         R"j(,{"id":"9101","content":"[plan](https://a.b)")j" + by_me + "]}", 200, [&] { client.handle(load); });
+                const std::vector<discord::Message> &now = *client.snapshot_.messages.at("mine");
+                assert(now.size() == 4 && now[0].id == "9101" && now[1].id == "9102");
+                assert(now[2].raw == "[plan](https://c.d)" && now[3].stickers.front().id == "77");
+                client.snapshot_.messages.erase("mine");
+                load.channel_id = "dm";
+            }
+            // A message nobody answered for is "not sent" after a minute, also when nothing else changed.
+            discord::Message waiting;
+            waiting.id = "pending-2";
+            waiting.pending = true; // time_ms 0: long ago
+            discord::edit_messages(client.snapshot_, "dm").push_back(waiting);
+            exchange("", 304, [&] { client.poll_chat(); });
+            assert(client.snapshot_.messages.at("dm")->back().failed && !client.snapshot_.messages.at("dm")->back().pending);
+            client.open_ = {};
+            client.queue_.clear();
+            client.snapshot_.live.clear();
+            client.snapshot_.messages.clear();
+            client.snapshot_.history_start.clear();
             client.events_next_ = next;
         }
 

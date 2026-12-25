@@ -9,4 +9,9 @@ struct BtHfpRetry
     {
         if (!cancelled) { ++attempts; failed = true; }
     }
+    // It worked until another microphone was picked: coming back to it is no retry.
+    void ended(bool link_up)
+    {
+        if (link_up && !failed) attempts = 0;
+    }
 };
