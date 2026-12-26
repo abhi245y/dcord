@@ -116,7 +116,7 @@ The installer always replaces the whole `/data/homebrew/PPSA99072` folder. If th
 version won't start, it tries to put the previous version back.
 It leaves your Dcord sign-in and settings in `/data/dcord` untouched.
 
-After a successful install, it signs the PS5 browser out of Discord for the PS5 user
+After a successful install, it tries to sign the PS5 browser out of Discord for the PS5 user
 who was on screen when the installer started.
 
 **FTP**
@@ -166,7 +166,7 @@ oddly, reinstall the same version with `dcord-installer.elf` or copy it again by
 If Dcord is on USB or extended storage, use FTP there instead.
 Your Dcord sign-in and settings stay either way.
 
-The installer always installs in `/data/homebrew`. After a successful install, it signs
+The installer always installs in `/data/homebrew`. After a successful install, it tries to sign
 the PS5 browser out of Discord for the user on screen.
 
 ## Guides

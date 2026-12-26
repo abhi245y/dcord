@@ -11,7 +11,7 @@ Update button. Choose one of these ways to install it:
 - **[USB installer](install.md#install-from-a-usb-drive)**: Put `dcord-app-v0.9.0.zip` in
   the top folder of a USB drive and send `dcord-installer.elf` to the PS5. It replaces
   `/data/homebrew/PPSA99072`. If the new version won't start, it tries to put the old one back.
-  After a successful install, it signs the PS5 browser out of Discord for the user on screen.
+  After a successful install, it tries to sign the PS5 browser out of Discord for the user on screen.
 - **[FTP](install.md#install-by-ftp)**: Unzip `dcord-app-v0.9.0.zip` and replace the
   `PPSA99072` folder where you installed the app.
 - **Homebrew store**: Use a store if it lists 0.9.0.

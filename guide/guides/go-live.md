@@ -34,7 +34,8 @@ After an encoder refusal, **Automatic** keeps using Remote Play until **Check ag
 
 The console's encoder uses H.264 by default. With **Capture method** set to **Automatic**,
 leave the call and turn on **H.265 (encoder, experimental)** to try H.265. Dcord tests it
-for a few seconds. If the test fails, it keeps using H.264.
+for a few seconds. If the test fails, it keeps using H.264. If the console's encoder has already
+failed on this PS5, turning it on only saves your choice and no test starts.
 
 **H.265 (Remote Play)** is on by default. This switch appears when you choose **Remote Play**
 or when Remote Play is ready to use with **Automatic**.

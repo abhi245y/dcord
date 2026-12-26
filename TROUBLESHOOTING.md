@@ -172,7 +172,7 @@ GitHub page that are signed with the project's keys.
 **Dcord won't open, something is missing or the app behaves oddly after an update.**
 Install the same version again with
 [dcord-installer.elf](guide/start/install.md#install-from-a-usb-drive). It always installs
-in `/data/homebrew`. After a successful install, it signs the PS5 browser out of Discord
+in `/data/homebrew`. After a successful install, it tries to sign the PS5 browser out of Discord
 for the user on screen.
 
 If Dcord is on USB or extended storage, use FTP there instead.

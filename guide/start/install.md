@@ -55,8 +55,9 @@ If Dcord is running, the installer closes it for you. If it cannot, it asks you 
 The installer replaces the whole `/data/homebrew/PPSA99072` folder. It leaves your Dcord
 sign-in and settings in `/data/dcord` untouched.
 
-After a successful install, it signs the PS5 browser out of Discord for the PS5 user who
+After a successful install, it tries to sign the PS5 browser out of Discord for the PS5 user who
 was on screen when the installer started. It leaves other websites alone.
+If that fails, the install is still fine.
 
 **If the installation fails**
 

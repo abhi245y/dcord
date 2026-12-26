@@ -9,8 +9,8 @@ Coming from 0.6 or earlier? If you see **v0.9.0 must be installed by hand**,
 [install 0.9.0 by hand once](from-0.6.md).
 
 In-app updates work only in `/data/homebrew`. If you see **In-app updates need the app
-in /data/homebrew**, download the [latest zip](https://github.com/abhi245y/dcord/releases/latest)
-and unzip it. Use FTP to replace `PPSA99072` where you installed Dcord.
+in /data/homebrew**, open the [releases page](https://github.com/abhi245y/dcord/releases), choose
+the release with the version number that Dcord shows, download its zip and unzip it. Use FTP to replace `PPSA99072` where you installed Dcord.
 
 On 0.8.2-alpha.1 or 0.8.3-alpha in `/data/homebrew`, follow these steps to get 0.9.0.
 
@@ -45,7 +45,7 @@ A rolled-back version is not offered again when the app starts, but **Check** of
 
 If Dcord won't open, something is missing or the app behaves oddly, install the same
 version again with [dcord-installer.elf](install.md#install-from-a-usb-drive).
-It always installs in `/data/homebrew`. After a successful install, it signs the PS5
+It always installs in `/data/homebrew`. After a successful install, it tries to sign the PS5
 browser out of Discord for the user on screen.
 
 If Dcord is on USB or extended storage, use [FTP](install.md#install-by-ftp) there instead.

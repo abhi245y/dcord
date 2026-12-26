@@ -23,7 +23,7 @@ Dcord is unofficial and is not affiliated with Discord or Sony.
   with `dcord-installer.elf` or copy it again by FTP. Your sign-in and settings stay.
 - If Dcord is on USB or extended storage, use FTP instead to replace `PPSA99072` there.
 
-The installer always installs in `/data/homebrew`. After a successful install, it signs
+The installer always installs in `/data/homebrew`. After a successful install, it tries to sign
 the PS5 browser out of Discord for the user on screen.
 
 ### Added
@@ -42,10 +42,10 @@ the PS5 browser out of Discord for the user on screen.
 - **Chat audio to headphones**: Hear your friends through a headset plugged into the controller while game sound stays on the TV. Set Dcord's **Output** to **TV / Controller** and the PS5's **Output to Headphones** to **Chat Audio**. The overlay must be loaded. Unplug the headset and voices move to the TV. Plug it back in and they move back.
 - **Audio devices in the Control Center menu**: The **Voice** page now has **Chat audio to headphones**, **Input** and **Output**. Pick your microphone and where you hear the call. **Automatic** shows the device in use.
 - **Speaker card**: Choose **Full**, **Compact** or **Avatar only** and set the background from fully opaque to none, in the app or the Control Center menu. The card can now sit in the middle of any side as well as in the corners. At the top and bottom middle it shows only avatars, side by side in one row. Move it back and your chosen style returns.
-- **Go Live encoder check**: Choose **Check again** in **Settings → About → System check** to test the PS5's video encoder. It takes a few seconds, streams nothing and records no sound. It never starts by itself. Joining a call or starting Go Live cancels the test. Dcord remembers a working encoder across updates on the same firmware.
+- **Go Live encoder check**: Choose **Check again** in **Settings → About → System check** to repeat all the checks. It also tests the PS5's video encoder if the encoder is not known to work yet. The test takes a few seconds, streams nothing and records no sound. It never starts by itself. Joining a call or starting Go Live cancels the test. Dcord remembers a working encoder across updates on the same firmware.
 - **Go Live through Remote Play**: With **Capture method** set to **Automatic**, Dcord tries the console's encoder first. If the PS5 refuses it, Go Live can switch to Remote Play, even while a stream is starting. You can also choose Remote Play yourself.
 - **Set up Remote Play**: After the first refusal, open the guide from **System check** or **Settings → Go Live**. It takes you through creating a second local PS5 user named `dcord-live-dummy`, activating it without a PSN sign-in, restarting once and pairing. You keep your game, controller and Discord account. Once set up, Dcord keeps using Remote Play after an encoder refusal until **Check again** succeeds or new encoder settings arrive for your firmware.
-- **H.265**: A video format that the Discord desktop app and some phones and browsers can play. **H.265 (Remote Play)** is on by default. **H.265 (encoder, experimental)** is off by default. Turning it on tests it for a few seconds. If the test fails, Dcord tells you why and keeps using H.264. It remembers a successful test on that firmware.
+- **H.265**: A video format that the Discord desktop app and some phones and browsers can play. **H.265 (Remote Play)** is on by default. **H.265 (encoder, experimental)** is off by default. Turning it on tests it for a few seconds. If the test fails, Dcord tells you why and keeps using H.264. If the console's encoder has already failed on this PS5, turning it on only saves your choice and no test starts. It remembers a successful test on that firmware.
 - **More firmware versions**: Go Live now works on 4.03. Dcord can download new encoder settings without an app update and keeps its built-in settings for offline use. There is also experimental support for 14.xx, including changes for starting Dcord and the installer on 14.23, 14.40 and 14.42, loading the overlay, detecting games and streaming.
 - **Themes**: 38 colour themes under **Settings → Appearance**, with a live preview of six screens. Your choice applies to the app, the overlay and the controller's light bar while Dcord is in front. It is saved for your PS5 user and leaves your Discord account's theme alone.
   - Servers, voice rooms and people without a picture of their own get stock pictures made from one large abstract painting for each theme. The default Dcord theme keeps its painted scenes and gets eight new ones.
@@ -68,7 +68,7 @@ Thanks to [tepaseointenso](https://github.com/tepaseointenso) (Eric Trasancos Pa
 - **Call audio in games**: **Settings** now tells you whether the overlay can carry call audio. If it hasn't loaded, the call warns you after 10 seconds instead of 90, and waits while it starts or reloads. If you turn the overlay off yourself, Home no longer warns you about it.
 - **Keeping your settings**: When you delete the Dcord icon from the PS5 home screen and add it again, Dcord keeps **Navigation sounds**, **Notification sounds**, **Reduce motion**, **Swap Cross and Circle** and your chat text size. Your recently used emoji are still cleared.
 - Cards, buttons and message bubbles now have soft shadows in every theme. Grey and coloured text in the overlay is a bit brighter and easier to read, in the default look too.
-- **USB installer**: After a successful install, it signs the PS5 browser out of Discord for the user who was on screen when the installer started. Your Dcord sign-in, settings and other websites are left alone.
+- **USB installer**: After a successful install, it tries to sign the PS5 browser out of Discord for the user who was on screen when the installer started. If that fails, the install is still fine. Your Dcord sign-in, settings and other websites are left alone.
 
 ### Fixed
 

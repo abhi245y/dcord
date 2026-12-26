@@ -50,7 +50,7 @@ How to pair: [Headsets](../guides/headsets.md).
 | **Stream quality** | 720p · 30 fps, 720p · 60 fps, 1080p · 30 fps, 1080p · 60 fps | 720p · 30 fps | Resolution and frame rate of your stream. Above 720p · 30 fps may need Nitro or a boosted server. Applies from your next stream. |
 | **Bitrate** | Auto, 2–10 Mbit/s (720p), 2–20 Mbit/s (1080p) | Auto | How much data your stream uses. Auto uses 4 Mbit/s without Nitro. With Nitro, it uses 6 Mbit/s at 720p · 30 fps, 8 at 720p · 60 fps and 9 at 1080p. Lower it if viewers stutter. Applies from your next stream. |
 | **Capture method** | Automatic, Remote Play | Automatic | Automatic tries the console's encoder first. If it fails, Go Live can use Remote Play once you've set it up. Choose Remote Play to use it even when the encoder works. |
-| **H.265 (encoder, experimental)** | On, Off | Off | Shown with Automatic. Leave the call to turn it on. Dcord tests H.265 for a few seconds. If the test fails, the switch stays off and Go Live uses H.264. Applies from your next stream. |
+| **H.265 (encoder, experimental)** | On, Off | Off | Shown with Automatic. Leave the call to turn it on. Dcord tests H.265 for a few seconds. If the test fails, the switch stays off and Go Live uses H.264. If the console's encoder has already failed on this PS5, turning it on only saves your choice and no test starts. Applies from your next stream. |
 | **H.265 (Remote Play)** | On, Off | On | Shown when you choose Remote Play or when it's ready to use with Automatic. Turn it off if viewers can't play H.265. |
 | **Set up Remote Play** | Checking…, Create user, Activate, Restart PS5, Pair, Ready | Depends on setup | Appears when you choose Remote Play or the console refuses to start its encoder. Follow the guide to set up a second local PS5 user named `dcord-live-dummy`. When it says Ready, this row opens your pairings. |
 | **Manage pairings** | Open | | Opens your Remote Play pairings. Shown during setup if at least one PS5 user is already paired. |
@@ -59,8 +59,8 @@ H.265 can give a sharper picture at the same bitrate. Viewers need the Discord d
 app or a phone or browser that can play H.265. If the stream never loads for them, turn
 off H.265 for your capture method and start the stream again.
 
-To test the console's encoder again, open **Settings → About → System check** and
-choose **Check again**.
+To run the checks again, open **Settings → About → System check** and choose
+**Check again**. It also tests the console's encoder if the encoder is not known to work yet.
 
 See [Go Live](../guides/go-live.md).
 
@@ -130,7 +130,7 @@ The list has three groups: **Dcord**, **Solid** and **Colour blends**. The light
 |---|---|
 | **Version** | The installed version. Include it in bug reports. |
 | **Updates** | Checks Dcord's releases on GitHub. If Dcord is in `/data/homebrew`, an update downloads in the background and installs when you restart Dcord. See [Updating](../start/updating.md). |
-| **System check** | Checks your console account, app files, date and time, network and storage. Choose **Check again** to test the Go Live encoder. |
+| **System check** | Checks your console account, app files, date and time, network and storage. Choose **Check again** to repeat all the checks. It also tests the Go Live encoder if the encoder is not known to work yet. |
 | **What's new** | Shows the What's new page again. See [First start](../start/first-start.md#after-an-update). |
 | **Release notes** | Shows the smaller changes and fixes in this version. |
 | **Getting started** | Opens the [Getting started](../start/first-start.md#getting-started) page again. |

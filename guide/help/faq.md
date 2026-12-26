@@ -52,5 +52,5 @@ See [Updating](../start/updating.md).
 
 **Why does 0.6 say the new version must be installed by hand?**
 The 0.6 updater can't install 0.9.0. Install it by hand once with the USB installer, FTP
-or a homebrew store that lists 0.9.0. After a successful install, the installer signs the
+or a homebrew store that lists 0.9.0. After a successful install, the installer tries to sign the
 PS5 browser out of Discord for the user on screen. See [Moving from 0.6](../start/from-0.6.md).
