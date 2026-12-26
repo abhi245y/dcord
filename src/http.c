@@ -1,8 +1,10 @@
 #include "http.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "log.h"
 #include "props.h"
@@ -20,9 +22,30 @@ static int http_download_small_timeout_ms = 60000;
 static int http_download_idle_timeout_ms = 60000;
 static int http_download_large_timeout_ms = 2 * 60 * 60 * 1000;
 
+// The Content-Length of the reply whose head ends at end, or -1 without one. The end of the
+// connection alone does not say that all of it came (GitHub's list ended after 78 of 88 KB).
+// Chunks were never asked for (HTTP/1.0) and are not read: such a reply is never whole.
+static long long promised(const char *head, const char *end)
+{
+    long long length = -1;
+    for (const char *p = strstr(head, "\r\n"); p && p + 4 < end; p = strstr(p, "\r\n")) {
+        p += 2;
+        if (strncasecmp(p, "Transfer-Encoding:", 18) == 0)
+            return LLONG_MAX;
+        if (strncasecmp(p, "Content-Length:", 15) == 0) {
+            char *stop;
+            const long long n = strtoll(p + 15, &stop, 10);
+            if (stop > p + 15 && n >= 0)
+                length = n;
+        }
+    }
+    return length;
+}
+
 // Sends head (and body) over a fresh TLS connection to host and reads the
-// whole reply (HTTP/1.0: no chunking, ends at close).
-static http_response exchange(const char *host, const char *head, size_t head_len, const char *body)
+// whole reply (HTTP/1.0: no chunking, ends at close). *cut: 1 when it ended early.
+static http_response exchange_once(const char *host, const char *head, size_t head_len, const char *body,
+                                   int *cut)
 {
     http_response res = {.status = -1};
     const int64_t deadline = tls_now_ms() + http_exchange_timeout_ms;
@@ -68,9 +91,36 @@ static http_response exchange(const char *host, const char *head, size_t head_le
         return res;
     }
     buf[len] = 0;
+    const char *end = strstr(buf, "\r\n\r\n");
+    const long long whole = end ? promised(buf, end + 4) : -1;
     res = http_parse_reply(buf, len);
     if (res.status < 0)
         LOG("http: bad response from %s", host);
+    else if (whole >= 0 && res.status != 204 && res.status != 304) { // those two have no body
+        if ((unsigned long long)whole < res.body_len)
+            res.body[res.body_len = (size_t)whole] = 0;
+        *cut = res.body_len < (unsigned long long)whole;
+        if (*cut)
+            LOG("http: reply from %s cut off, %zu of %lld bytes", host, res.body_len, whole);
+    }
+    return res;
+}
+
+// A GET whose reply was cut off is asked once more. Anything else may have done its work at
+// Discord already (a message sent twice would be worse), so its status stands.
+static http_response exchange(const char *host, const char *head, size_t head_len, const char *body)
+{
+    const int get = strncmp(head, "GET ", 4) == 0;
+    int cut = 0;
+    http_response res = exchange_once(host, head, head_len, body, &cut);
+    for (int again = 1; get && cut; again--) {
+        free(res.body);
+        res = (http_response){.status = -1};
+        if (!again)
+            break;
+        cut = 0;
+        res = exchange_once(host, head, head_len, body, &cut);
+    }
     return res;
 }
 
@@ -162,6 +212,7 @@ static int get_once(const char *host, const char *path, unsigned long long limit
     char *end = NULL;
     int status = -1;
     unsigned long long got = 0;
+    long long whole = -1;
     for (;;) {
         if (tls_now_ms() >= deadline) {
             status = -1;
@@ -203,17 +254,26 @@ static int get_once(const char *host, const char *path, unsigned long long limit
             }
             if (status != 200)
                 break;
+            whole = promised(buf, end);
             size_t body = len - (size_t)(end - buf);
             memmove(buf, end, body);
             len = body;
         }
+        if (whole >= 0 && len > (unsigned long long)whole - got)
+            len = (size_t)((unsigned long long)whole - got);
         if ((got += len) > limit || (len && !sink(user, buf, len))) {
             status = -1;
             break;
         }
         len = 0;
+        if (whole >= 0 && got == (unsigned long long)whole)
+            break;
     }
     tls_close(&c);
+    if (end && status == 200 && whole >= 0 && got < (unsigned long long)whole) {
+        LOG("http: download from %s cut off, %llu of %lld bytes", host, got, whole);
+        return HTTP_CUT;
+    }
     return end ? status : -1;
 }
 

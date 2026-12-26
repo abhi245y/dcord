@@ -2340,6 +2340,8 @@ void Client::poll_voice()
             prefs.overlay_card_opacity = clamp_num(num(p, "overlay_card_opacity", 0.0), 0, 0, 4);
             prefs.has_theme = p.contains("theme");
             prefs.theme = clamp_num(num(p, "theme", 0.0), 0, 0, 255); // an id this build lacks shows the default
+            prefs.has_app_settings = p.contains("app_settings");
+            prefs.app_settings = clamp_num(num(p, "app_settings", 0.0), 0);
             prefs.has_language = p.contains("language"); // a core from before the setting still runs a call
             prefs.language = clamp_num(num(p, "language", 0.0), 0, 0, int(LANGUAGE_COUNT)) % LANGUAGE_COUNT; // unknown: 0
             show_language(prefs.language);
@@ -2856,7 +2858,9 @@ void Client::handle(const Request &request)
             }
             publish();
         }
-        // Opening a channel reads it.
+        // Opening a channel reads it, up to the core's id when a later message was deleted.
+        if (const std::string known = text(r, "newest"); newer_id(known, newest))
+            newest = known;
         if (request.kind == Request::Kind::open_channel && !newest.empty())
             http(port_, "POST", "/api/ack", json{{"channel", request.channel_id}, {"message", newest}}.dump());
         break;

@@ -21,6 +21,11 @@ class Chat
   public:
     explicit Chat(const Ink &ink);
 
+    // The size of the text, the same in every chat (app_settings.hpp); setting it saves it.
+    static int text_level();
+    static bool text_level_stored(); // by the app itself, not the default
+    static void set_text_level(int level);
+
     // Drop drafts and interaction state when the signed-in account changes.
     // False while the native keyboard is closing; retry before using the new account.
     bool reset_account();

@@ -28,6 +28,7 @@
 #include "http.h"
 #include "log.h"
 #include "notify.h"
+#include "tls.h"
 #include "update_keys.h"
 #include "voice.h"
 #include "web.h"
@@ -550,6 +551,11 @@ static int fetch(const char *url, unsigned long long limit, buffer *b)
 {
     memset(b, 0, sizeof *b);
     int status = http_get_url(url, github_host, limit, to_buffer, b);
+    if (status == HTTP_CUT) { // the connection ended early: once more, at once
+        free(b->data);
+        memset(b, 0, sizeof *b);
+        status = http_get_url(url, github_host, limit, to_buffer, b);
+    }
     if (status != 200 || !b->data) {
         free(b->data);
         b->data = NULL;
@@ -635,6 +641,11 @@ static int try_release(cJSON *rel, const char *installed, int force, char *why, 
     why[0] = 0;
     char *notes = notes_of(cJSON_GetStringValue(cJSON_GetObjectItem(rel, "body")));
     pthread_mutex_lock(&lock);
+    if (u.want_start) { // Update was pressed meanwhile: that one is downloaded
+        pthread_mutex_unlock(&lock);
+        free(notes);
+        return -1;
+    }
     u.manifest = m;
     snprintf(u.zip_url, sizeof u.zip_url, "%s", zip);
     snprintf(u.version, sizeof u.version, "%s", m.version);
@@ -649,18 +660,34 @@ static int try_release(cJSON *rel, const char *installed, int force, char *why, 
     return 0;
 }
 
+static int recovery_pending(void)
+{
+    char state[16], version[64], from[64];
+    if (journal_read(state, version, from) == 0)
+        return !strcmp(state, "swapping") || !strcmp(state, "restoring");
+    char path[300];
+    struct stat st;
+    snprintf(path, sizeof path, "%s/journal", work);
+    errno = 0;
+    return lstat(path, &st) == 0 || (errno != ENOENT && errno != EPERM);
+}
+
 // A check never takes away what is there: an offer or a staged update stays when GitHub
-// cannot be reached, and why goes to check_error.
-static void check(int force)
+// cannot be reached, and why goes to check_error. 1 when GitHub gave no answer to use.
+static int check(int force)
 {
     char installed[64], why[96] = "", staged[64] = "";
     installed_version(installed, sizeof installed);
+    const int recovery = recovery_pending(); // that failure stays until the backup is dealt with
     pthread_mutex_lock(&lock);
     const char *keep = strcmp(u.state, "available") == 0 || strcmp(u.state, "ready") == 0 ? u.state : "none";
     if (strcmp(keep, "ready") == 0)
         snprintf(staged, sizeof staged, "%s", u.version);
-    if (strcmp(keep, "none") == 0)
+    if (strcmp(keep, "none") == 0 && !u.want_start) {
         u.state = "checking";
+        if (!recovery)
+            u.error[0] = 0; // of an earlier download: it would hide what this check finds
+    }
     pthread_mutex_unlock(&lock);
     cJSON *rels = NULL, *pick = NULL;
     if (!update_version_ok(installed)) {
@@ -686,7 +713,7 @@ static void check(int force)
             best = tag + 1, pick = r;
     }
     int found = -1;
-    if (pick && !(staged[0] && update_version_cmp(best, staged) <= 0))
+    if (pick && !recovery && !(staged[0] && update_version_cmp(best, staged) <= 0))
         found = try_release(pick, installed, force, why, sizeof why);
     if (found == 0 && staged[0]) { // a newer one than the staged update: that goes
         LOG("update: %s replaces the staged %s", best, staged);
@@ -698,7 +725,7 @@ static void check(int force)
     snprintf(u.check_error, sizeof u.check_error, "%s", why);
     if (!why[0])
         u.checked = time(NULL);
-    if (found != 0) { // a list without a newer release ends an offer; a staged update stays
+    if (found != 0 && !u.want_start) { // a list without a newer release ends an offer; a staged update stays
         u.state = why[0] || strcmp(keep, "ready") == 0 ? keep : "none";
         if (strcmp(u.state, "none") == 0) {
             memset(&u.manifest, 0, sizeof u.manifest);
@@ -708,6 +735,7 @@ static void check(int force)
     pthread_mutex_unlock(&lock);
     if (why[0])
         LOG("update: check: %s", why);
+    return strcmp(why, "Could not reach GitHub") == 0 || strcmp(why, "GitHub is busy; try later") == 0;
 }
 
 // ---- Download and stage ----
@@ -732,18 +760,6 @@ static void unpacked(uint64_t done, uint64_t total)
     pthread_mutex_lock(&lock);
     u.done = done, u.total = total;
     pthread_mutex_unlock(&lock);
-}
-
-static int recovery_pending(void)
-{
-    char state[16], version[64], from[64];
-    if (journal_read(state, version, from) == 0)
-        return !strcmp(state, "swapping") || !strcmp(state, "restoring");
-    char path[300];
-    struct stat st;
-    snprintf(path, sizeof path, "%s/journal", work);
-    errno = 0;
-    return lstat(path, &st) == 0 || (errno != ENOENT && errno != EPERM);
 }
 
 static int stage(void)
@@ -1071,9 +1087,17 @@ static int recover_restore(void)
     return 0;
 }
 
+// Seconds until the next try after a check that did not reach GitHub, then no more: the
+// check at the app's start is how people hear of an update.
+static int retry_after[] = {15, 60, 300};
+#define RETRIES (sizeof retry_after / sizeof *retry_after)
+
 static void *run(void *unused)
 {
     (void)unused;
+    size_t tries = 0;
+    int asked = 0; // the force of the check that is tried again
+    int64_t retry_at = 0;
     // A stack of its own for the crash handler, so an overflow here is logged (main.c on_crash).
     stack_t alt = {.ss_sp = malloc(SIGSTKSZ * 4), .ss_size = SIGSTKSZ * 4};
     if (alt.ss_sp)
@@ -1096,6 +1120,15 @@ static void *run(void *unused)
         int force = u.force;
         u.want_check = u.want_start = u.want_apply = u.want_restore = u.force = 0;
         time_t since = time(NULL) - u.checked;
+        int again = 0;
+        if (do_start || do_apply || do_restore)
+            retry_at = 0; // a check that nobody asked for would wipe what comes of it
+        if (do_check && (force || since >= 3600)) // asked for: the tries begin again
+            tries = 0, asked = force;
+        else if (retry_at && tls_now_ms() >= retry_at &&
+                 strcmp(u.state, "ready") != 0 && // a staged update may be restarted into at any moment
+                 app_running()) // nobody would see it otherwise, and the next start asks itself
+            do_check = again = 1, force = asked;
         pthread_mutex_unlock(&lock);
         // The asked-for work first: a check then sees what it left.
         if (do_start)
@@ -1104,8 +1137,8 @@ static void *run(void *unused)
             apply();
         if (do_restore)
             go_back();
-        if (do_check && (force || since >= 3600))
-            check(force);
+        if (do_check && (force || again || since >= 3600))
+            retry_at = check(force) && tries < RETRIES ? tls_now_ms() + retry_after[tries++] * 1000 : 0;
     }
     return NULL;
 }

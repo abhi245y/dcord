@@ -129,7 +129,7 @@ class FakeXhr {
       this.responseText = JSON.stringify({ texts: ask.map((t) => t.text.includes("broken") ? null : Array.from({ length: Math.min(t.lines, Math.ceil(t.text.length / 100)) }, (_, i) => ({ file: "p" + t.text.length + "-" + i, width: 90 }))) });
     }
     else if (file === "/api/dm") this.responseText = JSON.stringify({ status: talk.status, body: { id: "77" } });
-    else if (file === "/api/ack" && talk.lost) { talk.lost++; this.responseText = JSON.stringify({ status: 500 }); }
+    else if (file === "/api/ack" && talk.lost) { talk.lost++; this.responseText = JSON.stringify({ status: talk.refused || 500 }); }
     else if (file === "/api/ack") { talk.acked = JSON.parse(body); talk.unread = false; this.responseText = JSON.stringify({ status: 200 }); }
     else if (this.method === "GET") this.responseText = JSON.stringify({ ...m, rooms: file.includes("rooms=1") ? m.rooms : undefined, icons: file.includes("rooms=1") ? icons : undefined, settings: file.includes("settings=1") && ++fake.lists && !fake.bare ? settings : undefined, waiting: 2,
       chats: file.includes("chats=1") ? talk.chats : undefined, audio: file.includes("audio=1") ? { list: gear.cut || wire(m.prefs), overlay: gear.overlay } : undefined, ...(file.includes("&guild=") ? { guild: file.match(/guild=(\d+)/)[1], channels: talk.channels } : {}),
@@ -657,6 +657,8 @@ box().onChangeText("kept"); talk.status = 500; press("send"); wait(3); talk.stat
 talk.unread = true; talk.newest = "999"; talk.acked = null; wait(3); wait(12); assert.equal(talk.acked, null, "not drawn yet");
 press("msg-203"); assert.equal(nav.view, "message"); screen(); wait(12); assert.equal(talk.acked, null, "a single message, opened from the end"); back({}); screen();
 talk.lost = 1; wait(12); wait(1); assert.equal(talk.lost, 2, "a failed one waits a little"); talk.lost = 0; wait(12); assert.deepEqual(talk.acked, { channel: "20", message: "203" }); talk.newest = "";
+talk.unread = true; talk.refused = 404; talk.lost = 1; talk.all[20].push(lines(204, 204)[0]); wait(3); screen(); wait(12); wait(12); wait(12); assert.equal(talk.lost, 2, "a refused one is not sent again");
+talk.unread = false; talk.refused = talk.lost = 0; talk.all[20].pop(); wait(3); screen();
 talk.status = 403; talk.all[20].push(lines(204, 204)[0]); wait(15); const lost = talk.reads; wait(15); wait(15); assert.equal(talk.reads, lost); talk.status = 200; talk.all[20].pop(); back({});
 // A friend you never wrote to: Discord makes the chat first.
 press("friends"); talk.status = 500; press("friend-3"); assert.ok(screen().text.includes("Could not open this chat.")); assert.equal(nav.view, "friends");

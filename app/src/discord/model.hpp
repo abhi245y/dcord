@@ -469,6 +469,8 @@ struct Prefs
     int overlay_card_opacity = 0; // 100%, 75%, 50%, 25%, None
     int theme = 0; // src/themes.h id
     bool has_theme = true;        // false: an older core, which refuses the setting
+    int app_settings = 0; // app_settings.hpp, only as the core has saved it; 0 none yet
+    bool has_app_settings = false; // false: an older core, which refuses the setting
     int language = 0;             // src/languages.h: 0 follows the console
     bool has_language = true;     // false: an older core, which refuses the setting
 

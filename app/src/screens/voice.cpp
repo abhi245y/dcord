@@ -958,7 +958,7 @@ void VoiceRoom::draw(const discord::Snapshot &s, DrawList &list) const
             const Rect r{panel.x + 16.0f, panel.y + 68.0f + i * 68.0f, panel.w - 32.0f, 60.0f};
             const bool focused = person ? i == face_.panel
                                  : audio_list_ ? (focused_idx >= 0 && first + i == focused_idx) : i == audio_row_;
-            if (focused) list.rounded_rect(r, 12.0f, kRaisedHigh);
+            if (focused && !person) list.rounded_rect(r, 12.0f, kRaisedHigh);
             if (person)
             {
                 const auto audio = playback(s, face_.id);
