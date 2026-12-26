@@ -75,8 +75,7 @@ The icon disappears after a few seconds. Turn the switch on again to bring it ba
   app to start it.
 - The menu works even when the overlay is turned off.
 - If the home screen restarts, the icon comes back by itself.
-- Input, Output and Record combo are not in the menu. Use the overlay or the app for
-  Input and Output. Record combos in the overlay only.
+- Record combo is not in the menu. Record combos in the overlay only.
 - The Rooms page lists up to 300 rooms, with rooms that have people in them first. Use the app
   or the overlay to see the rest.
 - You cannot use reactions in the menu.

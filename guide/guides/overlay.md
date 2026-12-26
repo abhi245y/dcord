@@ -4,7 +4,7 @@ The overlay puts your call on top of any game: who is talking, mute and deafen, 
 Go Live, chat and mentions. The overlay is on by default, but the overlay menu is off for new
 users.
 
-![The overlay in a game](../screenshots/14-overlay-call.jpg)
+![The overlay](../screenshots/14-overlay-call.jpg)
 
 ## Open and close it
 
@@ -39,6 +39,14 @@ Read and write in the call's chat, or another chat.
 ### Mentions
 
 Messages that mention you. <kbd>Cross</kbd> (**Read**) expands one; from there, **Chat** opens it.
+
+### Rooms
+
+Join a voice room without leaving your game. Rooms with people in them come first,
+followed by other rooms you can join. Select a room and press <kbd>Cross</kbd>.
+
+If you're already in a call, **Switch calls?** shows both rooms and their servers.
+Choose **Stay** to keep your current call or **Switch** to join the other room.
 
 ## Speaker card and live badge
 
@@ -82,7 +90,8 @@ An empty or one-button combo falls back to **Hold Options**.
   overlay.
 
 !!! note
-    The overlay can't run alongside other overlays yet, such as Onion HEN's. It is on the
-    roadmap.
+    You can load nexHEN 1.10 before or after Dcord. **Load OnionHEN 0.9 beta before
+    opening Dcord.** Loading it afterwards froze the PS5 in tests. Both were tested
+    on firmware 13.00.
 
 Problems? See [Troubleshooting](../help/troubleshooting.md#voice).

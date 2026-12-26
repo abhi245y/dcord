@@ -4,14 +4,16 @@
 
 # Dcord
 
-**A native Discord client for the PlayStation 5.**
+**An unofficial native Discord client for the PlayStation 5.**
+
+Dcord is not affiliated with Discord or Sony.
 
 Text chat, voice calls, Go Live and an in-game overlay, on a jailbroken PS5.
 
-[![Release](https://img.shields.io/github/v/release/abhi245y/dcord?include_prereleases&label=release)](https://github.com/abhi245y/dcord/releases)
+[![Release](https://img.shields.io/github/v/release/abhi245y/dcord?label=release)](https://github.com/abhi245y/dcord/releases/latest)
 [![Tests](https://github.com/abhi245y/dcord/actions/workflows/test.yml/badge.svg)](https://github.com/abhi245y/dcord/actions/workflows/test.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-![Firmware 13.00](https://img.shields.io/badge/PS5_firmware-13.00-black)
+![Go Live H.264 tested on 4.03 and 13.00](https://img.shields.io/badge/Go_Live_H.264-4.03_%26_13.00-black)
 
 [**User guide**](https://abhi245y.github.io/dcord/) · [Install](#install) · [Troubleshooting](TROUBLESHOOTING.md) · [Develop](#development) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
@@ -21,30 +23,40 @@ Text chat, voice calls, Go Live and an in-game overlay, on a jailbroken PS5.
 
 ## Features
 
-- [x] **Chat**: servers, channels and DMs. Send, reply, react, edit and delete. Colour emoji,
-      server emoji, stickers and image previews.
+- [x] **Chat**: servers, channels, DMs and group chats. Send, reply, react, edit and delete.
+      Colour emoji, server emoji, stickers and image previews.
+- [x] **Latest messages and mentions**: catch up on a server or open a mention in its chat.
 - [x] **Sign in with a QR code** from the Discord mobile app, with a browser sign-in as a fallback.
       Each PS5 user has their own Discord account.
-- [x] **Voice calls** in servers and DMs, with Discord's end-to-end encryption (DAVE).
+- [x] **Voice calls** in servers, DMs and groups, with Discord's end-to-end encryption (DAVE).
+- [x] **Per-person volume and mute**: set each person's volume from 0 to 200% or mute them
+      just for you.
 - [x] **Voice while you play**: the **TV / Controller** audio option keeps your call going in games,
       with the controller on USB or Bluetooth.
+- [x] **Chat audio to headphones**: hear the call through headphones plugged into the
+      controller while game sound stays on the TV.
 - [x] **Headsets**: USB headsets and DACs, and Bluetooth headsets through a USB Bluetooth adapter.
       The game sound and the call follow the device you pick.
 - [x] **Mute that matches the console**: calls start muted, and the app's Mute, the controller's
       mute button and the PS menu's mic toggle are always in sync.
-- [x] **Go Live**: stream your game into the call through the console's own encoder.
-- [x] **In-game overlay**: call controls, who is talking, chat and settings, on top of any game.
+- [x] **Go Live**: stream your game with H.264 or H.265. Bitrate defaults to **Auto**.
+      If the PS5 refuses to start its encoder, Dcord can switch to Remote Play after a
+      [one-time setup](guide/guides/go-live.md#set-up-remote-play).
+- [x] **In-game overlay**: call controls, voice rooms, who is talking, chat and settings.
+- [x] **Control Center menu**: join calls, read messages, start Go Live and change settings
+      without leaving your game.
+- [x] **38 colour themes** for the app and overlay.
+- [x] **System check**: find problems with sign-in, the app, audio and Go Live.
 - [x] **Languages**: menus, overlay and Control Center menu in English, Spanish, French, German,
       Italian, Brazilian Portuguese, Polish, Russian and Turkish. Dcord follows your PS5's language
       by default. Chat messages are not translated.
 - [x] **Notifications** for DMs and mentions, and **"Playing"** status with the game's icon.
-- [x] **Self-updating**: signed updates from this repo's releases, with roll back.
+- [x] **Signed updates** inside the app, with roll back, when installed in `/data/homebrew`.
 
 Planned (see the [roadmap](ROADMAP.md)):
 
 - [ ] Chat in other languages.
-- [ ] The overlay running alongside other overlays, such as the one from Onion HEN.
-- [ ] Per-user call volume and mute.
+- [ ] Push to talk.
 - [ ] Camera support, and seeing other people's cameras in a call, in the overlay.
 - [ ] YouTube in a picture-in-picture window while you play.
 - [ ] Integration with Spot5.
@@ -61,8 +73,8 @@ Planned (see the [roadmap](ROADMAP.md)):
 | ![Emoji picker](screenshots/07-emoji-picker.jpg) The emoji picker | ![Stickers](screenshots/08-stickers.jpg) Stickers |
 | ![A sticker sent](screenshots/09-sticker-sent.jpg) A sticker in the chat | ![Voice room](screenshots/10-voice-room.jpg) A voice call, with Go Live |
 | ![Notification](screenshots/11-notification.jpg) A message banner | ![Settings](screenshots/12-settings.jpg) Settings |
-| ![Overlay call panel](screenshots/14-overlay-call.jpg) The overlay: call controls in a game | ![Overlay chat](screenshots/15-overlay-chat.jpg) The overlay: chat with the keyboard |
-| ![Speaker card](screenshots/16-overlay-speaker.jpg) Who is talking, while you play | ![Overlay settings](screenshots/17-overlay-settings.jpg) Overlay settings, in the game |
+| ![Overlay call panel](screenshots/14-overlay-call.jpg) The overlay: call controls | ![Overlay chat](screenshots/15-overlay-chat.jpg) The overlay: chat with the keyboard |
+| ![Speaker card](screenshots/16-overlay-speaker.jpg) Who is talking, while you play | ![Overlay settings](screenshots/17-overlay-settings.jpg) Overlay settings |
 
 Dcord has colour themes for the app and the overlay in games, each with its own stock pictures. See [all 38 themes](guide/themes/index.md) in the guide.
 
@@ -74,35 +86,88 @@ Dcord has colour themes for the app and the overlay in games, each with its own 
 
 - A jailbroken PS5, with **kstuff**, **ShadowMount** and **elfldr**
   (port 9021) running. 
-- An FTP server on the console to copy the app over.
-- Firmware 13.00 is tested. Other 13.xx firmwares are expected to work; please report
-  how it goes.
+- A USB drive and a payload sender, or an FTP server on the console and an FTP client
+  on your computer.
+
+Go Live with H.264 was tested on **4.03** and **13.00**. Support for **14.xx** is
+experimental and hasn't been tested on a console. On other firmwares, Dcord has encoder
+settings or looks for them. Please report how it goes.
+
+You can load nexHEN 1.10 before or after Dcord. **Load OnionHEN 0.9 beta before opening
+Dcord.** Loading it afterwards froze the PS5 in tests. Both were tested on 13.00.
 
 ### Steps
 
-1. Download the latest release zip from [Releases](https://github.com/abhi245y/dcord/releases).
-2. Copy its `PPSA99072` folder to `/data/homebrew/`, USB/extended storage, or another app install folder on the console.
-3. With kstuff and ShadowMount running, the app appears on the home screen. Open it.
-4. Scan the QR code with the Discord mobile app (**Settings → Scan QR Code**).
-   If that fails, choose **Try browser login** and sign in on Discord's website.
+**USB installer (easiest)**
+
+If Dcord is already on USB or extended storage, use FTP there instead.
+
+1. Download `dcord-app-v0.9.0.zip` and `dcord-installer.elf` from the
+   [0.9.0 release page](https://github.com/abhi245y/dcord/releases/tag/v0.9.0).
+   `SHA256SUMS` is there too if you want to check your downloads.
+2. Put the zip in the top folder of a USB drive. Leave it zipped and remove any other
+   Dcord zips from the drive.
+3. Plug the drive into the PS5. Send `dcord-installer.elf` to port `9021` with your
+   payload sender.
+4. Follow the progress page in the PS5 browser. When it says Dcord is installed, open
+   Dcord from the home screen.
+
+The installer always replaces the whole `/data/homebrew/PPSA99072` folder. If the new
+version won't start, it tries to put the previous version back.
+It leaves your Dcord sign-in and settings in `/data/dcord` untouched.
+
+After a successful install, it tries to sign the PS5 browser out of Discord for the PS5 user
+who was on screen when the installer started.
+
+**FTP**
+
+1. Download and unzip `dcord-app-v0.9.0.zip`.
+2. Copy `PPSA99072` to `/data/homebrew/` on the PS5. Check that `eboot.bin` is directly
+   inside `/data/homebrew/PPSA99072/`.
+3. With kstuff and ShadowMount running, open Dcord from the home screen.
+
+You can also install by FTP on USB or extended storage. Updates there are manual.
+
+**First sign-in**
+
+Scan the QR code with the Discord mobile app (**Settings → Scan QR Code**).
+If that fails, choose **Try browser login** and sign in on Discord's website.
 
 Your sign-in is saved encrypted on the console, so you only do this once per PS5 user.
 
 Install folders are discovered from the app's live sandbox mount, then the saved
 `/data/dcord/app-path`, then `homebrew/PPSA99072` under `/data`, `/mnt/usb0`–`usb7`
 and `/mnt/ext0`–`ext1`. Launch the app once after moving it to a custom folder.
-The folder must contain `sce_sys/param.json` and `assets/`. Updates stage beside
-that folder on the same filesystem. `make stop` reads the copied runtime key.
+The folder must contain `sce_sys/param.json` and `assets/`. In-app updates work only
+in `/data/homebrew` and use `/data/homebrew/.PPSA99072.update`.
+`make stop` reads the copied runtime key.
 ShellUI reads copied artwork and the boot key from `/user/data/dcord/overlay`, independent of the app's install mount.
 
 ### Updating
 
-Open **Settings → About → Updates → Check**. When a new version is found, press **Update**
-to start downloading and unpacking in the background, then press **Restart now** when it is
-ready (the app closes; open it again to use the new version). **Previous version → Roll back**
-restores the version before the last update.
+**From 0.8.2-alpha.1 or 0.8.3-alpha in `/data/homebrew`:** Open
+**Settings → About → Updates → Check**.
+Press **Update** to download and unpack 0.9.0 in the background. When it's ready, press
+**Restart now**. The app closes. Open it again to use the new version.
+**Previous version → Roll back** restores the version before the last update.
 
-If an update won't open at all, copy a release's `PPSA99072` folder over the app by FTP.
+**From 0.6 or earlier:** If you see **v0.9.0 must be installed by hand**, use the
+[USB installer or FTP](#steps), or a homebrew store that lists 0.9.0.
+Follow [Moving from 0.6](guide/start/from-0.6.md) to remove the old tile once.
+Your Dcord sign-in and settings stay.
+
+**On USB or extended storage:** Use FTP there instead. Replace `PPSA99072` with the
+folder from the new release zip. The app says **In-app updates need the app in /data/homebrew**.
+
+Once you're on 0.9.0 in `/data/homebrew`, Dcord offers stable releases inside the app.
+
+**Trouble after an update?** If Dcord won't open, something is missing or the app behaves
+oddly, reinstall the same version with `dcord-installer.elf` or copy it again by FTP.
+If Dcord is on USB or extended storage, use FTP there instead.
+Your Dcord sign-in and settings stay either way.
+
+The installer always installs in `/data/homebrew`. After a successful install, it tries to sign
+the PS5 browser out of Discord for the user on screen.
 
 ## Guides
 
@@ -139,8 +204,11 @@ make -C overlay                  # overlay (needs PS5_PAYLOAD_SDK set)
 cd app && make                   # app folder in app/dist/PPSA99072, with the core bundled
 ```
 
-The core payload is `build/dcord.elf`. Release assets are `dcord-app-vVERSION.zip`
-and `dcord-core-vVERSION.elf`. The app bundles `assets/dcord.elf` plus an identical
+The core payload is `build/dcord.elf`. Each release includes `dcord-app-vVERSION.zip`,
+`dcord-installer.elf`, `update.txt`, `update.sig` and `SHA256SUMS`.
+`make release` also builds `dcord-core-vVERSION.elf`, which is not published.
+
+The app bundles `assets/dcord.elf` plus an identical
 `assets/ps5-discord.elf` compatibility copy: updaters through v0.6.0-alpha.2 require
 the old entry. Release signing checks both copies match. The app accepts both core
 names and both `dcord.prev.elf` and `ps5-discord.prev.elf` fallback names. New updaters

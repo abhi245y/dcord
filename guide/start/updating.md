@@ -5,6 +5,15 @@ with the project's keys.
 
 ## Update from inside the app
 
+Coming from 0.6 or earlier? If you see **v0.9.0 must be installed by hand**,
+[install 0.9.0 by hand once](from-0.6.md).
+
+In-app updates work only in `/data/homebrew`. If you see **In-app updates need the app
+in /data/homebrew**, open the [releases page](https://github.com/abhi245y/dcord/releases), choose
+the release with the version number that Dcord shows, download its zip and unzip it. Use FTP to replace `PPSA99072` where you installed Dcord.
+
+On 0.8.2-alpha.1 or 0.8.3-alpha in `/data/homebrew`, follow these steps to get 0.9.0.
+
 1. Open **Settings → About → Updates** and press **Check**.
 2. When a new version is found, Dcord shows **A new version is available**.
    <kbd>Square</kbd> (**What's new**) shows the release notes. <kbd>Cross</kbd> (**Update**) starts it.
@@ -17,15 +26,13 @@ the offer away.
 
 Restarting ends a call or Go Live.
 
-After the update, Dcord shows a system check, then Home, and **What's new** only when there is
-something new to see. See [First start](first-start.md#after-an-update).
+After the update, Dcord shows a system check, then **What's new** (when there is something new
+to see), then Home. See [First start](first-start.md#after-an-update).
 
 ## Which releases you are offered
 
 - On a pre-release (alpha or beta), you are offered newer pre-releases and stable releases.
 - On a stable version, you are offered stable releases only.
-- Some releases must be installed by hand. The app then says **vX must be installed by
-  hand**: install it by FTP as in [Install Dcord](install.md).
 
 ## Roll back
 
@@ -36,7 +43,13 @@ A rolled-back version is not offered again when the app starts, but **Check** of
 
 ## If the new version won't open
 
-Nothing rolls back by itself. Copy the `PPSA99072` folder from any release zip over
-`/data/homebrew/PPSA99072` by FTP, then open the app.
+If Dcord won't open, something is missing or the app behaves oddly, install the same
+version again with [dcord-installer.elf](install.md#install-from-a-usb-drive).
+It always installs in `/data/homebrew`. After a successful install, it tries to sign the PS5
+browser out of Discord for the user on screen.
+
+If Dcord is on USB or extended storage, use [FTP](install.md#install-by-ftp) there instead.
+You can also use FTP in `/data/homebrew`. Replace `PPSA99072` with the folder from the
+same version's zip. Your Dcord sign-in and settings stay either way.
 
 Update messages and what to do: [Troubleshooting → Updates](../help/troubleshooting.md#updates).

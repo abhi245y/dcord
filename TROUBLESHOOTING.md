@@ -31,7 +31,7 @@ on the whole folder (most FTP clients: select it, Permissions, 777, recursive).
 sending it to elfldr on port 9021. Run elfldr (it comes with most payload loaders) and open
 the app again. If another payload already uses port 9041, the core cannot start: stop it.
 
-**"Updating the Dcord core..." for a long time.** After an update the old core is
+**"Updating…" (Starting the new Dcord core) for a long time.** After an update the old core is
 still running; the app stops it and starts its own. During a call or Go Live this waits for
 them to end and for capture cleanup to finish.
 
@@ -85,21 +85,22 @@ account does not stop Dcord from sharing the game.
 
 ## Voice
 
-**Opening the in-game panel.** Hold Options, or your custom buttons (Settings, Overlay).
-Set buttons inside the overlay: Settings, Overlay, **Record button combo**.
+**Opening the in-game panel.** In Settings, **Overlay and menus**, turn on **Overlay**,
+then **Overlay menu**. Hold Options or your custom buttons.
+Set buttons inside the overlay: Settings, Overlay, **Record combo**.
 An empty or one-button custom combo falls back to Options. Record two or more
 buttons; Touchpad is supported.
 
 How calls work, step by step: [VOICE_AND_GO_LIVE.md](VOICE_AND_GO_LIVE.md).
 
 **Others can't hear you.** Calls start muted: press Square, or the controller's mute
-button. Check Input and Mic gain in the call's **Audio**.
+button. Check **Input device** in the call's **Audio**, and **Microphone volume** in Settings, Voice.
 
 **You can't hear the call.** Check Deafen, Call volume and Output. If *Automatic*
 picked the wrong device, pick yours by name.
 
 **No call audio in a game with TV / Controller.** The overlay carries it while you
-play. If the PS5 shows **Overlay not loaded**, use Settings, Overlay, **Reload overlay**
+play. If the PS5 shows **Overlay not loaded**, use Settings, Overlay and menus, **Reload overlay**
 (the home screen restarts). Until then it works only with the app on screen.
 
 **One person stays silent after you join.** Dcord tries to recover a missing encryption
@@ -124,10 +125,10 @@ How it works: [the Go Live guide](VOICE_AND_GO_LIVE.md#go-live).
 **Go Live doesn't start.** Join a call first, and start with 720p at 30 fps (higher needs
 Nitro or a boosted server).
 
-**Firmware other than 13.00.** Only 13.00 is tested here. Go Live chooses the encoder setup
-at runtime, and the overlay does not assume 13.00. Other 13.xx firmwares are expected to
-work; reports from testers are welcome. Send the exact firmware, app version, game, display
-mode, Go Live quality, what worked or failed, and `/data/dcord/logs/`.
+**Other firmwares.** Go Live with H.264 was tested on 4.03 and 13.00. Support for 14.xx
+is experimental and hasn't been tested on a console. On other firmwares, Dcord has encoder
+settings or looks for them. Reports are welcome. Send the exact firmware, app version,
+game, display mode, Go Live quality, what worked or failed, and `/data/dcord/logs/`.
 
 **The first Go Live on 13.60 is slow to start.** It can take a few seconds longer while
 Dcord finds the encoder setup. The working setup is saved for later starts.
@@ -159,17 +160,25 @@ GitHub page that are signed with the project's keys.
 |---|---|
 | Could not reach GitHub | Check the network and any DNS blocker (see [Connection](#connection)). Try again later: some networks cannot reach one of GitHub's download servers for a while; the app tries the others. |
 | GitHub is busy; try later | GitHub allows 60 checks an hour from one address. Wait an hour. |
-| Up to date | There is no newer release. An alpha or beta is offered prereleases; a stable version only stable releases. |
+| Up to date | No newer release is available for your version. Alphas get newer pre-releases and stable releases. Stable versions get stable releases only. |
 | Not enough free space | An update needs about three times its size free (around 100 MB) on the console's storage. |
 | Download failed / Download does not match the release | Press Update again. |
 | The app is still open | Restart now closes the app by itself; if you opened it again in the few seconds after, close it and press Restart now again. |
-| vX must be installed by hand | This version cannot update to that one: install it by FTP. |
+| vX must be installed by hand | [Install the version shown](guide/start/install.md) by hand. Coming from 0.6 or earlier? See [Moving from 0.6](guide/start/from-0.6.md). |
+| In-app updates need the app in /data/homebrew | Use FTP to replace `PPSA99072` where you installed it, for example on USB or extended storage. |
 | Unpacking failed: ... | Press Update again. If it repeats, install by FTP and report the text. |
 | Rollback failed: install a release by FTP | Install a release by FTP (below). |
 
-**The new version does not open.** Nothing rolls back by itself. Copy the `PPSA99072` folder
-from a release zip over `/data/homebrew/PPSA99072` by FTP (any version you like), then open
-the app.
+**Dcord won't open, something is missing or the app behaves oddly after an update.**
+Install the same version again with
+[dcord-installer.elf](guide/start/install.md#install-from-a-usb-drive). It always installs
+in `/data/homebrew`. After a successful install, it tries to sign the PS5 browser out of Discord
+for the user on screen.
+
+If Dcord is on USB or extended storage, use FTP there instead.
+You can also use FTP in `/data/homebrew`. Replace `PPSA99072` with the folder from the
+same version's zip, then open Dcord.
+Your Dcord sign-in and settings stay either way.
 
 **Roll back.** Settings, About, **Previous version, Roll back** puts back the version you had
 before the last update; the app closes and you open it again. It is there until the next

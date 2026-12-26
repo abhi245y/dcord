@@ -1,26 +1,34 @@
 # Moving from 0.6
 
-Version 0.6 was called **ps5-discord**. From 0.8.2-alpha.1 the app is called **Dcord**, and
-the repository moved to [github.com/abhi245y/dcord](https://github.com/abhi245y/dcord).
+Version 0.6 was called **ps5-discord**. Version 0.9.0 is called **Dcord**.
+The repository moved to [github.com/abhi245y/dcord](https://github.com/abhi245y/dcord).
 
 ## Install by hand once
 
-The updater in 0.6 shows **v0.8.2-alpha.1 must be installed by hand** instead of an
-Update button. That is expected. Install it by FTP:
+On 0.6 or earlier, the updater shows **v0.9.0 must be installed by hand** instead of an
+Update button. Choose one of these ways to install it:
 
-1. Download `dcord-app-v0.8.2-alpha.1.zip` from the
-   [release page](https://github.com/abhi245y/dcord/releases/tag/v0.8.2-alpha.1).
-2. Copy its `PPSA99072` folder over `/data/homebrew/PPSA99072`.
-3. Open the app.
+- **[USB installer](install.md#install-from-a-usb-drive)**: Put `dcord-app-v0.9.0.zip` in
+  the top folder of a USB drive and send `dcord-installer.elf` to the PS5. It replaces
+  `/data/homebrew/PPSA99072`. If the new version won't start, it tries to put the old one back.
+  After a successful install, it tries to sign the PS5 browser out of Discord for the user on screen.
+- **[FTP](install.md#install-by-ftp)**: Unzip `dcord-app-v0.9.0.zip` and replace the
+  `PPSA99072` folder where you installed the app.
+- **Homebrew store**: Use a store if it lists 0.9.0.
 
-Later pre-releases arrive inside the app. See [Updating](updating.md).
+Your Dcord sign-in and settings stay whichever way you install it.
+
+After that, Dcord offers stable updates inside the app if it's in `/data/homebrew`.
+See [Updating](updating.md).
 
 ## What happens on first start
+
+Whether you used the USB installer or FTP, open Dcord and follow these steps once.
 
 - **Delete the old tile.** Dcord shows **One more step to finish the update**:
     1. Press **OK**. The app closes.
     2. On the home screen, highlight the app, press <kbd>Options</kbd>, then **Delete**.
-    3. ShadowMount adds it back with the new name. Your sign-in and settings are kept.
+    3. ShadowMount adds it back with the new name.
 
     If it doesn't come back, run ShadowMount again.
 - **Your data moves.** Everything moves from `/data/ps5-discord` to `/data/dcord`.
@@ -35,7 +43,8 @@ Later pre-releases arrive inside the app. See [Updating](updating.md).
   [Go Live through the console's encoder](../guides/go-live.md).
 - Calls start muted, and mute matches the controller and the PS menu.
 - Settings are regrouped. See the [settings reference](../settings/index.md).
-- Removed: Remote Play Go Live and USB controller audio. The console encoder and
-  **TV / Controller** replace them.
+- If the PS5 refuses to start its encoder, Go Live can switch to Remote Play after a
+  [one-time setup](../guides/go-live.md).
+- **TV / Controller** replaces USB controller audio.
 
-Full list: [CHANGELOG](https://github.com/abhi245y/dcord/blob/develop/CHANGELOG.md).
+Full list: [CHANGELOG](https://github.com/abhi245y/dcord/blob/v0.9.0/CHANGELOG.md).
