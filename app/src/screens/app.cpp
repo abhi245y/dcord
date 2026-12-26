@@ -1310,6 +1310,11 @@ class DiscordApp final : public app::Concept
             open_settings(feedback);
             settings_.open_at(welcome_.setting().section, welcome_.setting().id);
             break;
+        case Welcome::Event::mentions: // the page is over, also when About opened it
+            home_.show(HomeTab::mentions);
+            about_page_ = false;
+            fade_.snap(0.0f);
+            break;
         case Welcome::Event::none: break;
         }
     }

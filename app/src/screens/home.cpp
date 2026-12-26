@@ -161,6 +161,14 @@ void Home::enter()
     placed_ = false;
 }
 
+void Home::show(HomeTab tab)
+{
+    tab_ = tab;
+    index_[kChips] = static_cast<int>(tab);
+    zone_ = tab == HomeTab::all ? kRooms : kFriends;
+    placed_ = false;
+}
+
 void Home::move(const discord::Snapshot &s, int dx, int dy, hui::ui::Feedback &feedback)
 {
     if (dy != 0)

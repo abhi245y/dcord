@@ -20,7 +20,7 @@ class Welcome
 {
   public:
     enum class Page : std::uint8_t { none, hello, theme, menus, news, start };
-    enum class Event : std::uint8_t { none, started, quit, setting };
+    enum class Event : std::uint8_t { none, started, quit, setting, mentions };
 
     Welcome(const Ink &ink, ThemePicker &themes) : ink_(ink), themes_(themes) {}
 
@@ -47,7 +47,8 @@ class Welcome
         news_ = seen_ = false;
     }
 
-    // started: the button of the hello page; quit: Circle on it; setting: open setting().
+    // started: the button of the hello page; quit: Circle on it; setting: open setting();
+    // mentions: the page is closed, show Home's Mentions tab.
     Event update(const discord::Snapshot &s, const hui::InputFrame &input, float dt, bool reduced_motion,
                  hui::ui::Feedback &feedback, std::vector<discord::Request> &requests);
     void draw(const discord::Snapshot &s, DrawList &list) const;

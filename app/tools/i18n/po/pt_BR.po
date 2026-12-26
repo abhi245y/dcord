@@ -1724,6 +1724,9 @@ msgstr "Procurando por 30 segundos…"
 msgid "Securing…"
 msgstr "Protegendo…"
 
+msgid "See mentions"
+msgstr "Ver menções"
+
 msgid "See menus"
 msgstr "Ver menus"
 
@@ -2017,6 +2020,9 @@ msgstr "Tamanho do texto: {0}"
 
 msgid "The Discord account signed in for this PS5 user. Each PS5 user signs in separately."
 msgstr "A conta do Discord conectada para este usuário do PS5. Cada usuário do PS5 entra separadamente."
+
+msgid "The Mentions tab and server pages have a new look, with messages shown at the side."
+msgstr "A aba Menções e as páginas de servidor têm um novo visual, com mensagens ao lado."
 
 msgid "The PIN has 8 digits."
 msgstr "O PIN tem 8 dígitos."
