@@ -4,7 +4,7 @@ The overlay puts your call on top of any game: who is talking, mute and deafen, 
 Go Live, chat and mentions. The overlay is on by default, but the overlay menu is off for new
 users.
 
-![The overlay in a game](../screenshots/14-overlay-call.jpg)
+![The overlay](../screenshots/14-overlay-call.jpg)
 
 ## Open and close it
 

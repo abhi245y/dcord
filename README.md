@@ -73,8 +73,8 @@ Planned (see the [roadmap](ROADMAP.md)):
 | ![Emoji picker](screenshots/07-emoji-picker.jpg) The emoji picker | ![Stickers](screenshots/08-stickers.jpg) Stickers |
 | ![A sticker sent](screenshots/09-sticker-sent.jpg) A sticker in the chat | ![Voice room](screenshots/10-voice-room.jpg) A voice call, with Go Live |
 | ![Notification](screenshots/11-notification.jpg) A message banner | ![Settings](screenshots/12-settings.jpg) Settings |
-| ![Overlay call panel](screenshots/14-overlay-call.jpg) The overlay: call controls in a game | ![Overlay chat](screenshots/15-overlay-chat.jpg) The overlay: chat with the keyboard |
-| ![Speaker card](screenshots/16-overlay-speaker.jpg) Who is talking, while you play | ![Overlay settings](screenshots/17-overlay-settings.jpg) Overlay settings, in the game |
+| ![Overlay call panel](screenshots/14-overlay-call.jpg) The overlay: call controls | ![Overlay chat](screenshots/15-overlay-chat.jpg) The overlay: chat with the keyboard |
+| ![Speaker card](screenshots/16-overlay-speaker.jpg) Who is talking, while you play | ![Overlay settings](screenshots/17-overlay-settings.jpg) Overlay settings |
 
 Dcord has colour themes for the app and the overlay in games, each with its own stock pictures. See [all 38 themes](guide/themes/index.md) in the guide.
 
