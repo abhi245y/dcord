@@ -827,8 +827,13 @@ int main(int argc, char **argv)
         press(hui::Action::confirm);
         render("00-update-3-menus");
         press(hui::Action::confirm); // Done: back to the list
-        press(hui::Action::back);
+        step(hui::Direction::down);
+        step(hui::Direction::down);
+        render("00-update-4-news-mentions");
+        press(hui::Action::confirm);
+        render("00-update-5-mentions");
         assert(snapshot.welcome.empty() && !snapshot.welcome_check);
+        press(hui::Action::page_next); // back to the first tab
         snapshot = ready;
         settle();
         snapshot = ready;

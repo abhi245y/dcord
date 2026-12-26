@@ -26,6 +26,7 @@ int g_waiting_drawn = 0;
 int g_home_drawn = 0;
 int g_server_drawn = 0, g_chat_drawn = 0, g_settings_drawn = 0;
 std::optional<screens::HomeOpen> g_home_next_open;
+int g_home_tab = -1; // the tab Home was told to show
 std::optional<discord::Request::Kind> g_settings_request;
 bool g_settings_system_check = false, g_settings_setup = false;
 std::uint32_t g_home_held = 0; // buttons down as Home last saw them
@@ -164,6 +165,7 @@ void draw_incoming(DrawList &, const Ink &, const discord::Snapshot &, const dis
 std::string room_title(const discord::Snapshot &, const std::string &channel) { return channel; }
 
 void Home::enter() {}
+void Home::show(HomeTab tab) { tab_ = tab; g_home_tab = static_cast<int>(tab); }
 void Home::update(const discord::Snapshot &, const hui::InputFrame &input, float, hui::ui::Feedback &)
 {
     g_home_held = input.held;
@@ -1776,7 +1778,7 @@ int main()
         assert(front(*app, "Pick a colour theme"));
         press(*app, hui::Action::back);
         assert(front(*app, "What's new"));
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             move(*app, hui::Direction::down);
         move(*app, hui::Direction::right);
         press(*app, hui::Action::confirm);
@@ -1788,6 +1790,23 @@ int main()
         press(*app, hui::Action::back);
         press(*app, hui::Action::back);
         assert(sent(Kind::welcome_seen, 1) == 1 && !front(*app, "What's new"));
+        // See mentions is the last row, above Done: it ends the news and shows Home's Mentions tab.
+        const auto see_mentions = [&] {
+            for (int i = 0; i < 4; ++i)
+                move(*app, hui::Direction::down);
+            move(*app, hui::Direction::up);
+            g_home_tab = -1;
+            press(*app, hui::Action::confirm);
+            assert(g_home_tab == static_cast<int>(screens::HomeTab::mentions) && !front(*app, "What's new"));
+        };
+        fresh("upgrade", false);
+        app = make_app();
+        idle(*app);
+        assert(front(*app, "What's new"));
+        see_mentions();
+        assert(sent(Kind::welcome_seen, 1) == 1);
+        idle(*app);
+        assert(!front(*app, "What's new"));
 
         // A fault never locks anybody in, and the check is not counted as done.
         fresh("", true);
@@ -1865,6 +1884,11 @@ int main()
         about(screens::SettingsScreen::Pages::news);
         press(*app, hui::Action::back);
         assert(drawn(g_settings_drawn) && g_setting == "9whats_new own");
+        // See mentions means Home as well, and tells the core nothing.
+        about(screens::SettingsScreen::Pages::news);
+        see_mentions();
+        assert(drawn(g_home_drawn) && g_setting.empty() && submitted.empty());
+        press(*app, hui::Action::menu);
         about(screens::SettingsScreen::Pages::start);
         assert(front(*app, "Go to Home"));
         press(*app, hui::Action::back);

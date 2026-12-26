@@ -31,7 +31,7 @@ namespace
 {
 
 constexpr int kContinue = 2;  // menus: after the two cards
-constexpr int kNews = 3;      // rows; Done and Getting started come after them
+constexpr int kNews = 4;      // rows; Done and Getting started come after them
 constexpr int kLeave = 99;    // start: its button, however many cards there are
 constexpr int kColumns = 3;   // of start's cards
 
@@ -199,11 +199,37 @@ template <typename Draw> void miniature(DrawList &list, const Rect &r, Draw draw
     list.pop_clip();
 }
 
-// Beside a line of the news: some themes, the Control Center menu, some languages.
+// Home's Mentions tab: the list, and the selected one with its picture.
+void mentions_picture(DrawList &list, const Ink &ink, const Rect &r)
+{
+    const auto line = [&](float x, float y, float w, float h, Color c) { list.rounded_rect({r.x + x, r.y + y, w, h}, h * 0.5f, c); };
+    list.rounded_rect(r, 16.0f, kPanelGround);
+    for (int i = 0; i < 3; ++i)
+    {
+        const float y = 10.0f + 43.0f * static_cast<float>(i);
+        const Rect row{r.x + 10.0f, r.y + y, 100.0f, 38.0f};
+        list.rounded_rect(row, 8.0f, i ? kRaised : kRaisedHigh);
+        if (!i)
+            list.bordered_rect(row, 8.0f, kRaisedHigh, 2.0f, kAccent);
+        art_circle(list, ink, 3 + i, "", row.x + 19.0f, row.cy(), 11.0f);
+        line(48.0f, y + 11.0f, i == 1 ? 26.0f : 34.0f, 5.0f, kText);
+        line(48.0f, y + 22.0f, i == 1 ? 50.0f : 42.0f, 5.0f, kDim);
+    }
+    list.rounded_rect({r.x + 118.0f, r.y + 10.0f, 128.0f, 124.0f}, 10.0f, kRaised);
+    art_circle(list, ink, 3, "", r.x + 140.0f, r.y + 31.0f, 12.0f);
+    line(160.0f, 22.0f, 44.0f, 6.0f, kText);
+    line(160.0f, 34.0f, 72.0f, 5.0f, kDim);
+    scene(list, ink, 7, {r.x + 128.0f, r.y + 52.0f, 108.0f, 58.0f}, 8.0f);
+    line(128.0f, 119.0f, 82.0f, 5.0f, kDim);
+}
+
+// Beside a line of the news: some themes, the Control Center menu, some languages, the mentions.
 void news_picture(DrawList &list, const Ink &ink, int row, const Rect &r)
 {
     if (row == 1)
         return miniature(list, r, [&] { panel_picture(list, ink); });
+    if (row == 3)
+        return mentions_picture(list, ink, r);
     if (row == 0)
     {
         constexpr int kShown[] = {5, 2, 6, 9}; // positions in the picker
@@ -365,6 +391,12 @@ Welcome::Event Welcome::update(const discord::Snapshot &s, const hui::InputFrame
             setting_ = {6, "language"};
             return Event::setting;
         }
+        else if (focus_ == 3)
+        {
+            finish(s, requests);
+            close();
+            return Event::mentions;
+        }
         else
             open(focus_ == 0 ? Page::theme : focus_ == 1 ? Page::menus : Page::start);
         return Event::none;
@@ -495,14 +527,15 @@ void Welcome::draw_news(DrawList &list) const
     paint_page(list);
     const float x = 250.0f, w = 1420.0f, text_x = 330.0f, text_w = 670.0f;
     const char *title = T("What's new");
-    ui::text(list, ink_.fonts.display, title, x, 200.0f, fit_size(ink_.fonts.display, title, 76.0f, w), kText);
+    ui::text(list, ink_.fonts.display, title, x, 128.0f, fit_size(ink_.fonts.display, title, 76.0f, w), kText);
     const char *rows[kNews][2] = {
         {T("Choose from 38 colour themes for the app and the overlay."), T("See themes")},
         {T("There's a Dcord menu in the PS5's Control Center for calls, rooms and messages."), T("See menus")},
-        {T("Dcord now supports nine languages and uses your PS5's language."), T("Change language")}};
+        {T("Dcord now supports nine languages and uses your PS5's language."), T("Change language")},
+        {T("The Mentions tab and server pages have a new look, with messages shown at the side."), T("See mentions")}};
     for (int i = 0; i < kNews; ++i)
     {
-        const Rect r{x, 260.0f + 184.0f * static_cast<float>(i), w, 160.0f};
+        const Rect r{x, 176.0f + 176.0f * static_cast<float>(i), w, 160.0f};
         card(list, r, 24.0f);
         news_picture(list, ink_, i, {r.x + 16.0f, r.y + 8.0f, 256.0f, 144.0f});
         const auto lines = ink_.fonts.regular.font->wrap(rows[i][0], 30.0f, text_w);
@@ -510,8 +543,8 @@ void Welcome::draw_news(DrawList &list) const
                       r.cy() + 11.0f - 20.0f * (static_cast<float>(std::min<std::size_t>(lines.size(), 3)) - 1.0f), 30.0f, text_w, 40.0f, kText, 3);
         button(list, ink_, {r.x + r.w - 364.0f, r.cy() - 36.0f, 320.0f, 72.0f}, rows[i][1], focus_ == i);
     }
-    button(list, ink_, {960.0f - 440.0f, 846.0f, 420.0f, 76.0f}, T("Done"), focus_ == kNews);
-    button(list, ink_, {960.0f + 20.0f, 846.0f, 420.0f, 76.0f}, T("Getting started"), focus_ == kNews + 1);
+    button(list, ink_, {960.0f - 440.0f, 892.0f, 420.0f, 76.0f}, T("Done"), focus_ == kNews);
+    button(list, ink_, {960.0f + 20.0f, 892.0f, 420.0f, 76.0f}, T("Getting started"), focus_ == kNews + 1);
     hint_row(list, ink_, T("Select"), T("Close"));
 }
 

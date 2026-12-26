@@ -40,6 +40,7 @@ class Home
     explicit Home(const Ink &ink) : ink_(ink) {}
 
     void enter();
+    void show(HomeTab tab); // opens this tab, the focus in its page
     void update(const discord::Snapshot &snapshot, const hui::InputFrame &input, float dt,
                 hui::ui::Feedback &feedback);
     void draw(const discord::Snapshot &snapshot, DrawList &list) const;

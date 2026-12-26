@@ -1724,6 +1724,9 @@ msgstr "30 saniye boyunca aranıyor…"
 msgid "Securing…"
 msgstr "Güvenli hale getiriliyor…"
 
+msgid "See mentions"
+msgstr "Bahsetmeleri gör"
+
 msgid "See menus"
 msgstr "Menüleri gör"
 
@@ -2017,6 +2020,9 @@ msgstr "Metin boyutu: {0}"
 
 msgid "The Discord account signed in for this PS5 user. Each PS5 user signs in separately."
 msgstr "Bu PS5 kullanıcısı için giriş yapılan Discord hesabı. Her PS5 kullanıcısı ayrı giriş yapar."
+
+msgid "The Mentions tab and server pages have a new look, with messages shown at the side."
+msgstr "Bahsetmeler sekmesi ve sunucu sayfaları yeni bir görünümde: mesajlar yan tarafta."
 
 msgid "The PIN has 8 digits."
 msgstr "PIN 8 hanelidir."
