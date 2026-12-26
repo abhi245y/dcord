@@ -747,19 +747,27 @@ std::string readable(const std::string &content, const json &m, std::vector<Emoj
         i = close + 1;
     }
     // [text](https://...) reads as its text; "# ", "## ", "### " and "-# " open headings and small print.
-    // R20-3: this loop is quadratic. Discord caps messages at 4000 characters, so only
-    // fuzzed or absurd mention expansions get this big; leave those unstripped.
-    // ponytail: size guard, not a linear rewrite; revisit if real messages ever hit it.
+    // R20-3: the place of "](" is kept until it is passed: one search serves every "[" before it.
+    // ponytail: size guard for the erases; longer texts keep their links as written.
     constexpr std::size_t kLinkScanMax = 16384;
+    std::size_t mid = 0, end = 0, newline = 0;
     for (std::size_t open = out.size() <= kLinkScanMax ? out.find('[') : std::string::npos;
          open != std::string::npos; open = out.find('[', open + 1))
     {
-        const std::size_t mid = out.find("](", open);
-        const std::size_t end = mid == std::string::npos ? mid : out.find(')', mid);
-        if (end == std::string::npos || out.find('\n', open) < mid || out.compare(mid + 2, 4, "http") != 0)
+        if (mid <= open)
+        {
+            mid = out.find("](", open);
+            end = mid == std::string::npos ? mid : out.find(')', mid);
+            if (end == std::string::npos)
+                break; // no link from here on
+            newline = std::string_view(out).substr(open, mid - open).rfind('\n');
+            newline = newline == std::string_view::npos ? 0 : open + newline; // the last one before "]("
+        }
+        if (newline > open || out.compare(mid + 2, 4, "http") != 0)
             continue;
         out.erase(mid, end + 1 - mid);
         out.erase(open, 1);
+        mid = 0; // places after this have moved
     }
     for (std::size_t line = 0; line < out.size();)
     {
