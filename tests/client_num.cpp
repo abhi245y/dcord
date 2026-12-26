@@ -15,6 +15,7 @@
 #include <vector>
 #include <cassert>
 #include <cerrno>
+#include <chrono>
 namespace {
 constexpr int kFakeSocket = 100000;
 std::string fixture_version, fixture_core, state_body, wire_reply;
@@ -358,6 +359,19 @@ static void readable_unmatched_links()
            "label [unfinished](");
     assert(discord::readable("[one](ftp://example.com) [two](https://example.com)", json::object()) ==
            "[one](ftp://example.com) two");
+    assert(discord::readable("[a\n[b](http://x)", json::object()) == "[a\nb");
+    assert(discord::readable("[a](http://x)[b](http://y)\n[c](http://z) [d\n](http://w)", json::object()) ==
+           "ab\nc [d\n](http://w)");
+    // The longest texts below the scan limit are read in time that grows with their length only: no "](" at
+    // all, and one that every "[" before it passes over.
+    std::string brackets;
+    while (brackets.size() < 16370)
+        brackets += "[]";
+    const auto begin = std::chrono::steady_clock::now();
+    for (const char *suffix : {"", "](x)", "](ftp://x)", "\n](http://x)"})
+        for (int i = 0; i < 20; ++i)
+            assert(discord::readable(brackets + suffix, json::object()) == brackets + suffix);
+    assert(std::chrono::steady_clock::now() - begin < std::chrono::seconds(5));
 }
 
 int main()
