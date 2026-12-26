@@ -93,8 +93,10 @@ picked the wrong device, pick yours by name.
 play. If the PS5 shows **Overlay not loaded**, use Settings, Overlay and menus, **Reload overlay**
 (the home screen restarts). Until then it works only with the app on screen.
 
-**One person stays silent after you join.** Dcord tries to recover a missing encryption
-key. If they stay silent, leave and rejoin, then report it with `/data/dcord/logs/`.
+**One person stays silent after you join.** Press <kbd>Up</kbd> in the call, choose the
+person and open **Volume**. Check their volume and **Mute for me**. Dcord also tries to
+recover a missing encryption key. If they stay silent, leave and rejoin, then report it
+with `/data/dcord/logs/`.
 
 **A USB headset or DAC doesn't show up.** Check the cable and Settings, Headsets,
 **USB headset**. A mic-only device can be Input but not Output.
@@ -113,10 +115,17 @@ How it works: [the Go Live guide](../guides/go-live.md).
 **Go Live doesn't start.** Join a call first, and start with 720p at 30 fps (higher needs
 Nitro or a boosted server).
 
-**Firmware other than 13.00.** Only 13.00 is tested here. Go Live chooses the encoder setup
-at runtime, and the overlay does not assume 13.00. Other 13.xx firmwares are expected to
-work; reports from testers are welcome. Send the exact firmware, app version, game, display
-mode, Go Live quality, what worked or failed, and `/data/dcord/logs/`.
+**The PS5 refuses to start its encoder.** Open Settings, About, **System check** and choose
+**Check again**. You can also set up Remote Play there or in Settings, **Go Live**.
+The [setup guide](../guides/go-live.md) explains the second PS5 user and pairing.
+
+**Viewers can't see the stream.** Some phones and browsers can't play H.265. Turn it off
+for your capture method and start the stream again.
+
+**Other firmwares.** Go Live with H.264 was tested on 4.03 and 13.00. Support for 14.xx
+is experimental and hasn't been tested on a console. On other firmwares, Dcord has encoder
+settings or looks for them. Reports are welcome. Send the exact firmware, app version,
+game, display mode, Go Live quality, what worked or failed, and `/data/dcord/logs/`.
 
 **The first Go Live on 13.60 is slow to start.** It can take a few seconds longer while
 Dcord finds the encoder setup. The working setup is saved for later starts.
@@ -148,17 +157,25 @@ GitHub page that are signed with the project's keys.
 |---|---|
 | Could not reach GitHub | Check the network and any DNS blocker (see [Connection](#connection)). Try again later: some networks cannot reach one of GitHub's download servers for a while; the app tries the others. |
 | GitHub is busy; try later | GitHub allows 60 checks an hour from one address. Wait an hour. |
-| Up to date | There is no newer release. An alpha or beta is offered prereleases; a stable version only stable releases. |
+| Up to date | No newer release is available for your version. Alphas get newer pre-releases and stable releases. Stable versions get stable releases only. |
 | Not enough free space | An update needs about three times its size free (around 100 MB) on the console's storage. |
 | Download failed / Download does not match the release | Press Update again. |
 | The app is still open | Restart now closes the app by itself; if you opened it again in the few seconds after, close it and press Restart now again. |
-| vX must be installed by hand | This version cannot update to that one: install it by FTP. |
+| vX must be installed by hand | [Install the version shown](../start/install.md) by hand. Coming from 0.6 or earlier? See [Moving from 0.6](../start/from-0.6.md). |
+| In-app updates need the app in /data/homebrew | Use FTP to replace `PPSA99072` where you installed it, for example on USB or extended storage. |
 | Unpacking failed: ... | Press Update again. If it repeats, install by FTP and report the text. |
 | Rollback failed: install a release by FTP | Install a release by FTP (below). |
 
-**The new version does not open.** Nothing rolls back by itself. Copy the `PPSA99072` folder
-from a release zip over `/data/homebrew/PPSA99072` by FTP (any version you like), then open
-the app.
+**Dcord won't open, something is missing or the app behaves oddly after an update.**
+Install the same version again with
+[dcord-installer.elf](../start/install.md#install-from-a-usb-drive). It always installs
+in `/data/homebrew`. After a successful install, it signs the PS5 browser out of Discord
+for the user on screen.
+
+If Dcord is on USB or extended storage, use [FTP](../start/install.md#install-by-ftp)
+there instead. You can also use FTP in `/data/homebrew`. Replace `PPSA99072` with the
+folder from the same version's zip, then open Dcord.
+Your Dcord sign-in and settings stay either way.
 
 **Roll back.** Settings, About, **Previous version, Roll back** puts back the version you had
 before the last update; the app closes and you open it again. It is there until the next

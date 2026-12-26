@@ -40,6 +40,14 @@ Read and write in the call's chat, or another chat.
 
 Messages that mention you. <kbd>Cross</kbd> (**Read**) expands one; from there, **Chat** opens it.
 
+### Rooms
+
+Join a voice room without leaving your game. Rooms with people in them come first,
+followed by other rooms you can join. Select a room and press <kbd>Cross</kbd>.
+
+If you're already in a call, **Switch calls?** shows both rooms and their servers.
+Choose **Stay** to keep your current call or **Switch** to join the other room.
+
 ## Speaker card and live badge
 
 With the menu closed, a small **speaker card** shows who is talking.
@@ -82,7 +90,8 @@ An empty or one-button combo falls back to **Hold Options**.
   overlay.
 
 !!! note
-    The overlay can't run alongside other overlays yet, such as Onion HEN's. It is on the
-    roadmap.
+    You can load nexHEN 1.10 before or after Dcord. **Load OnionHEN 0.9 beta before
+    opening Dcord.** Loading it afterwards froze the PS5 in tests. Both were tested
+    on firmware 13.00.
 
 Problems? See [Troubleshooting](../help/troubleshooting.md#voice).
