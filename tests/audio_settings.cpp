@@ -1429,6 +1429,9 @@ int main()
         circle.pressed = hui::action_bit(hui::Action::back);
         screen.open_at(9, "whats_new");
         assert(!screen.update(s, circle, 0.0f, cues, sent, app, changed));
+        screen.open_at(9, "release_notes");
+        assert(screen.update(s, cross, 0.0f, cues, sent, app, changed));
+        assert(screen.take_pages() == screens::SettingsScreen::Pages::notes);
         screen.open_at(9, "whats_new", false);
         assert(screen.update(s, cross, 0.0f, cues, sent, app, changed));
         assert(screen.take_pages() == screens::SettingsScreen::Pages::news);

@@ -649,9 +649,10 @@ $(HOST_BUILD)/app-voice-buffer-test: tests/app_voice_buffer.cpp app/src/audio/mi
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g -O2 $(HOST_LEGACY_ASAN) -Iapp/src -o $@ $< app/src/audio/mixer.cpp
 
-APP_OVERLAY_PROMPT_TEST_SUPPORT = $(GOLIVE_SETUP_SUPPORT) app/src/screens/system_check.cpp app/src/discord/health.cpp
+APP_OVERLAY_PROMPT_TEST_SUPPORT = $(GOLIVE_SETUP_SUPPORT) app/src/screens/system_check.cpp app/src/discord/health.cpp \
+	app/src/ui/components/scroll_area.cpp
 
-$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/core/input.cpp app/src/core/input.hpp app/src/screens/welcome.cpp app/src/screens/welcome.hpp overlay/src/app/overlay_buttons.hpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp $(I18N_TEST_SRC)
+$(HOST_BUILD)/app-overlay-prompt-test: tests/app_overlay_prompt.cpp app/src/core/input.cpp app/src/core/input.hpp app/src/screens/welcome.cpp app/src/screens/welcome.hpp app/src/screens/release_notes.hpp overlay/src/app/overlay_buttons.hpp app/src/screens/app.cpp app/src/screens/update.cpp app/src/screens/update.hpp app/src/screens/system_check.hpp app/src/discord/health.hpp app/src/discord/json_log.hpp app/src/discord/model.hpp app/src/discord/request.hpp app/src/ui/components/toast.hpp $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(GOLIVE_SETUP_HEADERS) app/src/discord/audio_health.hpp app/src/discord/golive_health.hpp $(I18N_TEST_SRC)
 	@mkdir -p $(@D)
 	$(CXX) $(HOST_LDFLAGS) $(HOST_CXXFLAGS) -std=c++20 -Wall -Wextra -Werror -g $(HOST_LEGACY_ASAN) -ffunction-sections -fdata-sections \
 		-Iapp/src -isystem .deps/src -Wl,--gc-sections -o $@ $< $(APP_OVERLAY_PROMPT_TEST_SUPPORT) $(I18N_TEST_SRC)

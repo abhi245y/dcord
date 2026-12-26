@@ -829,6 +829,17 @@ int main(int argc, char **argv)
         press(hui::Action::confirm); // Done: back to the list
         step(hui::Direction::down);
         step(hui::Direction::down);
+        step(hui::Direction::down);
+        step(hui::Direction::right);
+        render("00-update-6-news-buttons");
+        press(hui::Action::confirm);
+        render("00-update-7-notes");
+        for (int i = 0; i < 20; ++i)
+            step(hui::Direction::down);
+        settle();
+        render("00-update-8-notes-end");
+        press(hui::Action::back);
+        step(hui::Direction::up);
         render("00-update-4-news-mentions");
         press(hui::Action::confirm);
         render("00-update-5-mentions");

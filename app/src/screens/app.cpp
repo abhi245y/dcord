@@ -820,7 +820,11 @@ class DiscordApp final : public app::Concept
                 // Back to the row in About, but "Go to Home" means it.
                 if (page != Welcome::Page::start || input.is_pressed(Action::back))
                 {
-                    settings_.open_at(9, page == Welcome::Page::start ? "getting_started" : "whats_new", false);
+                    settings_.open_at(9,
+                                      page == Welcome::Page::start   ? "getting_started"
+                                      : page == Welcome::Page::notes ? "release_notes"
+                                                                     : "whats_new",
+                                      false);
                     route_ = Route::settings;
                     fade_.snap(0.0f);
                 }
@@ -861,7 +865,9 @@ class DiscordApp final : public app::Concept
             if (const auto pages = settings_.take_pages(); pages != SettingsScreen::Pages::none)
             {
                 welcome_.close(); // not back to the news it may have come from
-                welcome_.open(pages == SettingsScreen::Pages::news ? Welcome::Page::news : Welcome::Page::start);
+                welcome_.open(pages == SettingsScreen::Pages::news    ? Welcome::Page::news
+                              : pages == SettingsScreen::Pages::notes ? Welcome::Page::notes
+                                                                      : Welcome::Page::start);
                 about_page_ = true;
                 route_ = Route::home;
                 fade_.snap(0.0f);

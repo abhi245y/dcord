@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@ int g_home_drawn = 0;
 int g_server_drawn = 0, g_chat_drawn = 0, g_settings_drawn = 0;
 std::optional<screens::HomeOpen> g_home_next_open;
 int g_home_tab = -1; // the tab Home was told to show
+float g_transform_y = 0.0f; // the last one drawn: where a scrolled page starts
 std::optional<discord::Request::Kind> g_settings_request;
 bool g_settings_system_check = false, g_settings_setup = false;
 std::uint32_t g_home_held = 0; // buttons down as Home last saw them
@@ -69,7 +71,7 @@ void DrawList::push_clip(const Rect &) {}
 void DrawList::pop_clip() {}
 void DrawList::bordered_rect(const Rect &, float, Color, float, Color) {}
 void DrawList::ring(float, float, float, float, Color) {}
-void DrawList::push_transform(float, float, float, float, float) {}
+void DrawList::push_transform(float, float, float, float, float y) { g_transform_y = y; }
 void DrawList::pop_transform() {}
 float DrawList::text(const Font &, std::uint32_t, std::string_view text, float, float, float, Color, Align, float)
 {
@@ -116,6 +118,11 @@ const Theme &default_theme()
 {
     static const Theme t{};
     return t;
+}
+void play_cue(Feedback &, const ComponentStyle &, audio::Cue, float, float, float) {}
+Painter::Painter(gfx::DrawList &list, const Fonts &fonts, const Theme &theme, std::uint32_t glass)
+    : list_(list), fonts_(fonts), theme_(theme), glass_(glass)
+{
 }
 void draw_status_icon(Canvas &, const Theme &, StatusKind, float, float, float) {}
 float draw_hints(gfx::DrawList &, const Fonts &, const GlyphStyle &, const Hint *hints, int count, float, bool,
@@ -1778,9 +1785,51 @@ int main()
         assert(front(*app, "Pick a colour theme"));
         press(*app, hui::Action::back);
         assert(front(*app, "What's new"));
+        // Release notes: they scroll to the end and no further, and Circle leads back to their button.
+        const auto top = [&] {
+            draw_app(*app);
+            return g_transform_y;
+        };
+        const auto scroll_through = [&] {
+            const float start = top();
+            move(*app, hui::Direction::up);
+            assert(top() == start);
+            move(*app, hui::Direction::down);
+            idle(*app);
+            assert(top() < start);
+            for (int i = 0; i < 60; ++i)
+                move(*app, hui::Direction::down);
+            app->update(hui::InputFrame{}, 1.0f, feedback); // the glide is over
+            const float end = top();
+            move(*app, hui::Direction::down);
+            app->update(hui::InputFrame{}, 1.0f, feedback);
+            assert(std::fabs(top() - end) < 0.1f && end < start - 200.0f);
+            idle(*app);
+            hui::InputFrame stick;
+            stick.stick2_y = -1.0f;
+            for (int i = 0; i < 5; ++i)
+                app->update(stick, 0.016f, feedback);
+            idle(*app);
+            assert(top() > end + 1.0f && top() < start);
+            press(*app, hui::Action::confirm); // nothing to select
+            assert(front(*app, "Release notes") && !front(*app, "What's new"));
+        };
         for (int i = 0; i < 4; ++i)
             move(*app, hui::Direction::down);
+        move(*app, hui::Direction::left); // Done is the first of the three
         move(*app, hui::Direction::right);
+        press(*app, hui::Action::confirm);
+        scroll_through();
+        press(*app, hui::Action::back);
+        assert(front(*app, "What's new") && !sent(Kind::welcome_seen, 1));
+        press(*app, hui::Action::confirm); // the focus is still on their button, and they start at the top
+        const float from_top = top();
+        move(*app, hui::Direction::up);
+        idle(*app);
+        assert(!front(*app, "What's new") && top() == from_top);
+        press(*app, hui::Action::back);
+        move(*app, hui::Direction::right);
+        move(*app, hui::Direction::right); // Getting started is the last
         press(*app, hui::Action::confirm);
         assert(front(*app, "Go to Home") == false && front(*app, "Share game activity"));
         press(*app, hui::Action::back);
@@ -1884,6 +1933,10 @@ int main()
         about(screens::SettingsScreen::Pages::news);
         press(*app, hui::Action::back);
         assert(drawn(g_settings_drawn) && g_setting == "9whats_new own");
+        about(screens::SettingsScreen::Pages::notes);
+        scroll_through();
+        press(*app, hui::Action::back);
+        assert(drawn(g_settings_drawn) && g_setting == "9release_notes own" && submitted.empty());
         // See mentions means Home as well, and tells the core nothing.
         about(screens::SettingsScreen::Pages::news);
         see_mentions();

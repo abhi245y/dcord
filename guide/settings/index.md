@@ -119,6 +119,7 @@ The list has three groups: **Dcord**, **Solid** and **Colour blends**. The light
 | **Version** | The installed version. Include it in bug reports. |
 | **Updates** | Checks Dcord's releases on GitHub. An update downloads in the background and installs when you restart Dcord. See [Updating](../start/updating.md). |
 | **What's new** | Shows the What's new page again. See [First start](../start/first-start.md#after-an-update). |
+| **Release notes** | Shows the smaller changes and fixes in this version. |
 | **Getting started** | Opens the [Getting started](../start/first-start.md#getting-started) page again. |
 | **Previous version** | Puts back the version you had before the last update. Shown until the next update. |
 | **License**, **Source**, **Emoji** | AGPL-3.0; the source on GitHub; emoji artwork by Twemoji under CC-BY 4.0. |

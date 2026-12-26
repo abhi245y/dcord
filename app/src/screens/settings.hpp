@@ -91,7 +91,7 @@ class SettingsScreen
     // Shell-owned screens leave section and row focus intact.
     bool take_setup() { return std::exchange(setup_, false); }
     // The rows in About that open the welcome's pages.
-    enum class Pages { none, news, start };
+    enum class Pages { none, news, notes, start };
     Pages take_pages() { return std::exchange(pages_, Pages::none); }
     void drop_question() { confirm_ = Confirm::none; }
     bool take_system_check() { return std::exchange(system_check_, false); }
