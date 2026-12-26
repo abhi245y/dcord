@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - **First start**: new users get a Welcome page, a system check, sign-in, a theme choice and
   **Choose your menus**, with a switch for the Control Center menu and the overlay menu.
 - **What's new**: shows once after an update, and again from **Settings → About**.
+- **Release notes**: lists the smaller changes and fixes in this version, opened from
+  **What's new** and from **Settings → About**.
 - **Getting started**: an optional page of six cards for setting things up, also in
   **Settings → About**.
 - **Overlay menu**: turn the panel over the game on or off. The speaker card, live badge

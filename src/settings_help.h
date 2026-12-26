@@ -173,6 +173,7 @@ static const struct SettingHelp kSettingHelp[] = {
      "Go Live's encoder isn't known to work, it is tested too: leave any call first. The test takes a "
      "few seconds and streams nothing."},
     {"whats_new", "What's new", "Show the page about what's new again."},
+    {"release_notes", "Release notes", "Shows the smaller changes and fixes in this version."},
     {"getting_started", "Getting started", "Open the Getting started page again."},
     {"previous_version", "Previous version",
      "Puts back the version you had before the last update. Available until the next update."},

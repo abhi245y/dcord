@@ -46,6 +46,7 @@ enum class Act
     quit,
     system_check,
     news,
+    notes,
     start,
     update, // Check for updates, or open the update dialog
     restore, // the previous version back (asks first)
@@ -426,6 +427,7 @@ std::vector<Row> build_rows(int section, const discord::Snapshot &s, const hui::
         if (s.prefs_loaded && s.prefs.has_overlay_menu)
         {
             rows.push_back({Kind::button, T("What's new"), "", T("Open"), 0, false, false, Act::news});
+            rows.push_back({Kind::button, T("Release notes"), "", T("Open"), 0, false, false, Act::notes});
             rows.push_back({Kind::button, T("Getting started"), "", T("Open"), 0, false, false, Act::start});
         }
         if (!u.previous.empty() && u.state == "none")
@@ -454,6 +456,7 @@ const char *row_help_id(const Row &row)
     case Act::update: return "updates";
     case Act::system_check: return "system_check";
     case Act::news: return "whats_new";
+    case Act::notes: return "release_notes";
     case Act::start: return "getting_started";
     case Act::setup: return "golive_pairing"; // Act::pair draws its own help
     case Act::restore: return "previous_version";
@@ -1317,6 +1320,7 @@ bool SettingsScreen::handle_input(const discord::Snapshot &s, const hui::InputFr
             }
             break;
         case Act::news: pages_ = Pages::news; break;
+        case Act::notes: pages_ = Pages::notes; break;
         case Act::start: pages_ = Pages::start; break;
         case Act::system_check:
             system_check_ = true;

@@ -6,6 +6,7 @@
 #include "discord/request.hpp"
 #include "screens/draw.hpp"
 #include "screens/theme_picker.hpp"
+#include "ui/components/scroll_area.hpp"
 
 #include <optional>
 #include <vector>
@@ -14,12 +15,13 @@ namespace screens
 {
 
 // New: hello, (the system check and the sign-in, both the app's), theme, menus, start.
-// After an update: news, from where the other pages open and return.
+// After an update: news, from where the other pages open and return. notes: the smaller changes
+// (release_notes.hpp), also from About.
 // The caller decides when a page is in front; this only runs the one it was given.
 class Welcome
 {
   public:
-    enum class Page : std::uint8_t { none, hello, theme, menus, news, start };
+    enum class Page : std::uint8_t { none, hello, theme, menus, news, notes, start };
     enum class Event : std::uint8_t { none, started, quit, setting, mentions };
 
     Welcome(const Ink &ink, ThemePicker &themes) : ink_(ink), themes_(themes) {}
@@ -58,15 +60,17 @@ class Welcome
     const Ink &ink_;
     ThemePicker &themes_;
     Page page_ = Page::none;
-    int focus_ = 0;     // menus and start: the cards, then the button; news: the rows, then two buttons
+    int focus_ = 0;     // menus and start: the cards, then the button; news: the rows, then three buttons
     bool news_ = false; // the other pages were opened from the news
     bool seen_ = false;
+    hui::ui::ScrollArea scroll_; // notes
     Setting setting_{};
 
     void finish(const discord::Snapshot &s, std::vector<discord::Request> &requests);
     void draw_hello(DrawList &list) const;
     void draw_menus(const discord::Snapshot &s, DrawList &list) const;
     void draw_news(DrawList &list) const;
+    void draw_notes(DrawList &list) const;
     void draw_start(const discord::Snapshot &s, DrawList &list) const;
 };
 

@@ -7,12 +7,14 @@
 #include "../../../src/languages.h"
 #include "discord/golive_health.hpp"
 #include "discord/golive_setup.hpp"
+#include "screens/release_notes.hpp"
 #include "screens/settings.hpp"
 #include "screens/style.hpp"
 #include "ui/glyphs.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace screens
 {
@@ -31,7 +33,7 @@ namespace
 {
 
 constexpr int kContinue = 2;  // menus: after the two cards
-constexpr int kNews = 4;      // rows; Done and Getting started come after them
+constexpr int kNews = 4;      // rows; Done, Release notes and Getting started come after them
 constexpr int kLeave = 99;    // start: its button, however many cards there are
 constexpr int kColumns = 3;   // of start's cards
 
@@ -247,6 +249,48 @@ void news_picture(DrawList &list, const Ink &ink, int row, const Rect &r)
                  r.y + r.h * (0.25f + 0.25f * static_cast<float>(i / 2)) + 7.0f, 20.0f, i % 3 ? kText : kAccentInk, gfx::Align::center);
 }
 
+constexpr Rect kNotesPanel{250.0f, 176.0f, 1420.0f, 816.0f}, kNotesView{306.0f, 206.0f, 1308.0f, 756.0f};
+
+// The release notes in scroll's coordinates; without a list only their height.
+float release_notes(DrawList *list, const Ink &ink, const ui::ScrollArea &scroll)
+{
+    constexpr float kSize = 28.0f, kLine = 38.0f, kIndent = 34.0f, kWidth = kNotesView.w - 60.0f;
+    float y = 0.0f;
+    const auto row = [&](float h, auto draw) { // fades where the edge of the view cuts it
+        if (list)
+        {
+            list->push_opacity(scroll.visibility({0.0f, y, kWidth, h}));
+            draw();
+            list->pop_opacity();
+        }
+        y += h;
+    };
+    const auto paragraph = [&](const char *text, float x, Color c) {
+        bool dot = x > 0.0f;
+        for (const std::string &line : ink.fonts.regular.font->wrap(text, kSize, kWidth - x))
+            row(kLine, [&] {
+                if (std::exchange(dot, false))
+                    list->circle(9.0f, y + 21.0f, 4.0f, kDim);
+                ui::text(*list, ink.fonts.regular, line, x, y + 30.0f, kSize, c);
+            });
+        y += 14.0f;
+    };
+    for (const ReleaseNote &note : kReleaseNotes)
+    {
+        if (note.heading)
+        {
+            y += y > 0.0f ? 26.0f : 0.0f;
+            row(44.0f, [&] { ui::text(*list, ink.fonts.semibold, T(note.text), 0.0f, y + 32.0f, 32.0f, kAccentInk); });
+            y += 14.0f;
+        }
+        else
+            paragraph(T(note.text), kIndent, kTextBody);
+    }
+    y += 26.0f;
+    paragraph(T(kReleaseNotesMore), 0.0f, kDim);
+    return y;
+}
+
 discord::Request pref(const char *key, int value)
 {
     discord::Request r;
@@ -302,9 +346,18 @@ bool overlay_on(const discord::Snapshot &s) { return s.prefs.overlay && s.prefs.
 
 void Welcome::open(Page page)
 {
-    const int opener = page_ == Page::menus ? 1 : page_ == Page::start ? kNews + 1 : 0; // back on the news: what led there
+    const int opener = page_ == Page::menus   ? 1 // back on the news: what led there
+                       : page_ == Page::notes ? kNews + 1
+                       : page_ == Page::start ? kNews + 2
+                                              : 0;
     page_ = page;
     focus_ = page == Page::menus ? kContinue : page == Page::start ? kLeave : opener; // a quick press changes nothing
+    if (page == Page::notes)
+    {
+        scroll_.set_bounds(kNotesView);
+        scroll_.set_content_size(kNotesView.w, release_notes(nullptr, ink_, scroll_));
+        scroll_.scroll_to(0.0f, 0.0f, true);
+    }
     if (page == Page::news)
         news_ = true;
     else if (page == Page::hello)
@@ -348,14 +401,40 @@ Welcome::Event Welcome::update(const discord::Snapshot &s, const hui::InputFrame
 
     const int nav_x = (input.nav == Direction::right) - (input.nav == Direction::left);
     const int nav_y = (input.nav == Direction::down) - (input.nav == Direction::up);
+    if (page_ == Page::notes)
+    {
+        scroll_.style.reduced_motion = reduced_motion;
+        scroll_.style.on_panel = true;
+        scroll_.style.theme.text_muted = kDim;
+        scroll_.style.theme.focus = kAccent;
+        scroll_.set_content_size(kNotesView.w, release_notes(nullptr, ink_, scroll_)); // the language may have changed
+        if (const float from = scroll_.target_y(); nav_y)
+        {
+            scroll_.scroll_by(0.0f, 190.0f * static_cast<float>(nav_y));
+            if (scroll_.target_y() != from)
+                feedback.play(hui::audio::Cue::focus);
+            else
+                feedback.play(hui::audio::Cue::error, 1.0f, 0.0f, 0.5f);
+        }
+        scroll_.handle(input, feedback); // the right stick
+        scroll_.update(dt);
+        if (back)
+        {
+            feedback.play(hui::audio::Cue::back);
+            if (news_)
+                open(Page::news);
+            else
+                close();
+        }
+        return Event::none;
+    }
     const int at = focus_;
     const std::vector<Extra> cards = page_ == Page::start ? extras(s) : std::vector<Extra>{};
     const int count = static_cast<int>(cards.size());
     if (page_ == Page::news)
         focus_ = focus_ < kNews  ? std::clamp(focus_ + nav_y, 0, kNews)
                  : nav_y < 0     ? kNews - 1
-                 : nav_x         ? kNews + (nav_x > 0)
-                                 : focus_;
+                                 : std::clamp(focus_ + nav_x, kNews, kNews + 2);
     else if (page_ == Page::start)
     {
         if (focus_ >= count) // the button, or a card that has just gone
@@ -398,7 +477,7 @@ Welcome::Event Welcome::update(const discord::Snapshot &s, const hui::InputFrame
             return Event::mentions;
         }
         else
-            open(focus_ == 0 ? Page::theme : focus_ == 1 ? Page::menus : Page::start);
+            open(focus_ == 0 ? Page::theme : focus_ == 1 ? Page::menus : focus_ == kNews + 1 ? Page::notes : Page::start);
         return Event::none;
     }
     if (page_ == Page::start)
@@ -458,6 +537,7 @@ void Welcome::draw(const discord::Snapshot &s, DrawList &list) const
         break;
     case Page::menus: draw_menus(s, list); break;
     case Page::news: draw_news(list); break;
+    case Page::notes: draw_notes(list); break;
     case Page::start: draw_start(s, list); break;
     case Page::none: break;
     }
@@ -543,9 +623,31 @@ void Welcome::draw_news(DrawList &list) const
                       r.cy() + 11.0f - 20.0f * (static_cast<float>(std::min<std::size_t>(lines.size(), 3)) - 1.0f), 30.0f, text_w, 40.0f, kText, 3);
         button(list, ink_, {r.x + r.w - 364.0f, r.cy() - 36.0f, 320.0f, 72.0f}, rows[i][1], focus_ == i);
     }
-    button(list, ink_, {960.0f - 440.0f, 892.0f, 420.0f, 76.0f}, T("Done"), focus_ == kNews);
-    button(list, ink_, {960.0f + 20.0f, 892.0f, 420.0f, 76.0f}, T("Getting started"), focus_ == kNews + 1);
+    const char *buttons[] = {T("Done"), T("Release notes"), T("Getting started")};
+    for (int i = 0; i < 3; ++i)
+        button(list, ink_, {x + 480.0f * static_cast<float>(i), 892.0f, 460.0f, 76.0f}, buttons[i], focus_ == kNews + i);
     hint_row(list, ink_, T("Select"), T("Close"));
+}
+
+void Welcome::draw_notes(DrawList &list) const
+{
+    paint_page(list);
+    const Rect &p = kNotesPanel;
+    const char *title = T("Release notes");
+    ui::text(list, ink_.fonts.display, title, p.x, 128.0f, fit_size(ink_.fonts.display, title, 76.0f, 1000.0f), kText);
+    ui::text(list, ink_.fonts.regular, std::string(T("Version")) + " " + kReleaseNotesVersion, p.x + p.w, 128.0f, 30.0f, kDim, gfx::Align::right);
+    card(list, p, 24.0f);
+    ui::Canvas canvas{list, ink_.fonts};
+    scroll_.begin(canvas);
+    release_notes(&list, ink_, scroll_);
+    scroll_.end(canvas);
+    scroll_.draw(canvas);
+    const ui::Hint hints[] = {{ui::Button::dpad, T("Scroll")}, {ui::Button::circle, T("Back")}};
+    ui::HintLayout layout;
+    layout.size = 34.0f;
+    layout.text_size = 23.0f;
+    layout.cy = kHintsBaseline;
+    ui::draw_hints(list, ink_.fonts, hint_glyphs(), hints, 2, 1920.0f - kMargin, true, layout);
 }
 
 // What else there is: an offer, never a duty, so every card says what it is set to now.
