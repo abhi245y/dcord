@@ -948,8 +948,10 @@ int fake_get_url(const char *url, int (*allowed)(const char *), unsigned long lo
             continue;
         asked += i == 0;
         char why[96];
-        if (i == 0 && press_update) // while the list is on its way
-            press_update = 0, assert(update_start(why, sizeof why) == 0);
+        if (i == 0 && press_update) { // while the list is on its way
+            press_update = 0;
+            assert(update_start(why, sizeof why) == 0);
+        }
         if (cuts > 0 && served[i].status == 200) { // a part of it, then the end
             cuts--;
             sink(user, served[i].body, served[i].len / 2);
