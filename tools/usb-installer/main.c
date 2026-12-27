@@ -34,6 +34,8 @@
 #include <cJSON.h>
 
 #ifdef __PROSPERO__
+#include <sys/sysctl.h>
+#include <sys/user.h>
 #include <ps5/klog.h>
 #endif
 
@@ -46,6 +48,16 @@
 #define DOWNLOAD STATE_DIR "/download.zip"
 #define FS_CALL(call) (errno = 0, (call))
 #define HTTP_CAP (256 * 1024)
+#ifndef ROOT // test_register.c puts the console's folders under one of its own
+#define ROOT ""
+#endif
+#define APPMETA ROOT "/user/appmeta/" PKG_TITLE
+#define APP ROOT "/user/app/" PKG_TITLE
+#define MOUNT_TEXT "/data/homebrew/" PKG_TITLE // all of mount.lnk, no newline
+#define APP_MADE 32
+#ifndef REGISTER_WAIT_MS
+#define REGISTER_WAIT_MS 15000
+#endif
 
 static FILE *log_file;
 static int page_started, screen_user = -1;
@@ -610,15 +622,21 @@ static void progress(uint64_t done, uint64_t total)
 }
 
 // Console launches require root-owned 0777 files and directories, independently
-// of the payload's inherited umask. Refuse symlinks or other special entries.
+// of the payload's inherited umask.
+static int app_mode(int fd)
+{
+#ifdef __PROSPERO__
+    if (fchown(fd, 0, 0) != 0) return -1;
+#endif
+    return fchmod(fd, 0777);
+}
+
+// Refuse symlinks or other special entries.
 static int install_modes(int fd)
 {
     struct stat st;
     if (fstat(fd, &st) != 0 || !(S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) return -1;
-#ifdef __PROSPERO__
-    if (fchown(fd, 0, 0) != 0) return -1;
-#endif
-    if (fchmod(fd, 0777) != 0) return -1;
+    if (app_mode(fd) != 0) return -1;
     if (!S_ISDIR(st.st_mode)) return 0;
     int copy = dup(fd);
     DIR *d = copy >= 0 ? fdopendir(copy) : NULL;
@@ -638,24 +656,27 @@ static int install_modes(int fd)
     return rc;
 }
 
+static int copy_data(int in, int out)
+{
+    char buf[16384];
+    for (;;) {
+        ssize_t n = read(in, buf, sizeof buf);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return n < 0 ? -1 : 0;
+        for (ssize_t off = 0; off < n;) {
+            ssize_t w = write(out, buf + off, (size_t)(n - off));
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) return -1;
+            off += w;
+        }
+    }
+}
+
 static int copy_file(const char *from, const char *to)
 {
     int in = open(from, O_RDONLY | O_NOFOLLOW);
     int out = in >= 0 ? open(to, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0777) : -1;
-    char buf[16384];
-    int rc = out >= 0 ? 0 : -1;
-    while (!rc) {
-        ssize_t n = read(in, buf, sizeof buf);
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0) { rc = -1; break; }
-        if (!n) break;
-        for (ssize_t off = 0; off < n;) {
-            ssize_t w = write(out, buf + off, (size_t)(n - off));
-            if (w < 0 && errno == EINTR) continue;
-            if (w <= 0) { rc = -1; break; }
-            off += w;
-        }
-    }
+    int rc = out >= 0 ? copy_data(in, out) : -1;
     if (out >= 0) {
         if (fsync(out) != 0) rc = -1;
         if (close(out) != 0) rc = -1;
@@ -692,39 +713,230 @@ static int refresh_registered(void)
     return failed ? -1 : 0;
 }
 
+// Set on the console only, where the library has them; 13.00 and 14.42 have no TitleDir.
+static int (*appinst_initialize)(void);
+static int (*appinst_title_dir)(const char *, const char *, void *);
+static int (*appinst_all)(void *);
+
+// What this run made at and under APP, for the clean-up.
+struct made {
+    int count;
+    struct { dev_t dev; ino_t ino; char path[512]; } item[APP_MADE];
+};
+
+static int note(struct made *made, const char *path, const struct stat *st)
+{
+    if (made->count == APP_MADE) return -1;
+    made->item[made->count].dev = st->st_dev;
+    made->item[made->count].ino = st->st_ino;
+    snprintf(made->item[made->count++].path, sizeof made->item->path, "%s", path);
+    return 0;
+}
+
+static int real_dir(const char *path)
+{
+    struct stat st;
+    return lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+// 0 with a real folder at path. Only one made here gets the app's owner and modes.
+static int make_dir(const char *path, struct made *made)
+{
+    if (FS_CALL(mkdir(path, 0777)) != 0) return errno == EEXIST && real_dir(path) ? 0 : -1;
+    struct stat st;
+    if (FS_CALL(lstat(path, &st)) != 0 || note(made, path, &st) != 0) { rmdir(path); return -1; }
+    int fd = FS_CALL(open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+    if (fd < 0) return -1;
+    int rc = FS_CALL(app_mode(fd));
+    close(fd);
+    return rc;
+}
+
+// A new file under its final name, never over anything: the bytes of in, or MOUNT_TEXT when
+// in is -1. 0 written, 1 the name is taken, -1.
+static int create_file(const char *path, int in, struct made *made)
+{
+    int fd = FS_CALL(open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0777));
+    if (fd < 0) return errno == EEXIST ? 1 : -1;
+    struct stat st;
+    if (FS_CALL(fstat(fd, &st)) != 0 || note(made, path, &st) != 0) {
+        close(fd);
+        unlink(path);
+        return -1;
+    }
+    int rc = FS_CALL(app_mode(fd));
+    if (!rc && in >= 0) rc = copy_data(in, fd);
+    else if (!rc && FS_CALL(write(fd, MOUNT_TEXT, sizeof MOUNT_TEXT - 1)) != sizeof MOUNT_TEXT - 1) rc = -1;
+    if (FS_CALL(fsync(fd)) != 0) rc = -1;
+    if (FS_CALL(close(fd)) != 0) rc = -1;
+    return rc;
+}
+
+// 1 mount.lnk names our folder, 0 there is none, -1 anything else: that is left alone.
+static int mount_link(void)
+{
+    int fd = FS_CALL(open(APP "/mount.lnk", O_RDONLY | O_NOFOLLOW | O_NONBLOCK));
+    if (fd < 0 && data_path_absent_error(errno)) return 0;
+    char text[sizeof MOUNT_TEXT]; // one byte more than ours, to see a longer one
+    ssize_t n = fd >= 0 ? FS_CALL(read(fd, text, sizeof text)) : -1;
+    if (fd >= 0) close(fd);
+    if (n == sizeof MOUNT_TEXT - 1 && !memcmp(text, MOUNT_TEXT, sizeof MOUNT_TEXT - 1)) return 1;
+    if (n >= 0) errno = 0;
+    detail(APP "/mount.lnk does not name " MOUNT_TEXT "; left as it is");
+    return -1;
+}
+
+// The title folder as the system scan wants it: sce_sys and mount.lnk. A launcher may
+// have made some of it: what is there stays as it is.
+static int prepare_app(struct made *made)
+{
+    if (make_dir(APP, made) != 0) { detail("Cannot use " APP); return -1; }
+    int linked = mount_link();
+    if (linked < 0) return -1;
+    if (make_dir(APP "/sce_sys", made) != 0) { detail("Cannot use " APP "/sce_sys"); return -1; }
+    DIR *d = FS_CALL(opendir(ROOT INSTALL "/sce_sys"));
+    if (!d) { detail("Cannot read installed metadata"); return -1; }
+    int rc = 0;
+    while (!rc) {
+        struct dirent *e = FS_CALL(readdir(d));
+        if (!e) { if (errno) rc = -1; break; }
+        if (e->d_name[0] == '.') continue;
+        char from[512], to[512];
+        snprintf(from, sizeof from, ROOT INSTALL "/sce_sys/%s", e->d_name);
+        snprintf(to, sizeof to, APP "/sce_sys/%s", e->d_name);
+        struct stat st;
+        if (FS_CALL(lstat(from, &st)) != 0) rc = -1;
+        else if (S_ISREG(st.st_mode)) {
+            int in = FS_CALL(open(from, O_RDONLY | O_NOFOLLOW));
+            rc = in >= 0 ? create_file(to, in, made) : -1;
+            if (in >= 0) close(in);
+            // Taken: that file stays, if it is one.
+            if (rc == 1) rc = FS_CALL(lstat(to, &st)) == 0 && S_ISREG(st.st_mode) ? 0 : -1;
+        }
+    }
+    if (FS_CALL(closedir(d)) != 0) rc = -1;
+    if (rc || sync_dir(APP "/sce_sys") != 0) { detail("Cannot prepare " APP "/sce_sys"); return -1; }
+    // Last, so that a mounter finds the rest there.
+    if (!linked) {
+        rc = create_file(APP "/mount.lnk", -1, made);
+        if (rc == 1) rc = mount_link() == 1 ? 0 : -1; // written meanwhile
+        if (rc) { detail("Cannot write " APP "/mount.lnk"); return -1; }
+    }
+    if (sync_dir(APP) != 0) { detail("Cannot save " APP); return -1; }
+    return mount_link() == 1 ? 0 : -1; // still ours after the copying
+}
+
+// Removes what this run made, newest first: only while the name still holds that very
+// object, and never through a folder that has become something else.
+static void undo(struct made *made)
+{
+    while (made->count) {
+        const char *path = made->item[--made->count].path;
+        struct stat st;
+        if ((strncmp(path, APP "/", sizeof APP) || real_dir(APP)) &&
+            (strncmp(path, APP "/sce_sys/", sizeof APP "/sce_sys") || real_dir(APP "/sce_sys")) &&
+            FS_CALL(lstat(path, &st)) == 0 && !S_ISLNK(st.st_mode) &&
+            st.st_dev == made->item[made->count].dev && st.st_ino == made->item[made->count].ino &&
+            FS_CALL(remove(path)) == 0) // a folder: only if empty
+            continue;
+        detail("Left in place: %s", path);
+    }
+}
+
+// ShadowMount scans /data/homebrew and registers titles itself: two at it is one too many.
+// A process list that cannot be read counts as none.
+static int shadowmount_running(void)
+{
+    int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) || !len) return 0;
+    len += len / 4 + 4096; // processes may start between the two sysctl calls
+    unsigned char *buf = malloc(len);
+    int found = 0;
+    if (buf && !sysctl(mib, 4, buf, &len, NULL, 0)) {
+        for (size_t at = 0; !found && len - at >= sizeof(int);) {
+            struct kinfo_proc proc = {0};
+            int size;
+            memcpy(&size, buf + at, sizeof size); // ki_structsize
+            if (size <= 0 || (size_t)size > len - at) break;
+            memcpy(&proc, buf + at, (size_t)size < sizeof proc ? (size_t)size : sizeof proc);
+            at += (size_t)size;
+            found = !strncasecmp(proc.ki_comm, "shadowmount", 11) ||
+                    !strncasecmp(proc.ki_tdname, "shadowmount", 11);
+        }
+    }
+    free(buf);
+    return found;
+}
+
+// AppInstallAll registers the folders in /user/app. 0 once the console lists the title;
+// otherwise what this run made there is removed again.
+static int register_all(void)
+{
+    struct made made;
+    made.count = 0;
+    int called = 0;
+    if (prepare_app(&made) == 0) {
+        int rc = appinst_initialize();
+        detail("sceAppInstUtilInitialize rc=0x%x", (unsigned)rc);
+        if (!rc) {
+            called = 1;
+            rc = appinst_all(NULL);
+            detail("sceAppInstUtilAppInstallAll rc=0x%x", (unsigned)rc);
+        }
+        // rc alone proves nothing: it speaks for every title in /user/app. A title that is
+        // listed keeps its folder, whatever rc says.
+        int64_t until = now_ms() + (called ? REGISTER_WAIT_MS : 0);
+        for (;;) {
+            struct stat st;
+            if (lstat(APPMETA, &st) == 0) return 0;
+            if (now_ms() >= until) break;
+            usleep(100000);
+        }
+        errno = 0;
+        if (called) detail("The console does not list Dcord after AppInstallAll");
+    }
+    undo(&made);
+    return -1;
+}
+
 static enum ui_state register_app(void)
 {
     detail("Registering Dcord");
     struct stat st;
-    if (FS_CALL(lstat("/user/appmeta/" PKG_TITLE, &st)) == 0) {
+    if (FS_CALL(lstat(APPMETA, &st)) == 0) {
         return refresh_registered() == 0 ? UI_DONE : UI_FAILED;
     }
     if (!data_path_absent_error(errno)) { detail("Cannot inspect title registration"); return UI_FAILED; }
 #ifdef __PROSPERO__
+    // Sony module may own initialized IPC state; keep it loaded for payload lifetime.
     void *lib = dlopen("libSceAppInstUtil.sprx", RTLD_NOW);
-    int (*initialize)(void) = lib ? (int (*)(void))dlsym(lib, "sceAppInstUtilInitialize") : NULL;
-    int (*install)(const char *, const char *, void *) = lib ?
-        (int (*)(const char *, const char *, void *))dlsym(lib, "sceAppInstUtilAppInstallTitleDir") : NULL;
-    int rc = -1;
-    if (initialize && install) {
-        rc = initialize();
+    if (lib) {
+        appinst_initialize = (int (*)(void))dlsym(lib, "sceAppInstUtilInitialize");
+        appinst_title_dir = (int (*)(const char *, const char *, void *))dlsym(lib, "sceAppInstUtilAppInstallTitleDir");
+        appinst_all = (int (*)(void *))dlsym(lib, "sceAppInstUtilAppInstallAll");
+    }
+#endif
+    if (appinst_initialize && appinst_title_dir) {
+        int rc = appinst_initialize();
         detail("sceAppInstUtilInitialize rc=0x%x", (unsigned)rc);
         if (!rc) {
-            rc = install(PKG_TITLE, "/data/homebrew/", NULL);
+            rc = appinst_title_dir(PKG_TITLE, "/data/homebrew/", NULL);
             detail("sceAppInstUtilAppInstallTitleDir rc=0x%x", (unsigned)rc);
             if ((unsigned)rc == 0x80990002) rc = 0; // already registered, e.g. by the launcher meanwhile
         }
-    } else {
-        detail("AppInstUtil registration unavailable (library or symbols missing)");
-    }
-    // Sony module may own initialized IPC state; keep it loaded for payload lifetime.
-    if (!rc) return UI_DONE;
-    if (initialize && install) {
+        if (!rc) return UI_DONE;
         errno = 0;
         detail("Title registration failed (AppInstUtil rc=0x%x). Refresh your launcher/ShadowMount", (unsigned)rc);
         return UI_FAILED;
     }
-#endif
+    if (appinst_initialize && appinst_all) {
+        if (shadowmount_running()) {
+            errno = 0;
+            detail("ShadowMount is running and registers Dcord itself; not registering here");
+        } else if (register_all() == 0) return UI_DONE;
+    } else detail("AppInstUtil registration unavailable (library or symbols missing)");
+    errno = 0;
     detail("Launcher/ShadowMount will pick up Dcord from /data/homebrew");
     return UI_SKIPPED;
 }

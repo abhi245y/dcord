@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
 - **Icon search retries**: If the search for a game's icon fails because of the connection, Dcord
   now tries again a few times during the next half hour. Before, the icon stayed missing until you
   restarted Dcord.
+- **First install on newer firmware**: On firmware such as 13.00 and 14.42 the installers now try
+  another way to add Dcord to the home screen. If it doesn't work, your launcher or ShadowMount
+  picks Dcord up as before.
 
 ## [0.9.1] - 2026-12-27
 

@@ -101,14 +101,19 @@ test_pkg: test_pkg.c pkg.h $(PKG_SRC) $(HOST_DEP_OBJ) Makefile
 test_ui: test_ui.c ui.c ui.h Makefile
 	$(HOST_CC) $(WARN) -g -pthread -o $@ test_ui.c ui.c
 
+# test_register.c includes main.c and stands in for AppInstUtil.
+test_register: test_register.c main.c ui.c ui.h cookies.c cookies.h pkg.h $(PKG_SRC) $(HOST_DEP_OBJ) ../../src/update_guard.h Makefile
+	$(HOST_CC) $(WARN) -g $(SECTIONS) $(INCLUDES) -o $@ test_register.c ui.c cookies.c $(PKG_SRC) $(HOST_DEP_OBJ) -lpthread -lm
+
 test_cookies: test_cookies.c cookies.c cookies.h build-host/sqlite3.o Makefile
 	$(HOST_CC) $(WARN) -g $(INCLUDES) -o $@ test_cookies.c cookies.c build-host/sqlite3.o -lpthread -lm
 
-test: test_pkg test_ui test_cookies test_online
+test: test_pkg test_ui test_cookies test_online test_register
 	./test_pkg
 	./test_cookies
 	./test_ui
 	./test_online
+	./test_register
 
 clean:
-	rm -rf dcord-installer.elf dcord-installer-online.elf dcord-installer-offline.elf test_pkg test_ui test_cookies test_online build-ps5 build-host
+	rm -rf dcord-installer.elf dcord-installer-online.elf dcord-installer-offline.elf test_pkg test_ui test_cookies test_online test_register build-ps5 build-host
