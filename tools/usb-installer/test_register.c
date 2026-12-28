@@ -19,6 +19,7 @@ struct kinfo_proc { int ki_structsize; char ki_tdname[17]; char ki_comm[20]; };
 static struct kinfo_proc procs[2];
 static int no_list /* 1 at once, 2 only the second call fails */, short_list /* 1 ends too early, 2 only the first entry */, bad_chmod;
 static int swap; // sce_sys becomes a link to somebody else's folder while it is being filled
+static int appear_listed; // and registers the title
 static const char *appear; // a mount.lnk someone else writes while ours is being prepared
 
 static int fake_sysctl(const int *mib, unsigned n, void *out, size_t *len, const void *in, size_t in_len)
@@ -82,7 +83,10 @@ static DIR *fake_opendir(const char *path)
         CHECK(rename(APP "/sce_sys", "./user/moved") == 0 && mkdir("./user/unrelated", 0700) == 0);
         CHECK(symlink("../../unrelated", APP "/sce_sys") == 0);
     }
-    if (appear && !strcmp(path, "." INSTALL "/sce_sys")) put(APP "/mount.lnk", appear);
+    if (appear && !strcmp(path, "." INSTALL "/sce_sys")) {
+        put(APP "/mount.lnk", appear);
+        if (appear_listed) CHECK(mkdir(APPMETA, 0700) == 0);
+    }
     return opendir(path);
 }
 
@@ -137,7 +141,7 @@ static void reset(void)
     procs[0].ki_structsize = procs[1].ki_structsize = (int)sizeof *procs;
     strcpy(procs[0].ki_comm, "payload.elf");
     strcpy(procs[1].ki_comm, "shadow");
-    no_list = short_list = bad_chmod = swap = 0;
+    no_list = short_list = bad_chmod = swap = appear_listed = 0;
     appear = NULL;
     meddle = NULL;
 }
@@ -236,6 +240,10 @@ int main(void)
     appear = "/data/homebrew/OTHER";
     skipped();
     CHECK(!inits && is(APP "/mount.lnk", "/data/homebrew/OTHER") && !there(APP "/sce_sys"));
+    reset(); // the same, but whoever wrote it registered the title too: nothing is removed under it
+    appear = "/data/homebrew/OTHER";
+    appear_listed = 1;
+    CHECK(register_app() == UI_DONE && !inits && there(APP "/sce_sys/param.json"));
     reset(); // one like ours turns up: fine
     appear = "/data/homebrew/PPSA99072";
     listed = 1;

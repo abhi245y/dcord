@@ -902,14 +902,14 @@ static int register_all(void)
             taken = !rc;
             detail("sceAppInstUtilAppInstallAll rc=0x%x", (unsigned)rc);
         }
-        // rc alone proves nothing: it speaks for every title in /user/app. A title that is
-        // listed keeps its folder, whatever rc says.
-        int64_t until = now_ms() + (called ? REGISTER_WAIT_MS : 0);
-        struct stat st;
-        while (!(listed = lstat(APPMETA, &st) == 0) && now_ms() < until) usleep(100000);
-        errno = 0;
-        if (called && !listed) detail("The console does not list Dcord after AppInstallAll%s", taken ? " yet; its folder stays" : "");
     }
+    // rc alone proves nothing: it speaks for every title in /user/app. A title that is
+    // listed keeps its folder, whatever rc says or whoever registered it meanwhile.
+    int64_t until = now_ms() + (called ? REGISTER_WAIT_MS : 0);
+    struct stat st;
+    while (!(listed = lstat(APPMETA, &st) == 0) && now_ms() < until) usleep(100000);
+    errno = 0;
+    if (called && !listed) detail("The console does not list Dcord after AppInstallAll%s", taken ? " yet; its folder stays" : "");
     if (!listed && !taken) undo(&made);
     if (made.sce >= 0) close(made.sce);
     if (made.app >= 0) close(made.app);
