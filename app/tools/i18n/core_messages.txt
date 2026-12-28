@@ -144,3 +144,22 @@ Discord refused this sign-in. Wait a few hours before trying again. More tries n
 Discord didn't accept the check. Try browser login instead.
 Discord needs to check that you're human. To use your phone instead, connect it to the same network as your PS5 and scan the code with its camera.
 The check timed out. Scan the QR code to try again.
+Can't reach the app. Restart Dcord.
+Can't show this camera's picture.
+Can't show this stream's video format.
+Choose whose stream to watch.
+Couldn't open the stream.
+Couldn't set up the stream's encryption.
+Discord didn't answer.
+Discord's stream server sent an unexpected reply. Try again.
+No picture came from the stream.
+Nobody in the call is live.
+Not enough memory.
+Stop Go Live first.
+Stop watching first.
+Stop the other stream first.
+Close the other camera first.
+The connection to Discord was lost.
+This camera sends no picture.
+This person isn't live.
+This person's camera is off.

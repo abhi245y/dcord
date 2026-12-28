@@ -18,6 +18,8 @@
 #include <unistd.h>
 
 #include <dave/dave.h>
+#include "build_config.h"
+#include "camera.h"
 #include "log.h"
 #include "props.h"
 #include "tls.h"
@@ -34,6 +36,7 @@
 #define VOICE_UNREACHABLE -4
 #define UNREACHABLE_MS (10 * 60 * 1000)
 #define MAX_USERS 99 // a voice channel's limit
+#define PICTURES 100 // 25 cameras in a call, up to four sizes each
 #define IDS 32
 
 enum vstate { V_IDLE, V_JOINING, V_CONNECTING, V_SECURING, V_CONNECTED, V_ERROR };
@@ -63,6 +66,16 @@ typedef struct {
     unsigned dave_epoch;
     int64_t dave_tid;            // latest accepted commit/welcome transition
     int n_users;
+    int video;                   // this connection may carry cameras (`cameras` when it was made)
+    struct { char user[IDS]; uint32_t ssrc; } pictures[PICTURES]; // op 12: every size of every camera that is on
+    int n_pictures;
+    uint32_t voices[PICTURES];   // numbers known as voices, also after a resume, when the engine has to learn them again
+    unsigned n_voices;
+    uint32_t said[PICTURES]; // what op 15 said last: the pictures' numbers,
+    camera_want wants[CAMERAS]; // and which of them are wanted, how large
+    int n_said, n_wants;
+    int64_t want_ms;             // and when, 0 never
+    int logged12, logged15;      // lines written about them
     char err[256];
 } vthread;
 
@@ -77,6 +90,10 @@ static char want_guild[IDS], want_channel[IDS]; // the call asked for (or curren
 static char guild[IDS], channel[IDS];         // the call Discord confirmed (VOICE_STATE_UPDATE)
 static char session_id[64], token[128], endpoint[256];
 static int mute = 1, deaf = 0, system_mute;
+#ifndef CORE_CAMERAS
+#define CORE_CAMERAS 0
+#endif
+static int cameras = CORE_CAMERAS; // friends' cameras; 0: a call says to Discord what it always said
 // Only one active owner; retired owners are release jobs, never audio state.
 // Guarded by lock. sys_mu (voice_audio.c) serializes the drain and every mute IPC.
 typedef struct mute_owner {
@@ -194,6 +211,8 @@ int voice_wanted(void)
     return w;
 }
 
+int voice_cameras(void) { return cameras; }
+
 unsigned voice_call_id(void)
 {
     pthread_mutex_lock(&lock);
@@ -226,6 +245,7 @@ static void stop_locked(void)
         }
         cur = NULL;
     }
+    camera_forget_all(); // the last picture goes at once
 }
 
 static void set_state_locked(enum vstate s)
@@ -1134,7 +1154,8 @@ static int on_ready(vthread *t, cJSON *d)
     if (!ip || udp_open(t, ip, (int)num(d, "port")) != 0 || voice_discover(t->udp, t->ssrc, &t->stop, address, &port) != 0)
         return -1; // transport trouble: the caller retries
     LOG("voice: discovered our address, selecting %s", VOICE_MODE_GCM);
-    return send_json(t, voice_json_select_udp(address, port, t->mode)) == 0 ? 0 : -1;
+    return send_json(t, t->video ? voice_json_select_video(address, port, t->mode)
+                                 : voice_json_select_udp(address, port, t->mode)) == 0 ? 0 : -1;
 }
 
 static int send_key_package(vthread *t);
@@ -1371,6 +1392,121 @@ static void on_binary(vthread *t, const uint8_t *msg, size_t len)
     }
 }
 
+// ---- friends' cameras (camera.c) ------------------------------------------------------
+
+static void cameras_gone(vthread *t)
+{
+    pthread_mutex_lock(&lock);
+    if (cur == t && t->video)
+        camera_forget_all();
+    pthread_mutex_unlock(&lock);
+}
+
+static void know_voice(vthread *t, uint32_t ssrc)
+{
+    for (unsigned i = 0; i < t->n_voices && i < PICTURES; i++)
+        if (t->voices[i] == ssrc)
+            return;
+    // ponytail: PICTURES voices in one connection, then in place of the oldest; by person, forgotten when they leave,
+    // if calls ever see more
+    t->voices[t->n_voices++ % PICTURES] = ssrc;
+}
+
+// d: op 12, NULL when the person left.
+static void on_camera(vthread *t, const char *user, cJSON *d)
+{
+    uint32_t ssrc = 0, rtx = 0;
+    if (!user || strcmp(user, t->user_id) == 0)
+        return;
+    if (d && num(d, "audio_ssrc")) // known before they speak, so nobody else's picture can claim it
+        know_voice(t, (uint32_t)num(d, "audio_ssrc"));
+    if (d && !voice_video_numbers(d, &ssrc, &rtx))
+        ssrc = 0;
+    uint32_t all[8];
+    const int n_all = ssrc ? voice_video_all(d, all, 8) : 0;
+    int kept = 0;
+    for (int i = 0; i < t->n_pictures; i++)
+        if (strcmp(t->pictures[i].user, user) != 0)
+            t->pictures[kept++] = t->pictures[i];
+    for (int i = 0; i < n_all && kept < PICTURES; i++, kept++) {
+        snprintf(t->pictures[kept].user, IDS, "%s", user);
+        t->pictures[kept].ssrc = all[i];
+    }
+    t->n_pictures = kept;
+    if (d && t->logged12 < 40) { // numbers and sizes only, not whose
+        t->logged12++;
+        cJSON *s, *list = cJSON_GetObjectItem(d, "streams");
+        LOG("voice: op 12, video %u, %d sizes", ssrc, cJSON_GetArraySize(list));
+        int n = 0;
+        cJSON_ArrayForEach(s, list) {
+            if (n++ == 4) // more than Discord ever sends
+                break;
+            cJSON *most = cJSON_GetObjectItem(s, "max_resolution");
+            LOG("voice: op 12: ssrc %u, quality %d, active %d, up to %dx%d at %d fps, %d bit/s", (uint32_t)num(s, "ssrc"), (int)num(s, "quality"),
+                cJSON_IsTrue(cJSON_GetObjectItem(s, "active")), (int)num(most, "width"), (int)num(most, "height"), (int)num(s, "max_framerate"),
+                (int)num(s, "max_bitrate"));
+        }
+    }
+    pthread_mutex_lock(&lock);
+    if (cur == t) { // a replaced connection has no say in the new call
+        if (d && camera_on(user) != (ssrc != 0))
+            LOG("voice: a camera is %s", ssrc ? "on" : "off");
+        camera_numbers(user, ssrc, rtx);
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static int is_voice(vthread *t, uint32_t ssrc)
+{
+    if (vau_is_voice(ssrc))
+        know_voice(t, ssrc);
+    for (unsigned i = 0; i < t->n_voices && i < PICTURES; i++)
+        if (t->voices[i] == ssrc)
+            return 1;
+    return 0;
+}
+
+// Says which pictures are wanted, whenever that or the list of them changes. A call where nobody shows one says nothing:
+// the voices come without it, and a wrong word here silences them (voice_json_want).
+static int want_camera(vthread *t)
+{
+    if (!t->video || !t->healthy)
+        return 0;
+    camera_want wants[CAMERAS];
+    pthread_mutex_lock(&lock);
+    const int n_wants = cur == t ? camera_wanted(wants) : 0;
+    pthread_mutex_unlock(&lock);
+    if (camera_ended()) // also one that came and went before anything was asked for it
+        camera_tidy();
+    uint32_t all[PICTURES];
+    int n = 0;
+    for (int i = 0; i < t->n_pictures; i++) { // in order, each once; a voice's number is never touched, whoever claims it
+        const uint32_t one = t->pictures[i].ssrc;
+        int at = 0;
+        while (at < n && all[at] < one)
+            at++;
+        if ((at < n && all[at] == one) || is_voice(t, one))
+            continue;
+        memmove(all + at + 1, all + at, (size_t)(n++ - at) * sizeof *all);
+        all[at] = one;
+    }
+    if (t->n_wants == n_wants && memcmp(t->wants, wants, (size_t)n_wants * sizeof *wants) == 0 && t->n_said == n &&
+        memcmp(t->said, all, (size_t)n * sizeof *all) == 0)
+        return 0;
+    if (send_json(t, voice_json_want(all, n, wants, n_wants)) != 0)
+        return -1; // said again once the line is back
+    LOG("voice: op 15 sent, any 100, %d pictures 0, one %d", n - n_wants, n_wants ? wants[0].wish : 0);
+    if (n_wants > 1)
+        LOG("voice: op 15 asks for a second picture, %d", wants[1].wish);
+    memcpy(t->said, all, (size_t)n * sizeof *all);
+    t->n_said = n;
+    memcpy(t->wants, wants, (size_t)n_wants * sizeof *wants);
+    t->n_wants = n_wants;
+    t->want_ms = mono_ms();
+    t->logged15 = 0;
+    return 0;
+}
+
 // Text frame: a JSON opcode. Returns 0, -1 on transport trouble, -2 fatal (t->err set).
 static int on_text(vthread *t, const char *json)
 {
@@ -1382,6 +1518,8 @@ static int on_text(vthread *t, const char *json)
     int op = (int)json_int(m, "op", 0);
     cJSON *d = cJSON_GetObjectItem(m, "d");
     int r = 0;
+    if (t->want_ms && t->logged15 < 20 && mono_ms() - t->want_ms < 3000 && ++t->logged15) // what comes back on it
+        LOG("voice: op %d, %d ms after op 15", op, (int)(mono_ms() - t->want_ms));
     switch (op) {
     case 8: // HELLO
         t->hb_ms = num(d, "heartbeat_interval");
@@ -1419,9 +1557,17 @@ static int on_text(vthread *t, const char *json)
     }
     case 5: // SPEAKING: who an ssrc belongs to
         vau_map_ssrc((uint32_t)num(d, "ssrc"), str(d, "user_id"));
+        know_voice(t, (uint32_t)num(d, "ssrc"));
+        break;
+    case 12: // VIDEO: whose camera has which numbers
+        if (!t->video)
+            goto unused;
+        on_camera(t, str(d, "user_id"), d);
         break;
     case 13: // CLIENT_DISCONNECT
         if (str(d, "user_id")) {
+            if (t->video)
+                on_camera(t, str(d, "user_id"), NULL);
             users_remove(t, str(d, "user_id"));
             vau_forget_user(str(d, "user_id"));
         }
@@ -1431,6 +1577,7 @@ static int on_text(vthread *t, const char *json)
     case 24:
         r = on_dave_json(t, op, d);
         break;
+    unused:
     default: { // once per opcode: what the server sends that we do not use yet
         static uint64_t seen;
         if (op >= 0 && op < 64 && !(seen >> op & 1)) {
@@ -1447,10 +1594,24 @@ static int on_text(vthread *t, const char *json)
 // Returns the close code, 0 when stopped, -1 for a dropped connection, -2 fatal.
 static int run_session(vthread *t)
 {
-    char *first = t->ready
-        ? voice_json_resume(t->server_id, t->session_id, t->token, t->seq_ack)
-        : voice_json_identify(t->server_id, t->user_id, t->session_id, t->token,
-                              (int)daveMaxSupportedProtocolVersion());
+    char *first;
+    if (t->ready) {
+        first = voice_json_resume(t->server_id, t->session_id, t->token, t->seq_ack);
+    } else {
+        cameras_gone(t); // a new session has other numbers, and says them
+        if (t->video)
+            camera_tidy();
+        t->video = cameras;
+        t->n_pictures = t->n_said = 0;
+        t->n_voices = 0;
+        t->n_wants = 0;
+        t->want_ms = 0;
+        if (t->video)
+            LOG("voice: identifying with video");
+        const int dave = (int)daveMaxSupportedProtocolVersion();
+        first = t->video ? voice_json_identify_video(t->server_id, t->channel_id, t->user_id, t->session_id, t->token, dave, "video")
+                         : voice_json_identify(t->server_id, t->user_id, t->session_id, t->token, dave);
+    }
     if (send_json(t, first) != 0)
         return -1;
     t->hb_acked = 1;
@@ -1463,7 +1624,7 @@ static int run_session(vthread *t)
             LOG("voice: the server said nothing, reconnecting");
             return -1;
         }
-        if (recover_audio_keys(t) != 0)
+        if (recover_audio_keys(t) != 0 || want_camera(t) != 0)
             return -1;
         int speaking;
         uint32_t ssrc;
@@ -1551,9 +1712,12 @@ static int connect_once(vthread *t)
 // The voice thread's end: reports s (or asks for a rejoin) unless it was already replaced.
 static void finish(vthread *t, enum vstate s, const char *msg, int rejoin)
 {
+    if (cameras && msg && msg[0])
+        LOG("voice: over: %s", msg);
     pthread_mutex_lock(&lock);
     if (cur == t) {
         cur = NULL;
+        camera_forget_all();
         if (rejoin) { // the server dropped our session: ask again, it sends new details
             token[0] = endpoint[0] = 0;
             op4 = (voice_op4){.mute = mute, .deaf = deaf, .leave_first = listed[0] != 0};
@@ -1576,6 +1740,7 @@ static void finish(vthread *t, enum vstate s, const char *msg, int rejoin)
 
 #ifndef __PROSPERO__
 // Exercise the actual terminal path without opening a transport.
+void voice_test_cameras(int on) { cameras = on; }
 void voice_test_join_timeout(void)
 {
     pthread_mutex_lock(&lock);
@@ -1663,6 +1828,8 @@ static void *voice_main(void *arg)
             break;
         backoff = backoff < 16 ? backoff * 2 : 16;
     }
+    if (t->video)
+        camera_tidy();
     if (t->dave)
         daveSessionDestroy(t->dave);
     if (t->udp >= 0)

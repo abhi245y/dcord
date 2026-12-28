@@ -4,6 +4,7 @@
 #include "../src/voice_audio.h"
 #include "../src/console_user_test.h"
 #include "../src/voice.h"
+#include "../src/camera.h"
 #include "../src/ws.h"
 #include <arpa/inet.h>
 #include <mbedtls/gcm.h>
@@ -69,6 +70,7 @@ static int engine_fcntl(int fd, int command, ...)
     return fcntl(fd, command, value);
 }
 static ssize_t engine_recv(int fd, void *bytes, size_t count, int flags);
+static ssize_t engine_recvmsg(int fd, struct msghdr *m, int flags);
 static ssize_t engine_send(int fd, const void *bytes, size_t count, int flags);
 static int engine_encode(OpusEncoder *encoder, const opus_int16 *pcm, int frames,
                          unsigned char *data, opus_int32 max_bytes);
@@ -108,6 +110,7 @@ static void engine_transition(DAVEDecryptorHandle d, DAVEKeyRatchetHandle r)
 #define overlay_state engine_overlay_state
 #define fcntl engine_fcntl
 #define recv engine_recv
+#define recvmsg engine_recvmsg
 #define send engine_send
 #define opus_encode engine_encode
 #define clock_gettime engine_clock_gettime
@@ -218,15 +221,68 @@ static int engine_encode(OpusEncoder *encoder, const opus_int16 *pcm, int frames
     return opus_encode(encoder, pcm, frames, data, max_bytes);
 }
 
+// A connection by hand: what waits in the socket, and the RTCP the engine sent.
+static struct {
+    int fd;
+    unsigned n, at, reports;
+    struct { uint16_t n; uint8_t b[VAU_MAX_PKT]; } in[2048];
+    uint32_t numbers[8]; // the seal counters of the last packets out
+    unsigned out;
+    uint8_t report[VAU_MAX_PKT];
+    size_t report_n;
+    int came, came_from, came_count; // packets the last arrival report spoke of, its first number, and the report's own
+    int wanted; // the first number the last request for missing packets named
+} wire_by_hand = {.fd = -1};
+
 static ssize_t engine_recv(int fd, void *bytes, size_t count, int flags)
 {
+    if (fd >= 0 && fd == wire_by_hand.fd) {
+        assert(flags & MSG_DONTWAIT);
+        if (wire_by_hand.at == wire_by_hand.n) { errno = EAGAIN; return -1; }
+        const unsigned i = wire_by_hand.at++;
+        assert(wire_by_hand.in[i].n <= count);
+        memcpy(bytes, wire_by_hand.in[i].b, wire_by_hand.in[i].n);
+        return wire_by_hand.in[i].n;
+    }
     if (fd == udp && fd >= 0) assert(flags & MSG_DONTWAIT);
     return recv(fd, bytes, count, flags);
+}
+
+// By hand a packet waited as long in the socket as the test says; -1: this system does not tell.
+static int wire_waited_us = -1;
+static ssize_t engine_recvmsg(int fd, struct msghdr *m, int flags)
+{
+    const ssize_t n = engine_recv(fd, m->msg_iov->iov_base, m->msg_iov->iov_len, flags);
+    if (n < 0 || wire_waited_us < 0) { m->msg_controllen = 0; return n; }
+    struct timespec t;
+    engine_clock_gettime(CLOCK_REALTIME, &t);
+    const int64_t came = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000 - wire_waited_us;
+    const struct timeval v = {came / 1000000, came % 1000000};
+    struct cmsghdr *c = CMSG_FIRSTHDR(m);
+    c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_TIMESTAMP, c->cmsg_len = CMSG_LEN(sizeof v);
+    memcpy(CMSG_DATA(c), &v, sizeof v);
+    m->msg_controllen = CMSG_SPACE(sizeof v);
+    return n;
 }
 
 static ssize_t engine_send(int fd, const void *bytes, size_t count, int flags)
 {
     if (fd == failed_fd && failed_fd >= 0) { errno = ETIMEDOUT; return -1; }
+    if (fd >= 0 && fd == wire_by_hand.fd) {
+        const uint8_t *b = bytes, *tail = b + count - 4;
+        assert((flags & MSG_DONTWAIT) && count > 20);
+        wire_by_hand.numbers[wire_by_hand.out++ % 8] = (uint32_t)tail[0] << 24 | (uint32_t)tail[1] << 16 | (uint32_t)tail[2] << 8 | tail[3];
+        if (b[1] >= 200 && b[1] <= 206) {
+            wire_by_hand.report_n = voice_gcm_open_rtcp(key, b, count, wire_by_hand.report, sizeof wire_by_hand.report);
+            assert(wire_by_hand.report_n);
+            wire_by_hand.reports++;
+            const uint8_t *r = wire_by_hand.report;
+            for (size_t i = 0; i + 4 <= wire_by_hand.report_n; i += 4 * (size_t)(1 + (r[i + 2] << 8 | r[i + 3])))
+                if (r[i] == 0x81 && r[i + 1] == 205) __atomic_store_n(&wire_by_hand.wanted, r[i + 12] << 8 | r[i + 13], __ATOMIC_SEQ_CST);
+                else if (r[i + 1] == 205) wire_by_hand.came_from = r[i + 12] << 8 | r[i + 13], wire_by_hand.came_count = r[i + 19], __atomic_store_n(&wire_by_hand.came, r[i + 14] << 8 | r[i + 15], __ATOMIC_SEQ_CST);
+        }
+        return (ssize_t)count;
+    }
     if (fd == capture_fd && capture_fd >= 0) {
         assert(flags & MSG_DONTWAIT);
         uint8_t plain[VAU_MAX_PKT];
@@ -3336,6 +3392,141 @@ static void network_counters(void)
     fake_level_clock = 0;
 }
 
+// One tick of the mix as the app hears it: the mean square of a sample.
+static double heard_by_app(int app)
+{
+    uint8_t wire[4 + OUT_FRAME_BYTES];
+    double sum = 0;
+    pthread_mutex_lock(&mu);
+    play();
+    pthread_mutex_unlock(&mu);
+    assert(test_recv_deadline(app, wire, sizeof wire, MSG_WAITALL) == sizeof wire && wire[0] == 'P');
+    for (size_t i = 4; i < sizeof wire; i += 2) {
+        const double v = (int16_t)(wire[i] | wire[i + 1] << 8);
+        sum += v * v;
+    }
+    return sum / (OUT_FRAME_BYTES / 2);
+}
+
+// The watched stream's sound waits for its picture. Frame i is i all through, or a piece of one long tone.
+static int late_frame(int i, int tone, int16_t *f)
+{
+    for (int k = 0; k < VAU_FRAME; k++)
+        f[2 * k] = f[2 * k + 1] = tone ? (int16_t)(8000 * sin((i * (double)VAU_FRAME + k) * 6.283185307 * 443 / 48000)) : (int16_t)(100 + i);
+    return show_late(f, 1);
+}
+
+static void stream_sound_waits(void)
+{
+    int16_t f[2 * VAU_FRAME];
+    int i;
+    for (int steps = 0; steps <= 40; steps += 8) { // nothing held, 8, 16, 24 and more than there may be
+        const int most = steps > VAU_SHOW_STEPS ? VAU_SHOW_STEPS : steps;
+        vau_show_begin(5);
+        for (i = 0; i < 20; i++)
+            assert(!late_frame(i, 0, f)); // the app has not said yet
+        vau_show_delay(steps);
+        for (; i < 20 + VAU_SHOW_STEPS; i++)
+            assert(late_frame(i, 0, f) ? f[0] == 100 + i - most && f[2 * VAU_FRAME - 1] == f[0] : i < most);
+        for (; i < 300; i++)
+            assert(late_frame(i, 0, f) && f[0] == 100 + i - most);
+    }
+    vau_show_begin(5); // never told: heard after 2 s, without waiting
+    for (i = 0; i < 99; i++)
+        assert(!late_frame(i, 0, f));
+    assert(late_frame(i, 0, f) && f[0] == 199);
+
+    // Changes while it sounds: slowly, no click, and right in the end.
+    vau_show_begin(5);
+    vau_show_delay(8);
+    int before = 0, steepest = 0, heard = 0;
+    for (i = 0; i < 1400; i++) {
+        if (i == 100 || i == 800) vau_show_delay(i == 100 ? 20 : 0);
+        if (!late_frame(i, 1, f))
+            continue;
+        for (int k = 0; k < VAU_FRAME; k++, before = f[2 * k - 2])
+            if ((heard || k) && abs(f[2 * k] - before) > steepest)
+                steepest = abs(f[2 * k] - before);
+        heard++;
+        if (i == 112) assert(show_wait.n == 9);
+        if (i == 799) assert(show_wait.n == 20);
+    }
+    assert(heard == 1392 && show_wait.n == 0 && steepest > 400 && steepest < 500); // the tone itself: 464
+
+    // Pauses keep their length; a new line or deafening forgets what waits, not how long; the end forgets both.
+    vau_show_begin(5);
+    vau_show_delay(3);
+    for (i = 0; i < 10; i++) {
+        memset(f, 1, sizeof f);
+        assert(show_late(f, i != 5) == (i >= 3 && i != 8));
+    }
+    vau_call_intent(0);
+    vau_call_intent(5);
+    assert(!show_wait.n && show_wait.steps == 3);
+    vau_show_end();
+    vau_show_delay(9);
+    vau_show_begin(5);
+    assert(!show_wait.told && !show_wait.steps);
+    vau_show_end();
+}
+
+// The watched stream's sound: in the mix at its own volume, silent when deafened, when it is over and without a call.
+static void stream_sound(void)
+{
+    attached = 1; mute = 1; deaf = system_mute = 0; route_picks(1, 1);
+    int app = accept_pair(3); app_controls();
+    uint8_t wire[4 + OUT_FRAME_BYTES], packet[VAU_MAX_PKT];
+    while (recv(app, wire, sizeof wire, MSG_DONTWAIT) > 0) {}
+    OpusEncoder *e = vau_encoder_new();
+    assert(e);
+    int16_t tone[VAU_FRAME];
+    for (int i = 0; i < VAU_FRAME; i++)
+        tone[i] = (int16_t)(8000 * sin(i * 6.283185307 * 20 / VAU_FRAME)); // 1 kHz, mean square 32 million
+    #define SHOWN(number) ({ vau_rtp_header(packet, (uint16_t)(number), (uint32_t)(number) * VAU_FRAME, 7); \
+        const int n = opus_encode(e, tone, VAU_FRAME, packet + 12, (int)sizeof packet - 12); assert(n > 0); \
+        vau_show_packet(NULL, packet, 12 + (size_t)n); })
+    double last = 0;
+    vau_call_intent(5);
+    assert(!SHOWN(65519)); // nothing is watched
+    stream_sound_waits();
+    vau_show_begin(5);
+    vau_show_delay(0);
+    for (int i = 0; i < 40; i++) {
+        assert(SHOWN(65520 + i) == 1); // across the wrap of the numbers
+        last = heard_by_app(app);
+    }
+    assert(last > 32e6 * 0.36 * 0.8 && last < 32e6 * 0.36 * 1.2);
+    packet[1] = 101;
+    assert(!vau_show_packet(NULL, packet, 60) && !vau_show_packet(NULL, packet, 5)); // not sound, too short
+    vau_set_flags(1, 1);
+    while (recv(app, wire, sizeof wire, MSG_DONTWAIT) > 0) {}
+    assert(!SHOWN(65560) && heard_by_app(app) == 0);
+    vau_set_flags(1, 0);
+    while (recv(app, wire, sizeof wire, MSG_DONTWAIT) > 0) {}
+    for (int i = 0; i < 10; i++) {
+        assert(SHOWN(65561 + i));
+        last = heard_by_app(app);
+    }
+    assert(last > 32e6 * 0.36 * 0.8);
+    vau_call_intent(6); // another call: neither what waits nor what still arrives is heard there
+    assert(!show.jitter && !SHOWN(65571));
+    vau_call_intent(0);
+    vau_call_intent(5); // the line of the same call was lost and is back
+    assert(SHOWN(65572) && show.jitter);
+    vau_show_end();
+    assert(!show.jitter && !show.dec && !SHOWN(65573));
+    for (int i = 0; i < 5; i++) last = heard_by_app(app);
+    assert(last < 100);
+    vau_show_begin(5);
+    attached = 0;
+    assert(!SHOWN(65574) && !show.jitter);
+    vau_show_end();
+    vau_call_intent(0);
+    #undef SHOWN
+    opus_encoder_destroy(e);
+    close(app); read_mic(); route_picks(0, 0);
+}
+
 // A packet carries a copy of the one before: never from another call or key group.
 static void no_copy_across_calls(void)
 {
@@ -3500,6 +3691,382 @@ static void silence_names_nobody(void)
     close(fds[1]);
 }
 
+// ---- cameras on the call's own connection -------------------------------------------
+
+static void arrives(int pt, uint32_t ssrc, uint16_t number, uint32_t stamp, const uint8_t *data, size_t n)
+{
+    uint8_t plain[VAU_MAX_PKT];
+    static uint32_t seal = 1000000;
+    assert(wire_by_hand.n < 2048 && 12 + n <= sizeof plain);
+    vau_rtp_header(plain, number, stamp, ssrc);
+    plain[0] |= pt >> 8 & 0x10; // 0x1000: `data` begins with a header extension
+    plain[1] = (uint8_t)pt;
+    memcpy(plain + 12, data, n);
+    const size_t m = voice_gcm_seal(key, seal++, plain, 12 + n, wire_by_hand.in[wire_by_hand.n].b, VAU_MAX_PKT);
+    assert(m);
+    wire_by_hand.in[wire_by_hand.n++].n = (uint16_t)m;
+}
+
+static void one_tick(void)
+{
+    pthread_mutex_lock(&mu);
+    rx();
+    pthread_mutex_unlock(&mu);
+    if (wire_by_hand.at == wire_by_hand.n) wire_by_hand.at = wire_by_hand.n = 0;
+}
+
+static unsigned taken;
+static unsigned taken_voices;
+static int64_t taken_at;
+static void take_count(const uint8_t *p, size_t n, int64_t at, unsigned line) { assert(n > 12 && line == line_number); (p[1] & 0x7f) == VAU_RTP_PT ? taken_voices++ : taken++; taken_at = at; }
+
+static struct { unsigned pictures, keys, ends; int turn; size_t last_n; uint8_t last[8]; } seen_cameras[CAMERAS];
+#define seen_camera seen_cameras[0]
+static int close_after; // a sink that has seen enough
+static int camera_seen(int slot, const uint8_t *p, size_t n, uint32_t ts, int key_picture, int turn)
+{
+    (void)ts;
+    assert(slot >= 0 && slot < CAMERAS);
+    if (!p) { assert(!key_picture && !turn); __atomic_add_fetch(&seen_cameras[slot].ends, 1, __ATOMIC_SEQ_CST); return 0; }
+    assert(!seen_cameras[slot].ends && n >= 8);
+    seen_cameras[slot].keys += (unsigned)key_picture, seen_cameras[slot].last_n = n;
+    memcpy(seen_cameras[slot].last, p, 8);
+    seen_cameras[slot].turn = turn;
+    return __atomic_add_fetch(&seen_cameras[slot].pictures, 1, __ATOMIC_SEQ_CST) != (unsigned)close_after; // last: the test reads the rest after it
+}
+
+static int slot_within(int slot, int ms, unsigned pictures, unsigned ends)
+{
+    for (; ms > 0; ms -= 5, usleep(5000)) {
+        one_tick();
+        if (__atomic_load_n(&seen_cameras[slot].pictures, __ATOMIC_SEQ_CST) >= pictures &&
+            __atomic_load_n(&seen_cameras[slot].ends, __ATOMIC_SEQ_CST) >= ends)
+            return 1;
+    }
+    return 0;
+}
+static int camera_within(int ms, unsigned pictures, unsigned ends) { return slot_within(0, ms, pictures, ends); }
+
+static void cameras(void)
+{
+    int fds[2];
+    assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) == 0);
+    const uint8_t transport_key[32] = {5}, video[1100] = {0x41, 0x9a, 1};
+    uint8_t opus[VAU_MAX_PKT];
+    int16_t tone[VAU_FRAME];
+    for (int i = 0; i < VAU_FRAME; i++) tone[i] = i / 48 % 2 ? 4000 : -4000;
+    OpusEncoder *e = vau_encoder_new();
+    const int n = opus_encode(e, tone, VAU_FRAME, opus, sizeof opus);
+    opus_encoder_destroy(e);
+    assert(n > 0);
+    wire_by_hand.fd = fds[0];
+
+    // Speech with 2% loss and a hole of 100 ms: without pictures, with pictures nobody takes, and with a camera whose whole
+    // picture comes as a burst in front of the sound. Every voice counter is the same.
+    vau_jitter_counts voices[3];
+    for (int round = 0; round < 3; round++) {
+        fake_level_clock = 1, fake_level_ms = 50000;
+        vau_attach(fds[0], transport_key, 42, "self", 0);
+        vau_set_flags(1, 0);
+        vau_map_ssrc(99, "123");
+        vau_video(round == 2 ? take_count : NULL);
+        memset(&st_net, 0, sizeof st_net);
+        const unsigned strangers = st_nopeer, failed = st_open_fail;
+        taken = taken_voices = 0;
+        unsigned sent = 0;
+        for (unsigned i = 0; i < 300; i++) {
+            const unsigned burst = !round ? 0 : i % 50 ? 20 : 700;
+            for (unsigned k = 0; k < burst; k++, sent++)
+                arrives(k % 9 ? 101 : 102 | 0x80, k % 9 ? 555 : 556, (uint16_t)sent, i * 3000, video, sizeof video);
+            if (i % 50 != 13 && !(i > 200 && i < 206))
+                arrives(VAU_RTP_PT, 99, (uint16_t)i, i * VAU_FRAME, opus, (size_t)n);
+            one_tick();
+            assert(!wire_by_hand.n); // nothing waits for the next tick
+            fake_level_ms += TICK_MS;
+            pthread_mutex_lock(&mu);
+            play();
+            pthread_mutex_unlock(&mu);
+        }
+        voices[round] = st_net.voices;
+        assert(voices[round].lost && st_nopeer == strangers && st_open_fail == failed);
+        assert(taken_voices == (round == 2 ? 300 - 6 - 5 : 0));
+        assert(taken == (round == 2 ? sent : 0) && !memcmp(&voices[round], &voices[0], sizeof voices[0]));
+    }
+    // More than a tick takes: the rest waits, the sound is not forgotten.
+    for (int i = 0; i < RX_VIDEOS + 10; i++) arrives(101, 555, (uint16_t)i, 1, video, sizeof video);
+    arrives(VAU_RTP_PT, 99, 301, 301 * VAU_FRAME, opus, (size_t)n);
+    one_tick();
+    assert(wire_by_hand.n && wire_by_hand.n - wire_by_hand.at == 11);
+    one_tick();
+    assert(!wire_by_hand.n);
+    // Deafened: no voice is opened, the camera goes on.
+    vau_set_flags(1, 1);
+    taken = 0;
+    const unsigned before = st_rx;
+    arrives(101, 555, 1, 1, video, sizeof video);
+    arrives(VAU_RTP_PT, 99, 302, 302 * VAU_FRAME, opus, (size_t)n);
+    one_tick();
+    assert(taken == 1 && st_rx == before);
+    // When it came, not when it was read; without word from the system no time at all.
+    for (int waited = -1; waited <= 17000; waited += waited < 0 ? 1 : 8500) {
+        struct timespec t;
+        const unsigned timed = video_timed, untimed = video_untimed;
+        wire_waited_us = waited;
+        arrives(101, 555, 1, 1, video, sizeof video);
+        one_tick();
+        engine_clock_gettime(CLOCK_MONOTONIC, &t);
+        const int64_t late = (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000 - taken_at - waited;
+        assert((waited < 0 ? !taken_at : late > -1000 && late < 5000) && video_timed == timed + (waited >= 0) && video_untimed == untimed + (waited < 0));
+    }
+    wire_waited_us = -1;
+    vau_set_flags(1, 0);
+    vau_video(NULL);
+
+    // Requests are sealed with the engine's own counter: no number twice, and none on a connection that is gone.
+    vau_line line;
+    vau_line_now(&line);
+    const uint8_t pli[12] = {0x81, 206, 0, 2, 0, 0, 0, 42, 0, 0, 2, 43};
+    wire_by_hand.out = 0;
+    pthread_mutex_lock(&mu);
+    assert(send_opus(opus, (size_t)n));
+    pthread_mutex_unlock(&mu);
+    assert(line.number && line.ssrc == 42 && !memcmp(line.key, transport_key, 32) && vau_send_rtcp(line.number, pli, sizeof pli));
+    pthread_mutex_lock(&mu);
+    assert(send_opus(opus, (size_t)n));
+    pthread_mutex_unlock(&mu);
+    assert(wire_by_hand.out == 3 && wire_by_hand.numbers[1] == wire_by_hand.numbers[0] + 1 && wire_by_hand.numbers[2] == wire_by_hand.numbers[0] + 2);
+    assert(wire_by_hand.reports == 1 && wire_by_hand.report_n == sizeof pli && !memcmp(wire_by_hand.report, pli, sizeof pli));
+    vau_attach(fds[0], transport_key, 42, "self", 0);
+    assert(!vau_send_rtcp(line.number, pli, sizeof pli));
+    vau_detach();
+    vau_line_now(&line);
+    assert(!line.number && !vau_send_rtcp(0, pli, sizeof pli));
+
+    // Pictures of an unknown number are no missing voice: Discord is not asked to add us again.
+    char user[VAU_ID];
+    uint32_t ssrc;
+    key_test = 1, key_available = 0;
+    vau_attach(fds[0], transport_key, 42, "self", 1);
+    vau_dave_state((DAVESessionHandle)&session_token, 1, 1, 1);
+    vau_expect_user("123");
+    fake_level_ms += KEY_GRACE_MS + 1;
+    for (int i = 0; i < 300; i++, fake_level_ms += 20) {
+        arrives(101, 555, (uint16_t)i, 1, video, sizeof video);
+        one_tick();
+        assert(!vau_take_key_recovery(dave_epoch, user, &ssrc));
+    }
+    assert(!peers[0].missing_packets);
+    vau_detach();
+    key_test = fake_level_clock = 0;
+
+    // The camera itself, with its thread. A keyframe is SPS, PPS and an IDR slice in one packet.
+    const uint8_t whole[] = {0x78, 0, 4, 0x67, 0x42, 0xe0, 0x1f, 0, 3, 0x68, 0xce, 0x3c, 0, 5, 0x65, 0x88, 0x84, 0, 0x33};
+    const uint8_t next[] = {0x41, 0x9a, 0x24, 0x6c, 0x41, 0x4f, 0xfe};
+    camera_size size = {.wish = CAMERA_WISH};
+    assert(!camera_smaller(&size, 0, 1000) && !camera_smaller(&size, 0, 2000) && !camera_smaller(&size, 1, 3000)); // one that opens starts it anew
+    assert(!camera_smaller(&size, 0, 4000) && !camera_smaller(&size, 0, 4100) && !camera_smaller(&size, 0, 4200) && size.wish == 70); // all at once
+    assert(camera_smaller(&size, 0, 6500) && size.wish == 50 && !camera_smaller(&size, 0, 6600) && !camera_smaller(&size, 0, 9200));
+    assert(camera_smaller(&size, 0, 9300) && size.wish == 30);
+    for (int i = 0; i < 20; i++) assert(!camera_smaller(&size, 0, 10000 + i * 1000) && size.wish == 30); // no smaller one
+    assert(!camera_larger(&size, 30000) && !camera_larger(&size, 90000)); // and never up from there
+    // The largest after 5 s without a refusal; refused, it goes back to where it was and stays.
+    size = (camera_size){.wish = CAMERA_WISH};
+    assert(!camera_larger(&size, 1000) && !camera_smaller(&size, 0, 15000) && !camera_larger(&size, 16000) && !camera_larger(&size, 20900));
+    assert(!camera_smaller(&size, 1, 20950) && camera_larger(&size, 21000) && size.wish == 100 && !camera_larger(&size, 99000));
+    assert(!camera_smaller(&size, 0, 100000) && !camera_smaller(&size, 0, 101000) && camera_smaller(&size, 0, 102500) && size.wish == CAMERA_WISH);
+    assert(!camera_larger(&size, 103000) && !camera_larger(&size, 200000) && size.wish == CAMERA_WISH);
+    // No picture at all in the large size: back as well. The small one waits as long as ever.
+    assert(!camera_stuck(&size, 200000, 210000));
+    size = (camera_size){.wish = 100};
+    assert(!camera_stuck(&size, 200000, 203900) && camera_stuck(&size, 200000, 204000) && size.wish == CAMERA_WISH && !camera_larger(&size, 1) && !camera_larger(&size, 90000));
+    // The largest is for one camera alone: a second one takes it back, and alone again it gets it again.
+    size = (camera_size){.wish = 100};
+    assert(camera_shared(&size) && size.wish == CAMERA_WISH && !camera_larger(&size, 1) && !camera_larger(&size, 4900) && camera_larger(&size, 5001) && size.wish == 100);
+    size = (camera_size){.wish = CAMERA_WISH};
+    assert(!camera_shared(&size));
+    camera_numbers("123", 0, 0);
+    assert(!camera_on("123") && !camera_watch(0, "123", camera_seen) && !camera_watch(0, "", camera_seen) && !camera_watch(0, NULL, camera_seen));
+    vau_attach(fds[0], transport_key, 42, "self", 0);
+    camera_numbers("123", 555, 556);
+    camera_numbers("456", 557, 558);
+    assert(camera_on("123") && camera_on("456"));
+    if (!daveMaxSupportedProtocolVersion()) { // built without libdave: no camera can be opened
+        assert(!camera_watch(0, "123", camera_seen) && !camera_watched(0, NULL) && !video_take);
+        goto done;
+    }
+    assert(camera_watch(0, "123", camera_seen));
+    assert(camera_watched(0, user) == 555 && !strcmp(user, "123"));
+    #define PICTURE(number, data) arrives(101 | 0x80, 555, (uint16_t)(number), (uint32_t)(number) * 3000, data, sizeof data)
+    wire_by_hand.reports = 0, wire_by_hand.wanted = -1;
+    arrives(101 | 0x80, 557, 1, 3000, whole, sizeof whole); // somebody else's
+    PICTURE(65535, whole);
+    PICTURE(65536, next);
+    PICTURE(65538, next); // one is missing
+    assert(camera_within(3000, 2, 0) && seen_camera.keys == 1);
+    assert(seen_camera.last_n == 4 + sizeof next && !memcmp(seen_camera.last, "\0\0\0\1\x41\x9a\x24\x6c", 8));
+    for (int i = 0; i < 200 && __atomic_load_n(&wire_by_hand.wanted, __ATOMIC_SEQ_CST) < 0; i++) camera_within(5, 99, 0);
+    assert(__atomic_load_n(&wire_by_hand.wanted, __ATOMIC_SEQ_CST) == 1); // 65537
+    uint8_t again[2 + sizeof next] = {0, 1};
+    memcpy(again + 2, next, sizeof next);
+    arrives(102, 556, 7, 65537u * 3000, again, sizeof again);
+    assert(camera_within(3000, 4, 0) && seen_camera.keys == 1);
+    // The sender says its picture is to be turned: that reaches the sink with it (header note 4, value 1).
+    assert(!seen_camera.turn);
+    uint8_t turned[8 + sizeof next] = {0xbe, 0xde, 0, 1, 0x40, 1};
+    memcpy(turned + 8, next, sizeof next);
+    arrives(0x1000 | 101 | 0x80, 555, 3, 65539u * 3000, turned, sizeof turned);
+    assert(camera_within(3000, 5, 0) && seen_camera.turn == 1 && seen_camera.last_n == 4 + sizeof next);
+    // Discord's server hears when its numbered packets came (header note 5): voices, others' pictures and ours, in one count.
+    assert(!wire_by_hand.came);
+    wire_waited_us = 3000;
+    uint8_t counted[8 + sizeof next] = {0xbe, 0xde, 0, 1, 0x51, 0, 7};
+    memcpy(counted + 8, next, sizeof next);
+    arrives(0x1000 | 101 | 0x80, 555, 4, 65540u * 3000, counted, sizeof counted);
+    counted[6] = 8;
+    arrives(0x1000 | VAU_RTP_PT, 99, 500, 1, counted, sizeof counted);
+    counted[6] = 10; // 9 is missing
+    arrives(0x1000 | 101 | 0x80, 557, 2, 6000, counted, sizeof counted);
+    for (int i = 0; i < 200 && !__atomic_load_n(&wire_by_hand.came, __ATOMIC_SEQ_CST); i++) camera_within(5, 99, 0);
+    assert(wire_by_hand.came == 4 && wire_by_hand.came_from == 7);
+    wire_waited_us = -1; // no time of arrival, no word about it
+    wire_by_hand.came = 0;
+    counted[6] = 11;
+    arrives(0x1000 | 101 | 0x80, 555, 5, 65541u * 3000, counted, sizeof counted);
+    for (int i = 0; i < 60; i++) camera_within(5, 99, 0);
+    assert(!wire_by_hand.came);
+    camera_stop(0);
+    assert(seen_camera.ends == 1 && !camera_watched(0, user) && !user[0]);
+    camera_stop(0); // nothing left to close
+    assert(seen_camera.ends == 1);
+    // Another camera on the same connection: the reports go on counting where they were.
+    const int told = wire_by_hand.came_count;
+    wire_waited_us = 3000;
+    assert(camera_watch(1, "456", camera_seen));
+    usleep(120000);
+    counted[6] = 200;
+    arrives(0x1000 | 101 | 0x80, 557, 7, 6000, counted, sizeof counted);
+    for (int i = 0; i < 200 && !__atomic_load_n(&wire_by_hand.came, __ATOMIC_SEQ_CST); i++) slot_within(1, 5, 99, 0);
+    assert(wire_by_hand.came == 1 && wire_by_hand.came_from == 200 && wire_by_hand.came_count == ((told + 1) & 255));
+    wire_waited_us = -1;
+    camera_stop(1);
+
+    // Off, other numbers, the call's end: closed at once, and it does not open again by itself.
+    for (int how = 0; how < 3; how++) {
+        memset(&seen_camera, 0, sizeof seen_camera);
+        camera_numbers("123", 555, 556);
+        assert(camera_watch(0, "123", camera_seen));
+        PICTURE(1, whole);
+        assert(camera_within(3000, 1, 0));
+        if (how == 0) camera_numbers("123", 0, 0);
+        if (how == 1) camera_numbers("123", 655, 656);
+        if (how == 2) camera_forget_all();
+        assert(!camera_watched(0, NULL) && camera_within(1000, 0, 1) && !video_take); // its packets are no longer kept
+        camera_numbers("123", 555, 556);
+        const unsigned shown = seen_camera.pictures;
+        PICTURE(2, whole);
+        camera_within(50, 99, 0);
+        assert(seen_camera.pictures == shown && seen_camera.ends == 1 && !camera_watched(0, NULL));
+    }
+    // The sink has seen enough: closed the same way.
+    memset(&seen_camera, 0, sizeof seen_camera);
+    close_after = 1;
+    assert(camera_watch(0, "123", camera_seen));
+    PICTURE(1, whole);
+    PICTURE(2, next);
+    assert(camera_within(3000, 1, 1) && seen_camera.pictures == 1 && !camera_watched(0, NULL));
+    close_after = 0;
+    // One that ended by itself, and another before it was tidied up: what came between is not told as lost.
+    wire_waited_us = 3000;
+    camera_numbers("456", 557, 558);
+    memset(&seen_camera, 0, sizeof seen_camera);
+    assert(camera_watch(1, "456", camera_seen));
+    counted[6] = 210;
+    arrives(0x1000 | 101 | 0x80, 557, 8, 6000, counted, sizeof counted);
+    slot_within(1, 150, 99, 0);
+    camera_ended(); // of those before
+    camera_numbers("456", 0, 0);
+    int over = 0;
+    for (int i = 0; i < 200 && !(over = camera_ended()); i++) usleep(5000);
+    assert(over && !camera_ended() && !video_take);
+    wire_by_hand.came = 0;
+    memset(seen_cameras, 0, sizeof seen_cameras);
+    assert(camera_watch(0, "123", camera_seen));
+    counted[6] = 215;
+    arrives(0x1000 | 101 | 0x80, 555, 9, 6000, counted, sizeof counted);
+    for (int i = 0; i < 200 && !__atomic_load_n(&wire_by_hand.came, __ATOMIC_SEQ_CST); i++) camera_within(5, 99, 0);
+    assert(wire_by_hand.came == 1 && wire_by_hand.came_from == 215);
+    wire_waited_us = -1;
+    camera_stop(0), camera_stop(1);
+    // The other person's camera replaces the first; a repeated op 12 with the same numbers changes nothing.
+    memset(&seen_camera, 0, sizeof seen_camera);
+    camera_numbers("456", 557, 558);
+    assert(camera_watch(0, "123", camera_seen));
+    camera_numbers("123", 555, 556);
+    camera_within(50, 99, 0);
+    assert(camera_watched(0, user) == 555 && !seen_camera.ends);
+    assert(camera_watch(0, "456", camera_seen) && seen_camera.ends == 1);
+    seen_camera.ends = 0;
+    assert(camera_watched(0, user) == 557 && !strcmp(user, "456"));
+    vau_detach(); // the connection drops and is taken up again: the camera waits, and its size is not to blame
+    camera_within(4200, 99, 0);
+    vau_attach(fds[0], transport_key, 42, "self", 0);
+    arrives(101 | 0x80, 557, 1, 3000, whole, sizeof whole);
+    assert(camera_within(3000, 1, 0));
+    { camera_want one[CAMERAS]; assert(!seen_camera.ends && camera_wanted(one) == 1 && one[0].wish == CAMERA_LARGE); }
+    camera_stop(0);
+    assert(seen_camera.ends == 1 && !video_take);
+    #undef PICTURE
+
+    // Two at once, each in its own slot: every packet reaches its own camera only, and nobody is open twice.
+    #define OF(number_of, number, data) arrives(101 | 0x80, number_of, (uint16_t)(number), (uint32_t)(number) * 3000, data, sizeof data)
+    camera_want wants[CAMERAS];
+    memset(seen_cameras, 0, sizeof seen_cameras);
+    assert(camera_watch(0, "123", camera_seen));
+    assert(camera_wanted(wants) == 1 && wants[0].ssrc == 555 && wants[0].wish == CAMERA_LARGE); // alone, so large
+    camera_beside_stream(1); // not beside a stream
+    assert(camera_wanted(wants) == 1 && wants[0].wish == CAMERA_WISH);
+    camera_beside_stream(0);
+    assert(!camera_watch(1, "123", camera_seen) && !camera_watched(1, NULL) && camera_watched(0, NULL) == 555);
+    assert(camera_watch(1, "456", camera_seen) && video_take);
+    assert(camera_wanted(wants) == 2 && wants[0].ssrc == 555 && wants[0].wish == CAMERA_WISH && wants[1].ssrc == 557 && wants[1].wish == CAMERA_WISH);
+    OF(555, 1, whole);
+    OF(557, 1, whole);
+    OF(555, 2, next);
+    OF(555, 3, next);
+    assert(slot_within(0, 3000, 3, 0) && slot_within(1, 3000, 1, 0));
+    camera_within(50, 99, 0);
+    assert(seen_cameras[0].pictures == 3 && seen_cameras[1].pictures == 1);
+    // One closed while the other goes on: the engine keeps feeding it, and it misses no picture.
+    OF(557, 2, next);
+    camera_stop(0);
+    assert(video_take && seen_cameras[0].ends == 1 && camera_wanted(wants) == 1 && wants[0].ssrc == 557);
+    OF(557, 3, next);
+    assert(slot_within(1, 3000, 3, 0) && !seen_cameras[1].ends);
+    // One ends by itself while the other is opened anew.
+    memset(seen_cameras, 0, sizeof seen_cameras);
+    assert(camera_watch(0, "123", camera_seen));
+    camera_numbers("123", 0, 0);
+    assert(camera_watch(1, "456", camera_seen) && seen_cameras[1].ends == 1); // the one there was before it
+    seen_cameras[1].ends = 0;
+    OF(557, 1, whole);
+    assert(slot_within(1, 3000, 1, 0) && slot_within(0, 1000, 0, 1) && video_take && !seen_cameras[1].ends);
+    // Both end in the same moment: nothing is fed any more, and both are given back.
+    camera_numbers("123", 555, 556);
+    memset(seen_cameras, 0, sizeof seen_cameras);
+    assert(camera_watch(0, "123", camera_seen));
+    camera_forget_all();
+    assert(!camera_wanted(wants) && slot_within(0, 1000, 0, 1) && slot_within(1, 1000, 0, 1) && !video_take);
+    camera_tidy();
+    #undef OF
+done:
+    camera_forget_all();
+    vau_detach();
+    wire_by_hand.fd = -1;
+    wire_by_hand.at = wire_by_hand.n = 0;
+    close(fds[0]);
+    close(fds[1]);
+}
+
 int main(void)
 {
     // Host capture/mute tests start with a known real console owner.
@@ -3515,6 +4082,8 @@ int main(void)
     missing_key_recovery();
     silence_names_nobody();
     network_counters();
+    cameras();
+    stream_sound();
     no_copy_across_calls();
     wave3_audio_lifetime();
     socket_fcntl_fallback();

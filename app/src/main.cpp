@@ -21,6 +21,7 @@
 #include "app/art.hpp"
 #include "app/text_engine.hpp"
 #include "discord/client.hpp"
+#include "discord/watching.hpp"
 #include "discord/sample.hpp"
 #include "gfx/canvas.hpp"
 #include "gfx/renderer.hpp"
@@ -33,6 +34,7 @@
 #include "screens/style.hpp"
 #include "platform/ps5/voice_audio.hpp"
 #include "platform/ps5/pad.hpp"
+#include "platform/ps5/stream_player.hpp"
 #include "platform/ps5/system.hpp"
 #include "ui/fonts.hpp"
 
@@ -404,6 +406,9 @@ int main()
     // Voice audio: the mic and the core's audio socket. Its playback is a
     // voice ring on the mixer, attached before the audio thread starts.
     ps5::VoiceAudio voice_audio;
+    ps5::StreamPlayer players[discord::Watching::kPlayers]{ps5::StreamPlayer(0), ps5::StreamPlayer(1),
+                                                           ps5::StreamPlayer(2)}; // the stream, the cameras
+    discord::Watching watching;
     voice_audio.start();
     mixer.attach_voice(&voice_audio.playback());
     ps5::AudioOut audio_out;
@@ -416,7 +421,11 @@ int main()
     for (const std::string &error : bank.errors)
         sys::log("[HUI] sound rejected %s", error.c_str());
 
-    const std::function<void(const discord::Request &)> submit = [&client](const discord::Request &r) {
+    const std::function<void(const discord::Request &)> submit = [&client, &watching](const discord::Request &r) {
+        if (r.kind == discord::Request::Kind::watch_close)
+            watching.closed(r.content == "camera", r.user_id);
+        else if (r.kind == discord::Request::Kind::watch_open)
+            watching.opened(r.content == "camera", r.user_id);
         client.submit(r);
     };
     app::Shell shell(fonts, snapshot, art, submit, kDataRoot, renderer.glass_texture());
@@ -602,6 +611,16 @@ int main()
             snapshot.voice.mic_level = voice_audio.mic_level();
         }
         snapshot.utc_offset_minutes = utc_offset;
+        discord::WatchFeed feeds[discord::Watching::kPlayers];
+        std::vector<discord::Request> watch_requests;
+        for (int i = 0; i < discord::Watching::kPlayers; ++i)
+        {
+            players[i].update(watching.wanted(i), in_background);
+            feeds[i] = {players[i].texture(), players[i].aspect(), players[i].problem()};
+        }
+        watching.step(snapshot, feeds, dt, watch_requests);
+        for (const discord::Request &r : watch_requests)
+            client.submit(r);
         for (const discord::Image &image : client.take_images())
         {
             const auto wanted = remote_textures.find(image.url);
@@ -768,6 +787,8 @@ int main()
             {
                 sys::log("[HUI] closing: %s",
                          shell.close_requested() || quit_requested || client.quit_wanted() ? "quit requested" : "tour evidence window over");
+                for (ps5::StreamPlayer &player : players)
+                    player.stop();
                 voice_audio.stop();
                 pad.close();
                 sys::quit();

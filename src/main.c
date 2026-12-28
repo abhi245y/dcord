@@ -46,6 +46,7 @@
 #include "props.h"
 #include "rp_pair.h"
 #include "stream.h"
+#include "watch.h"
 #include "tls.h"
 #include "capture_bc.h"
 #include "capture_layouts.h"
@@ -289,6 +290,10 @@ int core_sign_out(unsigned session)
     if (!same) // the user or the sign-in has just changed: neither this one nor its file is meant
         return -1;
     stream_golive(0, NULL); // restore capture before logout can tear down the session
+    watch_stop();
+    (void)watch_wait_stopped(2000);
+    for (int i = 0; i < 20 && watch_gateway_pending(); i++) // its end goes out while the session still counts
+        usleep(100000);
     http_response r = http_post_json("/auth/logout", "{\"provider\":null,\"voip_provider\":null}", token);
     free(r.body);
     LOG("sign out: Discord answered %d", r.status);
@@ -316,6 +321,7 @@ static void end_calls(void)
     cv_stop();
     vau_usb_release();
     stream_stop();
+    watch_stop();
     bc_stop();
     for (int i = 0; i < 300 && (cv_holds_controller() || bc_holds_controller() || bc_encoder_busy() || (i < 100 && strcmp(bc_state(), "off") != 0 &&
                                                              strcmp(bc_state(), "error") != 0));
@@ -328,6 +334,7 @@ static void end_calls(void)
     // Drain cancelled voice and stream worker threads (bounded) before resetting or exiting.
     (void)voice_wait_stopped(2000);
     (void)stream_wait_stopped(2000);
+    (void)watch_wait_stopped(2000);
 }
 
 // What end_calls queued for the old account's gateway is gone with it; on the next
@@ -335,6 +342,7 @@ static void end_calls(void)
 static void forget_requests(void)
 {
     stream_forget_gateway();
+    watch_forget_gateway();
     voice_op4 old;
     voice_take_request(&old);
 }
@@ -344,7 +352,7 @@ void core_end_calls(void)
     end_calls();
     // The leave and the stream's end go out on the gateway thread (within a second): let
     // them, or the others see us in the call until Discord times us out.
-    for (int i = 0; i < 20 && (voice_request_pending() || stream_gateway_pending()); i++)
+    for (int i = 0; i < 20 && (voice_request_pending() || stream_gateway_pending() || watch_gateway_pending()); i++)
         usleep(100000);
 }
 
@@ -582,6 +590,7 @@ static int init_core_subsystems(void)
     chat_set_alert(app_alert);
     chat_set_private(bc_hides_messages);
     stream_init();
+    (void)watch_init();
     return 0;
 }
 

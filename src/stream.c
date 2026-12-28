@@ -99,6 +99,7 @@ static pthread_cond_t stopped_cond = PTHREAD_COND_INITIALIZER;
 static pthread_mutex_t mlock = PTHREAD_MUTEX_INITIALIZER; // conn's shared part, DAVE
 static char state[16] = "off", error[200];
 static int want, running, viewers;
+static int held; // how many pictures of others are watched: a stream, a camera
 // This generation's STREAM_CREATE came. Until it does, a STREAM_DELETE for the same key is
 // the previous stream's (stopped and started again at once), not this one's.
 static int created;
@@ -160,6 +161,7 @@ static int64_t num(cJSON *o, const char *k)
     return cJSON_IsNumber(v) ? (int64_t)v->valuedouble : cJSON_IsString(v) ? strtoll(v->valuestring, NULL, 10) : 0;
 }
 
+#define WATCHING_FIRST "Stop watching first."
 // lock held.
 static void set_state_locked(const char *s, const char *why)
 {
@@ -181,12 +183,19 @@ const char *stream_state(void)
     return r;
 }
 
-const char *stream_error(void)
+// lock held.
+static const char *error_locked(void)
 {
     static _Thread_local char out[sizeof error];
-    pthread_mutex_lock(&lock);
     memcpy(out, error, sizeof out);
     out[sizeof out - 1] = 0;
+    return out;
+}
+
+const char *stream_error(void)
+{
+    pthread_mutex_lock(&lock);
+    const char *out = error_locked();
     pthread_mutex_unlock(&lock);
     return out;
 }
@@ -201,6 +210,18 @@ void stream_forget_error(void)
     }
     pthread_mutex_unlock(&lock);
     bc_forget_error();
+}
+
+int stream_hold(int on)
+{
+    pthread_mutex_lock(&lock);
+    const int ok = !on || (!want && !running);
+    if (ok)
+        held += on ? 1 : -1;
+    if (!held && !strcmp(error, WATCHING_FIRST)) // nothing is watched any more
+        set_state_locked("off", "");
+    pthread_mutex_unlock(&lock);
+    return ok ? 0 : -1;
 }
 
 int stream_viewers(void)
@@ -1513,6 +1534,10 @@ static int stream_start_locked(char *asked_key)
     }
     if (want)
         return 0;
+    if (held) {
+        set_state_locked("error", WATCHING_FIRST);
+        return -1;
+    }
     want = 1;
     gen++;
     created = 0;
@@ -1637,9 +1662,9 @@ int stream_golive(int on, const char **why)
     char asked_key[sizeof key_] = "";
     pthread_mutex_lock(&lock);
     if (stream_start_locked(asked_key) != 0) {
+        if (why) // before the last picture somebody watches can end and take the reason along
+            *why = error_locked();
         pthread_mutex_unlock(&lock);
-        if (why)
-            *why = stream_error();
         return -1;
     }
     // bc_start does not call stream APIs synchronously; its worker may call stream_stop

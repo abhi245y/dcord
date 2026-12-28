@@ -188,8 +188,15 @@ size_t vau_open_packet(DAVEDecryptorHandle dec, const uint8_t key[32], const uin
         return 0;
     *why = VAU_BAD_KEY;
     size_t pn = voice_gcm_open(key, pkt, n, plain, sizeof plain);
-    if (!pn)
-        return 0;
+    return pn ? vau_open_plain(dec, plain, pn, out, cap, rtp, why) : 0;
+}
+
+size_t vau_open_plain(DAVEDecryptorHandle dec, const uint8_t *plain, size_t pn, uint8_t *out, size_t cap, vau_rtp *rtp,
+                      vau_refusal *why)
+{
+    vau_refusal unused;
+    if (!why)
+        why = &unused;
     *why = VAU_BAD_RTP;
     vau_rtp r;
     if (vau_rtp_parse(plain, pn, &r) != 0 || r.len == 0 || r.len > cap)
@@ -343,6 +350,17 @@ static int key_recovery_peer = -1; // mu: consumed by the voice thread, never ca
 static int mute = 1, deaf = 0, system_mute;
 static int mic_wanted;
 static peer peers[MAX_PEERS];
+static peer show; // the stream we watch: its buffer and decoder only
+static unsigned show_call; // the call it belongs to, 0: none is watched
+// Its sound waits here for the picture, which the app's decoder holds back: up to 0.4 s.
+static struct {
+    int16_t pcm[VAU_SHOW_STEPS + 2][2 * VAU_FRAME], last[2 * VAU_FRAME];
+    unsigned char sounds[VAU_SHOW_STEPS + 2];
+    int first, n;
+    int told, steps; // told: the app has said how many
+    int begun;
+    int ticks;       // since the first packet, or since the last change
+} show_wait;
 
 // our stream: counters never reset, so a key is never reused with a nonce
 static uint16_t seq;
@@ -835,14 +853,29 @@ static int relay_headset_owner(void)
            : (playable & VAU_EXT_BT) ? VAU_EXT_BT : 0;
 }
 
+static void show_wait_empty(void) // how long it waits stays: the app says it once
+{
+    show_wait.first = show_wait.n = show_wait.begun = show_wait.ticks = 0;
+}
+
 // Voice lifecycle publishes intent while holding its own lock, then mu. A
 // transport detach does not change intent: reconnects keep this call's fallback.
+static void show_free(void)
+{
+    if (show.dec)
+        opus_decoder_destroy(show.dec);
+    free(show.jitter);
+    memset(&show, 0, sizeof show);
+    show_wait_empty();
+}
+
 void vau_call_intent(unsigned call)
 {
     pthread_mutex_lock(&mu);
     if (relay_call_active != call) {
         int was_fallback = relay_output_fallback;
         relay_call_active = call;
+        show_free();
         relay_call_notified = relay_output_fallback = 0;
         relay_call_deadline = call ? now_ms() + RELAY_GRACE_MS : 0;
         relay_next_check = 0;
@@ -1631,19 +1664,93 @@ static int peer_listen(peer *p)
     return p->jitter && p->dec;
 }
 
+#define RX_SOUNDS 64   // packets one tick takes at most
+#define RX_VIDEOS 1024 // apart from the sounds: a camera's whole picture comes as one burst, and speech may stand behind it
+static vau_take video_take;
+static unsigned line_number, line_count, line_keys;
+static unsigned video_timed, video_untimed; // packets given away with a time of arrival, and without
+
+// Lock held. A burst has to fit between two ticks; without a camera the socket stays as it always was.
+static void video_room(void)
+{
+    const int room = 1 << 20, timed = video_take != NULL;
+    if (video_take && udp >= 0)
+        setsockopt(udp, SOL_SOCKET, SO_RCVBUF, &room, sizeof room);
+    if (udp >= 0)
+        setsockopt(udp, SOL_SOCKET, SO_TIMESTAMP, &timed, sizeof timed); // refused: the packets come without a time
+}
+
+// The clock that only goes forward, minus the wall clock the system stamps packets with. One look for all packets of a tick:
+// a pause between the two readings must not move one packet against its neighbours. The shortest of three looks counts.
+// NO_TIME: the wall clock was set since the last look.
+#define NO_TIME INT64_MIN
+static int64_t clock_apart(void)
+{
+    static int64_t before;
+    int64_t apart = 0, best = INT64_MAX;
+    for (int i = 0; i < 3; i++) {
+        struct timespec a, real, b;
+        clock_gettime(CLOCK_MONOTONIC, &a);
+        clock_gettime(CLOCK_REALTIME, &real);
+        clock_gettime(CLOCK_MONOTONIC, &b);
+        const int64_t from = (int64_t)a.tv_sec * 1000000 + a.tv_nsec / 1000, to = (int64_t)b.tv_sec * 1000000 + b.tv_nsec / 1000;
+        if (to - from < best)
+            best = to - from, apart = from + (to - from) / 2 - ((int64_t)real.tv_sec * 1000000 + real.tv_nsec / 1000);
+    }
+    const int64_t moved = apart - before;
+    before = apart;
+    return moved > -2000 && moved < 2000 ? apart : NO_TIME;
+}
+
+// The socket is read every 20 ms, so the system says when a packet came. *at: 0 when it does not, or its clock was set.
+static ssize_t receive_timed(uint8_t *pkt, size_t cap, int64_t apart, int64_t *at)
+{
+    union { struct cmsghdr h; char b[CMSG_SPACE(sizeof(struct timeval))]; } note;
+    struct iovec v = {pkt, cap};
+    struct msghdr m = {.msg_iov = &v, .msg_iovlen = 1, .msg_control = &note, .msg_controllen = sizeof note};
+    const ssize_t n = recvmsg(udp, &m, MSG_DONTWAIT);
+    if (n < 0)
+        return n;
+    *at = 0;
+    for (struct cmsghdr *c = apart == NO_TIME ? NULL : CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
+        if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_TIMESTAMP) {
+            struct timeval came;
+            memcpy(&came, CMSG_DATA(c), sizeof came);
+            const int64_t t = (int64_t)came.tv_sec * 1000000 + came.tv_usec + apart;
+            struct timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            const int64_t waited = (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000 - t;
+            if (waited > -1000 && waited < 1000000)
+                *at = t;
+        }
+    *(*at ? &video_timed : &video_untimed) += 1;
+    return n;
+}
+
 static void rx(void)
 {
     uint8_t pkt[VAU_MAX_PKT], opus[VAU_MAX_PKT];
-    for (int i = 0; i < 64 && udp >= 0; i++) {
-        ssize_t n = recv(udp, pkt, sizeof pkt, MSG_DONTWAIT);
+    const int64_t apart = video_take ? clock_apart() : 0;
+    for (int sounds = 0, videos = 0; sounds < RX_SOUNDS && videos < RX_VIDEOS && udp >= 0; sounds++) {
+        int64_t at = 0;
+        ssize_t n = video_take ? receive_timed(pkt, sizeof pkt, apart, &at) : recv(udp, pkt, sizeof pkt, MSG_DONTWAIT);
         if (n < 0) {
             udp_error("receive");
             break;
         }
+        const int report = n >= 12 && pkt[1] >= 200 && pkt[1] <= 206; // RTCP
+        if (n >= 12 && !report && (pkt[1] & 0x7f) != VAU_RTP_PT) { // before everything about voices: not a missing one
+            sounds--, videos++;
+            if (video_take && attached)
+                video_take(pkt, (size_t)n, at, line_number);
+            continue;
+        }
+        if (n >= 12 && !report && video_take && attached) // voices stand in the same count of arrivals; deafened too
+            video_take(pkt, (size_t)n, at, line_number);
         if (n < 12 || deaf || !attached)
             continue;
         st_rx++;
-        if (pkt[1] >= 200 && pkt[1] <= 206) { // RTCP
+        if (report) {
             read_report(pkt, (size_t)n);
             continue;
         }
@@ -1684,6 +1791,139 @@ static void rx(void)
     }
 }
 
+void vau_video(vau_take take)
+{
+    pthread_mutex_lock(&mu);
+    video_take = take;
+    video_room();
+    pthread_mutex_unlock(&mu);
+}
+
+void vau_line_now(vau_line *out)
+{
+    pthread_mutex_lock(&mu);
+    *out = (vau_line){.number = line_number, .keys = line_keys, .ssrc = my_ssrc, .dave_version = dave_version, .timed = video_timed, .untimed = video_untimed};
+    memcpy(out->key, key, sizeof out->key);
+    pthread_mutex_unlock(&mu);
+}
+
+int vau_video_key(const char *user_id, DAVEDecryptorHandle dec)
+{
+    pthread_mutex_lock(&mu);
+    DAVEKeyRatchetHandle r = session && dave_version > 0 && dave_ready ? daveSessionGetKeyRatchet(session, user_id) : NULL;
+    pthread_mutex_unlock(&mu);
+    if (!r)
+        return 0;
+    daveDecryptorTransitionToKeyRatchet(dec, r); // a copy: ours to use and destroy
+    daveKeyRatchetDestroy(r);
+    return 1;
+}
+
+int vau_send_rtcp(unsigned number, const uint8_t *plain, size_t n)
+{
+    uint8_t pkt[VAU_MAX_PKT], k[32];
+    pthread_mutex_lock(&mu);
+    const int up = number && number == line_number;
+    const uint32_t mine = counter;
+    memcpy(k, key, sizeof k);
+    if (up)
+        counter++; // taken, sent or not
+    pthread_mutex_unlock(&mu);
+    const size_t m = up ? voice_gcm_seal_rtcp(k, mine, plain, n, pkt, sizeof pkt) : 0; // the 20 ms clock does not wait for this
+    if (!m)
+        return 0;
+    pthread_mutex_lock(&mu);
+    const int sent = number == line_number && udp >= 0 && send(udp, pkt, m, MSG_DONTWAIT) == (ssize_t)m; // lost: it is asked again
+    pthread_mutex_unlock(&mu);
+    return sent;
+}
+
+int vau_show_packet(DAVEDecryptorHandle dec, const uint8_t *plain, size_t n)
+{
+    uint8_t opus[VAU_MAX_PKT];
+    vau_rtp rtp;
+    const size_t m = vau_open_plain(dec, plain, n, opus, sizeof opus, &rtp, NULL);
+    if (!m)
+        return 0;
+    pthread_mutex_lock(&mu);
+    static vau_jitter_counts unused;
+    const int ok = attached && !deaf && show_call && show_call == relay_call_active && peer_listen(&show) &&
+                   vau_jitter_put(show.jitter, rtp.seq, rtp.ts, rtp.silence, opus, m, &unused);
+    pthread_mutex_unlock(&mu);
+    return ok;
+}
+
+void vau_show_begin(unsigned call)
+{
+    pthread_mutex_lock(&mu);
+    show_free();
+    show_wait.told = show_wait.steps = 0;
+    show_call = call;
+    pthread_mutex_unlock(&mu);
+}
+
+void vau_show_delay(int steps)
+{
+    pthread_mutex_lock(&mu);
+    if (show_call) {
+        show_wait.told = 1;
+        show_wait.steps = steps < 0 ? 0 : steps > VAU_SHOW_STEPS ? VAU_SHOW_STEPS : steps;
+    }
+    pthread_mutex_unlock(&mu);
+}
+
+// One frame of the stream in (sounds: there is one), the one whose turn it is out. 0 when nothing is to be heard.
+static int show_late(int16_t *f, int sounds)
+{
+    enum { ROOM = VAU_SHOW_STEPS + 2, EVERY = 25 }; // a step at most every half second
+    int16_t(*const q)[2 * VAU_FRAME] = show_wait.pcm;
+    if (show_wait.n == ROOM) { // only before the app has said how long
+        show_wait.first = (show_wait.first + 1) % ROOM;
+        show_wait.n--;
+    }
+    const int in = (show_wait.first + show_wait.n++) % ROOM;
+    show_wait.sounds[in] = (unsigned char)sounds;
+    if (sounds)
+        memcpy(q[in], f, sizeof q[in]);
+    else
+        memset(q[in], 0, sizeof q[in]);
+    show_wait.ticks += show_wait.ticks < 100;
+    if (!show_wait.begun) {
+        if (!show_wait.told && show_wait.ticks < 100)
+            return 0;
+        while (show_wait.n > show_wait.steps + 1) {
+            show_wait.first = (show_wait.first + 1) % ROOM;
+            show_wait.n--;
+        }
+        if (show_wait.n <= show_wait.steps)
+            return 0;
+        show_wait.begun = 1;
+        show_wait.ticks = 0;
+    }
+    const int at = show_wait.first, next = (at + 1) % ROOM, by = show_wait.steps - (show_wait.n - 1);
+    const int step = !by || show_wait.ticks < EVERY ? 0 : by > 0 ? 1 : -1;
+    const int16_t *to = step > 0 ? show_wait.last : step < 0 ? q[next] : NULL;
+    // One frame more: the last one again. One less: two at once. Faded over, so that both ends fit their neighbours.
+    for (int i = 0; i < 2 * VAU_FRAME; i++)
+        f[i] = to ? (int16_t)((q[at][i] * (VAU_FRAME - i / 2) + to[i] * (i / 2)) / VAU_FRAME) : q[at][i];
+    const int heard = to || show_wait.sounds[at];
+    if (step)
+        show_wait.ticks = 0;
+    memcpy(show_wait.last, f, sizeof show_wait.last);
+    const int gone = 1 - step;
+    show_wait.first = (at + gone) % ROOM;
+    show_wait.n -= gone;
+    return heard;
+}
+
+void vau_show_end(void)
+{
+    pthread_mutex_lock(&mu);
+    show_call = 0;
+    show_free();
+    pthread_mutex_unlock(&mu);
+}
+
 // Mix every speaker's next frame at the call volume (prefs call_volume), play it, and
 // flush what the socket takes.
 static void play(void)
@@ -1698,7 +1938,12 @@ static void play(void)
             if (!person.muted)
                 vau_mix_add(acc, f, person.volume);
         }
-    // Peak magnitude before / 5: 99 speakers * 32768 * 2 * 10 = 64,880,640 (fits int32_t).
+    static vau_jitter_counts unused;
+    if (show.jitter && show.dec && show_late(f, vau_jitter_get(show.jitter, show.dec, f, &unused))) {
+        any = 1;
+        vau_mix_add(acc, f, prefs_get("stream_volume"));
+    }
+    // Peak magnitude before / 5: 99 speakers and a stream * 32768 * 2 * 10 = 65,536,000 (fits int32_t).
     const int volume = prefs_get("call_volume"); // 5 = as received
     if (any && volume != 5)
         for (int i = 0; i < 2 * VAU_FRAME; i++)
@@ -2069,6 +2314,8 @@ void vau_attach(int fd, const uint8_t k[32], uint32_t ssrc, const char *self, in
     if (encryptor)
         daveEncryptorAssignSsrcToCodec(encryptor, ssrc, DAVE_CODEC_OPUS);
     udp = fd;
+    line_number = ++line_count ? line_count : ++line_count;
+    video_room();
     // Every UDP operation uses MSG_DONTWAIT, independent of descriptor flags.
     memcpy(key, k, sizeof key);
     my_ssrc = ssrc;
@@ -2099,9 +2346,12 @@ void vau_detach(void)
     key_epoch_ms = key_retry_ms = 0;
     mic_wanted_update();
     udp = -1;
+    line_number = 0;
     session = NULL;
     dave_version = dave_ready = 0;
     peers_clear();
+    peer_restart(&show);
+    show_wait_empty();
     if (encryptor) // stays for the next connection
         daveEncryptorSetKeyRatchet(encryptor, NULL);
     pthread_mutex_lock(&ext_mu);
@@ -2133,6 +2383,7 @@ void vau_dave_state(DAVESessionHandle s, int version, int ready, unsigned epoch)
     dave_version = version;
     dave_ready = ready;
     dave_dirty = 1;
+    line_keys++;
     pthread_mutex_unlock(&mu);
 }
 
@@ -2142,6 +2393,8 @@ void vau_set_flags(int m, int d)
     if (d && !deaf) {
         for (int i = 0; i < MAX_PEERS; ++i)
             peer_restart(&peers[i]);
+        peer_restart(&show);
+        show_wait_empty();
         pthread_mutex_lock(&ext_mu);
         external_buffers_reset();
         pthread_mutex_unlock(&ext_mu);
@@ -2155,6 +2408,14 @@ void vau_set_flags(int m, int d)
     deaf = d;
     mute_update();
     pthread_mutex_unlock(&mu);
+}
+
+int vau_is_voice(uint32_t ssrc)
+{
+    pthread_mutex_lock(&mu);
+    const int r = peer_by_ssrc(ssrc) != NULL;
+    pthread_mutex_unlock(&mu);
+    return r;
 }
 
 void vau_map_ssrc(uint32_t ssrc, const char *user_id)
