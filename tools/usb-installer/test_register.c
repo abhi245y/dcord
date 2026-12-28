@@ -17,7 +17,7 @@ struct kinfo_proc { int ki_structsize; char ki_tdname[17]; char ki_comm[20]; };
 #define KERN_PROC_PROC 8
 
 static struct kinfo_proc procs[2];
-static int no_list /* 1 at once, 2 only the second call fails */, short_list, bad_chmod;
+static int no_list /* 1 at once, 2 only the second call fails */, short_list /* 1 ends too early, 2 only the first entry */, bad_chmod;
 static int swap; // sce_sys becomes a link to somebody else's folder while it is being filled
 static const char *appear; // a mount.lnk someone else writes while ours is being prepared
 
@@ -25,7 +25,7 @@ static int fake_sysctl(const int *mib, unsigned n, void *out, size_t *len, const
 {
     if (no_list == 1 || (no_list == 2 && out) || n != 4 || mib[2] != KERN_PROC_PROC || in || in_len) return -1;
     if (out) memcpy(out, procs, sizeof procs);
-    *len = sizeof procs - (out && short_list ? 1 : 0);
+    *len = !out || !short_list ? sizeof procs : short_list == 1 ? sizeof procs - 1 : (size_t)procs[0].ki_structsize;
     return 0;
 }
 
@@ -179,9 +179,9 @@ int main(void)
     CHECK(register_app() == UI_DONE && there(APP "/mount.lnk"));
     CHECK(wait(NULL) > 0);
 
-    reset(); // rc 0, but the console never lists it
+    reset(); // taken, but not listed in time: the console may still be at it, so the folder stays
     skipped();
-    CHECK(alls == 1 && !there(APP) && there("./user/app"));
+    CHECK(alls == 1 && is(APP "/mount.lnk", "/data/homebrew/PPSA99072") && there(APP "/sce_sys/param.json"));
 
     reset();
     init_rc = -1;
@@ -191,7 +191,7 @@ int main(void)
     reset();
     all_rc = -1;
     skipped();
-    CHECK(!there(APP));
+    CHECK(alls == 1 && !there(APP) && there("./user/app"));
 
     reset(); // listed despite an error: the folder must stay
     all_rc = -1;
@@ -210,6 +210,7 @@ int main(void)
     put(APP "/sce_sys/param.json", "their param");
     put(APP "/other", "x");
     CHECK(chmod(APP "/sce_sys/param.json", 0600) == 0 && chmod(APP, 0750) == 0);
+    all_rc = -1;
     skipped();
     CHECK(alls == 1 && is(APP "/mount.lnk", "/data/homebrew/PPSA99072") && is(APP "/other", "x"));
     CHECK(is(APP "/sce_sys/param.json", "their param") && !there(APP "/sce_sys/icon0.png"));
@@ -242,11 +243,13 @@ int main(void)
 
     reset(); // a file someone put in place of ours is theirs
     meddle = replace_link;
+    all_rc = -1;
     skipped();
     CHECK(is(APP "/mount.lnk", "theirs") && !there(APP "/sce_sys"));
 
     reset(); // our folder moved away and a link in its place: our files go, the link and the folder stay
     meddle = move_sce_sys;
+    all_rc = -1;
     skipped();
     CHECK(there("./user/moved") && !there("./user/moved/icon0.png") && !there("./user/moved/param.json"));
     CHECK(there(APP "/sce_sys") && !there(APP "/mount.lnk"));
@@ -285,11 +288,16 @@ int main(void)
     for (int i = 0; i < 4; i++) {
         reset();
         if (i < 2) no_list = i + 1;
-        else if (i == 2) short_list = 1;
-        else procs[0].ki_structsize = (int)sizeof(int); // whole, but without the names
+        else short_list = i - 1;
+        if (i == 3) procs[0].ki_structsize = (int)offsetof(struct kinfo_proc, ki_comm) + 10; // whole, but the name is cut
         skipped();
         CHECK(!inits && !alls && !there(APP));
     }
+    reset(); // just long enough
+    short_list = 2;
+    procs[0].ki_structsize = (int)offsetof(struct kinfo_proc, ki_comm) + 11;
+    listed = 1;
+    CHECK(register_app() == UI_DONE && alls == 1);
 
     CHECK(chdir("/") == 0 && remove_tree(dir) == 0);
     puts("test_register: ok");

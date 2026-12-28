@@ -884,20 +884,22 @@ static int shadowmount_running(void)
     return found;
 }
 
-// AppInstallAll registers the folders in /user/app. 0 once the console lists the title;
-// otherwise what this run made there is removed again.
+// AppInstallAll registers the folders in /user/app. 0 once the console lists the title. Its rc 0 means
+// only that the request was taken: the console may still be at it (ShadowMount gives it five minutes), so
+// from then on the folder stays. Otherwise what this run made there is removed again.
 static int register_all(void)
 {
     struct made made;
     made.parent = made.app = made.sce = -1;
     made.count = 0;
-    int called = 0, listed = 0;
+    int called = 0, taken = 0, listed = 0;
     if (prepare_app(&made) == 0) {
         int rc = appinst_initialize();
         detail("sceAppInstUtilInitialize rc=0x%x", (unsigned)rc);
         if (!rc) {
             called = 1;
             rc = appinst_all(NULL);
+            taken = !rc;
             detail("sceAppInstUtilAppInstallAll rc=0x%x", (unsigned)rc);
         }
         // rc alone proves nothing: it speaks for every title in /user/app. A title that is
@@ -906,9 +908,9 @@ static int register_all(void)
         struct stat st;
         while (!(listed = lstat(APPMETA, &st) == 0) && now_ms() < until) usleep(100000);
         errno = 0;
-        if (called && !listed) detail("The console does not list Dcord after AppInstallAll");
+        if (called && !listed) detail("The console does not list Dcord after AppInstallAll%s", taken ? " yet; its folder stays" : "");
     }
-    if (!listed) undo(&made);
+    if (!listed && !taken) undo(&made);
     if (made.sce >= 0) close(made.sce);
     if (made.app >= 0) close(made.app);
     if (made.parent >= 0) close(made.parent);
