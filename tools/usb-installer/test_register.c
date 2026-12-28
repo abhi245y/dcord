@@ -17,14 +17,15 @@ struct kinfo_proc { int ki_structsize; char ki_tdname[17]; char ki_comm[20]; };
 #define KERN_PROC_PROC 8
 
 static struct kinfo_proc procs[2];
-static int no_list, bad_chmod;
+static int no_list, short_list, bad_chmod;
+static int swap; // sce_sys becomes a link to somebody else's folder while it is being filled
 static const char *appear; // a mount.lnk someone else writes while ours is being prepared
 
 static int fake_sysctl(const int *mib, unsigned n, void *out, size_t *len, const void *in, size_t in_len)
 {
     if (no_list || n != 4 || mib[2] != KERN_PROC_PROC || in || in_len) return -1;
     if (out) memcpy(out, procs, sizeof procs);
-    *len = sizeof procs;
+    *len = sizeof procs - (out && short_list ? 1 : 0);
     return 0;
 }
 
@@ -70,8 +71,17 @@ static int there(const char *path)
     return lstat(path, &st) == 0;
 }
 
+static void move_sce_sys(void)
+{
+    CHECK(rename(APP "/sce_sys", "./user/moved") == 0 && symlink("../../moved", APP "/sce_sys") == 0);
+}
+
 static DIR *fake_opendir(const char *path)
 {
+    if (swap && !strcmp(path, "." INSTALL "/sce_sys")) {
+        CHECK(rename(APP "/sce_sys", "./user/moved") == 0 && mkdir("./user/unrelated", 0700) == 0);
+        CHECK(symlink("../../unrelated", APP "/sce_sys") == 0);
+    }
     if (appear && !strcmp(path, "." INSTALL "/sce_sys")) put(APP "/mount.lnk", appear);
     return opendir(path);
 }
@@ -86,11 +96,6 @@ static void replace_link(void)
 {
     put("./user/theirs", "theirs"); // made while ours is there: another inode for sure
     CHECK(rename("./user/theirs", APP "/mount.lnk") == 0);
-}
-
-static void move_sce_sys(void)
-{
-    CHECK(rename(APP "/sce_sys", "./user/moved") == 0 && symlink("../../moved", APP "/sce_sys") == 0);
 }
 
 static int fake_init(void) { inits++; return init_rc; }
@@ -132,7 +137,7 @@ static void reset(void)
     procs[0].ki_structsize = procs[1].ki_structsize = (int)sizeof *procs;
     strcpy(procs[0].ki_comm, "payload.elf");
     strcpy(procs[1].ki_comm, "shadow");
-    no_list = bad_chmod = 0;
+    no_list = short_list = bad_chmod = swap = 0;
     appear = NULL;
     meddle = NULL;
 }
@@ -240,10 +245,17 @@ int main(void)
     skipped();
     CHECK(is(APP "/mount.lnk", "theirs") && !there(APP "/sce_sys"));
 
-    reset(); // nothing is removed through a folder that became a link
+    reset(); // our folder moved away and a link in its place: our files go, the link and the folder stay
     meddle = move_sce_sys;
     skipped();
-    CHECK(there("./user/moved/icon0.png") && there("./user/moved/param.json"));
+    CHECK(there("./user/moved") && !there("./user/moved/icon0.png") && !there("./user/moved/param.json"));
+    CHECK(there(APP "/sce_sys") && !there(APP "/mount.lnk"));
+
+    reset(); // the same while the files are being written: nothing lands behind the link, nothing is called
+    swap = 1;
+    skipped();
+    CHECK(!inits && !there("./user/unrelated/icon0.png") && !there("./user/unrelated/param.json"));
+    CHECK(there("./user/moved") && !there("./user/moved/icon0.png") && !there("./user/moved/param.json"));
 
     reset(); // the umask does not decide the modes
     mode_t mask = umask(0077);
@@ -269,11 +281,14 @@ int main(void)
     strcpy(procs[1].ki_comm, "ShadowMountPlus");
     appinst_title_dir = fake_title;
     CHECK(register_app() == UI_DONE && titles == 1);
-    reset(); // no process list: go on
-    strcpy(procs[1].ki_comm, "ShadowMountPlus");
+    reset(); // no process list, or only a part of it: ShadowMount may run, so nothing is tried
     no_list = 1;
-    listed = 1;
-    CHECK(register_app() == UI_DONE && alls == 1);
+    skipped();
+    CHECK(!inits && !there(APP));
+    reset();
+    short_list = 1;
+    skipped();
+    CHECK(!inits && !there(APP));
 
     CHECK(chdir("/") == 0 && remove_tree(dir) == 0);
     puts("test_register: ok");

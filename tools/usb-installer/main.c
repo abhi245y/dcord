@@ -718,50 +718,55 @@ static int (*appinst_initialize)(void);
 static int (*appinst_title_dir)(const char *, const char *, void *);
 static int (*appinst_all)(void *);
 
-// What this run made at and under APP, for the clean-up.
+// The title folder's own handles, and what this run made through them, for the clean-up. Names are
+// looked up from these handles only: a folder that is replaced on the way cannot redirect anything.
 struct made {
+    int parent, app, sce; // /user/app, APP and its sce_sys; -1 while not open
     int count;
-    struct { dev_t dev; ino_t ino; char path[512]; } item[APP_MADE];
+    struct { int dir; dev_t dev; ino_t ino; char name[256]; } item[APP_MADE];
 };
 
-static int note(struct made *made, const char *path, const struct stat *st)
+static int note(struct made *made, int dir, const char *name, int fd)
 {
-    if (made->count == APP_MADE) return -1;
-    made->item[made->count].dev = st->st_dev;
-    made->item[made->count].ino = st->st_ino;
-    snprintf(made->item[made->count++].path, sizeof made->item->path, "%s", path);
+    struct stat st;
+    if (made->count == APP_MADE || strlen(name) >= sizeof made->item->name || FS_CALL(fstat(fd, &st)) != 0) return -1;
+    made->item[made->count].dir = dir;
+    made->item[made->count].dev = st.st_dev;
+    made->item[made->count].ino = st.st_ino;
+    snprintf(made->item[made->count++].name, sizeof made->item->name, "%s", name);
     return 0;
 }
 
-static int real_dir(const char *path)
+// A handle on the real folder name in dir, or -1. Only one made here gets the app's owner and modes.
+static int make_dir(int dir, const char *name, struct made *made)
 {
-    struct stat st;
-    return lstat(path, &st) == 0 && S_ISDIR(st.st_mode);
+    int here = FS_CALL(mkdirat(dir, name, 0777)) == 0;
+    if (!here && errno != EEXIST) return -1;
+    int fd = FS_CALL(openat(dir, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
+    if (!here) return fd;
+    if (fd < 0 || note(made, dir, name, fd) != 0) unlinkat(dir, name, AT_REMOVEDIR);
+    else if (FS_CALL(app_mode(fd)) == 0) return fd;
+    if (fd >= 0) close(fd);
+    return -1;
 }
 
-// 0 with a real folder at path. Only one made here gets the app's owner and modes.
-static int make_dir(const char *path, struct made *made)
+// Does name in dir still mean the folder behind fd?
+static int same_dir(int dir, const char *name, int fd)
 {
-    if (FS_CALL(mkdir(path, 0777)) != 0) return errno == EEXIST && real_dir(path) ? 0 : -1;
-    struct stat st;
-    if (FS_CALL(lstat(path, &st)) != 0 || note(made, path, &st) != 0) { rmdir(path); return -1; }
-    int fd = FS_CALL(open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW));
-    if (fd < 0) return -1;
-    int rc = FS_CALL(app_mode(fd));
-    close(fd);
-    return rc;
+    struct stat a, b;
+    return FS_CALL(fstatat(dir, name, &a, AT_SYMLINK_NOFOLLOW)) == 0 && FS_CALL(fstat(fd, &b)) == 0 &&
+           a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
 // A new file under its final name, never over anything: the bytes of in, or MOUNT_TEXT when
 // in is -1. 0 written, 1 the name is taken, -1.
-static int create_file(const char *path, int in, struct made *made)
+static int create_file(int dir, const char *name, int in, struct made *made)
 {
-    int fd = FS_CALL(open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0777));
+    int fd = FS_CALL(openat(dir, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0777));
     if (fd < 0) return errno == EEXIST ? 1 : -1;
-    struct stat st;
-    if (FS_CALL(fstat(fd, &st)) != 0 || note(made, path, &st) != 0) {
+    if (note(made, dir, name, fd) != 0) {
         close(fd);
-        unlink(path);
+        unlinkat(dir, name, 0);
         return -1;
     }
     int rc = FS_CALL(app_mode(fd));
@@ -773,9 +778,9 @@ static int create_file(const char *path, int in, struct made *made)
 }
 
 // 1 mount.lnk names our folder, 0 there is none, -1 anything else: that is left alone.
-static int mount_link(void)
+static int mount_link(int app)
 {
-    int fd = FS_CALL(open(APP "/mount.lnk", O_RDONLY | O_NOFOLLOW | O_NONBLOCK));
+    int fd = FS_CALL(openat(app, "mount.lnk", O_RDONLY | O_NOFOLLOW | O_NONBLOCK));
     if (fd < 0 && data_path_absent_error(errno)) return 0;
     char text[sizeof MOUNT_TEXT]; // one byte more than ours, to see a longer one
     ssize_t n = fd >= 0 ? FS_CALL(read(fd, text, sizeof text)) : -1;
@@ -790,10 +795,13 @@ static int mount_link(void)
 // have made some of it: what is there stays as it is.
 static int prepare_app(struct made *made)
 {
-    if (make_dir(APP, made) != 0) { detail("Cannot use " APP); return -1; }
-    int linked = mount_link();
+    made->parent = FS_CALL(open(ROOT "/user/app", O_RDONLY | O_DIRECTORY));
+    if (made->parent >= 0) made->app = make_dir(made->parent, PKG_TITLE, made);
+    if (made->app < 0) { detail("Cannot use " APP); return -1; }
+    int linked = mount_link(made->app);
     if (linked < 0) return -1;
-    if (make_dir(APP "/sce_sys", made) != 0) { detail("Cannot use " APP "/sce_sys"); return -1; }
+    made->sce = make_dir(made->app, "sce_sys", made);
+    if (made->sce < 0) { detail("Cannot use " APP "/sce_sys"); return -1; }
     DIR *d = FS_CALL(opendir(ROOT INSTALL "/sce_sys"));
     if (!d) { detail("Cannot read installed metadata"); return -1; }
     int rc = 0;
@@ -801,64 +809,68 @@ static int prepare_app(struct made *made)
         struct dirent *e = FS_CALL(readdir(d));
         if (!e) { if (errno) rc = -1; break; }
         if (e->d_name[0] == '.') continue;
-        char from[512], to[512];
+        char from[512];
         snprintf(from, sizeof from, ROOT INSTALL "/sce_sys/%s", e->d_name);
-        snprintf(to, sizeof to, APP "/sce_sys/%s", e->d_name);
         struct stat st;
         if (FS_CALL(lstat(from, &st)) != 0) rc = -1;
         else if (S_ISREG(st.st_mode)) {
             int in = FS_CALL(open(from, O_RDONLY | O_NOFOLLOW));
-            rc = in >= 0 ? create_file(to, in, made) : -1;
+            rc = in >= 0 ? create_file(made->sce, e->d_name, in, made) : -1;
             if (in >= 0) close(in);
             // Taken: that file stays, if it is one.
-            if (rc == 1) rc = FS_CALL(lstat(to, &st)) == 0 && S_ISREG(st.st_mode) ? 0 : -1;
+            if (rc == 1) rc = FS_CALL(fstatat(made->sce, e->d_name, &st, AT_SYMLINK_NOFOLLOW)) == 0 && S_ISREG(st.st_mode) ? 0 : -1;
         }
     }
     if (FS_CALL(closedir(d)) != 0) rc = -1;
-    if (rc || sync_dir(APP "/sce_sys") != 0) { detail("Cannot prepare " APP "/sce_sys"); return -1; }
+    if (rc || FS_CALL(fsync(made->sce)) != 0) { detail("Cannot prepare " APP "/sce_sys"); return -1; }
     // Last, so that a mounter finds the rest there.
     if (!linked) {
-        rc = create_file(APP "/mount.lnk", -1, made);
-        if (rc == 1) rc = mount_link() == 1 ? 0 : -1; // written meanwhile
+        rc = create_file(made->app, "mount.lnk", -1, made);
+        if (rc == 1) rc = mount_link(made->app) == 1 ? 0 : -1; // written meanwhile
         if (rc) { detail("Cannot write " APP "/mount.lnk"); return -1; }
     }
-    if (sync_dir(APP) != 0) { detail("Cannot save " APP); return -1; }
-    return mount_link() == 1 ? 0 : -1; // still ours after the copying
+    if (FS_CALL(fsync(made->app)) != 0) { detail("Cannot save " APP); return -1; }
+    // The system scan goes by name: it must find these very folders.
+    if (!same_dir(made->parent, PKG_TITLE, made->app) || !same_dir(made->app, "sce_sys", made->sce)) {
+        errno = 0;
+        detail(APP " was replaced meanwhile");
+        return -1;
+    }
+    return mount_link(made->app) == 1 ? 0 : -1; // still ours after the copying
 }
 
-// Removes what this run made, newest first: only while the name still holds that very
-// object, and never through a folder that has become something else.
+// Removes what this run made, newest first: only while the name still holds that very object.
 static void undo(struct made *made)
 {
     while (made->count) {
-        const char *path = made->item[--made->count].path;
+        const int n = --made->count, dir = made->item[n].dir;
+        const char *name = made->item[n].name;
         struct stat st;
-        if ((strncmp(path, APP "/", sizeof APP) || real_dir(APP)) &&
-            (strncmp(path, APP "/sce_sys/", sizeof APP "/sce_sys") || real_dir(APP "/sce_sys")) &&
-            FS_CALL(lstat(path, &st)) == 0 && !S_ISLNK(st.st_mode) &&
-            st.st_dev == made->item[made->count].dev && st.st_ino == made->item[made->count].ino &&
-            FS_CALL(remove(path)) == 0) // a folder: only if empty
+        if (FS_CALL(fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW)) == 0 &&
+            st.st_dev == made->item[n].dev && st.st_ino == made->item[n].ino &&
+            FS_CALL(unlinkat(dir, name, S_ISDIR(st.st_mode) ? AT_REMOVEDIR : 0)) == 0) // a folder: only if empty
             continue;
-        detail("Left in place: %s", path);
+        detail("Left in place: %s%s", dir == made->parent ? "/user/app/" : dir == made->app ? APP "/" : APP "/sce_sys/", name);
     }
 }
 
 // ShadowMount scans /data/homebrew and registers titles itself: two at it is one too many.
-// A process list that cannot be read counts as none.
+// 1 it runs, 0 it does not, -1 the process list could not be read to its end.
 static int shadowmount_running(void)
 {
     int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t len = 0;
-    if (sysctl(mib, 4, NULL, &len, NULL, 0) || !len) return 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) || !len) return -1;
     len += len / 4 + 4096; // processes may start between the two sysctl calls
     unsigned char *buf = malloc(len);
-    int found = 0;
-    if (buf && !sysctl(mib, 4, buf, &len, NULL, 0)) {
-        for (size_t at = 0; !found && len - at >= sizeof(int);) {
+    int found = -1;
+    if (buf && !sysctl(mib, 4, buf, &len, NULL, 0) && len) {
+        found = 0;
+        for (size_t at = 0; !found && at < len;) {
             struct kinfo_proc proc = {0};
-            int size;
-            memcpy(&size, buf + at, sizeof size); // ki_structsize
-            if (size <= 0 || (size_t)size > len - at) break;
+            int size = 0; // ki_structsize
+            if (len - at >= sizeof size) memcpy(&size, buf + at, sizeof size);
+            if (size <= 0 || (size_t)size > len - at) { found = -1; break; }
             memcpy(&proc, buf + at, (size_t)size < sizeof proc ? (size_t)size : sizeof proc);
             at += (size_t)size;
             found = !strncasecmp(proc.ki_comm, "shadowmount", 11) ||
@@ -874,8 +886,9 @@ static int shadowmount_running(void)
 static int register_all(void)
 {
     struct made made;
+    made.parent = made.app = made.sce = -1;
     made.count = 0;
-    int called = 0;
+    int called = 0, listed = 0;
     if (prepare_app(&made) == 0) {
         int rc = appinst_initialize();
         detail("sceAppInstUtilInitialize rc=0x%x", (unsigned)rc);
@@ -887,17 +900,16 @@ static int register_all(void)
         // rc alone proves nothing: it speaks for every title in /user/app. A title that is
         // listed keeps its folder, whatever rc says.
         int64_t until = now_ms() + (called ? REGISTER_WAIT_MS : 0);
-        for (;;) {
-            struct stat st;
-            if (lstat(APPMETA, &st) == 0) return 0;
-            if (now_ms() >= until) break;
-            usleep(100000);
-        }
+        struct stat st;
+        while (!(listed = lstat(APPMETA, &st) == 0) && now_ms() < until) usleep(100000);
         errno = 0;
-        if (called) detail("The console does not list Dcord after AppInstallAll");
+        if (called && !listed) detail("The console does not list Dcord after AppInstallAll");
     }
-    undo(&made);
-    return -1;
+    if (!listed) undo(&made);
+    if (made.sce >= 0) close(made.sce);
+    if (made.app >= 0) close(made.app);
+    if (made.parent >= 0) close(made.parent);
+    return listed ? 0 : -1;
 }
 
 static enum ui_state register_app(void)
@@ -931,9 +943,11 @@ static enum ui_state register_app(void)
         return UI_FAILED;
     }
     if (appinst_initialize && appinst_all) {
-        if (shadowmount_running()) {
+        const int mounter = shadowmount_running();
+        if (mounter) {
             errno = 0;
-            detail("ShadowMount is running and registers Dcord itself; not registering here");
+            detail(mounter > 0 ? "ShadowMount is running and registers Dcord itself; not registering here"
+                               : "Cannot tell whether ShadowMount is running; not registering here");
         } else if (register_all() == 0) return UI_DONE;
     } else detail("AppInstUtil registration unavailable (library or symbols missing)");
     errno = 0;
