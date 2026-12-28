@@ -236,7 +236,7 @@ inline std::string plain_text(const Message &m, bool raw = false)
     return out;
 }
 
-// The core's voice state (GET /api/voice, docs/voice-api.md).
+// The core's voice state (GET /api/voice).
 enum class VoiceState : std::uint8_t
 {
     idle,
@@ -459,6 +459,8 @@ struct Prefs
     bool notify_live = false;  // ... also while Go Live is on
     int quiet_hours = 0;       // 0 off, else a preset (screens/settings.cpp kQuiet)
     bool share_game = true;    // Discord shows the game in front on this console
+    int game_cover_source = 0; // asked first for its cover: 0 Discord, 1 the patch sites
+    bool has_game_cover_source = false; // an older core refuses the setting
     bool bt_handsfree = false; // the headset's hands-free link for calls, even on AirPods
     bool overlay = true;      // the in-game overlay (overlay/, in the system UI)
     int overlay_glance = 1;    // its talking card: 0 off, 1 while someone talks, 2 always
@@ -545,6 +547,8 @@ struct Prefs
             quiet_hours = value;
         else if (key == "share_game")
             share_game = value != 0;
+        else if (key == "game_cover_source")
+            game_cover_source = value;
         else if (key == "bt_handsfree")
             bt_handsfree = value != 0;
         else if (key == "overlay")
@@ -620,6 +624,14 @@ struct Snapshot
     int login_qr_size = 0;
     bool login_scanned = false; // waiting for approval on the phone
     bool login_key_problem = false;
+    bool login_link = false;       // browser login, or nothing picked yet
+    bool login_theirs = false;     // the core waits for the sign-in the PS5's browser itself has
+    bool login_returning = false;  // the app was closed for Dcord's own browser and is back in the same sign-in
+    bool login_link_ready = false; // and the core waits: a browser may open
+    bool login_confirm = false; // the core asks if login_name's account is the right one
+    std::string login_name;
+    std::string login_captcha;  // the address of Discord's captcha page, also in the QR; empty: none asked
+    bool login_refused = false; // Discord refused; the core waits for "New QR" or the browser login
     bool login_browser = false; // browser login/import attempt is active
     std::string login_note;     // why the last sign-in failed, from the core
     std::int64_t now_ms = 0; // for "12m ago"

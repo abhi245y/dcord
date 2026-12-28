@@ -14,7 +14,7 @@ Most settings are saved per PS5 user and apply at once. Some are also in the
 | Setting | What it does |
 |---|---|
 | **Account** | The Discord account signed in for this PS5 user. Each PS5 user signs in separately. |
-| **Sign out** | Signs this PS5 user out of Discord and ends the session. You scan a QR code to sign in again. If it fails, the row says whether Discord or the core could not be reached. |
+| **Sign out** | Signs this PS5 user out of Discord and ends the session. You then choose **Browser login** or **Scan a QR code** to sign in again. If it fails, the row says whether Discord or the core could not be reached. |
 | **Quit Dcord** | Ends calls, streams and notifications, and closes Dcord. Closing with the PS button instead keeps calls and notifications running. See [Running and quitting](../guides/running-and-quitting.md). |
 
 ## Voice
@@ -114,7 +114,8 @@ The languages other than Spanish, and the Spanish texts added since the first co
 
 | Setting | Choices | Default | What it does |
 |---|---|---|---|
-| **Share game activity** | On, Off | On | Shows the PS5 game you are playing on your Discord profile, with its cover and PlayStation above it. |
+| **Share game activity** | On, Off | On | Shows the PS5 or PS4 game, homebrew app or PS2 game (in the PS5SX2 emulator) you are playing on your Discord profile, with its cover and PlayStation above it. See [Homebrew metadata](../guides/homebrew-metadata.md). |
+| **Game cover source** | Discord first, Patch sites first | Discord first | Chooses whether Dcord looks for your game's cover in Discord's game list or on the patch sites (prosperopatches.com, or orbispatches.com for PS4 games) first. If the first place has no cover, the others are asked, with the PlayStation Store last for PS5 games. The row shows while Share game activity is on. |
 | **Data on this console** | Info | | Dcord keeps your sign-in (encrypted, per PS5 user), your settings and its logs in `/data/dcord`. Share only the logs folder when reporting a bug. |
 
 ## Appearance
