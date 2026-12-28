@@ -21,6 +21,7 @@
 #include <signal.h>
 #include <stdarg.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -858,6 +859,8 @@ static void undo(struct made *made)
 // 1 it runs, 0 it does not, -1 the process list could not be read to its end.
 static int shadowmount_running(void)
 {
+    enum { COMM = offsetof(struct kinfo_proc, ki_comm) + 11, TDNAME = offsetof(struct kinfo_proc, ki_tdname) + 11,
+           NAMES_END = COMM > TDNAME ? COMM : TDNAME }; // a shorter entry does not hold what is looked at
     int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
     size_t len = 0;
     if (sysctl(mib, 4, NULL, &len, NULL, 0) || !len) return -1;
@@ -870,7 +873,7 @@ static int shadowmount_running(void)
             struct kinfo_proc proc = {0};
             int size = 0; // ki_structsize
             if (len - at >= sizeof size) memcpy(&size, buf + at, sizeof size);
-            if (size <= 0 || (size_t)size > len - at) { found = -1; break; }
+            if (size < (int)NAMES_END || (size_t)size > len - at) { found = -1; break; }
             memcpy(&proc, buf + at, (size_t)size < sizeof proc ? (size_t)size : sizeof proc);
             at += (size_t)size;
             found = !strncasecmp(proc.ki_comm, "shadowmount", 11) ||

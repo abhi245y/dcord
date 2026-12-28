@@ -17,13 +17,13 @@ struct kinfo_proc { int ki_structsize; char ki_tdname[17]; char ki_comm[20]; };
 #define KERN_PROC_PROC 8
 
 static struct kinfo_proc procs[2];
-static int no_list, short_list, bad_chmod;
+static int no_list /* 1 at once, 2 only the second call fails */, short_list, bad_chmod;
 static int swap; // sce_sys becomes a link to somebody else's folder while it is being filled
 static const char *appear; // a mount.lnk someone else writes while ours is being prepared
 
 static int fake_sysctl(const int *mib, unsigned n, void *out, size_t *len, const void *in, size_t in_len)
 {
-    if (no_list || n != 4 || mib[2] != KERN_PROC_PROC || in || in_len) return -1;
+    if (no_list == 1 || (no_list == 2 && out) || n != 4 || mib[2] != KERN_PROC_PROC || in || in_len) return -1;
     if (out) memcpy(out, procs, sizeof procs);
     *len = sizeof procs - (out && short_list ? 1 : 0);
     return 0;
@@ -281,14 +281,15 @@ int main(void)
     strcpy(procs[1].ki_comm, "ShadowMountPlus");
     appinst_title_dir = fake_title;
     CHECK(register_app() == UI_DONE && titles == 1);
-    reset(); // no process list, or only a part of it: ShadowMount may run, so nothing is tried
-    no_list = 1;
-    skipped();
-    CHECK(!inits && !there(APP));
-    reset();
-    short_list = 1;
-    skipped();
-    CHECK(!inits && !there(APP));
+    // No process list, or one that cannot be read to its end: ShadowMount may run, so nothing is tried.
+    for (int i = 0; i < 4; i++) {
+        reset();
+        if (i < 2) no_list = i + 1;
+        else if (i == 2) short_list = 1;
+        else procs[0].ki_structsize = (int)sizeof(int); // whole, but without the names
+        skipped();
+        CHECK(!inits && !alls && !there(APP));
+    }
 
     CHECK(chdir("/") == 0 && remove_tree(dir) == 0);
     puts("test_register: ok");
