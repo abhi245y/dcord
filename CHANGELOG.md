@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Update check**: Dcord sometimes got only a part of GitHub's list of releases, and **Check** could
+  then say "Could not reach GitHub" although the connection was fine.
+
 ## [0.9.2] - 2026-12-29
 
 Dcord is unofficial and is not affiliated with Discord or Sony.
