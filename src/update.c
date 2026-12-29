@@ -689,8 +689,8 @@ static int check(int force)
         snprintf(why, sizeof why, "No installed version to update");
     } else {
         int status = 0;
-        // GitHub sends some lists without a Content-Length, and cuts some of those off: only
-        // the text that ends too early tells. Asked again at once it is whole.
+        // A list that is not whole although nothing said so (GitHub did that for HTTP/1.0, http.c):
+        // only the text that ends too early tells. Asked again at once it is whole.
         for (int tries = 0; tries < 2 && !cJSON_IsArray(rels); tries++) {
             cJSON_Delete(rels);
             buffer list;

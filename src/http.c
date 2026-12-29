@@ -376,9 +376,11 @@ static int get_once(const char *host, const char *path, unsigned long long limit
     char head[4096], agent[AGENT_MAX] = DCORD_AGENT; // GitHub's redirect carries a signed query of about 1 KB
     if (strstr(host, "discord")) // not for updates from GitHub
         props_account_agent(agent);
-    // GitHub packs an archive while it sends it, without a length, and cuts the end off for HTTP/1.0
-    // (12 of 12 tries, none with 1.1). The other hosts tell the length and stay as they were.
-    const char *version = strcmp(host, "codeload.github.com") == 0 ? "1.1\r\nConnection: close" : "1.0";
+    // GitHub sends an archive and the list of releases without a length, and for HTTP/1.0 it cuts the
+    // end off (archives 12 of 12 tries, the list 3 of 16, none with 1.1). The other hosts tell the
+    // length and stay as they were.
+    const char *version = strcmp(host, "codeload.github.com") == 0 || strcmp(host, "api.github.com") == 0
+                              ? "1.1\r\nConnection: close" : "1.0";
     int n = snprintf(head, sizeof head,
                      "GET %s HTTP/%s\r\nHost: %s\r\nUser-Agent: %s\r\nAccept: */*\r\n\r\n", path,
                      version, host, agent);

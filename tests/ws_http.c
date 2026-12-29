@@ -265,6 +265,12 @@ static void test_chunks(void)
     fake_serve(cases[0].reply, NULL);
     assert(http_get_url("https://codeload.github.com/f", allow_all, 1024, sink_count, &n) == 200 && n == 4);
     assert(strstr(fake_sent, "GET /f HTTP/1.1\r\nConnection: close\r\nHost: codeload.github.com\r\n"));
+    n = 0; // the list of releases, whole and cut off
+    fake_serve(cases[0].reply, NULL);
+    assert(http_get_url("https://api.github.com/f", allow_all, 1024, sink_count, &n) == 200 && n == 4);
+    assert(strstr(fake_sent, "GET /f HTTP/1.1\r\nConnection: close\r\nHost: api.github.com\r\n"));
+    fake_serve(cases[3].reply, NULL);
+    assert(http_get_url("https://api.github.com/f", allow_all, 1024, sink_count, &n) == HTTP_CUT);
     fake_tls_active = 0;
 }
 
