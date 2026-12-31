@@ -104,7 +104,8 @@ void Server::open(const std::string &guild_id)
 // The newest page of every text channel, once, when the server's page is opened: the left column
 // shows each channel's last line at once, and Latest messages fills without waiting on a chat.
 // Channels already loaded are left alone; a page that failed is asked for again only by opening
-// the server once more (a refused one never is).
+// the server once more (a refused one never is), and one whose history later went (events were
+// missed) is asked for again at once.
 void Server::preload(const discord::Snapshot &s, const View &v)
 {
     if (!v.guild)
@@ -115,20 +116,16 @@ void Server::preload(const discord::Snapshot &s, const View &v)
         preload_asked_.clear();
     }
     // Latest messages come from the guild's own newest messages, not from whichever channels are
-    // loaded: hovering a channel then never replaces them. The search is rate limited, so it is
-    // asked for once a minute while the page is open; meanwhile live messages keep it current.
-    if (latest_guild_ != v.guild->id)
-    {
-        latest_guild_ = v.guild->id;
-        latest_ms_ = -1;
-    }
+    // loaded: hovering a channel then never replaces them. The search is rate limited per guild,
+    // so opening A, B and A again does not ask A twice; meanwhile live messages keep it current.
     // A search that fails, or comes back before the guild is indexed, stores nothing: ask
     // again shortly instead of leaving the column empty for the whole minute. Once there is
     // an answer, the rate limit is the minute.
     const std::int64_t wait = s.latest.count(v.guild->id) ? 60000 : 5000;
-    if (latest_ms_ < 0 || s.now_ms - latest_ms_ >= wait)
+    const auto asked = latest_asked_.find(v.guild->id);
+    if (asked == latest_asked_.end() || s.now_ms - asked->second >= wait)
     {
-        latest_ms_ = s.now_ms;
+        latest_asked_[v.guild->id] = s.now_ms;
         discord::Request recent;
         recent.kind = discord::Request::Kind::latest;
         recent.guild_id = v.guild->id;
@@ -136,7 +133,12 @@ void Server::preload(const discord::Snapshot &s, const View &v)
     }
     for (const discord::Channel *c : v.channels) // by latest activity: the ones people talk in come first
     {
-        if (s.messages.count(c->id) || s.no_access.count(c->id) || !preload_asked_.insert(c->id).second)
+        if (s.messages.count(c->id)) // its page is here: the mark is only for asks still on their way
+        {
+            preload_asked_.erase(c->id); // so a history dropped by a missed-events reload is asked for again
+            continue;
+        }
+        if (s.no_access.count(c->id) || !preload_asked_.insert(c->id).second)
             continue;
         discord::Request r;
         r.kind = discord::Request::Kind::prefetch;

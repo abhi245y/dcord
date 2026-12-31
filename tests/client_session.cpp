@@ -300,6 +300,75 @@ int main()
         exchange(R"({"status":202,"body":[]})", 200, [&] { recent.handle(r); });
         assert(recent.snapshot_.latest.at("g7")->size() == 2);
     }
+    { // A last line is not the chat's own newest page: it does not complete a chat that was opened.
+        discord::Client chat(ntohs(address.sin_port));
+        discord::Request prefetch;
+        prefetch.kind = discord::Request::Kind::prefetch;
+        prefetch.channel_id = "30";
+        prefetch.limit = 5;
+        prefetch.account = chat.account_;
+        exchange(R"({"status":200,"body":[{"id":"900","channel_id":"30","content":"last"}]})", 200,
+                 [&] { chat.handle(prefetch); });
+        assert(chat.snapshot_.messages.count("30") && chat.snapshot_.messages.at("30")->size() == 1);
+        assert(!chat.snapshot_.loads.count("30")); // the chat's own page still has to come
+        chat.open_.channel_id = "31"; // its chat was opened while the last line was on its way
+        discord::Request second = prefetch;
+        second.channel_id = "31";
+        second.account = chat.account_;
+        exchange(R"({"status":403,"body":{}})", 200, [&] { chat.handle(second); });
+        assert(!chat.snapshot_.loads.count("31")); // a last line's failure is not completion either
+        assert(chat.snapshot_.no_access.count("31"));
+    }
+    { // A page that answers after the account changed is dropped, of any kind.
+        discord::Client chat(ntohs(address.sin_port));
+        discord::Request open;
+        open.kind = discord::Request::Kind::open_channel;
+        open.channel_id = "32";
+        open.account = chat.account_;
+        std::thread server([&] {
+            serve_one(R"({"status":200,"newest":"901","body":[{"id":"901","channel_id":"32","content":"x"}]})", 200,
+                      nullptr, [&] { ++chat.account_; }); // signed out meanwhile
+        });
+        chat.handle(open);
+        server.join();
+        assert(!chat.snapshot_.messages.count("32") && !chat.snapshot_.loads.count("32"));
+    }
+    { // A search answer that was already behind an edit or a delete is not kept.
+        discord::Client recent(ntohs(address.sin_port));
+        discord::Request search;
+        search.kind = discord::Request::Kind::latest;
+        search.guild_id = "g9";
+        search.account = recent.account_;
+        recent.snapshot_.latest["g9"] = std::make_shared<std::vector<discord::Message>>();
+        const auto held = recent.snapshot_.latest.at("g9");
+        std::thread server([&] {
+            serve_one(R"({"status":200,"body":[{"id":"902","channel_id":"c9","content":"stale"}]})", 200, nullptr,
+                      [&] { ++recent.changes_; }); // an edit or a delete came in meanwhile
+        });
+        recent.handle(search);
+        server.join();
+        assert(recent.snapshot_.latest.at("g9") == held && held->empty());
+    }
+    { // Latest's copies follow the events, like a loaded history does.
+        discord::Client recent(ntohs(address.sin_port));
+        recent.snapshot_.me.id = "1";
+        recent.events_next_ = -1;
+        exchange(R"({"next":1,"events":[]})", 200, [&] { assert(recent.poll_events()); });
+        discord::Message m;
+        m.id = "903";
+        m.channel_id = "c9";
+        m.content = "before";
+        recent.snapshot_.latest["g9"] = std::make_shared<std::vector<discord::Message>>(1, m);
+        const auto held = recent.snapshot_.latest.at("g9");
+        const auto poll = [&](const char *event) {
+            exchange(std::string(R"({"next":2,"events":[)") + event + "]}", 200,
+                     [&] { assert(recent.poll_events()); });
+        };
+        poll(R"({"t":"MESSAGE_UPDATE","id":"903","channel_id":"c9","guild_id":"g9","content":"after","edited_timestamp":"2026-12-25T10:00:00Z"})");
+        assert(recent.snapshot_.latest.at("g9")->front().content == "after" && held->front().content == "before");
+        poll(R"({"t":"MESSAGE_DELETE","id":"903","channel_id":"c9","guild_id":"g9"})");
+        assert(recent.snapshot_.latest.at("g9")->empty() && held->size() == 1);
+    }
     {
         discord::Client call(ntohs(address.sin_port));
         auto &s = call.snapshot_;
@@ -1289,6 +1358,7 @@ int main()
             discord::Request load;
             load.kind = discord::Request::Kind::prefetch;
             load.channel_id = "far";
+            load.account = client.account_;
             {
                 std::string asked;
                 std::thread server([&] {

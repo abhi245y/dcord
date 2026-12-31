@@ -384,6 +384,16 @@ static void api_latest(int c, const char *query)
     }
     cJSON_AddNumberToObject(out, "status", res.status);
     const cJSON *groups = parsed ? cJSON_GetObjectItem(parsed, "messages") : NULL;
+    if (res.status == 200 && !cJSON_IsArray(groups)) {
+        // A proxy's HTML page, or an answer without its list: not an empty Latest, which the app
+        // would store and then hold for the whole minute.
+        cJSON_Delete(out);
+        cJSON_Delete(body);
+        cJSON_Delete(parsed);
+        free(res.body);
+        reply(c, "502 Bad Gateway", "text/plain", "bad gateway", 11);
+        return;
+    }
     cJSON **flat = NULL;
     size_t count = 0, cap = 0;
     if (cJSON_IsArray(groups)) {

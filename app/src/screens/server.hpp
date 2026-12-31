@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -123,8 +124,7 @@ class Server
     static constexpr int kLastLinePage = 5; // a prefetch's messages: its last line, with a little context
     std::string preload_guild_;             // whose channels were asked for
     std::set<std::string> preload_asked_;   // channels already asked for, loaded or not
-    std::string latest_guild_;              // whose newest messages were last asked for
-    std::int64_t latest_ms_ = -1;           // when, on the snapshot's clock: search is rate limited
+    std::map<std::string, std::int64_t> latest_asked_; // each guild's search: when, on the snapshot's clock
     std::vector<discord::Request> requests_; // history to load, taken by the app
 };
 

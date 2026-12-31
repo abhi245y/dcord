@@ -206,6 +206,34 @@ int main()
         assert(p.server.take_requests().empty());
     }
     {
+        Page p; // a channel's page came, then events were missed and its history went: asked again at once
+        for (std::size_t i = 1; i < p.initial.size(); ++i) // the prefetches' answers arrive
+            p.s.messages[p.initial[i].channel_id] = std::make_shared<std::vector<discord::Message>>();
+        p.press();
+        assert(p.server.take_requests().empty()); // every channel's page is here: nothing is asked for
+        p.s.messages.clear(); // a reload after missed events dropped every history
+        p.press();
+        const auto asked = p.server.take_requests();
+        assert(asked.size() == 5); // every text channel, not only those a prefetch had filled
+        for (const discord::Request &r : asked)
+            assert(r.kind == discord::Request::Kind::prefetch && r.limit == 5);
+    }
+    {
+        Page p; // the search's minute belongs to its guild: back to A at once asks A nothing again
+        p.s.latest["nightshift"] = std::make_shared<std::vector<discord::Message>>();
+        p.s.guilds.push_back(p.s.guilds[0]);
+        p.s.guilds.back().id = "elsewhere";
+        p.server.open("elsewhere");
+        p.press();
+        const auto elsewhere = p.server.take_requests();
+        assert(!elsewhere.empty() && elsewhere[0].kind == discord::Request::Kind::cancel_prefetch &&
+               elsewhere[0].guild_id == "nightshift");
+        p.server.open("nightshift");
+        p.press();
+        for (const discord::Request &r : p.server.take_requests())
+            assert(r.kind != discord::Request::Kind::latest); // its minute is still running
+    }
+    {
         Page p; // Latest messages start from the guild's own newest, not from a loaded channel
         const auto v0 = p.server.view(p.s);
         assert(v0.count(Server::kLive) > 0);

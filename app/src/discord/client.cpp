@@ -1374,22 +1374,32 @@ void Client::start()
                               return nullptr;
                           },
                           this) == 0;
+    // A count, not a per-slot mark: stop at the first failure, so the handles the destructor
+    // joins are the first ones, and no worker that did start is left unjoined.
     for (pthread_t &t : image_threads_)
-        images_started_ += pthread_create(
-                               &t, &attr,
-                               [](void *self) -> void * {
-                                   static_cast<Client *>(self)->run_images();
-                                   return nullptr;
-                               },
-                               this) == 0;
+    {
+        if (pthread_create(
+                &t, &attr,
+                [](void *self) -> void * {
+                    static_cast<Client *>(self)->run_images();
+                    return nullptr;
+                },
+                this) != 0)
+            break;
+        ++images_started_;
+    }
     for (pthread_t &t : warm_threads_)
-        warm_started_ += pthread_create(
-                             &t, &attr,
-                             [](void *self) -> void * {
-                                 static_cast<Client *>(self)->run_warm();
-                                 return nullptr;
-                             },
-                             this) == 0;
+    {
+        if (pthread_create(
+                &t, &attr,
+                [](void *self) -> void * {
+                    static_cast<Client *>(self)->run_warm();
+                    return nullptr;
+                },
+                this) != 0)
+            break;
+        ++warm_started_;
+    }
     pthread_attr_destroy(&attr);
     if (!started_ || !images_started_ || !events_started_ || warm_started_ != kWarmLanes)
         hui::sys::log("[CLIENT] could not start its threads");
@@ -2729,6 +2739,26 @@ bool Client::poll_events()
             for (Mention &m : snapshot_.mentions)
                 if (m.message_id == text(ev, "id"))
                     edit_message(m.message, ev, snapshot_.me.id);
+        // Latest's copies are not a channel's history, but an edit or a delete applies to them
+        // too: otherwise the search's older text stays on the page until the next search.
+        if (type == "MESSAGE_UPDATE" || type == "MESSAGE_DELETE")
+            for (auto &entry : snapshot_.latest)
+            {
+                const std::string id = text(ev, "id");
+                if (!entry.second ||
+                    std::none_of(entry.second->begin(), entry.second->end(),
+                                 [&](const Message &m) { return m.id == id; }))
+                    continue;
+                std::vector<Message> &list = edit_list(entry.second); // a fresh copy: snapshots handed out stay
+                if (type == "MESSAGE_UPDATE")
+                {
+                    for (Message &m : list)
+                        if (m.id == id)
+                            edit_message(m, ev, snapshot_.me.id);
+                }
+                else
+                    std::erase_if(list, [&](const Message &m) { return m.id == id; });
+            }
         if (type == "MESSAGE_CREATE")
         {
             // The core says what a message is worth (Discord's mutes and levels, then the
@@ -2992,6 +3022,7 @@ void Client::handle(const Request &request)
         break;
     }
     case Request::Kind::latest: {
+        const unsigned changes = changes_; // anything edited or deleted from now on is not in this answer
         const Reply reply = http(port_, "GET", "/api/latest?guild=" + request.guild_id);
         const json r = json::parse(reply.body, nullptr, false);
         if (reply.status != 200 || r.is_discarded() || !r.contains("body") || !r["body"].is_array())
@@ -3013,6 +3044,10 @@ void Client::handle(const Request &request)
         std::reverse(page.begin(), page.end()); // oldest first, like the other lists
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            if (request.account != account_)
+                break; // signed out, or another account signed in, while the search was on its way
+            if (changes != changes_)
+                break; // something was edited or deleted meanwhile: this answer would put it back
             snapshot_.latest[request.guild_id] = std::make_shared<std::vector<Message>>(std::move(page));
             publish();
         }
@@ -3047,6 +3082,15 @@ void Client::handle(const Request &request)
             }
         }
         const bool older = !oldest.empty(); // nothing but unsent ones: the newest page
+        const bool short_page = request.kind == Request::Kind::prefetch && request.limit > 0;
+        // A short page is a last line, not the chat's own newest page: it may neither complete
+        // a chat's load nor replace a history that is already here. Called under mutex_.
+        const auto has_history = [&] {
+            const auto it = snapshot_.messages.find(request.channel_id);
+            return it != snapshot_.messages.end() &&
+                   std::any_of(it->second->begin(), it->second->end(),
+                               [](const Message &m) { return !m.pending && !m.failed; });
+        };
         if (older)
             path += "&before=" + oldest;
         const unsigned changes = changes_;
@@ -3055,10 +3099,12 @@ void Client::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_);
             open_ = request; // the chat on screen, reloaded when events were missed
         }
-        const unsigned account = account_;
         const Reply reply = http(port_, "GET", path);
-        if (request.kind == Request::Kind::prefetch && account != account_)
-            return; // signed out, or another account signed in, while the page was on its way
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (request.kind == Request::Kind::prefetch && request.account != account_)
+                return; // signed out, or another account signed in, while the page was on its way
+        }
         const json r = json::parse(reply.body, nullptr, false);
         if (reply.status != 200 || r.is_discarded() || !r.contains("body") || !r["body"].is_array())
         {
@@ -3066,7 +3112,10 @@ void Client::handle(const Request &request)
             hui::sys::log("[CLIENT] history for %s failed (%d/%d)", request.channel_id.c_str(), reply.status,
                           discord_status);
             std::lock_guard<std::mutex> lock(mutex_);
-            if (!older && (request.kind == Request::Kind::open_channel || request.channel_id == open_.channel_id))
+            if (request.account != account_)
+                return; // signed out, or another account signed in, since the page was asked for
+            if (!older && !short_page &&
+                (request.kind == Request::Kind::open_channel || request.channel_id == open_.channel_id))
                 ++snapshot_.loads[request.channel_id]; // not for one that opening it still follows
             if (discord_status == 403)
                 snapshot_.no_access.insert(request.channel_id);
@@ -3076,15 +3125,12 @@ void Client::handle(const Request &request)
             publish();
             return;
         }
-        if (request.kind == Request::Kind::prefetch && request.limit > 0)
+        if (short_page)
         {
             std::lock_guard<std::mutex> lock(mutex_);
             // A chat opened, or its history loaded, while this short page was on its way: that
             // fuller page stays. (A list holding only our unsent ones is not history yet.)
-            const auto it = snapshot_.messages.find(request.channel_id);
-            if (it != snapshot_.messages.end() &&
-                std::any_of(it->second->begin(), it->second->end(),
-                            [](const Message &m) { return !m.pending && !m.failed; }))
+            if (has_history())
                 return;
         }
         std::vector<Message> page;
@@ -3099,8 +3145,12 @@ void Client::handle(const Request &request)
         std::string newest = page.empty() ? std::string() : page.back().id;
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            if (request.account != account_)
+                return; // signed out, or another account signed in, since the page was asked for
+            if (short_page && has_history())
+                return; // a fuller page came while this one was on its way: it stays
             snapshot_.load_failed.erase(request.channel_id);
-            if (!older)
+            if (!older && !short_page)
                 ++snapshot_.loads[request.channel_id];
             if (changes == changes_) // nothing was edited meanwhile: the page is as new as it gets, also for the mentions
                 for (Mention &mention : snapshot_.mentions)

@@ -1666,11 +1666,20 @@ static void latest_from_search(void)
     o = menu_reply(api_latest, "guild=10");
     assert(json_int(o, "status", -1) == 202 && cJSON_GetArraySize(cJSON_GetObjectItem(o, "body")) == 0);
     cJSON_Delete(o);
-    // A proxy's HTML page is not JSON: no list, and the status still reaches the app.
+    // A proxy's HTML page is not JSON: a failure, not an empty answer to keep for the minute.
     menu_status = 200;
     menu_body = "<html>nope</html>";
+    assert(!menu_reply(api_latest, "guild=10") && menu_status == 502);
+    // Nor is a search answer without its list.
+    menu_status = 200;
+    menu_body = "{}";
+    assert(!menu_reply(api_latest, "guild=10") && menu_status == 502);
+    // A guild with no messages is an answer all the same.
+    menu_status = 200;
+    menu_body = "{\"messages\":[]}";
     o = menu_reply(api_latest, "guild=10");
-    assert(json_int(o, "status", -1) == 200 && cJSON_GetArraySize(cJSON_GetObjectItem(o, "body")) == 0);
+    assert(menu_status == 200 && json_int(o, "status", -1) == 200 &&
+           cJSON_GetArraySize(cJSON_GetObjectItem(o, "body")) == 0);
     cJSON_Delete(o);
     // A guild is required, and it must be an id.
     assert(!menu_reply(api_latest, "") && menu_status == 400);
