@@ -218,6 +218,31 @@ int main()
         press.channel_id = "6"; // opening this one makes its prefetch unnecessary
         chat.submit(press);
         assert(chat.warm_.empty() && !chat.warm_asked_.count("6"));
+        // Leaving the page drops what is still waiting for it, and a search not yet started.
+        chat.queue_.clear(); // the open_channel presses above are not this test's
+        warm.guild_id = "g9";
+        warm.channel_id = "8";
+        warm.limit = 5;
+        chat.submit(warm);
+        assert(chat.warm_.size() == 1 && chat.warm_asked_.count("8"));
+        discord::Request recent;
+        recent.kind = discord::Request::Kind::latest;
+        recent.guild_id = "g9";
+        chat.submit(recent);
+        assert(chat.queue_.size() == 1);
+        discord::Request cancel;
+        cancel.kind = discord::Request::Kind::cancel_prefetch;
+        cancel.guild_id = "g9";
+        chat.submit(cancel);
+        assert(chat.warm_.empty() && chat.queue_.empty() && !chat.warm_asked_.count("8"));
+        // Another server's page is left alone.
+        warm.guild_id = "g10";
+        warm.channel_id = "9";
+        chat.submit(warm);
+        chat.submit(cancel);
+        assert(chat.warm_.size() == 1 && chat.warm_asked_.count("9"));
+        chat.warm_.clear();
+        chat.warm_asked_.clear();
         chat.queue_.clear();
         no_connection();
     }

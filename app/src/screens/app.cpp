@@ -695,6 +695,17 @@ class DiscordApp final : public app::Concept
         reinstall_quitting_ = false;
         browser_cooldown_ = std::max(0.0f, browser_cooldown_ - dt);
         std::vector<discord::Request> requests;
+        // A server page's channels still loading are not wanted once it is left: back on Home,
+        // a chat or a room is a detour that returns to the page, not leaving it. The page asks
+        // again when it is opened next.
+        if (route_ == Route::home && last_route_ != Route::home && !server_.guild().empty())
+        {
+            discord::Request cancel;
+            cancel.kind = discord::Request::Kind::cancel_prefetch;
+            cancel.guild_id = server_.guild();
+            requests.push_back(cancel);
+        }
+        last_route_ = route_;
         const discord::Call *ring = discord::ringing_call(context_.snapshot);
         // Home is in front and nothing waits for an answer: the time for this version's system
         // check, then for the pages of a new install or an update.
@@ -1254,6 +1265,7 @@ class DiscordApp final : public app::Concept
     bool save_warning_shown_ = false;
     unsigned account_ = 0;
     Route route_ = Route::home;
+    Route last_route_ = Route::home; // to cancel a server page's queued loads once it is left
     std::string seen_channel_, seen_message_, seen_sent_; // the open chat's newest message, on screen; as last reported
     float idle_ = 0.0f; // seconds without a button
     static constexpr float kIdleSeconds = 300.0f;

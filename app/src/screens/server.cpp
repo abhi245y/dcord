@@ -72,6 +72,7 @@ constexpr float kHold = 0.4f; // seconds, to see that another message has the fo
 
 void Server::open(const std::string &guild_id)
 {
+    const std::string previous = guild_id_;
     if (guild_id != guild_id_)
     {
         index_ = {};
@@ -90,6 +91,14 @@ void Server::open(const std::string &guild_id)
     preload_guild_ = guild_id;
     preload_asked_.clear();
     requests_.clear();
+    if (!previous.empty() && previous != guild_id)
+    {
+        // The page before this one may have its channels still waiting: they are not wanted now.
+        discord::Request cancel;
+        cancel.kind = discord::Request::Kind::cancel_prefetch;
+        cancel.guild_id = previous;
+        requests_.push_back(cancel);
+    }
 }
 
 // The newest page of every text channel, once, when the server's page is opened: the left column

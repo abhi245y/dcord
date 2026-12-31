@@ -1419,6 +1419,28 @@ static bool login_state(const std::string &s)
 void Client::submit(const Request &incoming)
 {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (incoming.kind == Request::Kind::cancel_prefetch)
+    {
+        // A server page left, or another one opened: its channels are no longer wanted. Only
+        // the ones still waiting go; a lane already fetching finishes (its history is a cache).
+        std::vector<std::string> dropped;
+        for (auto it = warm_.begin(); it != warm_.end();)
+        {
+            if (it->limit > 0 && it->guild_id == incoming.guild_id)
+            {
+                dropped.push_back(it->channel_id);
+                it = warm_.erase(it);
+            }
+            else
+                ++it;
+        }
+        for (const std::string &channel : dropped)
+            warm_asked_.erase(channel);
+        std::erase_if(queue_, [&](const Request &r) {
+            return r.kind == Request::Kind::latest && r.guild_id == incoming.guild_id;
+        });
+        return;
+    }
     if (account_owned(incoming.kind) && incoming.account != account_)
         return;
     if (incoming.kind == Request::Kind::mark_read) // read_seen sends it, not for every message
@@ -2895,6 +2917,7 @@ void Client::handle(const Request &request)
         update_health();
         break;
     case Request::Kind::mark_read: // submit() keeps it: never queued
+    case Request::Kind::cancel_prefetch: // submit() applies it: never queued
         break;
     case Request::Kind::browser_login:
     case Request::Kind::link_login:
