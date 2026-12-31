@@ -132,7 +132,7 @@ class Client
     void handle(const Request &request);
     void fetch_images();
     void run_images();
-    void run_warm(); // the lanes that prefetch a server's channels together
+    void run_warm(); // the lanes that prefetch a server's channels and run its searches
     void warm_done(const Request &request); // its channel is no longer on its way, if this ask still owns it
     void run_events();
     void replace_snapshot(Snapshot &&next); // retain console work across account changes (lock held)
@@ -165,7 +165,7 @@ class Client
     std::uint64_t version_ = 0;
     std::uint64_t taken_ = 0;
     std::deque<Request> queue_;
-    std::deque<Request> warm_;            // guarded by mutex_: prefetches the lanes take
+    std::deque<Request> warm_;            // guarded by mutex_: prefetches and guild searches the lanes take
     std::map<std::string, std::uint64_t> warm_asked_; // guarded by mutex_: their channels, and which ask
     std::uint64_t warm_seq_ = 0;          // guarded by mutex_: the last ask handed out
     std::condition_variable warm_cv_;     // guarded by mutex_: a lane waits here for work

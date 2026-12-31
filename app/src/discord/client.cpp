@@ -1438,7 +1438,8 @@ void Client::submit(const Request &incoming)
         std::vector<Request> dropped;
         for (auto it = warm_.begin(); it != warm_.end();)
         {
-            if (it->limit > 0 && it->guild_id == incoming.guild_id)
+            if (it->guild_id == incoming.guild_id &&
+                (it->kind == Request::Kind::latest || (it->kind == Request::Kind::prefetch && it->limit > 0)))
             {
                 dropped.push_back(std::move(*it));
                 it = warm_.erase(it);
@@ -1485,6 +1486,21 @@ void Client::submit(const Request &incoming)
         warm_cv_.notify_one();
         return;
     }
+    if (incoming.kind == Request::Kind::latest)
+    {
+        // A guild's search is background work like a channel's last line: the main worker never
+        // waits on it, so a press or a send goes out while Discord is still searching.
+        const auto same = [&](const Request &r) {
+            return r.kind == Request::Kind::latest && r.guild_id == incoming.guild_id;
+        };
+        if (std::any_of(queue_.begin(), queue_.end(), same) || std::any_of(warm_.begin(), warm_.end(), same))
+            return; // the page asks once; a search already on its way answers it
+        Request request = incoming;
+        request.me = snapshot_.me.id;
+        warm_.push_back(std::move(request));
+        warm_cv_.notify_one();
+        return;
+    }
     if (incoming.kind == Request::Kind::open_channel)
     {
         // A channel being opened loads a fuller page than a prefetch would: the one still
@@ -1498,11 +1514,6 @@ void Client::submit(const Request &incoming)
             }) > 0)
             warm_done(dropped);
     }
-    if (incoming.kind == Request::Kind::latest &&
-        std::any_of(queue_.begin(), queue_.end(), [&](const Request &r) {
-            return r.kind == incoming.kind && r.guild_id == incoming.guild_id;
-        }))
-        return; // the page asks once; a search already on its way answers it
     if (incoming.kind == Request::Kind::remoteplay_activate)
     {
         if (snapshot_.activation == Activation::running)
@@ -1563,12 +1574,12 @@ void Client::submit(const Request &incoming)
         ms.push_back(m);
         publish();
     }
-    // What someone waits for goes before background history (a chat's reload, the initial warm)
-    // and the guild search, so a big server never holds a press up.
-    const auto before = request.kind == Request::Kind::prefetch || request.kind == Request::Kind::latest
+    // What someone waits for goes before background history (a chat's reload, the initial warm),
+    // so a big server never holds a press up.
+    const auto before = request.kind == Request::Kind::prefetch
                             ? queue_.end()
                             : std::find_if(queue_.begin(), queue_.end(), [](const Request &r) {
-                                  return r.kind == Request::Kind::prefetch || r.kind == Request::Kind::latest;
+                                  return r.kind == Request::Kind::prefetch;
                               });
     queue_.insert(before, request);
 }
@@ -1761,7 +1772,7 @@ void Client::run_warm()
             warm_done(request);
             continue;
         }
-        guarded("prefetch", [&] { handle(request); });
+        guarded(request.kind == Request::Kind::latest ? "latest" : "prefetch", [&] { handle(request); });
         {
             std::lock_guard<std::mutex> lock(mutex_);
             warm_done(request);
@@ -3091,6 +3102,19 @@ void Client::handle(const Request &request)
                    std::any_of(it->second->begin(), it->second->end(),
                                [](const Message &m) { return !m.pending && !m.failed; });
         };
+        // A last line that crossed an edit or a delete cannot be trusted: it may put the old text
+        // back, or a message that is gone. Ask again instead of leaving the channel without its
+        // preview (the page's mark is not cleared by a discard). Called under mutex_.
+        const auto ask_again = [&] {
+            if (request.retry >= 2)
+                return;
+            Request again = request;
+            ++again.retry;
+            again.warm_seq = ++warm_seq_; // this ask owns the channel now
+            warm_asked_[again.channel_id] = again.warm_seq;
+            warm_.push_back(std::move(again));
+            warm_cv_.notify_one();
+        };
         if (older)
             path += "&before=" + oldest;
         const unsigned changes = changes_;
@@ -3132,6 +3156,11 @@ void Client::handle(const Request &request)
             // fuller page stays. (A list holding only our unsent ones is not history yet.)
             if (has_history())
                 return;
+            if (changes != changes_)
+            {
+                ask_again();
+                return;
+            }
         }
         std::vector<Message> page;
         std::string me;
@@ -3149,6 +3178,11 @@ void Client::handle(const Request &request)
                 return; // signed out, or another account signed in, since the page was asked for
             if (short_page && has_history())
                 return; // a fuller page came while this one was on its way: it stays
+            if (short_page && changes != changes_)
+            {
+                ask_again(); // an edit or a delete overlapped it: the next answer is current
+                return;
+            }
             snapshot_.load_failed.erase(request.channel_id);
             if (!older && !short_page)
                 ++snapshot_.loads[request.channel_id];

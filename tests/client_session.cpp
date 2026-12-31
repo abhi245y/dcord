@@ -229,7 +229,7 @@ int main()
         recent.kind = discord::Request::Kind::latest;
         recent.guild_id = "g9";
         chat.submit(recent);
-        assert(chat.queue_.size() == 1);
+        assert(chat.queue_.empty() && chat.warm_.size() == 2); // the search waits on a lane, not the main worker
         discord::Request cancel;
         cancel.kind = discord::Request::Kind::cancel_prefetch;
         cancel.guild_id = "g9";
@@ -285,13 +285,13 @@ int main()
         r.guild_id = "g7";
         recent.submit(r);
         recent.submit(r); // the same guild again: one ask
-        assert(recent.queue_.size() == 1);
+        assert(recent.queue_.empty() && recent.warm_.size() == 1); // a lane runs the search, not the main worker
         std::string sent;
         std::thread server([&] {
             serve_one(R"({"status":200,"body":[{"id":"159","channel_id":"a","content":"new","author":{"id":"u2"}},)"
                       R"({"id":"155","channel_id":"b","content":"old","author":{"id":"u2"}}]})", 200, &sent);
         });
-        recent.handle(recent.queue_.front());
+        recent.handle(recent.warm_.front());
         server.join();
         assert(sent.starts_with("GET /api/latest?guild=g7 "));
         const auto &list = *recent.snapshot_.latest.at("g7");
@@ -318,6 +318,31 @@ int main()
         exchange(R"({"status":403,"body":{}})", 200, [&] { chat.handle(second); });
         assert(!chat.snapshot_.loads.count("31")); // a last line's failure is not completion either
         assert(chat.snapshot_.no_access.count("31"));
+    }
+    { // A last line crossed by an edit or a delete asks again, instead of restoring the old text.
+        discord::Client chat(ntohs(address.sin_port));
+        discord::Request prefetch;
+        prefetch.kind = discord::Request::Kind::prefetch;
+        prefetch.channel_id = "33";
+        prefetch.limit = 5;
+        prefetch.account = chat.account_;
+        std::thread server([&] {
+            serve_one(R"({"status":200,"body":[{"id":"903","channel_id":"33","content":"stale"}]})", 200, nullptr,
+                      [&] { ++chat.changes_; }); // an edit or a delete overlapped the page
+        });
+        chat.handle(prefetch);
+        server.join();
+        assert(!chat.snapshot_.messages.count("33")); // the stale last line was not installed
+        assert(chat.warm_.size() == 1 && chat.warm_.front().channel_id == "33" && chat.warm_.front().retry == 1);
+        chat.warm_done(prefetch); // its lane finished: the newer ask still owns the channel
+        assert(chat.warm_asked_.count("33"));
+        discord::Request retry = std::move(chat.warm_.front());
+        chat.warm_.pop_front();
+        exchange(R"({"status":200,"body":[{"id":"903","channel_id":"33","content":"edited"}]})", 200,
+                 [&] { chat.handle(retry); });
+        assert(chat.snapshot_.messages.at("33")->front().content == "edited");
+        chat.warm_done(retry);
+        assert(!chat.warm_asked_.count("33"));
     }
     { // A page that answers after the account changed is dropped, of any kind.
         discord::Client chat(ntohs(address.sin_port));
