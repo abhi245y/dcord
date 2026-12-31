@@ -86,6 +86,7 @@ struct Request
     int value = 0;        // set_pref, voice_person
     int limit = 0;        // prefetch: newest messages to ask for; 0: the whole page (50)
     std::uint64_t person_seq = 0; // voice_person: match a local edit to its reply
+    std::uint64_t warm_seq = 0;   // prefetch: which ask this is, so an older lane clears only its own mark
     bool join_only = false; // voice_call from Live rooms must never start a call
 };
 

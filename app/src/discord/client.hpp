@@ -10,10 +10,11 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -132,6 +133,7 @@ class Client
     void fetch_images();
     void run_images();
     void run_warm(); // the lanes that prefetch a server's channels together
+    void warm_done(const Request &request); // its channel is no longer on its way, if this ask still owns it
     void run_events();
     void replace_snapshot(Snapshot &&next); // retain console work across account changes (lock held)
     void publish(); // marks the snapshot changed (lock held by caller)
@@ -164,7 +166,9 @@ class Client
     std::uint64_t taken_ = 0;
     std::deque<Request> queue_;
     std::deque<Request> warm_;            // guarded by mutex_: prefetches the lanes take
-    std::set<std::string> warm_asked_;    // guarded by mutex_: their channels, on their way
+    std::map<std::string, std::uint64_t> warm_asked_; // guarded by mutex_: their channels, and which ask
+    std::uint64_t warm_seq_ = 0;          // guarded by mutex_: the last ask handed out
+    std::condition_variable warm_cv_;     // guarded by mutex_: a lane waits here for work
     Request open_; // the last open_channel: the chat on screen (guarded by mutex_)
     Request seen_; // the newest message on screen now, message_id "": none (guarded by mutex_)
     std::uint64_t core_session_ = 0; // last /api/state account/sign-in generation

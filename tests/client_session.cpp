@@ -244,6 +244,22 @@ int main()
         chat.warm_.clear();
         chat.warm_asked_.clear();
         chat.queue_.clear();
+        // An older lane's answer does not clear a newer ask for the same channel.
+        discord::Request older;
+        older.channel_id = "12";
+        older.warm_seq = ++chat.warm_seq_;
+        chat.warm_asked_[older.channel_id] = older.warm_seq;
+        chat.warm_asked_.clear(); // an account reset forgot it
+        discord::Request newer = warm;
+        newer.channel_id = "12";
+        newer.account = chat.account_;
+        chat.submit(newer);
+        assert(chat.warm_.size() == 1 && chat.warm_asked_.count("12"));
+        chat.warm_done(older);
+        assert(chat.warm_asked_.count("12")); // the newer ask still owns it
+        chat.warm_done(chat.warm_.front());
+        assert(chat.warm_asked_.empty());
+        chat.warm_.clear();
         // A page that answers after a sign-out belongs to the account before it: it is dropped.
         discord::Request stale = warm;
         stale.guild_id = "g11";

@@ -30,6 +30,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <set>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -1340,6 +1341,7 @@ void apply_tree(Snapshot &s, const json &t)
 Client::~Client()
 {
     stop_ = true;
+    warm_cv_.notify_all(); // lanes wait for work now, not on a poll interval
     if (started_)
         pthread_join(thread_, nullptr);
     for (int i = 0; i < images_started_; ++i)
@@ -1423,19 +1425,19 @@ void Client::submit(const Request &incoming)
     {
         // A server page left, or another one opened: its channels are no longer wanted. Only
         // the ones still waiting go; a lane already fetching finishes (its history is a cache).
-        std::vector<std::string> dropped;
+        std::vector<Request> dropped;
         for (auto it = warm_.begin(); it != warm_.end();)
         {
             if (it->limit > 0 && it->guild_id == incoming.guild_id)
             {
-                dropped.push_back(it->channel_id);
+                dropped.push_back(std::move(*it));
                 it = warm_.erase(it);
             }
             else
                 ++it;
         }
-        for (const std::string &channel : dropped)
-            warm_asked_.erase(channel);
+        for (const Request &request : dropped)
+            warm_done(request);
         std::erase_if(queue_, [&](const Request &r) {
             return r.kind == Request::Kind::latest && r.guild_id == incoming.guild_id;
         });
@@ -1467,16 +1469,24 @@ void Client::submit(const Request &incoming)
             return;
         Request request = incoming;
         request.me = snapshot_.me.id;
-        warm_asked_.insert(request.channel_id);
+        request.warm_seq = ++warm_seq_;
+        warm_asked_[request.channel_id] = request.warm_seq;
         warm_.push_back(std::move(request));
+        warm_cv_.notify_one();
         return;
     }
     if (incoming.kind == Request::Kind::open_channel)
     {
         // A channel being opened loads a fuller page than a prefetch would: the one still
         // waiting is dropped (one already on its way keeps its own, shorter result).
-        if (std::erase_if(warm_, [&](const Request &r) { return r.channel_id == incoming.channel_id; }) > 0)
-            warm_asked_.erase(incoming.channel_id);
+        Request dropped;
+        if (std::erase_if(warm_, [&](const Request &r) {
+                if (r.channel_id != incoming.channel_id)
+                    return false;
+                dropped = r;
+                return true;
+            }) > 0)
+            warm_done(dropped);
     }
     if (incoming.kind == Request::Kind::latest &&
         std::any_of(queue_.begin(), queue_.end(), [&](const Request &r) {
@@ -1713,36 +1723,38 @@ void Client::run_images()
     }
 }
 
+void Client::warm_done(const Request &request)
+{
+    // Only this ask's mark goes: an account reset, or a reopened page, may have asked for
+    // the channel again since, and that newer ask is still on its way.
+    const auto it = warm_asked_.find(request.channel_id);
+    if (it != warm_asked_.end() && it->second == request.warm_seq)
+        warm_asked_.erase(it);
+}
+
 void Client::run_warm()
 {
-    while (!stop_)
+    for (;;)
     {
         Request request;
-        bool have = false;
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (!warm_.empty())
-            {
-                request = std::move(warm_.front());
-                warm_.pop_front();
-                have = true;
-            }
-        }
-        if (!have)
-        {
-            usleep(20000); // a page just opened: look again shortly
-            continue;
+            std::unique_lock<std::mutex> lock(mutex_);
+            warm_cv_.wait(lock, [&] { return stop_ || !warm_.empty(); });
+            if (stop_)
+                break;
+            request = std::move(warm_.front());
+            warm_.pop_front();
         }
         if (request.account != account_) // a reset, or another sign-in, since the page asked
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            warm_asked_.erase(request.channel_id);
+            warm_done(request);
             continue;
         }
         guarded("prefetch", [&] { handle(request); });
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            warm_asked_.erase(request.channel_id);
+            warm_done(request);
         }
     }
 }
