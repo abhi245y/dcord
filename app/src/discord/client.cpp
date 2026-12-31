@@ -3043,7 +3043,10 @@ void Client::handle(const Request &request)
             std::lock_guard<std::mutex> lock(mutex_);
             open_ = request; // the chat on screen, reloaded when events were missed
         }
+        const unsigned account = account_;
         const Reply reply = http(port_, "GET", path);
+        if (request.kind == Request::Kind::prefetch && account != account_)
+            return; // signed out, or another account signed in, while the page was on its way
         const json r = json::parse(reply.body, nullptr, false);
         if (reply.status != 200 || r.is_discarded() || !r.contains("body") || !r["body"].is_array())
         {

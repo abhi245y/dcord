@@ -244,6 +244,22 @@ int main()
         chat.warm_.clear();
         chat.warm_asked_.clear();
         chat.queue_.clear();
+        // A page that answers after a sign-out belongs to the account before it: it is dropped.
+        discord::Request stale = warm;
+        stale.guild_id = "g11";
+        stale.channel_id = "11";
+        stale.account = chat.account_;
+        chat.submit(stale);
+        assert(chat.warm_.size() == 1);
+        discord::Request taken = std::move(chat.warm_.front());
+        chat.warm_.pop_front();
+        std::thread server([&] {
+            serve_one(page("501", "400"), 200, nullptr, [&] { ++chat.account_; }); // signed out meanwhile
+        });
+        chat.handle(taken);
+        server.join();
+        assert(!chat.snapshot_.messages.count("11") && !chat.snapshot_.loads.count("11"));
+        chat.warm_asked_.clear();
         no_connection();
     }
     { // A guild's Latest messages come from one search, oldest first in the snapshot.
