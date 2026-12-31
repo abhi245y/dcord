@@ -122,7 +122,11 @@ void Server::preload(const discord::Snapshot &s, const View &v)
         latest_guild_ = v.guild->id;
         latest_ms_ = -1;
     }
-    if (latest_ms_ < 0 || s.now_ms - latest_ms_ >= 60000)
+    // A search that fails, or comes back before the guild is indexed, stores nothing: ask
+    // again shortly instead of leaving the column empty for the whole minute. Once there is
+    // an answer, the rate limit is the minute.
+    const std::int64_t wait = s.latest.count(v.guild->id) ? 60000 : 5000;
+    if (latest_ms_ < 0 || s.now_ms - latest_ms_ >= wait)
     {
         latest_ms_ = s.now_ms;
         discord::Request recent;

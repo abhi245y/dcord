@@ -186,12 +186,24 @@ int main()
         p.press();
         asked = p.server.take_requests();
         assert(asked.size() == 2 && asked[0].channel_id == "clips" && asked[1].channel_id == "announcements");
-        // A minute on, the guild's newest are asked for again, and still only once.
-        p.s.now_ms += 60000;
+        // A search that has not answered yet (still indexing, or failed) is asked again
+        // shortly; once there is an answer, the minute applies.
+        p.s.now_ms += 5000;
+        p.press();
+        asked = p.server.take_requests();
+        assert(asked.size() == 1 && asked[0].kind == discord::Request::Kind::latest);
+        p.s.latest["nightshift"] = std::make_shared<std::vector<discord::Message>>();
+        p.s.now_ms += 5000;
+        p.press();
+        assert(p.server.take_requests().empty());
+        // A minute after that answer, the guild's newest are asked for again, and still only once.
+        p.s.now_ms += 55000;
         p.press();
         asked = p.server.take_requests();
         assert(asked.size() == 1 && asked[0].kind == discord::Request::Kind::latest &&
                asked[0].guild_id == "nightshift");
+        p.press();
+        assert(p.server.take_requests().empty());
     }
     {
         Page p; // Latest messages start from the guild's own newest, not from a loaded channel
