@@ -1643,6 +1643,58 @@ static cJSON *menu_messages(const char *query) { return menu_reply(api_menu_mess
 static char noted[32];
 void web_note_channel(const char *channel_id) { snprintf(noted, sizeof noted, "%s", channel_id); }
 
+// Discord's guild search answers grouped by channel: the core flattens it, newest first,
+// so the app's Latest list does not depend on which channels are loaded.
+static void latest_from_search(void)
+{
+    menu_status = 200;
+    menu_body = "{\"messages\":[[{\"id\":\"300\",\"channel_id\":\"20\",\"content\":\"b\"},"
+                "{\"id\":\"500\",\"channel_id\":\"21\",\"content\":\"a\"}],"
+                "[{\"id\":\"400\",\"channel_id\":\"20\"}],7,[],{}]}";
+    cJSON *o = menu_reply(api_latest, "guild=10");
+    assert(menu_status == 200 && json_int(o, "status", -1) == 200);
+    assert(!strcmp(menu_path, "/guilds/10/messages/search?limit=25&sort_by=timestamp&sort_order=desc"));
+    cJSON *body = cJSON_GetObjectItem(o, "body");
+    assert(cJSON_GetArraySize(body) == 3);
+    const char *ids[] = {"500", "400", "300"};
+    for (int i = 0; i < 3; i++)
+        assert(!strcmp(text_of(cJSON_GetArrayItem(body, i), "id"), ids[i]));
+    cJSON_Delete(o);
+    // Still indexing: the status and an empty list go through, and the app keeps what it had.
+    menu_status = 202;
+    menu_body = "{}";
+    o = menu_reply(api_latest, "guild=10");
+    assert(json_int(o, "status", -1) == 202 && cJSON_GetArraySize(cJSON_GetObjectItem(o, "body")) == 0);
+    cJSON_Delete(o);
+    // A proxy's HTML page is not JSON: no list, and the status still reaches the app.
+    menu_status = 200;
+    menu_body = "<html>nope</html>";
+    o = menu_reply(api_latest, "guild=10");
+    assert(json_int(o, "status", -1) == 200 && cJSON_GetArraySize(cJSON_GetObjectItem(o, "body")) == 0);
+    cJSON_Delete(o);
+    // A guild is required, and it must be an id.
+    assert(!menu_reply(api_latest, "") && menu_status == 400);
+    assert(!menu_reply(api_latest, "guild=xx") && menu_status == 400);
+    menu_body = NULL;
+    menu_status = 0;
+}
+
+// A prefetch asks for the messages its last line needs; the chat's own page stays 50.
+static void latest_limit(void)
+{
+    menu_body = "[]";
+    menu_status = 200;
+    cJSON_Delete(menu_reply(api_messages, "channel=20&prefetch=1&limit=5"));
+    assert(strstr(menu_path, "/channels/20/messages?limit=5"));
+    cJSON_Delete(menu_reply(api_messages, "channel=20&prefetch=1&limit=0"));
+    assert(strstr(menu_path, "?limit=50"));
+    cJSON_Delete(menu_reply(api_messages, "channel=20&prefetch=1&limit=99"));
+    assert(strstr(menu_path, "?limit=50"));
+    cJSON_Delete(menu_reply(api_messages, "channel=20"));
+    assert(strstr(menu_path, "?limit=50"));
+    menu_body = NULL;
+}
+
 // The overlay's chat follows what is opened in the app, not what the app loads ahead.
 static void overlay_follows(void)
 {
@@ -2058,6 +2110,8 @@ static void menu_api(const char *key)
     settings_model();
     menu_text();
     overlay_follows();
+    latest_from_search();
+    latest_limit();
     menu_chats(key);
     chat_reset();
     app_seen = 0;
