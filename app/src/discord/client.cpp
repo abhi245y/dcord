@@ -1344,6 +1344,8 @@ Client::~Client()
         pthread_join(thread_, nullptr);
     for (int i = 0; i < images_started_; ++i)
         pthread_join(image_threads_[i], nullptr);
+    for (int i = 0; i < warm_started_; ++i)
+        pthread_join(warm_threads_[i], nullptr);
     if (events_started_)
         pthread_join(events_thread_, nullptr);
 }
@@ -1378,8 +1380,16 @@ void Client::start()
                                    return nullptr;
                                },
                                this) == 0;
+    for (pthread_t &t : warm_threads_)
+        warm_started_ += pthread_create(
+                             &t, &attr,
+                             [](void *self) -> void * {
+                                 static_cast<Client *>(self)->run_warm();
+                                 return nullptr;
+                             },
+                             this) == 0;
     pthread_attr_destroy(&attr);
-    if (!started_ || !images_started_ || !events_started_)
+    if (!started_ || !images_started_ || !events_started_ || warm_started_ != kWarmLanes)
         hui::sys::log("[CLIENT] could not start its threads");
 }
 
@@ -1389,7 +1399,7 @@ static bool account_owned(Request::Kind kind)
     switch (kind)
     {
     case K::open_channel: case K::load_older: case K::send: case K::react: case K::open_dm:
-    case K::prefetch: case K::edit: case K::remove: case K::voice_join: case K::voice_call:
+    case K::prefetch: case K::latest: case K::edit: case K::remove: case K::voice_join: case K::voice_call:
     case K::voice_answer: case K::voice_decline: case K::voice_broadcast: case K::sign_out:
     case K::voice_person: case K::mark_read:
     case K::browser_login: case K::browser_cancel: case K::link_login: case K::link_browser: case K::captcha_browser: case K::qr_login:
@@ -1426,6 +1436,31 @@ void Client::submit(const Request &incoming)
             return r.kind == incoming.kind && r.account == incoming.account && r.user_id == incoming.user_id;
         });
     }
+    if (incoming.kind == Request::Kind::prefetch)
+    {
+        // History already here, or on its way, is not asked for again: the server page asks
+        // once for all its channels. The channels' lanes fetch them together, off the queue.
+        if (snapshot_.messages.count(incoming.channel_id) || snapshot_.no_access.count(incoming.channel_id) ||
+            warm_asked_.count(incoming.channel_id))
+            return;
+        Request request = incoming;
+        request.me = snapshot_.me.id;
+        warm_asked_.insert(request.channel_id);
+        warm_.push_back(std::move(request));
+        return;
+    }
+    if (incoming.kind == Request::Kind::open_channel)
+    {
+        // A channel being opened loads a fuller page than a prefetch would: the one still
+        // waiting is dropped (one already on its way keeps its own, shorter result).
+        if (std::erase_if(warm_, [&](const Request &r) { return r.channel_id == incoming.channel_id; }) > 0)
+            warm_asked_.erase(incoming.channel_id);
+    }
+    if (incoming.kind == Request::Kind::latest &&
+        std::any_of(queue_.begin(), queue_.end(), [&](const Request &r) {
+            return r.kind == incoming.kind && r.guild_id == incoming.guild_id;
+        }))
+        return; // the page asks once; a search already on its way answers it
     if (incoming.kind == Request::Kind::remoteplay_activate)
     {
         if (snapshot_.activation == Activation::running)
@@ -1486,7 +1521,14 @@ void Client::submit(const Request &incoming)
         ms.push_back(m);
         publish();
     }
-    queue_.push_back(request);
+    // What someone waits for goes before background history (a chat's reload, the initial warm)
+    // and the guild search, so a big server never holds a press up.
+    const auto before = request.kind == Request::Kind::prefetch || request.kind == Request::Kind::latest
+                            ? queue_.end()
+                            : std::find_if(queue_.begin(), queue_.end(), [](const Request &r) {
+                                  return r.kind == Request::Kind::prefetch || r.kind == Request::Kind::latest;
+                              });
+    queue_.insert(before, request);
 }
 
 bool Client::take(Snapshot &out)
@@ -1646,6 +1688,40 @@ void Client::run_images()
         if (ready_)
             guarded("images", [&] { fetch_images(); });
         usleep(50000);
+    }
+}
+
+void Client::run_warm()
+{
+    while (!stop_)
+    {
+        Request request;
+        bool have = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!warm_.empty())
+            {
+                request = std::move(warm_.front());
+                warm_.pop_front();
+                have = true;
+            }
+        }
+        if (!have)
+        {
+            usleep(20000); // a page just opened: look again shortly
+            continue;
+        }
+        if (request.account != account_) // a reset, or another sign-in, since the page asked
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            warm_asked_.erase(request.channel_id);
+            continue;
+        }
+        guarded("prefetch", [&] { handle(request); });
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            warm_asked_.erase(request.channel_id);
+        }
     }
 }
 
@@ -2006,6 +2082,8 @@ void Client::poll_state()
         ++account_;
         // Requests queued under the previous account must not run as the next one.
         std::erase_if(queue_, [](const Request &r) { return account_owned(r.kind); });
+        warm_.clear();
+        warm_asked_.clear();
     }
     // After account resets: user-bound resources must wait for the core's real owner.
     const double console_user = num(state, "console_user", -1.0);
@@ -2176,6 +2254,8 @@ void Client::poll_chat()
             open_ = Request{};
             ++account_;
             std::erase_if(queue_, [](const Request &r) { return account_owned(r.kind); });
+            warm_.clear();
+            warm_asked_.clear();
         }
         next = snapshot_;
         chat_version_ = clamp_num<long long>(num(tree, "version", -1.0), -1);
@@ -2189,6 +2269,7 @@ void Client::poll_chat()
     // What the events thread changed meanwhile is newer than the copy: carry it over.
     next.messages = std::move(snapshot_.messages);
     next.live = std::move(snapshot_.live);
+    next.latest = std::move(snapshot_.latest);
     next.mentions = std::move(snapshot_.mentions);
     refresh_mentions(next);
     next.notices = std::move(snapshot_.notices);
@@ -2196,7 +2277,7 @@ void Client::poll_chat()
     next.load_failed = std::move(snapshot_.load_failed);
     replace_snapshot(std::move(next));
     if (relabel) // "left the group.", "[Embed]"... in the chats already loaded
-        for (auto *lists : {&snapshot_.messages, &snapshot_.live})
+        for (auto *lists : {&snapshot_.messages, &snapshot_.live, &snapshot_.latest})
             for (auto &[key, list] : *lists)
                 if (std::any_of(list->begin(), list->end(), [](const Message &m) { return m.notice != nullptr; }))
                     for (Message &m : edit_list(list))
@@ -2573,6 +2654,7 @@ bool Client::poll_events()
             it = list.empty() ? snapshot_.messages.erase(it) : std::next(it);
         }
         snapshot_.live.clear();
+        snapshot_.latest.clear();
         snapshot_.history_start.clear();
         snapshot_.load_failed.clear();
         last_chat_ms_ = last_mentions_ms_ = 0;
@@ -2874,6 +2956,33 @@ void Client::handle(const Request &request)
         publish();
         break;
     }
+    case Request::Kind::latest: {
+        const Reply reply = http(port_, "GET", "/api/latest?guild=" + request.guild_id);
+        const json r = json::parse(reply.body, nullptr, false);
+        if (reply.status != 200 || r.is_discarded() || !r.contains("body") || !r["body"].is_array())
+        {
+            hui::sys::log("[CLIENT] latest for %s failed (%d)", request.guild_id.c_str(), reply.status);
+            break;
+        }
+        const int discord_status = clamp_num(num(r, "status", 0.0), 0);
+        if (discord_status != 200 && r["body"].empty())
+            break; // still indexing, or refused: what is there stays
+        std::vector<Message> page;
+        std::string me;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            me = snapshot_.me.id;
+        }
+        for (const json &m : r["body"]) // newest first from Discord
+            page.push_back(message_from(m, me));
+        std::reverse(page.begin(), page.end()); // oldest first, like the other lists
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            snapshot_.latest[request.guild_id] = std::make_shared<std::vector<Message>>(std::move(page));
+            publish();
+        }
+        break;
+    }
     case Request::Kind::open_channel:
     case Request::Kind::prefetch:
     case Request::Kind::load_older: {
@@ -2881,7 +2990,11 @@ void Client::handle(const Request &request)
         if (!request.guild_id.empty())
             path += "&guild=" + request.guild_id;
         if (request.kind == Request::Kind::prefetch)
+        {
             path += "&prefetch=1";
+            if (request.limit > 0)
+                path += "&limit=" + std::to_string(request.limit); // a last line, not a whole page
+        }
         std::string oldest;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -2925,6 +3038,17 @@ void Client::handle(const Request &request)
             publish();
             return;
         }
+        if (request.kind == Request::Kind::prefetch && request.limit > 0)
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            // A chat opened, or its history loaded, while this short page was on its way: that
+            // fuller page stays. (A list holding only our unsent ones is not history yet.)
+            const auto it = snapshot_.messages.find(request.channel_id);
+            if (it != snapshot_.messages.end() &&
+                std::any_of(it->second->begin(), it->second->end(),
+                            [](const Message &m) { return !m.pending && !m.failed; }))
+                return;
+        }
         std::vector<Message> page;
         std::string me;
         {
@@ -2949,6 +3073,8 @@ void Client::handle(const Request &request)
                 snapshot_.history_start.insert(request.channel_id);
             else if (!older)
                 snapshot_.history_start.erase(request.channel_id); // the newest page alone again
+            if (request.kind == Request::Kind::prefetch && request.limit > 0)
+                snapshot_.history_start.erase(request.channel_id); // only a last line: the chat still has older ones
             std::vector<Message> &ms = edit_messages(snapshot_, request.channel_id);
             if (older)
                 ms.insert(ms.begin(), page.begin(), page.end());

@@ -646,6 +646,10 @@ struct Snapshot
     // Loaded history by channel id, oldest first (DM channels included). Shared,
     // copy on write: handing the UI a snapshot copies pointers, not every message.
     std::map<std::string, std::shared_ptr<std::vector<Message>>> messages;
+    // The newest messages across a server's channels, by server id, oldest first, from
+    // Discord's guild search: the server page's Latest messages do not depend on which
+    // channels happen to be loaded. Shared like messages.
+    std::map<std::string, std::shared_ptr<std::vector<Message>>> latest;
     // The newest messages (kLiveMessages) of each server from channels not in messages, by server id,
     // oldest first: only what came in while the app ran. Shared like messages.
     std::map<std::string, std::shared_ptr<std::vector<Message>>> live;

@@ -950,6 +950,8 @@ class DiscordApp final : public app::Concept
         else if (route_ == Route::home)
         {
             home_.update(context_.snapshot, input, dt, feedback);
+            for (const discord::Request &request : home_.take_requests())
+                requests.push_back(request);
             std::optional<HomeOpen> open = home_.take_open();
             if (open && open->join)
             {
@@ -989,7 +991,10 @@ class DiscordApp final : public app::Concept
         }
         else if (route_ == Route::server)
         {
-            if (!server_.update(context_.snapshot, input, dt, feedback))
+            const bool stay = server_.update(context_.snapshot, input, dt, feedback);
+            for (const discord::Request &request : server_.take_requests())
+                requests.push_back(request);
+            if (!stay)
             {
                 route_ = Route::home;
                 fade_.snap(0.0f);

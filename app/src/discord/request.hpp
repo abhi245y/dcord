@@ -25,6 +25,7 @@ struct Request
         qr_restart,
         open_channel, // load history and subscribe to the guild
         load_older,   // the next page of history above what is loaded
+        latest,       // the newest messages across a guild's channels (Snapshot::latest)
         send,         // post content to channel_id, or a sticker (sticker_id) on its own
         react,        // add (or remove) emoji to message_id in channel_id: Unicode, or a server's name:id
         open_dm,      // find or create the DM with user_id (Snapshot::dm_by_user)
@@ -82,6 +83,7 @@ struct Request
     std::string sticker_name;
     int sticker_format = 1;
     int value = 0;        // set_pref, voice_person
+    int limit = 0;        // prefetch: newest messages to ask for; 0: the whole page (50)
     std::uint64_t person_seq = 0; // voice_person: match a local edit to its reply
     bool join_only = false; // voice_call from Live rooms must never start a call
 };

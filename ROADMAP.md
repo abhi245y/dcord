@@ -20,7 +20,6 @@ Release history: [CHANGELOG.md](CHANGELOG.md).
 Planned after 0.9.2:
 
 - Remove game sound from the microphone.
-- Show messages on the server page that Dcord has not loaded yet.
 
 ### Remaining acceptance
 

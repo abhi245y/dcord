@@ -198,7 +198,50 @@ int main()
         }
         open.kind = discord::Request::Kind::prefetch; // nobody opened it
         exchange(page("501", "400"), 200, [&] { chat.handle(open); });
+        // The server page's prefetches: one ask per channel, never for history that is here,
+        // and they run on their own lanes, apart from a press.
+        discord::Request warm = open;
+        chat.queue_.clear(); // the loop above handled its presses without the thread taking them
+        assert(chat.queue_.empty() && chat.snapshot_.messages.count("5"));
+        chat.submit(warm); // its history is loaded already
+        assert(chat.queue_.empty() && chat.warm_.empty());
+        warm.channel_id = "6";
+        chat.submit(warm);
+        chat.submit(warm); // the same channel again: still one
+        assert(chat.queue_.empty() && chat.warm_.size() == 1 && chat.warm_asked_.count("6"));
+        discord::Request press = warm;
+        press.kind = discord::Request::Kind::open_channel;
+        press.channel_id = "7";
+        chat.submit(press);
+        assert(chat.queue_.size() == 1 && chat.queue_.front().kind == discord::Request::Kind::open_channel);
+        assert(chat.warm_.size() == 1); // the other channel's last line still comes
+        press.channel_id = "6"; // opening this one makes its prefetch unnecessary
+        chat.submit(press);
+        assert(chat.warm_.empty() && !chat.warm_asked_.count("6"));
+        chat.queue_.clear();
         no_connection();
+    }
+    { // A guild's Latest messages come from one search, oldest first in the snapshot.
+        discord::Client recent(ntohs(address.sin_port));
+        discord::Request r;
+        r.kind = discord::Request::Kind::latest;
+        r.guild_id = "g7";
+        recent.submit(r);
+        recent.submit(r); // the same guild again: one ask
+        assert(recent.queue_.size() == 1);
+        std::string sent;
+        std::thread server([&] {
+            serve_one(R"({"status":200,"body":[{"id":"159","channel_id":"a","content":"new","author":{"id":"u2"}},)"
+                      R"({"id":"155","channel_id":"b","content":"old","author":{"id":"u2"}}]})", 200, &sent);
+        });
+        recent.handle(recent.queue_.front());
+        server.join();
+        assert(sent.starts_with("GET /api/latest?guild=g7 "));
+        const auto &list = *recent.snapshot_.latest.at("g7");
+        assert(list.size() == 2 && list.front().id == "155" && list.back().id == "159");
+        // Still indexing: what is there stays.
+        exchange(R"({"status":202,"body":[]})", 200, [&] { recent.handle(r); });
+        assert(recent.snapshot_.latest.at("g7")->size() == 2);
     }
     {
         discord::Client call(ntohs(address.sin_port));
