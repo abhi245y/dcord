@@ -10,6 +10,7 @@
 // The project's repository by id, so a rename or transfer keeps updates coming.
 #define UPDATE_REPO_ID "1425363066"
 
+// Beta build bot trial: this comment changes nothing.
 // At core start: finishes a swap or a restore cut short, and starts the update thread.
 void update_init(const char *app_dir, const char *work_dir, const char *bad_file);
 // Gate Settings > Previous version until /data/ps5-discord rollback snapshot is verified complete.
