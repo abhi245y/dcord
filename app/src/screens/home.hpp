@@ -10,6 +10,7 @@
 
 #include "app/concept.hpp"
 #include "core/tween.hpp"
+#include "discord/request.hpp"
 #include "screens/draw.hpp"
 
 namespace screens
@@ -54,6 +55,13 @@ class Home
     {
         std::optional<HomeOpen> out = std::move(open_);
         open_.reset();
+        return out;
+    }
+    // History the page wants loaded for the conversation under the focus, once.
+    std::vector<discord::Request> take_requests()
+    {
+        std::vector<discord::Request> out = std::move(requests_);
+        requests_.clear();
         return out;
     }
 
@@ -117,6 +125,7 @@ class Home
     std::array<int, static_cast<int>(HomeTab::count)> tab_focus_{};
     std::array<hui::tween::Spring, static_cast<int>(HomeTab::count)> tab_scroll_{};
     std::optional<HomeOpen> open_;
+    std::vector<discord::Request> requests_;
 };
 
 } // namespace screens

@@ -320,7 +320,7 @@ static void reply_rest(int c, http_response res) { reply_page(c, res, NULL); }
 
 static void api_messages(int c, const char *query)
 {
-    char channel[32], guild[32], before[32], newest[32], path[128];
+    char channel[32], guild[32], before[32], newest[32], limit[8], path[128];
     if (query_get(query, "channel", channel, sizeof channel) != 0 || !is_id(channel)) {
         reply(c, "400 Bad Request", "text/plain", "channel", 7);
         return;
@@ -331,11 +331,103 @@ static void api_messages(int c, const char *query)
     char ahead[4];
     if (query_get(query, "prefetch", ahead, sizeof ahead) != 0) // loaded ahead: nobody opened it
         overlay_note_channel(channel); // the in-game overlay's Chat tab follows the app
+    // A prefetch asks for what its column needs (a last line), not the whole page: "limit".
+    int page = 50;
+    if (query_get(query, "limit", limit, sizeof limit) == 0) {
+        const int asked = atoi(limit);
+        if (asked >= 1 && asked <= 50)
+            page = asked;
+    }
     if (query_get(query, "before", before, sizeof before) == 0 && is_id(before))
-        snprintf(path, sizeof path, "/channels/%s/messages?limit=50&before=%s", channel, before);
+        snprintf(path, sizeof path, "/channels/%s/messages?limit=%d&before=%s", channel, page, before);
     else
-        snprintf(path, sizeof path, "/channels/%s/messages?limit=50", channel);
+        snprintf(path, sizeof path, "/channels/%s/messages?limit=%d", channel, page);
     reply_page(c, rest("GET", path, NULL), newest);
+}
+
+// Discord's id, newest first. Snowflakes are decimal and grow in length: the longer one is newer.
+static const char *message_id(const cJSON *m)
+{
+    const cJSON *id = cJSON_GetObjectItem(m, "id");
+    return cJSON_IsString(id) ? id->valuestring : "";
+}
+
+static int latest_id_cmp(const void *a, const void *b)
+{
+    const char *x = message_id(*(const cJSON *const *)a), *y = message_id(*(const cJSON *const *)b);
+    const size_t nx = strlen(x), ny = strlen(y);
+    return nx != ny ? (nx > ny ? -1 : 1) : -strcmp(x, y);
+}
+
+// The newest messages of all the server's channels in one call: Discord's guild search, sorted
+// by time. The app's Latest messages are built from this instead of whichever channels happen
+// to be loaded, so resting on a channel never replaces them. Search pages hold up to 25.
+static void api_latest(int c, const char *query)
+{
+    char guild[32], path[192];
+    if (query_get(query, "guild", guild, sizeof guild) != 0 || !is_id(guild)) {
+        reply(c, "400 Bad Request", "text/plain", "guild", 6);
+        return;
+    }
+    gateway_subscribe(guild);
+    snprintf(path, sizeof path, "/guilds/%s/messages/search?limit=25&sort_by=timestamp&sort_order=desc", guild);
+    const http_response res = rest("GET", path, NULL);
+    cJSON *parsed = res.body ? cJSON_Parse(res.body) : NULL;
+    cJSON *out = cJSON_CreateObject(), *body = cJSON_CreateArray();
+    if (!out || !body) {
+        cJSON_Delete(out);
+        cJSON_Delete(body);
+        cJSON_Delete(parsed);
+        free(res.body);
+        reply(c, "503 Service Unavailable", "text/plain", "busy", 4);
+        return;
+    }
+    cJSON_AddNumberToObject(out, "status", res.status);
+    const cJSON *groups = parsed ? cJSON_GetObjectItem(parsed, "messages") : NULL;
+    if (res.status == 200 && !cJSON_IsArray(groups)) {
+        // A proxy's HTML page, or an answer without its list: not an empty Latest, which the app
+        // would store and then hold for the whole minute.
+        cJSON_Delete(out);
+        cJSON_Delete(body);
+        cJSON_Delete(parsed);
+        free(res.body);
+        reply(c, "502 Bad Gateway", "text/plain", "bad gateway", 11);
+        return;
+    }
+    cJSON **flat = NULL;
+    size_t count = 0, cap = 0;
+    if (cJSON_IsArray(groups)) {
+        const cJSON *group;
+        cJSON_ArrayForEach(group, groups) {
+            const cJSON *m;
+            cJSON_ArrayForEach(m, group) {
+                if (!cJSON_IsObject(m))
+                    continue;
+                if (count == cap) {
+                    const size_t next = cap ? cap * 2 : 16;
+                    cJSON **grown = realloc(flat, next * sizeof *grown);
+                    if (!grown)
+                        break;
+                    flat = grown;
+                    cap = next;
+                }
+                if (!(flat[count] = cJSON_Duplicate(m, 1)))
+                    break;
+                ++count;
+            }
+        }
+    }
+    if (count > 1)
+        qsort(flat, count, sizeof *flat, latest_id_cmp);
+    for (size_t i = 0; i < count; ++i)
+        cJSON_AddItemToArray(body, flat[i]);
+    free(flat);
+    cJSON_AddItemToObject(out, "body", body);
+    char *text = cJSON_PrintUnformatted(out);
+    cJSON_Delete(out);
+    cJSON_Delete(parsed);
+    free(res.body);
+    reply_json(c, text);
 }
 
 // %XX and + decoding for query values.
@@ -1905,6 +1997,8 @@ static void handle(int c, int local)
         reply_json(c, chat_events_json(strtol(since, NULL, 10), (seconds > 20 ? 20 : seconds < 0 ? 0 : seconds) * 1000));
     } else if (get && strcmp(path, "/api/messages") == 0) {
         api_messages(c, query);
+    } else if (get && strcmp(path, "/api/latest") == 0) {
+        api_latest(c, query);
     } else if (post && strcmp(path, "/api/send") == 0) {
         api_send(c, body);
     } else if (get && strcmp(path, "/api/mentions") == 0) {

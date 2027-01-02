@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Messages already on the server page**: Opening a server now loads the newest messages of all
+  its text channels, so every channel's last line shows up without opening a chat first. **Latest
+  messages** shows the server's newest messages across all its channels, not just the ones loaded
+  so far, and moving onto a channel no longer changes that column. On Home, resting on a card
+  loads nothing. Messages loaded this way are not marked read. A channel prefetch asks only for
+  its last few messages, and the channels load a few at a time, so a big server fills quickly.
+
 ## [0.9.2] - 2026-12-29
 
 Dcord is unofficial and is not affiliated with Discord or Sony.

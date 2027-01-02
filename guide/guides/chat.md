@@ -33,11 +33,15 @@ friends in a voice room and a **Join** button.
 - **Voice rooms** are in one row on the left that scrolls sideways.
 - **Text channels** are below them in two columns.
 - **Latest messages** is always visible on the right. Your newest unread mention is at the top.
-  Below it are up to 50 messages from that server, newest first.
+  Below it are up to 50 of the server's newest messages from all its channels, newest first,
+  whether or not those channels have been opened.
 
 Press <kbd>Cross</kbd> on a message or mention to open its channel at that message. New messages
-come in at the top without moving the list while you read older ones. The list fills up as Dcord
-sees messages, so it can be short or empty at first.
+come in at the top without moving the list while you read older ones. **Latest messages** is the
+server's own newest across every channel, so moving onto a channel never changes it. Opening the
+page loads the newest messages of every text channel at once, so each last line fills without
+opening a chat. On Home, resting on a card loads nothing. Messages loaded this way are not marked
+read.
 
 ## Write a message
 

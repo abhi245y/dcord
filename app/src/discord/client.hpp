@@ -10,8 +10,10 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -130,6 +132,8 @@ class Client
     void handle(const Request &request);
     void fetch_images();
     void run_images();
+    void run_warm(); // the lanes that prefetch a server's channels and run its searches
+    void warm_done(const Request &request); // its channel is no longer on its way, if this ask still owns it
     void run_events();
     void replace_snapshot(Snapshot &&next); // retain console work across account changes (lock held)
     void publish(); // marks the snapshot changed (lock held by caller)
@@ -141,9 +145,13 @@ class Client
     // Download images apart from polling, so neither waits; several, as each picture is
     // a TLS fetch of its own in the core (a picker full of server emoji).
     pthread_t image_threads_[4]{};
+    // A server page asks for all its channels at once: these lanes take them together, so
+    // the page fills in a round of requests instead of one channel after another.
+    static constexpr int kWarmLanes = 4;
+    pthread_t warm_threads_[kWarmLanes]{};
+    int warm_started_ = 0;
     pthread_t events_thread_{}; // holds a long poll open: messages arrive as they are sent
-    bool events_started_ = false;
-    bool started_ = false;
+    bool events_started_ = false;    bool started_ = false;
     int images_started_ = 0;
     std::atomic<bool> stop_{false};
     std::mutex mutex_;
@@ -157,6 +165,10 @@ class Client
     std::uint64_t version_ = 0;
     std::uint64_t taken_ = 0;
     std::deque<Request> queue_;
+    std::deque<Request> warm_;            // guarded by mutex_: prefetches and guild searches the lanes take
+    std::map<std::string, std::uint64_t> warm_asked_; // guarded by mutex_: their channels, and which ask
+    std::uint64_t warm_seq_ = 0;          // guarded by mutex_: the last ask handed out
+    std::condition_variable warm_cv_;     // guarded by mutex_: a lane waits here for work
     Request open_; // the last open_channel: the chat on screen (guarded by mutex_)
     Request seen_; // the newest message on screen now, message_id "": none (guarded by mutex_)
     std::uint64_t core_session_ = 0; // last /api/state account/sign-in generation

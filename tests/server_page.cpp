@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <sstream>
 #include <utility>
 
@@ -45,12 +46,14 @@ struct Page
     screens::Ink ink{fonts, art};
     screens::Server server{ink};
     hui::ui::Feedback feedback;
+    std::vector<discord::Request> initial; // what opening the page asked for
 
     Page()
     {
         fonts.regular.font = &font;
         server.open("nightshift");
         press();
+        initial = server.take_requests();
     }
     void press(Direction nav = Direction::none, bool cross = false)
     {
@@ -153,6 +156,100 @@ int main()
         std::erase_if(p.guild().channels, [](const auto &c) { return c.id == "gamenight"; });
         assert(p.cross().empty());
         assert(!p.cross().empty()); // now it has been seen
+    }
+    {
+        Page p; // opening a server loads the newest page of every text channel, once
+        assert(p.initial.size() == 4 && p.initial[0].kind == discord::Request::Kind::latest &&
+               p.initial[0].guild_id == "nightshift"); // and the guild's newest across its channels
+        const std::vector<std::string> unloaded{"clips", "announcements", "builds"}; // gamenight and general are here
+        for (std::size_t i = 0; i < unloaded.size(); ++i)
+            assert(p.initial[i + 1].kind == discord::Request::Kind::prefetch &&
+                   p.initial[i + 1].guild_id == "nightshift" && p.initial[i + 1].channel_id == unloaded[i] &&
+                   p.initial[i + 1].limit == 5); // a last line, not the chat's whole page
+
+        p.press(Direction::right); // moving on asks for nothing: they are all on their way
+        assert(p.server.take_requests().empty());
+        p.press(Direction::down);
+        assert(p.server.take_requests().empty());
+
+        p.s.no_access.insert("builds"); // refused: never asked again
+        p.s.messages.erase("announcements"); // failed to arrive: asked again only by opening the server
+        p.server.open("nightshift");
+        p.press();
+        auto asked = p.server.take_requests();
+        assert(asked.size() == 2 && asked[0].kind == discord::Request::Kind::prefetch &&
+               asked[0].channel_id == "clips" && asked[1].kind == discord::Request::Kind::prefetch &&
+               asked[1].channel_id == "announcements");
+        // Opening again asks for the channels still missing, but not the guild's newest:
+        // those were just asked for, and search is rate limited.
+        p.server.open("nightshift");
+        p.press();
+        asked = p.server.take_requests();
+        assert(asked.size() == 2 && asked[0].channel_id == "clips" && asked[1].channel_id == "announcements");
+        // A search that has not answered yet (still indexing, or failed) is asked again
+        // shortly; once there is an answer, the minute applies.
+        p.s.now_ms += 5000;
+        p.press();
+        asked = p.server.take_requests();
+        assert(asked.size() == 1 && asked[0].kind == discord::Request::Kind::latest);
+        p.s.latest["nightshift"] = std::make_shared<std::vector<discord::Message>>();
+        p.s.now_ms += 5000;
+        p.press();
+        assert(p.server.take_requests().empty());
+        // A minute after that answer, the guild's newest are asked for again, and still only once.
+        p.s.now_ms += 55000;
+        p.press();
+        asked = p.server.take_requests();
+        assert(asked.size() == 1 && asked[0].kind == discord::Request::Kind::latest &&
+               asked[0].guild_id == "nightshift");
+        p.press();
+        assert(p.server.take_requests().empty());
+    }
+    {
+        Page p; // a channel's page came, then events were missed and its history went: asked again at once
+        for (std::size_t i = 1; i < p.initial.size(); ++i) // the prefetches' answers arrive
+            p.s.messages[p.initial[i].channel_id] = std::make_shared<std::vector<discord::Message>>();
+        p.press();
+        assert(p.server.take_requests().empty()); // every channel's page is here: nothing is asked for
+        p.s.messages.clear(); // a reload after missed events dropped every history
+        p.press();
+        const auto asked = p.server.take_requests();
+        assert(asked.size() == 5); // every text channel, not only those a prefetch had filled
+        for (const discord::Request &r : asked)
+            assert(r.kind == discord::Request::Kind::prefetch && r.limit == 5);
+    }
+    {
+        Page p; // the search's minute belongs to its guild: back to A at once asks A nothing again
+        p.s.latest["nightshift"] = std::make_shared<std::vector<discord::Message>>();
+        p.s.guilds.push_back(p.s.guilds[0]);
+        p.s.guilds.back().id = "elsewhere";
+        p.server.open("elsewhere");
+        p.press();
+        const auto elsewhere = p.server.take_requests();
+        assert(!elsewhere.empty() && elsewhere[0].kind == discord::Request::Kind::cancel_prefetch &&
+               elsewhere[0].guild_id == "nightshift");
+        p.server.open("nightshift");
+        p.press();
+        for (const discord::Request &r : p.server.take_requests())
+            assert(r.kind != discord::Request::Kind::latest); // its minute is still running
+    }
+    {
+        Page p; // Latest messages start from the guild's own newest, not from a loaded channel
+        const auto v0 = p.server.view(p.s);
+        assert(v0.count(Server::kLive) > 0);
+        discord::Message m = p.s.messages["general"]->front();
+        m.id = "999999999999999999";
+        m.channel_id = "clips"; // not loaded: only the search knows it
+        m.time_ms = p.s.now_ms;
+        p.s.latest["nightshift"] = std::make_shared<std::vector<discord::Message>>(1, m);
+        auto v = p.server.view(p.s);
+        assert(v.count(Server::kLive) > 0 && v.id(Server::kLive, 0) == m.id);
+        // Moving onto the channel asks for nothing, and the newest stays at the top.
+        p.press(Direction::down); // clips
+        assert(p.server.take_requests().empty());
+        p.s.messages["clips"] = std::make_shared<std::vector<discord::Message>>(1, m);
+        v = p.server.view(p.s);
+        assert(v.count(Server::kLive) > 0 && v.id(Server::kLive, 0) == m.id);
     }
     {
         Page p; // the ways between the parts of the page
@@ -412,6 +509,35 @@ int main()
                 c.last_ms = p.s.now_ms + 1;
         p.press();
         assert(p.focused() == far && p.in_view() && p.cross() == "#" + far);
+    }
+    {
+        Page p; // Home: nothing loads until Cross opens a server or a conversation
+        for (hui::ui::FontRef *f : {&p.fonts.regular, &p.fonts.semibold, &p.fonts.display})
+            f->font = &p.font;
+        screens::Home home(p.ink);
+        const auto step = [&](Direction nav, std::uint32_t pressed = 0) {
+            hui::InputFrame input;
+            input.nav = nav;
+            input.pressed = pressed;
+            home.update(p.s, input, 1.0f / 60.0f, p.feedback);
+        };
+        // Servers: resting on a server card asks for none of its messages.
+        for (int i = 0; i < 2; ++i)
+            step(Direction::none, hui::action_bit(Action::page_next));
+        assert(home.tab() == screens::HomeTab::servers);
+        for (int i = 0; i < 25; ++i)
+            step(Direction::none, 0);
+        assert(home.take_requests().empty());
+        // Recent conversations: a channel or a DM under the focus asks for nothing either.
+        p.s.messages.erase("dm-theo"); // a DM with nothing loaded
+        for (int i = 0; i < 2; ++i)
+            step(Direction::none, hui::action_bit(Action::page_prev));
+        assert(home.tab() == screens::HomeTab::all);
+        step(Direction::down); // from the live rooms to Recent conversations
+        assert(home.zone_ == screens::Home::kRecent);
+        for (int i = 0; i < 30; ++i)
+            step(Direction::right); // through every card, loaded or not
+        assert(home.take_requests().empty());
     }
     {
         Page p; // Home's mentions: Cross opens the one that was seen, at its message

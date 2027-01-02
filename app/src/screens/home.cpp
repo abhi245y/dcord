@@ -159,6 +159,7 @@ Rect Home::item_rect(const discord::Snapshot &s, int zone, int index) const
 void Home::enter()
 {
     placed_ = false;
+    requests_.clear();
 }
 
 void Home::show(HomeTab tab)

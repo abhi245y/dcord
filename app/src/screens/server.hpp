@@ -4,11 +4,15 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "core/tween.hpp"
+#include "discord/request.hpp"
 #include "screens/draw.hpp"
 
 namespace screens
@@ -52,6 +56,13 @@ class Server
         room_.reset();
         return out;
     }
+    // Its channels' newest pages to load, once (the app sends them).
+    std::vector<discord::Request> take_requests()
+    {
+        std::vector<discord::Request> out = std::move(requests_);
+        requests_.clear();
+        return out;
+    }
 
   private:
     enum Zone : int
@@ -88,6 +99,7 @@ class Server
         std::string id(int zone, int index) const;
     };
     View view(const discord::Snapshot &snapshot) const;
+    void preload(const discord::Snapshot &snapshot, const View &view);
     int text_lines(const discord::Message &m) const; // in the column at the side: 1 or 2
     Rect item_rect(const View &v, int zone, int index) const; // on screen: its zone's scroll applied
     void draw_friends(DrawList &list, const View &v) const;
@@ -109,6 +121,11 @@ class Server
     std::optional<std::string> open_;
     std::string message_;
     std::optional<std::string> room_;
+    static constexpr int kLastLinePage = 5; // a prefetch's messages: its last line, with a little context
+    std::string preload_guild_;             // whose channels were asked for
+    std::set<std::string> preload_asked_;   // channels already asked for, loaded or not
+    std::map<std::string, std::int64_t> latest_asked_; // each guild's search: when, on the snapshot's clock
+    std::vector<discord::Request> requests_; // history to load, taken by the app
 };
 
 } // namespace screens

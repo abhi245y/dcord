@@ -198,7 +198,201 @@ int main()
         }
         open.kind = discord::Request::Kind::prefetch; // nobody opened it
         exchange(page("501", "400"), 200, [&] { chat.handle(open); });
+        // The server page's prefetches: one ask per channel, never for history that is here,
+        // and they run on their own lanes, apart from a press.
+        discord::Request warm = open;
+        chat.queue_.clear(); // the loop above handled its presses without the thread taking them
+        assert(chat.queue_.empty() && chat.snapshot_.messages.count("5"));
+        chat.submit(warm); // its history is loaded already
+        assert(chat.queue_.empty() && chat.warm_.empty());
+        warm.channel_id = "6";
+        chat.submit(warm);
+        chat.submit(warm); // the same channel again: still one
+        assert(chat.queue_.empty() && chat.warm_.size() == 1 && chat.warm_asked_.count("6"));
+        discord::Request press = warm;
+        press.kind = discord::Request::Kind::open_channel;
+        press.channel_id = "7";
+        chat.submit(press);
+        assert(chat.queue_.size() == 1 && chat.queue_.front().kind == discord::Request::Kind::open_channel);
+        assert(chat.warm_.size() == 1); // the other channel's last line still comes
+        press.channel_id = "6"; // opening this one makes its prefetch unnecessary
+        chat.submit(press);
+        assert(chat.warm_.empty() && !chat.warm_asked_.count("6"));
+        // Leaving the page drops what is still waiting for it, and a search not yet started.
+        chat.queue_.clear(); // the open_channel presses above are not this test's
+        warm.guild_id = "g9";
+        warm.channel_id = "8";
+        warm.limit = 5;
+        chat.submit(warm);
+        assert(chat.warm_.size() == 1 && chat.warm_asked_.count("8"));
+        discord::Request recent;
+        recent.kind = discord::Request::Kind::latest;
+        recent.guild_id = "g9";
+        chat.submit(recent);
+        assert(chat.queue_.empty() && chat.warm_.size() == 2); // the search waits on a lane, not the main worker
+        discord::Request cancel;
+        cancel.kind = discord::Request::Kind::cancel_prefetch;
+        cancel.guild_id = "g9";
+        chat.submit(cancel);
+        assert(chat.warm_.empty() && chat.queue_.empty() && !chat.warm_asked_.count("8"));
+        // Another server's page is left alone.
+        warm.guild_id = "g10";
+        warm.channel_id = "9";
+        chat.submit(warm);
+        chat.submit(cancel);
+        assert(chat.warm_.size() == 1 && chat.warm_asked_.count("9"));
+        chat.warm_.clear();
+        chat.warm_asked_.clear();
+        chat.queue_.clear();
+        // An older lane's answer does not clear a newer ask for the same channel.
+        discord::Request older;
+        older.channel_id = "12";
+        older.warm_seq = ++chat.warm_seq_;
+        chat.warm_asked_[older.channel_id] = older.warm_seq;
+        chat.warm_asked_.clear(); // an account reset forgot it
+        discord::Request newer = warm;
+        newer.channel_id = "12";
+        newer.account = chat.account_;
+        chat.submit(newer);
+        assert(chat.warm_.size() == 1 && chat.warm_asked_.count("12"));
+        chat.warm_done(older);
+        assert(chat.warm_asked_.count("12")); // the newer ask still owns it
+        chat.warm_done(chat.warm_.front());
+        assert(chat.warm_asked_.empty());
+        chat.warm_.clear();
+        // A page that answers after a sign-out belongs to the account before it: it is dropped.
+        discord::Request stale = warm;
+        stale.guild_id = "g11";
+        stale.channel_id = "11";
+        stale.account = chat.account_;
+        chat.submit(stale);
+        assert(chat.warm_.size() == 1);
+        discord::Request taken = std::move(chat.warm_.front());
+        chat.warm_.pop_front();
+        std::thread server([&] {
+            serve_one(page("501", "400"), 200, nullptr, [&] { ++chat.account_; }); // signed out meanwhile
+        });
+        chat.handle(taken);
+        server.join();
+        assert(!chat.snapshot_.messages.count("11") && !chat.snapshot_.loads.count("11"));
+        chat.warm_asked_.clear();
         no_connection();
+    }
+    { // A guild's Latest messages come from one search, oldest first in the snapshot.
+        discord::Client recent(ntohs(address.sin_port));
+        discord::Request r;
+        r.kind = discord::Request::Kind::latest;
+        r.guild_id = "g7";
+        recent.submit(r);
+        recent.submit(r); // the same guild again: one ask
+        assert(recent.queue_.empty() && recent.warm_.size() == 1); // a lane runs the search, not the main worker
+        std::string sent;
+        std::thread server([&] {
+            serve_one(R"({"status":200,"body":[{"id":"159","channel_id":"a","content":"new","author":{"id":"u2"}},)"
+                      R"({"id":"155","channel_id":"b","content":"old","author":{"id":"u2"}}]})", 200, &sent);
+        });
+        recent.handle(recent.warm_.front());
+        server.join();
+        assert(sent.starts_with("GET /api/latest?guild=g7 "));
+        const auto &list = *recent.snapshot_.latest.at("g7");
+        assert(list.size() == 2 && list.front().id == "155" && list.back().id == "159");
+        // Still indexing: what is there stays.
+        exchange(R"({"status":202,"body":[]})", 200, [&] { recent.handle(r); });
+        assert(recent.snapshot_.latest.at("g7")->size() == 2);
+    }
+    { // A last line is not the chat's own newest page: it does not complete a chat that was opened.
+        discord::Client chat(ntohs(address.sin_port));
+        discord::Request prefetch;
+        prefetch.kind = discord::Request::Kind::prefetch;
+        prefetch.channel_id = "30";
+        prefetch.limit = 5;
+        prefetch.account = chat.account_;
+        exchange(R"({"status":200,"body":[{"id":"900","channel_id":"30","content":"last"}]})", 200,
+                 [&] { chat.handle(prefetch); });
+        assert(chat.snapshot_.messages.count("30") && chat.snapshot_.messages.at("30")->size() == 1);
+        assert(!chat.snapshot_.loads.count("30")); // the chat's own page still has to come
+        chat.open_.channel_id = "31"; // its chat was opened while the last line was on its way
+        discord::Request second = prefetch;
+        second.channel_id = "31";
+        second.account = chat.account_;
+        exchange(R"({"status":403,"body":{}})", 200, [&] { chat.handle(second); });
+        assert(!chat.snapshot_.loads.count("31")); // a last line's failure is not completion either
+        assert(chat.snapshot_.no_access.count("31"));
+    }
+    { // A last line crossed by an edit or a delete asks again, instead of restoring the old text.
+        discord::Client chat(ntohs(address.sin_port));
+        discord::Request prefetch;
+        prefetch.kind = discord::Request::Kind::prefetch;
+        prefetch.channel_id = "33";
+        prefetch.limit = 5;
+        prefetch.account = chat.account_;
+        std::thread server([&] {
+            serve_one(R"({"status":200,"body":[{"id":"903","channel_id":"33","content":"stale"}]})", 200, nullptr,
+                      [&] { ++chat.changes_; }); // an edit or a delete overlapped the page
+        });
+        chat.handle(prefetch);
+        server.join();
+        assert(!chat.snapshot_.messages.count("33")); // the stale last line was not installed
+        assert(chat.warm_.size() == 1 && chat.warm_.front().channel_id == "33" && chat.warm_.front().retry == 1);
+        chat.warm_done(prefetch); // its lane finished: the newer ask still owns the channel
+        assert(chat.warm_asked_.count("33"));
+        discord::Request retry = std::move(chat.warm_.front());
+        chat.warm_.pop_front();
+        exchange(R"({"status":200,"body":[{"id":"903","channel_id":"33","content":"edited"}]})", 200,
+                 [&] { chat.handle(retry); });
+        assert(chat.snapshot_.messages.at("33")->front().content == "edited");
+        chat.warm_done(retry);
+        assert(!chat.warm_asked_.count("33"));
+    }
+    { // A page that answers after the account changed is dropped, of any kind.
+        discord::Client chat(ntohs(address.sin_port));
+        discord::Request open;
+        open.kind = discord::Request::Kind::open_channel;
+        open.channel_id = "32";
+        open.account = chat.account_;
+        std::thread server([&] {
+            serve_one(R"({"status":200,"newest":"901","body":[{"id":"901","channel_id":"32","content":"x"}]})", 200,
+                      nullptr, [&] { ++chat.account_; }); // signed out meanwhile
+        });
+        chat.handle(open);
+        server.join();
+        assert(!chat.snapshot_.messages.count("32") && !chat.snapshot_.loads.count("32"));
+    }
+    { // A search answer that was already behind an edit or a delete is not kept.
+        discord::Client recent(ntohs(address.sin_port));
+        discord::Request search;
+        search.kind = discord::Request::Kind::latest;
+        search.guild_id = "g9";
+        search.account = recent.account_;
+        recent.snapshot_.latest["g9"] = std::make_shared<std::vector<discord::Message>>();
+        const auto held = recent.snapshot_.latest.at("g9");
+        std::thread server([&] {
+            serve_one(R"({"status":200,"body":[{"id":"902","channel_id":"c9","content":"stale"}]})", 200, nullptr,
+                      [&] { ++recent.changes_; }); // an edit or a delete came in meanwhile
+        });
+        recent.handle(search);
+        server.join();
+        assert(recent.snapshot_.latest.at("g9") == held && held->empty());
+    }
+    { // Latest's copies follow the events, like a loaded history does.
+        discord::Client recent(ntohs(address.sin_port));
+        recent.snapshot_.me.id = "1";
+        recent.events_next_ = -1;
+        exchange(R"({"next":1,"events":[]})", 200, [&] { assert(recent.poll_events()); });
+        discord::Message m;
+        m.id = "903";
+        m.channel_id = "c9";
+        m.content = "before";
+        recent.snapshot_.latest["g9"] = std::make_shared<std::vector<discord::Message>>(1, m);
+        const auto held = recent.snapshot_.latest.at("g9");
+        const auto poll = [&](const char *event) {
+            exchange(std::string(R"({"next":2,"events":[)") + event + "]}", 200,
+                     [&] { assert(recent.poll_events()); });
+        };
+        poll(R"({"t":"MESSAGE_UPDATE","id":"903","channel_id":"c9","guild_id":"g9","content":"after","edited_timestamp":"2026-12-25T10:00:00Z"})");
+        assert(recent.snapshot_.latest.at("g9")->front().content == "after" && held->front().content == "before");
+        poll(R"({"t":"MESSAGE_DELETE","id":"903","channel_id":"c9","guild_id":"g9"})");
+        assert(recent.snapshot_.latest.at("g9")->empty() && held->size() == 1);
     }
     {
         discord::Client call(ntohs(address.sin_port));
@@ -1189,6 +1383,7 @@ int main()
             discord::Request load;
             load.kind = discord::Request::Kind::prefetch;
             load.channel_id = "far";
+            load.account = client.account_;
             {
                 std::string asked;
                 std::thread server([&] {

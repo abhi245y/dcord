@@ -25,10 +25,12 @@ struct Request
         qr_restart,
         open_channel, // load history and subscribe to the guild
         load_older,   // the next page of history above what is loaded
+        latest,       // the newest messages across a guild's channels (Snapshot::latest)
         send,         // post content to channel_id, or a sticker (sticker_id) on its own
         react,        // add (or remove) emoji to message_id in channel_id: Unicode, or a server's name:id
         open_dm,      // find or create the DM with user_id (Snapshot::dm_by_user)
         prefetch,     // load history ahead of an open, without marking it read
+        cancel_prefetch, // drop the queued channel prefetches (and search) for guild_id
         mark_read,    // message_id, the newest of channel_id, is on screen ("": it is not): read it
         edit,         // replace message_id's content (the account's own message)
         remove,       // delete message_id (the account's own message)
@@ -82,7 +84,10 @@ struct Request
     std::string sticker_name;
     int sticker_format = 1;
     int value = 0;        // set_pref, voice_person
+    int limit = 0;        // prefetch: newest messages to ask for; 0: the whole page (50)
+    int retry = 0;        // prefetch: a short page asked again after an edit or delete overlapped it
     std::uint64_t person_seq = 0; // voice_person: match a local edit to its reply
+    std::uint64_t warm_seq = 0;   // prefetch: which ask this is, so an older lane clears only its own mark
     bool join_only = false; // voice_call from Live rooms must never start a call
 };
 

@@ -6,9 +6,9 @@
 //   - Voice rooms: who is in each, and Cross joins one;
 //   - Text channels: by latest activity, with unread counts and the last line
 //     when its history is already loaded;
-//   - beside them Latest messages: the newest unread mention, then what Dcord has of all text
-//     channels, new ones as they come in. It loads none itself: opened chats, their server's
-//     news, and mentions.
+//   - beside them Latest messages: the newest unread mention, then the newest messages of all
+//     text channels. Opening the page loads each text channel's newest page once, so every last
+//     line and the column fill without waiting for a chat. Nothing loads before the page opens.
 // Up/Down/Left/Right move between them as they lie, Cross opens a channel or joins a room.
 
 #include "discord/pictures.hpp"
@@ -72,6 +72,7 @@ constexpr float kHold = 0.4f; // seconds, to see that another message has the fo
 
 void Server::open(const std::string &guild_id)
 {
+    const std::string previous = guild_id_;
     if (guild_id != guild_id_)
     {
         index_ = {};
@@ -87,6 +88,65 @@ void Server::open(const std::string &guild_id)
     focus_ = {};
     fresh_ = true;
     guild_id_ = guild_id;
+    preload_guild_ = guild_id;
+    preload_asked_.clear();
+    requests_.clear();
+    if (!previous.empty() && previous != guild_id)
+    {
+        // The page before this one may have its channels still waiting: they are not wanted now.
+        discord::Request cancel;
+        cancel.kind = discord::Request::Kind::cancel_prefetch;
+        cancel.guild_id = previous;
+        requests_.push_back(cancel);
+    }
+}
+
+// The newest page of every text channel, once, when the server's page is opened: the left column
+// shows each channel's last line at once, and Latest messages fills without waiting on a chat.
+// Channels already loaded are left alone; a page that failed is asked for again only by opening
+// the server once more (a refused one never is), and one whose history later went (events were
+// missed) is asked for again at once.
+void Server::preload(const discord::Snapshot &s, const View &v)
+{
+    if (!v.guild)
+        return;
+    if (preload_guild_ != v.guild->id)
+    {
+        preload_guild_ = v.guild->id;
+        preload_asked_.clear();
+    }
+    // Latest messages come from the guild's own newest messages, not from whichever channels are
+    // loaded: hovering a channel then never replaces them. The search is rate limited per guild,
+    // so opening A, B and A again does not ask A twice; meanwhile live messages keep it current.
+    // A search that fails, or comes back before the guild is indexed, stores nothing: ask
+    // again shortly instead of leaving the column empty for the whole minute. Once there is
+    // an answer, the rate limit is the minute.
+    const std::int64_t wait = s.latest.count(v.guild->id) ? 60000 : 5000;
+    const auto asked = latest_asked_.find(v.guild->id);
+    if (asked == latest_asked_.end() || s.now_ms - asked->second >= wait)
+    {
+        latest_asked_[v.guild->id] = s.now_ms;
+        discord::Request recent;
+        recent.kind = discord::Request::Kind::latest;
+        recent.guild_id = v.guild->id;
+        requests_.push_back(recent);
+    }
+    for (const discord::Channel *c : v.channels) // by latest activity: the ones people talk in come first
+    {
+        if (s.messages.count(c->id)) // its page is here: the mark is only for asks still on their way
+        {
+            preload_asked_.erase(c->id); // so a history dropped by a missed-events reload is asked for again
+            continue;
+        }
+        if (s.no_access.count(c->id) || !preload_asked_.insert(c->id).second)
+            continue;
+        discord::Request r;
+        r.kind = discord::Request::Kind::prefetch;
+        r.guild_id = v.guild->id;
+        r.channel_id = c->id;
+        r.limit = kLastLinePage; // only its last line: a chat opened later loads its own page
+        requests_.push_back(r);
+    }
 }
 
 int Server::text_lines(const discord::Message &m) const
@@ -136,6 +196,16 @@ Server::View Server::view(const discord::Snapshot &s) const
         if (c->kind != discord::ChannelKind::voice)
             v.live.push_back({&m.message, &*c, true});
     }
+    // The guild's newest messages across every channel, from Discord's search: the column
+    // starts here, so the channels loaded under the focus only fill in what is already new.
+    if (const auto it = s.latest.find(g.id); it != s.latest.end() && it->second)
+        for (const discord::Message &m : *it->second)
+        {
+            const auto c = std::find_if(v.channels.begin(), v.channels.end(),
+                                        [&](const discord::Channel *x) { return x->id == m.channel_id; });
+            if (c != v.channels.end() && !m.pending && !m.failed)
+                v.live.push_back({&m, *c, m.mentions_me});
+        }
     // The latest messages: loaded channels from their history, the others from what came in meanwhile.
     for (const discord::Channel *c : v.channels)
         if (const auto it = s.messages.find(c->id); it != s.messages.end() && it->second)
@@ -331,6 +401,7 @@ bool Server::update(const discord::Snapshot &s, const hui::InputFrame &input, fl
         else if (zone_ != kNow)
             left_ = zone_;
     }
+    preload(s, v); // what the focus reached in this frame, at once
     const int index = index_[static_cast<std::size_t>(zone_)];
     const int n = v.count(zone_);
     if (input.is_pressed(Action::confirm) && n > 0 && seen)
